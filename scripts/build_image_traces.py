@@ -90,7 +90,7 @@ def training_inputs(plan, manifest, golden):
         path = record.absolute_path.resolve()
         check(record.split == "dev_golden" and path.is_relative_to(manifest.parents[1].resolve())
               and sha256(path.read_bytes()).hexdigest() == record.sha256, "Wrong training image")
-        hashes[i] = prepare_image_for_labeling(path).sha256
+        hashes[i] = prepare_image_for_labeling(path, digits_as_they_are=True).sha256
     check(len(set(hashes.values())) == len(fit), "Duplicate training input")
     return records, hashes
 

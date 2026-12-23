@@ -7,7 +7,7 @@ from collections import Counter
 import pytest
 
 from pipeline.experiment import judge_pass
-from pipeline.experiment.spend import UsageLog, own_rows
+from pipeline.experiment.spend import UsageLog, own_usage
 from pipeline.tree import question_pool
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.growth import Sample
@@ -36,7 +36,7 @@ def _ranked(branches, *asked, **settings):
     answers = {k: v for _, says in asked for k, v in says.items()}
     places = question_pool.ranked([one for one, _ in asked], branches, answers, classes=CLASSES,
                          **{**dict(min_leaf=1, max_depth=6), **settings})
-    return [(p.leaf_id, p.drafted.question_id, p.net, p.then and p.then.question_id) for p in places]
+    return [(p.leaf_id, p.drafted.question_id, p.net, p.then and (p.then.question_id, p.side)) for p in places]
 
 
 def test_the_question_that_sets_most_images_right_comes_first():
@@ -66,8 +66,49 @@ def test_a_question_that_changes_nothing_alone_is_worth_its_partner():
     # Yes for the three b's and three a's: that side is a tie and stays a. The partner tells them apart.
     broad, partner = _asked("broad", here, {4, 5, 6, 7, 8, 9}), _asked("partner", here, {0, 1, 2, 3, 7, 8, 9})
     assert _ranked({"r.y": ("a", here)}, broad, partner) == [
-        ("r.y", "broad", 3, "partner"), ("r.y", "partner", 3, "broad")]
+        ("r.y", "broad", 3, ("partner", "yes")), ("r.y", "partner", 3, ("broad", "yes"))]
     assert not _ranked({"r.y": ("a", here)}, broad, partner, max_depth=2)     # no level for the partner
+
+
+def test_every_pair_of_questions_is_tried():
+    # Twenty questions separate the labels better than the last two. Only those two fit together.
+    here = _members(*"a" * 30, *"b" * 10)
+    better = [_asked(f"q{n:02d}", here, {*range(n, n + 6), *range(36, 40)}) for n in range(20)]
+    weak, partner = _asked("weak", here, {*range(15), *range(30, 36)}), _asked("partner", here, {*range(15, 40)})
+    best = _ranked({"r.y": ("a", here)}, *better, weak, partner)
+    assert sorted(best[:2]) == [("r.y", "partner", 6, ("weak", "yes")), ("r.y", "weak", 6, ("partner", "yes"))]
+    assert best[2][2] == 4 and len(best) == 22
+
+
+# ---- building on an earlier question -------------------------------------------------------------
+
+
+def test_a_writer_can_build_on_the_side_of_an_earlier_question_where_mistakes_pile_up():
+    here = _members(*"a" * 30, *"b" * 6)
+    wrong, right = [f"i{n:02d}" for n in range(30, 36)], [f"i{n:02d}" for n in range(30)]
+    kind = question_pool.Kind("r.y", "a", "b", tuple(wrong))
+    # Yes for five of the six mistakes and ten right images. The other two questions tell nothing apart.
+    broad, no = _asked("broad", here, {*range(10), *range(30, 35)}), _asked("none", here, set())
+    even = _asked("even", here, set(range(0, 36, 2)))
+    second = _asked("second", here, set(range(36)) - {*range(18, 24), *range(32, 36)})
+    answers = {k: v for _, says in (broad, no, even, second) for k, v in says.items()}
+
+    def found(turn, *asked, right=right):
+        return question_pool.to_build_on([one for one, _ in asked], kind, right, here, answers,
+                                         classes=CLASSES, turn=turn)
+
+    one, answer, mistakes, others = found(0, no, even, broad, second)
+    assert (one.question_id, answer) == ("broad", "yes")
+    assert mistakes == wrong[:5] and others == right[:10]
+    one, answer, mistakes, others = found(1, no, even, broad, second)      # the next writer gets the next best
+    assert (one.question_id, answer, mistakes, others) == ("second", "no", wrong[2:], right[18:24])
+    assert found(2, broad, second)[0].question_id == "broad"
+    # A side must do better than the whole branch, and hold right images to compare with.
+    assert found(0, no, even) is None and found(0, broad, right=[]) is None
+    sheet = question_pool.sheet(kind, {"r.y": right}, {"r.y": "a"}, seed="1", wrong=mistakes, right_here=others,
+                                below=(one, answer))
+    assert set(sheet.wrong) == set(mistakes) and set(sheet.right_here) == set(others)
+    assert sheet.below == (one, "no")
 
 
 # ---- what a writer sees -------------------------------------------------------------------------
@@ -78,9 +119,14 @@ def test_sheets_follow_the_mistakes_and_every_kind_gets_its_turn():
     kinds = question_pool.kinds_of_mistakes({"r.a": list(truth)}, {"r.a": "a"}, truth)
     assert [(k.true, len(k.mistakes)) for k in kinds] == [("b", 6), ("c", 2)]      # one z shows nothing
     had = Counter()
-    first = question_pool.share_out(kinds, 3, had)
-    assert [k.true for k in first] == ["b", "b", "b"] and had == {("a", "b"): 3}
-    assert [k.true for k in question_pool.share_out(kinds, 2, had)] == ["c", "b"]
+
+    def shared(n):
+        return [(kind.true, turn) for kind, turn in question_pool.share_out(kinds, n, had)]
+
+    # Every other sheet of a pair of labels builds on the finds of earlier writers, the best one first.
+    assert shared(3) == [("b", None), ("b", 0), ("b", None)] and had == {("a", "b"): 3}
+    assert shared(2) == [("c", None), ("b", 0)]
+    assert shared(6) == [("b", None), ("b", 1 - 1), ("c", 0), ("b", None), ("b", 1), ("b", None)]
     assert question_pool.share_out([], 3, had) == []
 
 
@@ -102,16 +148,22 @@ def test_the_half_to_look_at_never_shares_a_request_with_the_other():
 def test_writers_side_by_side_count_their_own_calls():
     from concurrent.futures import ThreadPoolExecutor
 
+    from pipeline.policy_diff import call_and_parse_with_reask
+
     usage = UsageLog([{"model_id": "before"}])
 
+    def chat(messages, **request):  # noqa: ARG001 - the time limit gives each call a thread of its own
+        usage.append({"n": messages[0]["n"]})
+        return "{}"
+
     def write(n):
-        since = len(usage)
-        for _ in range(50):
-            usage.append({"n": n})
-        return [row["n"] for row in own_rows(usage, since)]
+        used = own_usage(usage)
+        for _ in range(20):
+            call_and_parse_with_reask(chat, [{"n": n}], parse=json.loads, model_id="fake", reasoning_effort="low")
+        return [row["n"] for row in used()]
 
     with ThreadPoolExecutor(8) as writers:
-        assert list(writers.map(write, range(8))) == [[n] * 50 for n in range(8)]
+        assert list(writers.map(write, range(16))) == [[n] * 20 for n in range(16)]
 
 
 # ---- a run --------------------------------------------------------------------------------------
@@ -121,21 +173,32 @@ SKIN = "Does the skin look like plastic?"
 HANDS = "Does a hand have an extra finger?"
 SCREEN = "Is this a photo of a screen?"
 NOTHING = "Is there a tree in the background?"
+# Of the images called real, all missed AI images and every other real one are round. Of the round
+# ones, only the missed AI images are red.
+ROUND = "Is there a round object in the photo?"
+RED = "Is there a red object in the photo?"
+# Neither tells the missed AI images from the real ones alone. Both answers yes, or both no, does.
+LEFT = "Does the person look to the left?"
+WARM = "Is the light in the photo warm?"
+CUES = (SKIN, HANDS, SCREEN, NOTHING, ROUND, RED, LEFT, WARM)
 SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candidates=3, refine_rounds=2,
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, **settings):
+def _run(tmp_path, offers, usage=None, by_sheet=False, only_on_the_seen_half=(), **settings):
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
     def cue(image_id, which):
-        n = int(image_id[-3:])
-        return {SKIN: truth[image_id] == AI and n % 6 == 0, HANDS: truth[image_id] == AI and n % 6 == 3,
-                SCREEN: truth[image_id] == REAL and n % 10 == 0}.get(which, False)
+        n, ai = int(image_id[-3:]), truth[image_id] == AI
+        if which in only_on_the_seen_half and image_id not in crank._look:
+            return n % 7 < 3
+        return {SKIN: ai and n % 6 == 0, HANDS: ai and n % 6 == 3, SCREEN: not ai and n % 10 == 0,
+                ROUND: n % 2 == 0 or ai and n % 3 == 0, RED: ai or n % 2 == 1, LEFT: n % 2 == 0,
+                WARM: (n % 2 == 0) == (ai and n % 3 == 0)}.get(which, False)
 
     def says(model, image, question):
         i = image.image_id
-        if question.text in (SKIN, HANDS, SCREEN, NOTHING):
+        if question.text in CUES:
             return cue(i, question.text)
         return (truth[i] == AI and int(i[-3:]) % 3 != 0) or cue(i, SCREEN)
 
@@ -144,12 +207,16 @@ def _run(tmp_path, offers, **settings):
     def drafter(messages, **_):
         payload = _payload(messages)
         seen.append(payload)
+        if usage is not None:
+            usage.append({"model_id": "openai/gpt-6.3-astra-medium", "input_tokens": 1000, "output_tokens": 100})
         wrong = "gen_ai" if payload["leaf"]["current_label"] != "gen_ai" else "not_gen_ai"
-        return json.dumps({"candidates": [{"question": q, "rationale": "why"} for q in offers(wrong)]})
+        return json.dumps({"candidates": [{"question": q, "rationale": "why"}
+                                          for q in offers(payload if by_sheet else wrong)]})
 
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=says)], init_tree=cli.starting_tree(_args())[0],
                    **{**SMALL, **settings})
+    crank.drafter_usage = [] if usage is None else usage
     return crank, crank.run(), seen
 
 
@@ -191,14 +258,88 @@ def test_writers_see_one_half_and_the_check_uses_the_other(tmp_path):
     assert [p["writer"] for p in sorted(seen, key=lambda p: p["writer"])] == [1, 2, 3]
 
 
-def test_growth_ends_after_three_rounds_without_a_kept_question(tmp_path):
+def test_two_questions_that_only_help_together_are_checked_as_one_change(tmp_path):
+    crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1)
+    (split,) = state["cycles"][1]["splits"]
+    first, second = split["learned"]
+    assert split["status"] == "accepted" and {first["question"], second["question"]} == {LEFT, WARM}
+    assert first["accepted"] and second["accepted"] and (first["yes_label"], first["no_label"]) == (REAL, REAL)
+    # The second one comes below an answer of the first. Its check is the check of both.
+    after = split["from_pool"]["after"]
+    assert (after["question"], after["leaf_id"]) == (first["question"], first["leaf_id"])
+    assert split["leaf_id"] == f"{first['leaf_id']}.{after['answer'][0]}" and _depth(crank.tree) == 3
+    flips = split["candidates"][0]["extra"]["training_check"]
+    assert flips["pass"] and flips["flips_good"] > 20 and not flips["flips_bad"]
+    assert {row["question"]: row["status"] for row in state["pool"]} == {LEFT: "kept", WARM: "kept"}
+    assert state["n_accepted"] == 1 and not crank._waiting
+
+
+def test_a_pair_that_fails_its_check_leaves_nothing_in_the_tree(tmp_path):
+    crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1,
+                           only_on_the_seen_half=(LEFT, WARM))
+    splits = state["cycles"][1]["splits"]
+    assert not state["n_accepted"] and crank.working.questions() == crank.base_tree.questions()
+    # The first question is then looked at alone. It tells the labels apart no better than chance.
+    assert "after" in splits[0]["from_pool"] and "after" not in splits[1]["from_pool"]
+    row = next(r for r in state["pool"] if r["question_id"] == splits[1]["from_pool"]["question_id"])
+    assert [one["outcome"] for one in row["tried"]][:2] == ["refused with a second question", "refused in training"]
+
+
+def test_a_later_writer_gets_the_images_on_one_side_of_an_earlier_question(tmp_path):
+    def offers(payload):
+        if payload["leaf"]["current_label"] != REAL:
+            return []
+        return [RED] if any(step["step"] == "candidate" for step in payload["leaf"]["path"]) else [ROUND]
+
+    crank, state, seen = _run(tmp_path, offers, by_sheet=True, k_max=3)
+    steps = state["cycles"][1:]
+    building = [p for p in seen if p["leaf"]["path"][-1]["step"] == "candidate"]
+    # In the first round there is nothing to build on. ROUND is stored, because alone it changes no answer.
+    assert building and {p["cycle_k"] for p in building} == {2} and not steps[0]["splits"]
+    last = building[0]["leaf"]["path"][-1]
+    assert (last["question"], last["answer"]) == (ROUND, "yes") and "not in the tree yet" in last["note"]
+    ids = {i: int(i[-3:]) for i in (e["image_id"] for e in building[0]["examples"])}
+    assert len(ids) == 16 and all(n % 3 == 0 or n % 2 == 0 for n in ids.values())
+    assert sum(building[0]["leaf"]["class_counts"].values()) < sum(seen[0]["leaf"]["class_counts"].values())
+    # The question is stored with the one it was written below, and both go into the tree together.
+    below = {"question_id": next(r["question_id"] for r in state["pool"] if r["question"] == ROUND), "answer": "yes"}
+    assert [row["below"] for row in state["pool"]] == [None, below]
+    assert below in [row["below"] for row in steps[1]["pool"]["sheets"]]
+    assert steps[1]["status"] == "accepted" and {ROUND, RED} <= set(crank.tree.questions().values())
+
+
+def test_after_refusals_the_other_branches_get_their_turn(tmp_path):
+    crank, *_ = _run(tmp_path, lambda wrong: [NOTHING], k_max=1)
+    here = _members(*"aaaaaabbbb")
+    best, other = _asked("best", here, {6, 7, 8, 9}), _asked("other", here, {6, 7, 8})
+    places = [question_pool.Place("r.y", best[0], 4, 1.0), question_pool.Place("r.n", other[0], 3, 1.0)]
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(question_pool, "ranked", lambda *_, **__: places)
+        assert crank._best_place({}).leaf_id == "r.y"
+        crank._refusals["r.y"] = 1
+        assert crank._best_place({}).leaf_id == "r.n"
+        crank._refusals["r.n"] = 1
+        assert crank._best_place({}).leaf_id == "r.y"
+
+
+def test_growth_ends_after_five_rounds_without_a_kept_question(tmp_path):
     offers = iter(f"Is there a tree of kind {n}?" for n in range(10_000))
     _, state, seen = _run(tmp_path, lambda wrong: [next(offers)])
-    assert len(state["cycles"][1:]) == 3 and len(seen) == 9 and not state["n_accepted"]
-    assert state["growth_stopped"] == ("Growth ended in iteration 3: 3 rounds of 3 writers in a row gave no "
+    assert len(state["cycles"][1:]) == 5 and len(seen) == 15 and not state["n_accepted"]
+    assert state["growth_stopped"] == ("Growth ended in iteration 5: 5 rounds of 3 writers in a row gave no "
                                        "question that was kept.")
     # The next writers learn how the earlier questions of their kind split the branch.
     assert "previous_attempts" not in seen[0] and seen[-1]["previous_attempts"][0]["net"] == 0
+
+
+def test_what_the_writers_cost_is_on_record(tmp_path):
+    from pipeline.providers.pricing import compute_call_cost
+
+    _, state, seen = _run(tmp_path, lambda wrong: [SKIN], usage=UsageLog(), k_max=1)
+    (row,) = [row for row in state["spend"]["rows"] if row["role"] == "drafter"]
+    one = compute_call_cost("openai/gpt-6.3-astra-medium", 1000, 100, image_count=0)
+    assert (row["calls"], row["input_tokens"], row["output_tokens"]) == (3, 3000, 300) and len(seen) == 3
+    assert one > 0 and row["cost_usd"] == pytest.approx(3 * one) == state["cost_usd_total"]
 
 
 def test_a_round_in_which_every_writer_fails_stops_the_run(tmp_path):

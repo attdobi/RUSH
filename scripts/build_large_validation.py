@@ -22,10 +22,10 @@ Run it in the checkout that holds the source images. Outputs are private::
         --base-plan PLAN --known-manifest FULL_MANIFEST --out-dir DIR
 
 A tree needs enough mistakes in every branch to grow deep, and a small gain can
-only be proven on many validation images. ``--more-training N`` and
-``--more-validation N`` take a pair of plans made as above and add new images to
-it. The images that were there keep their roles, and the final images stay the
-same. The new pair is named after its number of training images::
+only be proven on many images. ``--more-training N``, ``--more-validation N`` and
+``--more-final N`` take a pair of plans made as above and add new images to it.
+The images that were there keep their roles. Final images may only be added while
+nothing has read them. The new pair is named after its number of training images::
 
     python -m scripts.build_large_validation --area Generative_AI --more-training 1520 \\
         --base-plan DIR/GenAI-1000.validation.json --known-manifest FULL_MANIFEST --out-dir DIR
@@ -62,9 +62,7 @@ FIT_N = 400
 SET_N = 1000
 # Set name to the prefix of its image IDs.
 SETS = {"validation": "val1k", "final": "fin1k"}
-MORE_TRAINING = {"training": "trn2k"}
-MORE_VALIDATION = {"validation": SETS["validation"]}
-MORE = MORE_TRAINING | MORE_VALIDATION
+MORE = {"training": "trn2k", **SETS}
 FOLDERS = {"training": "study-training", "validation": "study-1000", "final": "study-1000"}
 # Of 64 bits. Re-encodes and small crops of one picture stay within this.
 MAX_DISTANCE = 4
@@ -158,7 +156,7 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
         need = {use: sizes[use] // len(cells) + (index < sizes[use] % len(cells)) for use in sets}
         total = sum(need.values())
         found = list(islice(stream, total))
-        if len(found) < total and not MORE.keys() >= sets.keys():
+        if len(found) < total and "training" not in sets:
             raise ValueError(f"Only {len(found)} of {total} unused images for {'/'.join(cell)}")
         ends = [len(found) * so_far // total for so_far in accumulate(need.values())]
         for use, begin, end in zip(sets, [0, *ends], ends):
@@ -247,7 +245,7 @@ def freeze_plan(base: dict, current: list, new: list[dict], use: str, *, manifes
 
 
 def widen_plan(base: dict, new: list[dict], *, manifest: str, checks: dict) -> dict:
-    """The same plan with more training images, and more validation images where those decide."""
+    """The same plan with more training images, and more of the images in its validation role."""
     def added(use: str) -> list[str]:
         return [row["sample_id"] for row in new if row["policy_use"] == f"{use}_only"]
 
@@ -273,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Add N new training images to the plans next to --base-plan.")
     parser.add_argument("--more-validation", type=int, default=0, metavar="N",
                         help="With --more-training: add N new validation images as well.")
+    parser.add_argument("--more-final", type=int, default=0, metavar="N",
+                        help="With --more-training: add N new final images as well.")
     parser.add_argument("--again", choices=SOURCES,
                         help="Photos of this source that a known manifest lists only as "
                              "development images may be drawn again.")
@@ -280,10 +280,12 @@ def main(argv: list[str] | None = None) -> int:
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
     photos = args.area == "Generative_AI"
-    more, deciding = args.more_training, args.more_validation
-    if min(more, deciding) < 0 or (deciding and not more) or (not photos and (more % 10 or deciding % 10)):
+    more = args.more_training
+    adding = {"training": more, "validation": args.more_validation, "final": args.more_final}
+    if min(adding.values()) < 0 or (any(adding.values()) and not more) or (
+            not photos and any(n % 10 for n in adding.values())):
         raise SystemExit("--more-training must be positive, and for digits a multiple of ten. "
-                         "The same goes for --more-validation, which needs it.")
+                         "The same goes for --more-validation and --more-final, which need it.")
     if args.again and not (photos and more):
         raise SystemExit("--again adds photos to a pair of plans")
     current_path = GENAI_PORTABLE_MANIFEST if photos else MNIST_SAMPLE_MANIFEST
@@ -313,11 +315,11 @@ def main(argv: list[str] | None = None) -> int:
     if photos:
         new, skipped = draw_photos(
             data / "source-datasets", known, root=root, sets=MORE if more else SETS,
-            n={"training": more, "validation": deciding} if more else SET_N,
+            n=adding if more else SET_N,
             images_dir={use: data / folder for use, folder in FOLDERS.items()})
     else:
         new, skipped = [], Counter()
-        for sets, n in ([(MORE_TRAINING, more), (MORE_VALIDATION, deciding)] if more else [(SETS, SET_N)]):
+        for sets, n in ([({use: MORE[use]}, n) for use, n in adding.items()] if more else [(SETS, SET_N)]):
             if n:
                 drawn, left_out = draw_digits(data / "mnist_full.npz", [*known, *new], root=root, n=n,
                                               sets=sets, images_dir=data / FOLDERS[next(iter(sets))])

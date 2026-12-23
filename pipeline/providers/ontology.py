@@ -27,6 +27,7 @@ import copy
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from pipeline.labeling.image_prep import DIGIT_SENT_PX
 from pipeline.providers._prompts import (
     LABELING_RESPONSE_KEYS,
     LABELING_RESPONSE_SCHEMA,
@@ -65,9 +66,8 @@ class Ontology:
     # response schema — models are never offered abstain as a choice.
     abstain_label: str = "abstain"
     # Area-aware downsampler cap (longest edge, px) for the JPEG actually sent
-    # to the provider. GenAI keeps the 1024px baseline. MNIST source digits are
-    # 28x28 native. Only a client that enlarges them (LabelClient.min_image_edge)
-    # reaches the 224px cap (8x), which keeps image token cost low.
+    # to the provider. GenAI keeps the 1024px baseline. MNIST digits are 28x28
+    # and go out at image_prep.DIGIT_SENT_PX, to every model.
     # Threaded onto LabelRequest.max_image_size by the runner. See
     # pipeline/labeling/image_prep.py and pipeline/runner._build_request.
     max_image_size: tuple[int, int] = (1024, 1024)
@@ -265,8 +265,7 @@ MNIST_ONTOLOGY = Ontology(
     user_instructions=MNIST_USER_INSTRUCTIONS,
     response_keys=MNIST_RESPONSE_KEYS,
     response_schema=_MNIST_SCHEMA,
-    # A 28x28 digit goes out as it is, or enlarged by 8 to a Claude model.
-    max_image_size=(224, 224),
+    max_image_size=(DIGIT_SENT_PX, DIGIT_SENT_PX),
 )
 
 

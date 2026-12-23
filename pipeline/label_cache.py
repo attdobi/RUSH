@@ -52,7 +52,8 @@ DEFAULT_TABLE = "rush.label_cache"
 
 # Fingerprint payload version — bump when the *composition* of the payload
 # changes (not when prompt contents change; those re-hash by themselves).
-FINGERPRINT_VERSION = 1
+# 2: digits are sent at 280 pixels, so an answer about a smaller one is not served.
+FINGERPRINT_VERSION = 2
 
 # Stored responses keep full token/cost provenance from the live call, but a
 # served vote must not re-report them: the cached call cost nothing and took

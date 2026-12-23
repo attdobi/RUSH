@@ -5,7 +5,10 @@ from functools import lru_cache
 
 VERSION = "kg-label-v1"
 BRIEF = "kg-brief-v1"
-VERSIONS = (VERSION, BRIEF)
+# The brief prompt without the score and the reason. An answer is a quarter as long, and a model's
+# output limit sets the pace of a growth run. Only for readings that rank drafts, never for a check.
+LABEL_ONLY = "kg-brief-label-v1"
+VERSIONS = (VERSION, BRIEF, LABEL_ONLY)
 MAX_REASON_TOKENS = 25
 # What every run starts from: the judges, a graph before its first rule, the first
 # step of a tree, and the Decisions models (``decisions.zero_shot_question``).
@@ -51,6 +54,18 @@ def around_photos(text: str, area: str) -> tuple[str, str]:
         return "", text
     question, rules, learned = text.partition("\n\nRules\n")
     return question, "Rules\n" + learned if rules else ""
+
+
+def question_for_each(question: str, images: int) -> str:
+    """A tree's question for a request with so many images.
+
+    The question often fits only one of ten photos ("In a person's smile, ..."). Without the
+    line below it, Haiku then answered for that photo alone and left out the other nine.
+    """
+    if images == 1:
+        return question + "\n\nIf this does not apply to the image, the answer is no."
+    return question + (f"\n\nAnswer this for each of the {images} images, img001 to img{images:03d}, one item "
+                       "per image. If it does not apply to an image, the answer is no.")
 
 
 def learned_rules(policy: str, area: str) -> list[str]:
@@ -137,8 +152,8 @@ def _mnist_rules(policy: str) -> list[str]:
     return rules
 
 
-def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
-    """Ask for one short piece of visible evidence after the chosen class."""
+def brief_prompt(policy: str, *, area: str | None = None, label_only: bool = False) -> tuple[str, str]:
+    """Ask for one short piece of visible evidence after the chosen class, or for the class alone."""
     digits = area == "MNIST_Digits" or (area is None and _MNIST_ROOT in policy)
     if not digits and _MNIST_ROOT in policy:
         raise ValueError("MNIST policy requires the MNIST_Digits area")
@@ -154,6 +169,9 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
         'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
         'No reasoning steps, quotes or node IDs are needed.'
     )
+    if label_only:
+        start, _, _ = system.partition('Each item has exactly')
+        system = start + 'Each item has exactly two fields. Copy image_id exactly. Return label.'
     if question:
         # A tree has no graph rules. The rest is the wording every judge gets.
         return system.replace(', linked to a relevant knowledge graph rule when applicable', ''), policy

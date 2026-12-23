@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import json
 from pathlib import Path
+import re
 
 from pipeline import rule_focus
 from pipeline.experiment import start_digits, start_empty, start_flag
@@ -83,6 +84,9 @@ class RuleWriter:
             raise ValueError(REPAIR)
         ids = {i for i in reserved if isinstance(i, str) and i}
         problem = start_empty.reply_problem(doc, LIMITS, reserved=ids)
+        if not problem and len(named := re.split(r"[\s,/]+(?:and |or )?", doc["favors"].strip())) > 1 and (
+                set(named) <= set(self.task.classes)):
+            doc["favors"] = SEVERAL     # "8, 9"
         if not problem and doc["favors"].strip() not in (*self.task.classes, SEVERAL):
             problem = f"favors must be {SEVERAL} or one of {', '.join(self.task.classes)}"
         if not problem and not doc["title"].strip()[0].isalnum():

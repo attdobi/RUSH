@@ -78,7 +78,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         default="dev_golden")
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--sample-ids", default=None,
-                        help="Comma-separated sample_ids (overrides --split/--limit filtering).")
+                        help="Comma-separated sample_ids (overrides --split/--limit filtering), or "
+                             "@FILE for a file with them.")
     parser.add_argument("--runs-root", type=Path, default=DEFAULT_RUNS_ROOT)
     parser.add_argument("--run-id", default=None,
                         help="Pre-minted run id (names data/runs/<id>). Lets a parent "
@@ -86,7 +87,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                              "live instead of waiting for the exit trailer.")
     parser.add_argument("--prompt-version", default=DEFAULT_PROMPT_VERSION,
                         help=f"Use {kg_label.VERSION} for label-only GenAI judgments with the policy. "
-                             f"Use {kg_label.BRIEF} for a score and a short cue. "
+                             f"Use {kg_label.BRIEF} for a score and a short cue, and "
+                             f"{kg_label.LABEL_ONLY} for the same prompt without them. "
                              "Other versions use the full evidence prompt.")
     parser.add_argument(
         "--policy-version",
@@ -175,8 +177,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-score", action="store_true",
                         help="Skip automatic scoring after a successful labeling run.")
     args = parser.parse_args(argv)
+    if (args.sample_ids or "").startswith("@"):
+        try:
+            args.sample_ids = Path(args.sample_ids[1:]).read_text(encoding="utf-8")
+        except OSError as exc:
+            parser.error(f"--sample-ids: {exc}")
     if args.batch_size is None:
-        args.batch_size = 10 if args.area.strip() in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF else 20
+        args.batch_size = 10 if args.area.strip() in DIGIT_IMAGE_AREAS and args.prompt_version in (
+            kg_label.BRIEF, kg_label.LABEL_ONLY) else 20
     return args
 
 
@@ -418,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{area}.{args.policy_version}" if area != DEFAULT_POLICY_AREA else args.policy_version
         )
 
-    if area in DIGIT_IMAGE_AREAS and args.prompt_version == kg_label.BRIEF:
+    if area in DIGIT_IMAGE_AREAS and args.prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY):
         from pipeline.manifest import load_policy_markdown
         try:
             kg_label.check_start(load_policy_markdown(policy_graph_dir), area)

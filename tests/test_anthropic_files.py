@@ -33,7 +33,7 @@ def photos(tmp_path, monkeypatch):
         paths.append(tmp_path / f"real-{n}.png")
         Image.effect_noise((300, 240), 40 + n).convert("RGB").save(paths[-1])
     index = tmp_path / "uploads/anthropic.json"
-    shape = dict(max_size=(1024, 1024), min_edge=200, jpeg_quality=85)
+    shape = dict(max_size=(1024, 1024), jpeg_quality=85)
     uploads = files.Uploads(index)
     uploads.prepared_as = files.settings(**shape)
     for n, path in enumerate(paths[:2]):
@@ -98,7 +98,7 @@ def test_the_rules_come_after_the_photos_and_the_question_before_them(photos, tm
 def test_a_tree_asks_its_question_after_the_photos(photos):
     question = "Do both eyes show the same small lights?"
     _, blocks = photos.ask(question, area="Tree_Question")
-    assert _kinds(blocks)[-1] == question and _kinds(blocks)[0].startswith("IMAGE 1")
+    assert _kinds(blocks)[-1] == kg_label.question_for_each(question, 3) and _kinds(blocks)[0].startswith("IMAGE 1")
 
 
 def test_other_studies_send_their_pictures_as_before(photos, tmp_path):
@@ -134,7 +134,7 @@ def test_an_upload_that_ended_or_was_made_another_way_is_not_used(photos, tmp_pa
     files._read.cache_clear()
     _, blocks = photos.ask(_policy(tmp_path))
     assert _kinds(blocks)[2::2] == ["base64", "file", "base64"]
-    uploads.prepared_as["min_edge"] = 0
+    uploads.prepared_as["jpeg_quality"] = 70
     uploads.save()
     files._read.cache_clear()
     _, blocks = photos.ask("Is it round?", area="Tree_Question")

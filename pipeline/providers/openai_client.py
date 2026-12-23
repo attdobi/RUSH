@@ -447,7 +447,8 @@ class OpenAIClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version)
+        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown,
+                                                      requests[0].prompt_version, images=len(requests))
         user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
         for idx, prepared in enumerate(prepared_images, start=1):
             user_content.append(

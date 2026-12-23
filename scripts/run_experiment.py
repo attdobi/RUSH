@@ -72,7 +72,7 @@ from pipeline.experiment import (  # noqa: E402
     focused_training, judge_pass, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
-from pipeline.experiment.spend import UsageLog, graph_spend, own_rows  # noqa: E402
+from pipeline.experiment.spend import UsageLog, graph_spend, own_usage  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -403,13 +403,14 @@ def _run_child(
     whenever the completed-call count moves (the web status line shows it).
     """
     child_run_id = run_id or mint_run_id()
+    listed = judge_pass.Listed(sample_ids)
     argv = [
         _python(), "-u", CHILD,
         "--area", area,
         "--models", ",".join(models),
         "--policy-version", policy_version,
         "--manifest", str(manifest),
-        "--sample-ids", ",".join(sample_ids),
+        "--sample-ids", listed.argument,
         "--concurrency", str(concurrency),
         "--batch-size", str(batch_size),
         "--run-id", child_run_id,
@@ -632,14 +633,16 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
     run_id = result["run_id"]
     pairs = {(model, image) for model in request["models"] for image in request["sample_ids"]}
     version = request.get("policy_label") or _gen_id(request["area"], request["policy_version"])
+    prompt = request.get("judge_prompt", kg_label.BRIEF)
     try:
         for vote in exp.load_votes(_run_dir(run_id)):
             score = vote.get("confidence")
-            if (vote.get("run_id") != run_id or vote.get("prompt_version") != kg_label.BRIEF
+            explained = prompt == kg_label.LABEL_ONLY or (
+                type(score) in (float, int) and 0 <= score <= 1 and (vote.get("justification") or "").strip())
+            if (vote.get("run_id") != run_id or vote.get("prompt_version") != prompt
                     or vote.get("policy_graph_version") != version or vote.get("label_cache")
                     or vote.get("labeler_id") != vote.get("model_id") or vote.get("label") not in task.classes
-                    or type(score) not in (float, int) or not 0 <= score <= 1
-                    or not (vote.get("justification") or "").strip()):
+                    or not explained):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
         unanswered = Counter(model for model, _ in pairs)
@@ -1608,7 +1611,7 @@ def main(argv: list[str] | None = None) -> int:
             _write_state()
         kwargs["run_id"] = launched["run_id"]
         # A recheck must use the same instructions as both original readings.
-        kwargs["judge_prompt"] = args.judge_prompt
+        kwargs.setdefault("judge_prompt", args.judge_prompt)
         if args.gate_reask_original_groups:
             kwargs["batch_order"] = "mixed"  # Pin the full readings and their rechecks together.
         try:
@@ -1868,13 +1871,15 @@ def main(argv: list[str] | None = None) -> int:
             look_ids, check_ids = sorted(look), sorted(set(fixed_batches[0]) - look)
             look_truth = exp.load_truth_labels(manifest, task=task, restrict_ids=look_ids)
         rules: list[rule_pool.Rule] = []
+        # The judges' answers by the label alone, per version, for the images that writers look at.
+        short_answers: dict[str, dict[str, str]] = {}
         sheets_had: Counter[tuple[str, str]] = Counter()
         idle_rounds = 0
         nothing_left = False
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
-            if args.writers and (nothing_left or idle_rounds >= rule_pool.MAX_IDLE_ROUNDS and not
+            if args.writers and (nothing_left or idle_rounds >= question_pool.MAX_IDLE_ROUNDS and not
                                  rule_pool.worth_a_check(rules, under=state["current_version"],
                                                          min_net=args.pool_min_net)):
                 why = ("no kind of mistake was left with two lasting mistakes" if nothing_left else
@@ -2248,11 +2253,28 @@ def main(argv: list[str] | None = None) -> int:
                 state["pool"] = [rule.record() for rule in rules]
 
             def _try_out(some: list[rule_pool.Rule]) -> float:
-                """The judges read each rule on some of the images that writers look at."""
+                """The judges read each rule on some of the images that writers look at.
+
+                This only ranks the rules, so the judges name the label alone. They do that once
+                without a new rule, too: a rule is not blamed for what the shorter answer changes.
+                """
                 asked = [(rule, ids) for rule in some
                          if (ids := rule_pool.trial_images(rule, look_requests, lasting, look_truth))]
                 if not asked:
                     return 0.0
+                version = state["current_version"]
+                short = {"judge_prompt": kg_label.LABEL_ONLY} if args.judge_prompt == kg_label.BRIEF else {}
+                cost = 0.0
+                if short and version not in short_answers:
+                    _phase(f"cycle {k}/{args.k_max}: the judges answer without a new rule, by the label alone")
+                    run = _label_pass(
+                        models=models, area=area, sample_ids=look_ids, manifest=manifest,
+                        concurrency=args.concurrency, batch_size=args.batch_size, live=live, policy_version=version,
+                        label=f"k{k} answers without a new rule", step=k, stage="draft_check", **short)
+                    cost = _run_cost(run["run_id"])
+                    _add_cost(cost)
+                    short_answers[version] = _answers(exp.load_votes(_run_dir(run["run_id"])), look_ids)
+                before = [*answers, *([short_answers[version]] if short else [])]
                 _phase(f"cycle {k}/{args.k_max}: trying out {len(asked)} rules on training images")
 
                 def read(rule: rule_pool.Rule, ids: list[str]) -> float:
@@ -2266,18 +2288,18 @@ def main(argv: list[str] | None = None) -> int:
                     run = _label_pass(
                         models=models, area=area, sample_ids=ids, manifest=manifest,
                         concurrency=max(1, args.concurrency // len(asked)),
-                        batch_size=args.batch_size, live=live, policy_version=state["current_version"],
+                        batch_size=args.batch_size, live=live, policy_version=version,
                         policy_dir=folder, policy_label=f"{area}.{experiment_id}.k{k}.{rule.name}",
-                        label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check")
+                        label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check", **short)
                     cost = _run_cost(run["run_id"])
                     _add_cost(cost)
                     rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
-                                  **rule_pool.tried_out(rule, answers, _answers(
+                                  **rule_pool.tried_out(rule, before, _answers(
                                       exp.load_votes(_run_dir(run["run_id"])), ids), look_truth)}
-                    rule.under = state["current_version"]
+                    rule.under = version
                     return cost
 
-                cost = sum(_side_by_side([partial(read, *one) for one in asked]))
+                cost += sum(_side_by_side([partial(read, *one) for one in asked]))
                 _note_pool()
                 return cost
 
@@ -2285,24 +2307,33 @@ def main(argv: list[str] | None = None) -> int:
                 """One round of writers side by side. Each one gets its own kind of mistake."""
                 wrong, right = rule_pool.sorted_answers(answers[0], answers[0], lasting, look_truth)
                 labels = {label: label for label in task.classes}
-                sheets = [question_pool.sheet(kind, right, labels, seed=f"{seed}:sheet:{k}:{n}")
-                          for n, kind in enumerate(question_pool.share_out(
-                              question_pool.kinds_of_mistakes(wrong, labels, look_truth),
-                              args.writers, sheets_had), start=1)]
+                sheets, to_improve = [], []
+                for n, (kind, turn) in enumerate(question_pool.share_out(
+                        question_pool.kinds_of_mistakes(wrong, labels, look_truth),
+                        args.writers, sheets_had), start=1):
+                    found = None if turn is None else rule_pool.to_improve(
+                        rules, kind, [i for ids in right.values() for i in ids], turn)
+                    to_improve.append(found)
+                    sheets.append(question_pool.sheet(kind, right, labels, seed=f"{seed}:sheet:{k}:{n}", **(
+                        {"wrong": found[1], "right_here": found[2]} if found else {})))
                 cycle["pool"] = {"sheets": [], "n_rules": 0}
                 if not sheets:
                     return []
                 _phase(f"cycle {k}/{args.k_max}: {len(sheets)} writers draft rules side by side")
 
-                def write(n: int, one: question_pool.Sheet) -> tuple[dict[str, Any], rule_pool.Rule | None]:
+                def write(n: int, one: question_pool.Sheet, found: tuple[rule_pool.Rule, list[str], list[str]] | None
+                          ) -> tuple[dict[str, Any], rule_pool.Rule | None]:
                     shown = {"wrong_ids": list(one.wrong), "right_ids": list(one.right_here),
                              "right_elsewhere_ids": list(one.right_elsewhere)}
+                    improves = found[0].name if found else None
                     row = {"writer": n, "label": one.kind.label, "true": one.kind.true,
-                           "n_mistakes": len(one.kind.mistakes), **shown}
+                           "n_mistakes": len(one.kind.mistakes), "improves": improves, **shown}
                     anchors = [look_records[i] for i in one.wrong]
                     feedback = _feedback(anchors)
                     if earlier := rule_pool.earlier(rules, one.kind):
                         feedback["gate_context"]["earlier_rules_for_these_mistakes"] = earlier
+                    if found:
+                        feedback["gate_context"]["rule_to_improve"] = rule_pool.improvement(found, one.right_here)
                     messages, chat, _ = _packet(
                         anchors, [look_records[i] for i in (*one.right_here, *one.right_elsewhere)],
                         feedback, with_images=args.drafter_context == "text_and_images")
@@ -2315,7 +2346,7 @@ def main(argv: list[str] | None = None) -> int:
                             refused.append(str(exc))
                             raise
 
-                    n_before = len(usage_drafter)
+                    used = own_usage(usage_drafter)
                     try:
                         raw, doc, messages = call_and_parse_with_reask(
                             chat, messages, parse=read, parse_attempts=DRAFT_REPLIES, **drafter_request)
@@ -2323,11 +2354,12 @@ def main(argv: list[str] | None = None) -> int:
                         _raise_if_billing(exc, f"k{k} writer {n}")
                         return {**row, "refused": refused, "error": f"{type(exc).__name__}: {exc}"[:400]}, None
                     _persist_agent_exchange(exp_dir, k=k, role=f"writer{n}", messages=messages, raw=raw)
-                    rule = rule_pool.Rule(doc, one.kind, k, n, shown)
-                    return {**row, "rule_id": rule.name, "refused": refused, "error": None, "cost_usd": round(
-                        _text_call_cost(args.drafter_model, own_rows(usage_drafter, n_before)), 6)}, rule
+                    rule = rule_pool.Rule(doc, one.kind, k, n, shown, improves)
+                    return {**row, "rule_id": rule.name, "refused": refused, "error": None,
+                            "cost_usd": round(_text_call_cost(args.drafter_model, used()), 6)}, rule
 
-                written = _side_by_side([partial(write, n, one) for n, one in enumerate(sheets, start=1)])
+                written = _side_by_side([partial(write, n, *one) for n, one in
+                                         enumerate(zip(sheets, to_improve), start=1)])
                 found = [rule for _, rule in written if rule is not None]
                 cycle["pool"] = {"sheets": [row for row, _ in written], "n_rules": len(found)}
                 if not found:
@@ -2355,7 +2387,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     trial_cost = _try_out(rule_pool.to_read_again(rules, under=version, most=args.writers))
                     to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
-                    if not to_check and idle_rounds < rule_pool.MAX_IDLE_ROUNDS:
+                    if not to_check and idle_rounds < question_pool.MAX_IDLE_ROUNDS:
                         idle_rounds += 1
                         written = _write_rules()
                         nothing_left = not written

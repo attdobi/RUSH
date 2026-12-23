@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from pipeline.experiment.start_flag import AREA, ROOT
+from pipeline.manifest import load_policy_markdown
 from pipeline.providers import kg_label
 from pipeline.providers.batch_results import batch_prompt
 from pipeline.providers.ontology import QUESTION_AREA, get_ontology
 from pipeline.tree.answers import (
-    AnswerStore, FakeRouter, ImageGroup, ImageRef, Question, RegistryRouter, ask_stream)
+    UNREAD_RETRIES, AnswerStore, FakeRouter, ImageGroup, ImageRef, Question, RegistryRouter, ask_stream)
+from tests.test_tree_crank import _crank, _scripted_drafter, _world
 
 LUNA = "openai/gpt-6-luna-low"
 QUESTION = Question("q1", "Is the digit a 3?")
@@ -62,6 +65,40 @@ def test_the_request_is_the_judges_own_with_the_question_as_the_policy():
     # The judges' own words, but for the two labels and the graph.
     assert system == judge.replace("Use flag for yes and no_flag for no.", "Use yes or no as the label."
                                    ).replace(", linked to a relevant knowledge graph rule when applicable", "")
+    # Answers that only rank questions come without the score and the reason. Nothing else differs.
+    short, user = batch_prompt(get_ontology(QUESTION_AREA), QUESTION.text, kg_label.LABEL_ONLY)
+    same = system.partition("Each item has exactly")[0]
+    assert user == QUESTION.text and same.endswith("in input order. ")
+    assert short == same + "Each item has exactly two fields. Copy image_id exactly. Return label."
+
+
+def test_a_question_that_fits_one_image_is_still_asked_for_all_of_them(tmp_path):
+    """Haiku answered "In a person's smile, ..." for the one photo with a smile and left out nine."""
+    images = _images(tmp_path, 10)
+    api = FakeOpenAI(_item)
+    router = RegistryRouter(LUNA, client=api)
+    for n in (10, 1):
+        router.ask_group(ImageGroup(images[:n]), QUESTION)
+    ten, one = (request["messages"][1]["content"][0]["text"] for request in api.requests)
+    assert ten == (QUESTION.text + "\n\nAnswer this for each of the 10 images, img001 to img010, one item per image. "
+                   "If it does not apply to an image, the answer is no.")
+    assert one == QUESTION.text + "\n\nIf this does not apply to the image, the answer is no."
+    # With uploaded photos the question and this line come after them. The photos stay in the cache.
+    assert kg_label.around_photos(ten, QUESTION_AREA) == ("", ten)
+    # The simple question of an area is asked as it always was.
+    for area, question in (("MNIST_Digits", kg_label.MNIST_QUESTION), ("Generative_AI", kg_label.GENAI_QUESTION)):
+        policy = load_policy_markdown(Path(__file__).resolve().parents[1] / "policy-graph" / area / "v0.0")
+        assert batch_prompt(get_ontology(area), policy, kg_label.BRIEF, images=10)[1] == question
+
+
+def test_answers_that_only_rank_questions_are_labels_alone(tmp_path):
+    api = FakeOpenAI(lambda i: {k: v for k, v in _item(i, "yes" if i < 3 else "no").items()
+                                if k in ("image_id", "label")})
+    call = RegistryRouter(LUNA, client=api).ask_group(
+        ImageGroup(_images(tmp_path, 4), label_only=True), QUESTION)
+    assert len(api.requests) == 1 and call.error is None
+    assert [m.answers["q1"] for m in call.members] == ["yes", "yes", "no", "no"]
+    assert {m.probabilities["q1"] for m in call.members} == {None}
 
 
 def test_one_request_answers_for_every_image_and_shares_its_cost(tmp_path):
@@ -109,3 +146,33 @@ def test_groups_and_single_images_share_one_pool():
     calls = dict(ask_stream(jobs))
     assert [m.image_id for m in calls[0].members if m.answers["q1"] == "yes"] == ["d3"]
     assert {m.call_id for m in calls[0].members} == {calls[0].call_id} != {calls[1].call_id}
+
+
+@pytest.mark.parametrize("failures, asked, answer", [(2, 3, "no"), (99, 1 + UNREAD_RETRIES, "unknown")])
+def test_an_image_whose_answer_is_unreadable_is_asked_again_in_the_same_request(tmp_path, failures, asked, answer):
+    class Forgetful(FakeRouter):
+        """Its first replies leave out one image. It says yes at first and no from then on."""
+
+        groups: list[ImageGroup] = []
+
+        def ask_group(self, group, question):
+            self.groups = [*self.groups, group]
+            call = super().ask_group(group, question)
+            for member in call.members:
+                if member.image_id == lost.image_id and len(self.groups) <= failures:
+                    member.answers, member.error = {question.question_id: "unknown"}, "batch_id_mismatch"
+            call.question_errors = {m.image_id: m.error for m in call.members if m.error}
+            return call
+
+    router = Forgetful("m1", strategy=lambda *_: len(router.groups) == 1)
+    plan, truth, images = _world()
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, models=["m1"], routers=[router],
+                   drafter=_scripted_drafter())
+    some = [images[i] for i in plan["fit_ids"][:10]]
+    lost = some[3]
+    group = ImageGroup(tuple(some[:8]), tuple(some[8:]), tuple(some[::-1]), label_only=True)
+    crank._dispatch([(router, group, [QUESTION])], phase="candidates", k=1, store=crank.store)
+    assert len(router.groups) == asked and {g.sent for g in router.groups} == {group.sent}
+    assert all(g.images == (lost,) and g.label_only for g in router.groups[1:])
+    says = {i.image_id: crank.store.get(i.key, "q1", "m1").answer for i in some[:8]}
+    assert says.pop(lost.image_id) == answer and set(says.values()) == {"yes"}     # these stand

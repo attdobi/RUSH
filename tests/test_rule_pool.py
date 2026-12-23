@@ -11,6 +11,7 @@ from pipeline import experiment as exp
 from pipeline.experiment import judge_pass, rule_pool
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files
+from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree import question_pool
 from scripts import run_experiment as graph_cli
@@ -84,6 +85,37 @@ def test_only_lasting_mistakes_and_safe_answers_count_when_a_rule_is_tried_out()
     assert (trial["broke_in_all"], trial["net"]) == (2.5, round(1 - 2.5))
 
 
+def test_a_rule_about_several_labels_answers_for_the_mistakes_it_was_written_for():
+    truth = dict(a="8", b="7", c="9", d="1")
+    before = [dict(a="9", b="1", c="9", d="1")] * 2
+    trial = rule_pool.tried_out(_rule(1, favors="several"), before, dict(a="8", b="7", c="8", d="7"), truth)
+    # The changes from 1 to 7 are not about its mistakes, neither the good one nor the bad one.
+    assert (trial["fixed_ids"], trial["broke_ids"]) == (["a"], ["c"]) and _rule(1, favors="several").label == "8"
+
+
+def test_a_writer_can_improve_a_rule_that_fixes_much_and_breaks_much():
+    def tried(n, fixed, broke, **more):
+        rule = _rule(n, **more)
+        rule.trial.update(fixed_ids=fixed, broke_ids=broke)
+        return rule
+
+    kind = question_pool.Kind("9", "9", "8", ("a", "b", "c", "d"))
+    right = ["r", "s", "t", "u"]
+    # The second one covers more mistakes for what it breaks. "x" is no mistake any more, "y" was not right.
+    first, second = tried(1, ["a", "b", "x"], ["r", "s"]), tried(2, ["a", "b", "c", "d"], ["r", "s", "t", "y"])
+    others = [tried(3, ["a"], ["r"]), tried(4, ["a", "b"], []), tried(5, ["a", "b"], ["r"], favors="1"),
+              tried(6, ["a", "b", "c", "d"], ["r"], status="kept"), _rule(7)]
+    others[-1].trial = None
+    rules = [first, *others, second]
+    assert rule_pool.to_improve(rules, kind, right, 0) == (second, ["a", "b", "c", "d"], ["r", "s", "t"])
+    assert rule_pool.to_improve(rules, kind, right, 1) == (first, ["a", "b"], ["r", "s"])
+    assert rule_pool.to_improve(rules, kind, right, 2)[0] is second
+    assert rule_pool.to_improve(others, kind, right, 0) is None
+    told = rule_pool.improvement((first, ["a", "b"], ["r", "s"]), ["s"])
+    assert (told["rule"], told["mistakes_it_set_right"], told["right_answers_it_turned_wrong"],
+            told["turned_wrong"]) == ("rule 1", 2, 2, ["s"])
+
+
 def test_the_best_rules_come_first_and_old_ones_are_tried_again():
     rules = [_rule(1, net=2), _rule(2, net=5), _rule(3, net=4), _rule(4, net=9, status="kept"),
              _rule(5, net=6, under="v0"), _rule(6, net=0, under="v0")]
@@ -106,13 +138,18 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     one, two = set(flagged[::2]), set(flagged[1::2])
     # Mistakes that a second reading does not make.
     shaky: set[str] = set()
+    # What the judges flag as soon as they name the label alone.
+    odd: set[str] = set()
     reads: dict[str, list[str]] = {}
+    prompts: dict[str, str] = {}
 
-    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, **_):
-        reads[label] = list(sample_ids)
+    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, **_):
+        reads[label], prompts[label] = list(sample_ids), judge_prompt
         rules = load_policy_markdown(policy_dir or tmp_path / "policy-graph" / AREA / policy_version)
         caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
+        caught |= one | set(sorted(truth.keys() - {*one, *two})[::3]) if "Too wide" in rules else set()
         caught |= shaky if label.endswith("current r2") else set()
+        caught |= odd if judge_prompt == LABEL_ONLY else set()
         folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         records = [dict(image_id=i, sme_truth=truth[i], votes=[
@@ -146,7 +183,8 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
-    return dict(go=go, reads=reads, truth=truth, two=two, shaky=shaky, out=tmp_path / "data/experiments")
+    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, prompts=prompts,
+                out=tmp_path / "data/experiments")
 
 
 def test_rules_are_kept_one_a_step_and_the_pool_needs_no_new_writer(wide):
@@ -198,6 +236,12 @@ def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
     assert shown and shown <= look and set(reads["k1 rule k1-w1 tried out"]) <= look
     assert set(reads["k1 draft screen 1"]) == set(every) - look
     assert reads["k1 train batch"] == every == sorted(every)
+    # Trials only rank the rules, so the judges name the label alone. Every other reading is complete.
+    assert {name for name, prompt in wide["prompts"].items() if prompt == LABEL_ONLY} == {
+        name for name in reads if name.endswith(("tried out", "without a new rule"))}
+    # Once per policy they do that without a new rule.
+    assert set(reads["k1 answers without a new rule"]) == set(reads["k2 answers without a new rule"]) == look
+    assert set(wide["prompts"].values()) == {LABEL_ONLY, BRIEF}
     assert state["growth_stopped"] == "All 2 iterations ran."
     # Only the half without an answer under the new policy is read again.
     assert set(reads["k2 train batch"]) == look == set(steps[1]["train_ids"])
@@ -213,14 +257,46 @@ def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
     assert json.loads(drafter["raw_response"])["title"] == rule["title"]
 
 
-def test_growth_ends_after_three_rounds_without_a_kept_rule(wide):
+def test_a_rule_is_not_blamed_for_what_the_shorter_answer_changes(wide):
+    truth = wide["truth"]
+    wide["odd"].update(sorted(i for i in truth if truth[i] == "no_flag")[::5])
+    wide["odd"].update(sorted(wide["one"])[:6])
+    state, _, _ = wide["go"]("Half one", "Nothing", "Nothing 2", options=["--k-max", "1"])
+    trials = {row["title"]: row["trial"] for row in state["pool"]}
+    # Six mistakes are gone without any rule. What is left of them in the trial is the rule's own work.
+    assert trials["Nothing"]["fixed"] == trials["Nothing"]["broke"] == trials["Nothing 2"]["net"] == 0
+    assert trials["Half one"]["broke"] == 0 < trials["Half one"]["fixed"]
+    assert not wide["odd"] & set(trials["Half one"]["fixed_ids"])
+
+
+def test_later_writers_get_a_rule_that_breaks_too_much_and_can_improve_it(wide):
+    # "Too wide" catches half of the mistakes and flags as many images that are not to be flagged.
+    state, steps, told = wide["go"]("Too wide", options=["--k-max", "2"])
+    improving = [p for p in told if "rule_to_improve" in p["gate_context"]]
+    # The first round has nothing to improve. After that, it is every other writer's task.
+    assert [row["improves"] for row in steps[0]["pool"]["sheets"]] == [None] * 3
+    improves = [row["improves"] for row in steps[1]["pool"]["sheets"]]
+    assert sorted(map(bool, improves)) == [False, True, True] and len(improving) == 2
+    assert [row["improves"] for row in state["pool"]] == [None, None, None, *improves]
+    truth, named = wide["truth"], set(improves) - {None}
+    assert named <= {f"k1-w{n}" for n in (1, 2, 3)} and len(named) == 2      # not the same one twice
+    for packet in improving:
+        task = packet["gate_context"]["rule_to_improve"]
+        fixed = {row["image_id"] for row in packet["misaligned_samples"]}
+        broke = set(task["turned_wrong"])
+        assert fixed <= wide["one"] and {truth[i] for i in broke} == {"no_flag"} and len(broke) == 8
+        assert broke <= {row["image_id"] for row in packet["aligned_samples"]}
+        assert task["mistakes_it_set_right"] >= 8 and "find what tells them apart" in task["how"]
+
+
+def test_growth_ends_after_five_rounds_without_a_kept_rule(wide):
     state, steps, told = wide["go"]("Nothing")
-    assert len(steps) == 3 and len(told) == 9 and {c["status"] for c in steps} == {"skipped"}
+    assert len(steps) == 5 and len(told) == 15 and {c["status"] for c in steps} == {"skipped"}
     assert state["growth_stopped"] == (
-        "Growth ended after iteration 3: 3 rounds of 3 writers in a row gave no rule that was kept.")
+        "Growth ended after iteration 5: 5 rounds of 3 writers in a row gave no rule that was kept.")
     assert "no rule set 3 more answers right" in steps[0]["error"]
     # Nothing changed, so the training images are read once, and later writers learn what was tried.
-    assert [len(c["train_ids"]) > 0 for c in steps] == [True, False, False]
+    assert [len(c["train_ids"]) > 0 for c in steps] == [True, *[False] * 4]
     assert "earlier_rules_for_these_mistakes" not in told[0]["gate_context"]
     assert told[-1]["gate_context"]["earlier_rules_for_these_mistakes"][0]["set_right"] == 0
 
