@@ -107,6 +107,39 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 **Costs:** simple question $3.17, graph $31.06, tree $35.12, final reading $3.25. By model: Astra as writer $40.04, Haiku $30.47, Gemini 3.5 Flash-Lite $1.32, Luna $0.53, Gemini Decision 2 $0.24. Reading 1,000 photos costs $0.045 with the simple question and $0.055 with the graph.
 
+### The new photo tree · 23 December 2026
+
+`genai-tree-4`, record `study-20261223T070802-763a72`, grew once more from nothing with [every question asked among photos of its own branch](#asking-a-trees-question-branch-by-branch--23-december-2026). Same photos, writers and checks. $49.28, finished 08:09 UTC.
+
+**No proven gain either, and it is as good as the graph.** No unused balanced photos are left, so it was read on the same 1,000 final photos as the third round, together with that round's graph. Nothing was chosen by a result on them. Five new readings each:
+
+| Haiku with | Right of 1,000 | Recall (95% range) | False alarms (95% range) |
+| --- | ---: | ---: | ---: |
+| the simple question | 961 | 98.3% (96.7 to 99.1) | 6.2% (4.4 to 8.6) |
+| the graph of the third round, one rule | 963 | 97.7% (96.0 to 98.7) | 5.0% (3.4 to 7.3) |
+| **the new tree, one change** | **963** | 97.8% (96.2 to 98.8) | 5.2% (3.6 to 7.5) |
+| *Control:* the simple question again | 960 | 98.6% (97.2 to 99.3) | 6.6% (4.7 to 9.1) |
+| *Control:* a neutral rule | 962 | 98.6% (97.2 to 99.3) | 6.2% (4.4 to 8.6) |
+| *Control:* a lower cutoff, 0.65 | 963 | 98.0% (96.3 to 98.9) | 5.3% (3.6 to 7.6) |
+| *Control:* asked twice, one yes is enough | 958 | 99.1% (97.8 to 99.6) | 7.4% (5.4 to 10.0) |
+| *Control:* the simple question again, among photos of the tree's branch | 920 | 87.8% (84.6 to 90.4) | 3.9% (2.5 to 6.0) |
+
+- **All three answers are open.** Tree against simple question: 33 photos right more often, 29 less often (p 0.42). Graph against simple question: 36 and 29 (p 0.55). Graph against tree: 40 and 37 (p 1.0).
+- **A lower cutoff does the same as both.** Tree against cutoff 26 and 33, graph against cutoff 29 and 33.
+- **What the tree asks.** In step 3 it kept three questions in a row below the answer "AI". The first two pick out tight portraits. The third asks for at least three separate freckles, moles or raised blemishes, and yes turns the answer into "real". It does so for 7 to 18 photos per reading. Compared with the reading it starts from, 15 real photos are right more often and 14 AI photos less often.
+- **They help on different sources.** The tree is better on Midjourney's AI photos (10 against 4), the graph on AI portraits from WFIR (14 against 5).
+- **The other models,** one reading each: Gemini Decision 2 gets 884 right with the tree and 865 without (36 against 17, p 0.013, one of several comparisons). Luna loses with it, 854 against 889. Gemini 3.5 Flash-Lite does not change one answer. All four lose recall with the graph's rule again.
+
+| Source | Simple question: right, recall, false alarms | Graph | New tree |
+| --- | ---: | ---: | ---: |
+| Midjourney, 334 photos | 316.8, 97.1%, 7.4% | 315.2, 95.4%, 6.7% | 316.6, 97.2%, 7.7% |
+| Stable Diffusion 1.4, 334 | 330.0, 97.7%, 0.1% | 330.4, 98.2%, 0.4% | 331.8, 98.7%, 0.0% |
+| WFIR portraits, 332 | 313.8, 100.0%, 11.0% | 317.6, 99.4%, 8.1% | 314.8, 97.6%, 8.0% |
+
+**On validation** the tree went from 4,821 to 4,831 right of 5,000, false alarms from 5.1% to 4.5%, recall from 97.9% to 97.7%. It grew for 15 steps and 36 minutes, and ended after five rounds of twelve writers without a kept draft.
+
+**Costs:** simple question $1.42, tree $43.00, final reading $4.87. By model: Astra as writer $22.88, Haiku $23.70, Gemini 3.5 Flash-Lite $1.50, Luna $0.73, Gemini Decision 2 $0.46. Reading 1,000 photos costs $0.255 with the tree, $0.055 with the graph and $0.045 with the simple question.
+
 ### The third round, digits · 23 December 2026
 
 `mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones for the end. The final reading began at 07:33 UTC. Its results will stand here.

@@ -520,6 +520,33 @@ def test_a_reading_that_breaks_counts_what_it_cost(world):
     assert state["cost_usd_total"] == pytest.approx(1.1)
 
 
+def test_readers_side_by_side_give_the_same_result(world):
+    paid = ("--max-cost-usd", "9", "--readings", "3", "--controls")
+    _, one = world["go"](*paid)
+    before = len(world["calls"])
+    shutil.rmtree(world["root"] / "out")
+    code, all_at_once = world["go"](*paid, "--side-by-side")
+    assert code == 0 and all_at_once["status"] == "completed"
+    for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
+        assert all_at_once[key] == one[key]
+
+    def rows(state):
+        return sorted(state["results"], key=lambda r: (r["policy"], r["reader"]))
+
+    assert rows(all_at_once) == rows(one)
+    # Each judge has runs of its own, so the slowest does not hold up the others.
+    judges = [c[c.index("--models") + 1] for c in world["calls"][before:] if "--models" in c]
+    assert {j for j in judges if "," in j} == {",".join(cli.DECISIONS)} and set(cli.PANEL) < set(judges)
+
+
+def test_a_reader_that_breaks_off_does_not_stop_the_others_side_by_side(world):
+    world["script"]["exits"] = [4]    # A refusal for money, at the Decisions models.
+    code, state = world["go"]("--max-cost-usd", "5", "--readings", "2", "--side-by-side")
+    assert code != 0 and state["status"] == "stopped"
+    assert {r["reader"]: r["readings"] for r in state["results"] if r["policy"] == "tree"} == {
+        **dict.fromkeys(cli.PANEL, 1), LUNA: 2}
+
+
 def test_final_images_are_read_once(world):
     assert world["go"]("--max-cost-usd", "5")[0] == 0
     before = len(world["calls"])
