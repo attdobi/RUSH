@@ -109,6 +109,10 @@
       "type": "boolean",
       "description": "For kg-brief-v1, the server shortened an explanation to fit 25 o200k_base tokens. Full-evidence prompts instead flag responses over the original length limit."
     },
+    "taken_from": {
+      "type": "string",
+      "description": "The earlier run in which the judge gave this answer. No new call was made for it (pipeline/stored_answers.py)."
+    },
     "label_cache": {
       "type": "object",
       "properties": {

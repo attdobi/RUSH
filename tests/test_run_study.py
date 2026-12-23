@@ -556,14 +556,17 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         ("final", "Rule 1", 3, 1)}
 
 
-def test_a_tree_gets_the_answers_of_every_reading(runner, monkeypatch):
-    """One step reads the simple question three times. The tree gets each reading as its own set."""
+@pytest.mark.parametrize("kind, folder, flags", [
+    ("tree", "tree-experiments", {"--root-answers-again": (2, 3)}),
+    ("graph", "experiments", {"--start-answers": (1, 2, 3)})])
+def test_what_grows_gets_the_answers_of_every_reading(runner, monkeypatch, kind, folder, flags):
+    """One step reads the simple question three times. The tree or the graph gets each reading as its own set."""
     runner.study["steps"] = [
         dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=PANEL[:1], readings=3),
-        dict(kind="tree", area=AREA, plan="p.json", title="b", models=PANEL[:1], start="start")]
+        dict(kind=kind, area=AREA, plan="p.json", title="b", models=PANEL[:1], start="start")]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
     job._spent_today = lambda: 0
-    asked, trees, lock = [], [], threading.Lock()
+    asked, grown, lock = [], [], threading.Lock()
 
     def ask(run, root, *, ids, into, concurrency, **options):
         with lock:
@@ -575,18 +578,18 @@ def test_a_tree_gets_the_answers_of_every_reading(runner, monkeypatch):
         into.missing, into.spend = {PANEL[0]: []}, _spent(.5)
         run([])
 
-    def tree(argv):
+    def grow(argv):
         if "--experiment-id" not in argv:
             return 0                    # A judges' reading.
-        trees.append(argv)
-        path = run_study.ROOT / "data/tree-experiments" / argv[argv.index("--experiment-id") + 1]
+        grown.append(argv)
+        path = run_study.ROOT / "data" / folder / argv[argv.index("--experiment-id") + 1]
         path.mkdir(parents=True)
         (path / "experiment.json").write_text(json.dumps(dict(
             area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[])))
         return 0
 
     monkeypatch.setattr(run_study.judge_pass, "ask", ask)
-    monkeypatch.setattr(job, "_call", tree)
+    monkeypatch.setattr(job, "_call", grow)
     assert job.run() == 0
     # The first reading of both sets, then the others. They share the open requests of two runs.
     assert sorted(asked[:2]) == [("s0", 24), ("s1", 24)]
@@ -596,11 +599,13 @@ def test_a_tree_gets_the_answers_of_every_reading(runner, monkeypatch):
     assert set(where) == {(n, name) for n in (1, 2, 3) for name in ("training", "validation")}
     assert first["cost_usd"] == 3 and _record(job)["cost_usd_total"] == 3.25
     assert {(r["stage"], r["cost_usd"]) for r in first["spend"]["rows"]} == {("start", 3)}
-    (argv,) = trees
-    flags = [i for i, x in enumerate(argv) if x == "--root-answers-again"]
-    assert [{Path(p).parent.name for p in argv[i + 1:i + 3]} for i in flags] == [
-        {where[n, "training"], where[n, "validation"]} for n in (2, 3)]
-    assert Path(argv[argv.index("--judge-evidence") + 1]).parent.name == where[1, "training"]
+    (argv,) = grown
+    for flag, readings in flags.items():
+        at = [i for i, x in enumerate(argv) if x == flag]
+        assert [{Path(p).parent.name for p in argv[i + 1:i + 3]} for i in at] == [
+            {where[n, "training"], where[n, "validation"]} for n in readings]
+    if kind == "tree":
+        assert Path(argv[argv.index("--judge-evidence") + 1]).parent.name == where[1, "training"]
 
 
 def test_a_tree_can_start_from_a_graph_that_grew_earlier(runner, tmp_path, monkeypatch):
@@ -1069,8 +1074,8 @@ def test_every_listed_study_is_runnable():
             elif step["kind"] == "final":
                 assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
                 # A tree that starts from a graph's answers is held against that graph.
-                grown = earlier["tree"]
-                assert earlier[grown["start"]].get("policy") in (None, step["policies"]["graph"])
+                grown = earlier[here["tree"]]
+                assert here["tree"] != "tree" or earlier[grown["start"]].get("policy") in (None, step["policies"]["graph"])
                 args = run_final_reading.parse_args(run_study.final_command(
                     step, *files, key="final-1", policies={}, tune=[], answers_from=step.get("answers_from"),
                     **common)[3:])
@@ -1079,12 +1084,13 @@ def test_every_listed_study_is_runnable():
                 # question, it is named before any fresh image is read.
                 assert [args.primary] == grown["models"] and args.reading_id == "final-1"
                 gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
-                newer = study["id"] in ("genai-pairs", "genai-readers")
-                second = earlier[grown["second_reader"]]["models"][0] if "second_reader" in grown else None
+                newer = {"genai-pairs": 2, "genai-readers": 2, "genai-pairs-2": 1}.get(study["id"])
+                asks_another = [earlier[name]["second_reader"] for name in here.values() if "second_reader" in earlier[name]]
+                second = earlier[asks_another[0]]["models"][0] if asks_another else None
                 # One digit study asks Haiku alone. The best model read the same digits in the study before it.
                 best = gemini if step["area"] == "MNIST_Digits" and gemini in args.judges.split(",") else None
                 assert (args.readings, args.primary, args.best_start) == (
-                    (2, "anthropic/claude-sonnet-5-6-low", second) if newer else (5, haiku, best))
+                    (newer, "anthropic/claude-sonnet-5-6-low", second) if newer else (5, haiku, best))
                 assert run_study.learner(study) == args.primary
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
@@ -1181,6 +1187,26 @@ def test_on_newer_photos_sonnet_learns_and_the_program_tries_its_confidence():
     assert last[0].judges.split(",") == [sonnet, "anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low"]
     assert [step["plan"].removeprefix("GenAI-pairs.") for step in new["steps"]] == [
         *["validation.json"] * 3, "final.json", "unseen.final.json"]
+
+
+def test_the_second_photo_graph_differs_only_in_what_it_may_try():
+    """The same photos, starting answers, checks and limits. It shows labeled photos, and nobody writes rules."""
+    from scripts import run_experiment
+    studies = {study["id"]: study for study in _listed()}
+    before, after = (next(s for s in studies[name]["steps"] if s["kind"] == "graph")
+                     for name in ("genai-pairs", "genai-pairs-2"))
+    assert (before["plan"], before["models"]) == (after["plan"], after["models"])
+    assert after["start"] == "genai-pairs/start" and [run_study._per_request(s) for s in (before, after)] == [1, 1]
+    files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True, archives=[])
+    old, new = (vars(run_experiment.parse_args(run_study.graph_command(
+        step, start=[[Path("s")]] if "start" in step else [], **files)[3:])) for step in (before, after))
+    assert {key: new[key] for key in new if new[key] != old[key]} == {
+        "start_answers": [[Path("s")]], "writers": 0, "example_pictures": 6, "rules_by_example": 5, "trial_part": 4,
+        "idle_rounds": 2}
+    # The tree is the one that grew from the same answers. Both final steps read the same photos.
+    final, again = studies["genai-pairs-2"]["steps"][1:]
+    assert final["policies"] == {"graph": "graph", "tree": "genai-pairs/tree"} and final["plan"] == again["plan"]
+    assert again["answers_from"] == "final" and again["policies"].items() >= final["policies"].items()
 
 
 def test_the_tree_with_a_second_reader_differs_from_the_one_before_only_in_that():

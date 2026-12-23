@@ -51,6 +51,8 @@ class SampleRecord:
     dataset: str
     sha256: str
     sampling_version: str
+    # The image and the one that belongs to it have the same pair, such as a photo and the AI picture made after it.
+    pair: str = ""
 
     @property
     def absolute_path(self) -> Path:
@@ -82,6 +84,7 @@ def _coerce(record: dict) -> SampleRecord:
         dataset=record.get("dataset", ""),
         sha256=record.get("sha256", ""),
         sampling_version=record.get("sampling_version", ""),
+        pair=record.get("pair", ""),
     )
 
 

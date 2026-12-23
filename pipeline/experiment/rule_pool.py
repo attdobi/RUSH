@@ -16,6 +16,8 @@ With ``--example-pictures``, a rule comes with labeled pictures from its writer'
 judges see in front of the images. Some rules then need no writer. They show pictures and say
 nothing: either the two labels of one kind of mistake (``by_example``), or mistakes of several kinds
 (``a_set``). They cost no writer, so after each kept rule new ones are drawn from what is still wrong.
+A graph can also grow from these alone, with ``--writers 0``. Some images come in pairs, such as a
+photo and the AI picture made after it. A mistake is then shown next to the other one of its pair.
 
 A judge may see enough and still draw the line between two labels in the wrong place. Then its mistakes
 are the answers it is least sure of, and no writer has to find that out. With ``--rules-by-count`` the
@@ -108,22 +110,29 @@ class Rule:
                 **({"by_count": True} if self.by_count else {})}
 
 
-def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str) -> tuple[tuple[str, str], ...]:
+def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str,
+             beside: Mapping[str, str] | None = None) -> tuple[tuple[str, str], ...]:
     """``a_side`` mistakes of a sheet and as many right answers beside them, all with their true label.
 
     The right answers have the label that the judges gave the mistakes. For a writer that improves a
-    rule they are the ones its rule turned wrong, and those can have any label.
+    rule they are the ones its rule turned wrong, and those can have any label. ``beside`` names, for
+    images that come in pairs, the other one if the judges got it right. It then goes first.
     """
     rng = random.Random(seed)
-    out = [(truth[i], i) for ids in (sheet.wrong, sheet.right_here) for i in rng.sample(ids, min(a_side, len(ids)))]
+    wrong = rng.sample(sheet.wrong, min(a_side, len(sheet.wrong)))
+    right = [beside[i] for i in wrong if i in beside] if beside else []
+    others = [i for i in sheet.right_here if i not in right]
+    right += rng.sample(others, min(a_side - len(right), len(others)))
+    out = [(truth[i], i) for i in (*wrong, *right)]
     rng.shuffle(out)
     return tuple(out)
 
 
-def by_example(sheet: Sheet, step: int, n: int, a_side: int, truth: Mapping[str, str], *, seed: str) -> Rule:
+def by_example(sheet: Sheet, step: int, n: int, a_side: int, truth: Mapping[str, str], *, seed: str,
+               beside: Mapping[str, str] | None = None) -> Rule:
     """A rule without a writer. It names the two labels, and its pictures show them."""
     true, label = sheet.kind.true, sheet.kind.label
-    shown = pictures(sheet, a_side, truth, seed=seed)
+    shown = pictures(sheet, a_side, truth, seed=seed, beside=beside)
     doc = {"summary": f"Shows labeled images of {true} and {label}, which are easily confused",
            "title": f"{true} or {label} by example", "rule": BY_EXAMPLE, "favors": true}
     return Rule(doc, sheet.kind, step, n, {"wrong_ids": [i for name, i in shown if name == true],

@@ -473,10 +473,10 @@ class OpenAIClient(LabelClient):
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
-        # An implicit write can include every image. On hosted Luna mark the
+        # An implicit write can include every image. On a hosted GPT-6 model mark the
         # end of the policy, or of its example pictures, so *different* groups can reuse its exact prefix.
         # Use extra_body for SDKs predating prompt_cache_options.
-        if (self.config.model_name == "gpt-6-luna" and self.config.base_url is None
+        if (self.config.model_name.startswith("gpt-6") and self.config.base_url is None
                 and requests[0].model_id.startswith("openai/")):
             if examples or not first.pictures_first:
                 (examples[-1] if examples else user_content[0])["prompt_cache_breakpoint"] = {"mode": "explicit"}

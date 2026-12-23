@@ -12,7 +12,8 @@ The kinds of step:
 * ``judges``  judges answer the simple question on the training and validation images, as often as
               ``readings`` says
 * ``graph``   a graph run. ``--k-max 0`` only scores the start
-* ``tree``    a tree run. It can start from the answers of earlier steps
+* ``tree``    a tree run. Like a graph with one image per request, it can ``start`` from the answers of
+              an earlier step, so that nothing is asked and paid for twice
 * ``direct``  the Decisions models answer the simple question
 * ``final``   every reader answers the final images under each grown policy
 
@@ -219,7 +220,7 @@ def _worker(name: str, step: dict, plan: Path, manifest: Path) -> list[str]:
 
 
 def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
-                  archives: list[Path]) -> list[str]:
+                  archives: list[Path], start: list[list[Path]] = ()) -> list[str]:
     """The site's standard graph settings. The step's own options come last and win."""
     argv = [*_worker("run_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
@@ -234,6 +235,8 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
             argv.append(str(value))
     for folder in archives:
         argv += ["--count-runs-in", str(folder)]
+    for paths in start:
+        argv += ["--start-answers", *map(str, paths)]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -722,8 +725,9 @@ class Runner:
 
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, exp.mint_experiment_id())
+        start = self._first_answers(step["start"]) if "start" in step else []
         code = self._call(graph_command(step, *self._files(step), key=key, budget=budget,
-                                        live=self.live, archives=self.archives))
+                                        live=self.live, archives=self.archives, start=start))
         state = self._grown(step, record, key)
         if state is None:
             return code or 1
