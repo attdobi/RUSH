@@ -1221,8 +1221,9 @@
   function liftNode(id) {
     const at = state.lastPos.get(id);
     const { canvas } = els;
+    if (!at || canvas.hidden) return;
     const card = els.panel.getBoundingClientRect();
-    if (!at || canvas.hidden || card.left > canvas.getBoundingClientRect().left + 40) return;
+    if (card.left > canvas.getBoundingClientRect().left + 40) return;
     const y = els.svg.getBoundingClientRect().top + at.y;
     const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
     if (y < top + 40 || y > card.top - 40) window.scrollBy({ top: y - (top + card.top) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
@@ -1867,8 +1868,10 @@
   function renderPanel() {
     if (!els) return;
     const tree = current().tree;
+    const image = state.trace ? null : images.card();
+    // On a phone the card lies over the tree only for what the visitor chose.
+    els.panel.classList.toggle('is-chosen', !!(state.trace || image || state.selected));
     if (state.trace) { els.panel.innerHTML = tracePanel(); return; }
-    const image = images.card();
     if (image) { els.panel.innerHTML = image; return; }
     const node = state.selected ? tree.nodes.get(state.selected) : null;
     if (!node) {
@@ -2008,6 +2011,7 @@
     if (state.selected && unfoldTo(state.selected)) renderTree(true);
     renderPanel();
     paint();
+    if (state.selected) liftNode(state.selected);
   }
 
   // ---- render: convergence ----------------------------------------------------

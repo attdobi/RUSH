@@ -28,7 +28,7 @@ function recorded() {
 // Use the built-in outline fallback to exercise the picker and walk without a browser.
 async function fixture({search='', rows=[], detail=recorded(), fullest=null} = {}) {
   class Element {
-    constructor() { this.dataset={}; this.classList={toggle(){}}; this.listeners={}; }
+    constructor() { this.dataset={}; this.classes={}; this.classList={toggle:(name,on)=>{ this.classes[name]=on; }}; this.listeners={}; }
     addEventListener(name, fn) { this.listeners[name]=fn; }
     querySelectorAll() { return []; }
     querySelector() { return null; }
@@ -160,7 +160,9 @@ test('a question asked in several branches has one number and says where else it
   assert.match(ids['#tvVersions'].innerHTML,/3 questions in 4 places · 13 paths · depth 2/);
   assert.equal(ids['#tvStart'].textContent,'One digit question · 2 learned questions');
   const pick=id=>{ const target={dataset:{tvNode:id},closest(){return this;}}; Object.setPrototypeOf(target,Object.getPrototypeOf(ids['#tvPanel'])); ids['#tvPanel'].listeners.click({target}); };
+  assert.equal(ids['#tvPanel'].classes['is-chosen'],false,'the card lies over the tree only for what the visitor chose');
   pick('r.9');
+  assert.equal(ids['#tvPanel'].classes['is-chosen'],true);
   assert.match(ids['#tvPanel'].innerHTML,/Q1 · 9 → Q2.*Asked in 2 branches/s);
   pick('r.0');
   assert.doesNotMatch(ids['#tvPanel'].innerHTML,/Asked in/);

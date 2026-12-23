@@ -579,6 +579,13 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **In the same release:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
 
+### 23 December 2026 · The whole tree shows first on a phone
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built and tested, not live yet.
+
+- On a phone the card of the first question covered most of the tree as the page opened. It now stands below the tree. A card lies over the tree only for what the visitor chose: a question, an answer, an image or a walk (`is-chosen` on `.tv-panel`). It is lower than before, and the page moves so that the chosen question stays above it.
+- Nothing changes on a wide screen, where the card stands beside the tree.
+
 ### 23 December 2026 · A night stage for the graph, the tree and a growing run
 
 Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`, commit `a700451`. Live since 05:25 UTC on 23 December (build `20261223-0525-ee96`), released on the owner's yes while a study ran: the study kept its processes and went on. The owner asked for a livelier graph and left the choice of look to us.
