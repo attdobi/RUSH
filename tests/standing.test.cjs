@@ -55,6 +55,18 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
   assert.match(drifted.top.innerHTML, /Whole readings drift, so none of these results is safe\./);
 });
 
+test('a final reading also names what an earlier study grew', async () => {
+  const against = { n: 1000, right_before: 940, right_after: 978, verdict: 'better' };
+  const grow = (kind, id, text) => ({ title: kind, kind, area: 'MNIST_Digits', status: 'completed', records: [{ kind, id }], growth: { steps: 9, kept: 1, learned: [{ k: 1, text }] } });
+  const names = ['graph', 'tree', 'tree of the third round'];
+  const now = grown({ policies: names.map((name) => ({ name, record: { graph: 'exp-3', tree: 'texp-4' }[name] || 'texp-3', learned: 1 })), verdicts: Object.fromEntries(names.map((name) => [`${name} against simple question`, against])) });
+  now.steps.unshift(grow('tree', 'texp-4', 'New question?'));
+  const third = { study_id: 'study-1', study: 'third', title: 'Third', status: 'running', started_at: '2026-12-23T10:00:00Z', results: [], steps: [grow('graph', 'exp-3', 'A rule.'), grow('tree', 'texp-3', 'Old question?')] };
+  const { top } = await page([now, third, baseline]);
+  assert.match(top.innerHTML, /<h2>A learned graph, a learned tree and a learned tree of the third round beat the simple question<\/h2>/);
+  assert.match(top.innerHTML, /What the graph learned in an earlier experiment<\/b>.*A rule\..*What the tree learned<\/b>.*New question\?.*What the tree of the third round learned in an earlier experiment<\/b>.*Old question\?/s);
+});
+
 test('a gain inside the tolerance is named, and named as not proven', async () => {
   const gain = { verdict: 'better, not proven', why: 'recall rose, and FPR slipped less than 0.03', right_before: 886, right_after: 899, n: 1000, readings: 5, fixed: 60, broken: 41 };
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': gain, 'tree against simple question': { ...gain, verdict: 'no answer' } } }), baseline]);

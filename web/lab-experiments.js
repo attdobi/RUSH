@@ -20,27 +20,27 @@
   const runOf = (step) => step?.records?.find((r) => r.kind === step.kind)?.id || step?.run_id || null;
 
   // Prompt lab opens on the fullest graph and tree of earlier runs (demos.js). One line says what they
-  // are and leads to the newest run.
+  // are and leads to the newest run: of a graph on the Graph tab and of a tree on the Tree tab, because
+  // a study can grow only one of them.
   function example({ made, run, tree }) {
     // The day as the visitor's clock had it, like every other date of the drawings.
     const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
     const from = (id, text, kind) => `<span data-made="${kind}"><b>Example from an earlier run, ${day(id)}:</b> ${esc(text)}</span>`;
     const { esc, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    const newest = (records, kind) => {
+      const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
+      const record = (records || []).find((r) => step(r, 'tree') && step(r, kind));
+      if (!record) return '';
+      const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
+      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${state} <span aria-hidden="true">→</span></a>`;
+    };
     function show(data) {
-      const newest = data?.records?.find((r) => r.steps.some((s) => s.area === area && s.kind === 'tree'));
-      const step = newest?.steps.find((s) => s.area === area && s.status === 'running');
-      const state = step?.progress ? `, growing now: ${far(step)}` : newest?.status === 'running' ? ', running now' : '';
-      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${
-        newest ? ` <a href="?${window.rushAreaQuery(area)}&amp;now=1#lab">Newest run${state} <span aria-hidden="true">→</span></a>` : ''}</p>`);
+      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${newest(data?.records, 'graph')}${newest(data?.records, 'tree')}</p>`);
       host.hidden = false;
     }
     show(null);
     window.rushStudies?.then(show);
     window.addEventListener('rush-studies-changed', ({ detail }) => { if (detail) show(detail); });
-    host.addEventListener('click', ({ target }) => {
-      const link = target.closest?.('.lab-example a');
-      if (link && lab.dataset.labMode === 'tree') link.hash = '#policy-tree';
-    });
   }
 
   // One experiment per dataset and hidden rule of a study, newest first. Reading the simple question
@@ -77,13 +77,16 @@
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
   const learnerOf = (one) => one?.record.learner;
+  // The one thing a study grows, if it grows only a graph or only a tree.
+  const alone = (one) => (one.tree && !one.steps.some((s) => s.kind === 'graph') ? 'tree' : one.graph && !one.steps.some((s) => s.kind === 'tree') ? 'graph' : '');
+  const learnedOf = (one) => (alone(one) === 'tree' ? 'tree' : 'rules');
   // Two studies of one dataset differ in the model that learns, so its name tells them apart.
   function learnedBy(one) {
     const learner = learnerOf(one);
-    return learner && learners(given, one.area).length > 1 ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s rules` : '';
+    return learner && learners(given, one.area).length > 1 ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s ${learnedOf(one)}` : '';
   }
   const title = (one) => (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
-    : one.graph || one.tree ? learnedBy(one) || 'Learned rules' : 'The simple question alone');
+    : one.graph || one.tree ? learnedBy(one) || `Learned ${learnedOf(one)}` : 'The simple question alone');
   function score(one) {
     const [graph, tree] = [result(one, 'graph'), result(one, 'tree')];
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
@@ -128,6 +131,12 @@
     refill(host, markup);
     host.hidden = false;
     renderEmpty();
+    // Without a graph no rule joins the question, so the Judge tab (lab.js) shows it alone.
+    const only = shown ? alone(shown) : '';
+    if (only !== window.rushLabAlone) {
+      window.rushLabAlone = only;
+      window.dispatchEvent?.(new Event('rush-lab-experiment'));
+    }
   }
 
   // A run that kept nothing yet is drawn all the same: its question, and every rule or question it
@@ -181,6 +190,15 @@
     if (!missing) return;
     const mine = all.filter((one) => one.area === here && one !== shown);
     const other = mine.find((one) => visible(result(one, kind))) || mine.find(learnedSomething);
+    const name = other && (other.rule ? title(other).replace(/^./, (c) => c.toLowerCase()) : learnedBy(other));
+    const see = other ? `<a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}${name ? `: ${esc(name)}` : `, ${shortDay(other.record.started_at)}`}</a>` : '';
+    const only = shown && !shown[kind] && alone(shown);
+    if (only) {
+      empty.innerHTML = `<h3>This experiment ${shown.record.status === 'running' ? 'grows' : 'grew'} only a ${only}</h3>
+        <p>${only === 'tree' ? 'The tree, every question it tried and what became of each are' : 'The graph and every rule it kept are'} on the ${capital(only)} tab.</p>
+        <p class="lab-ways"><a class="ui-btn" href="#${only === 'tree' ? 'policy-tree' : 'lab-graph'}">See its ${only}</a>${see}</p>`;
+      return;
+    }
     const next = planned.find((s) => !ended.has(s.id) && s.steps.some((step) => step.area === here && step.kind === kind));
     const remark = shown?.[kind]?.remarks?.[kind];
     const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, 'The judges get only this question:']
@@ -198,7 +216,7 @@
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}
       ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat the model that learns, and is only worth it if it also beats the best model.</p>`}
-      ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}: ${esc(learnedBy(other) || title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
+      ${see && `<p>${see}</p>`}`;
   }
 
   // What each judge gets right with the question alone. The two numbers to beat come first.
@@ -311,7 +329,7 @@
     const asked = new URLSearchParams(window.location.search);
     const mine = all.filter((one) => one.area === here);
     shown = mine.find((one) => [asked.get('run'), asked.get('tree')].some((id) => id && [runOf(one.graph), runOf(one.tree)].includes(id)))
-      || mine.find((one) => one.graph || one.tree) || mine[0] || null;
+      || mine.find((one) => one[window.location.hash?.startsWith('#policy-tree') ? 'tree' : 'graph']) || mine.find((one) => one.tree) || mine[0] || null;
     render();
     asking.then((words) => { question = words; answered = true; renderEmpty(); });
     return shown && { graph: runOf(shown.graph), tree: runOf(shown.tree) };

@@ -44,7 +44,7 @@
   function learned(steps, pick, did) {
     const named = steps.map(pick), arms = [...new Set(named.flat())];
     if (!arms.length) return '';
-    if (steps.length === 1) return `A learned ${arms.join(' and a learned ')} ${did}`;
+    if (steps.length === 1) return `A learned ${arms.join(', a learned ').replace(/, (?=[^,]*$)/, ' and ')} ${did}`;
     return `A learned ${arms.map((arm, at) => `${arm}${at ? '' : ` ${did}`} on ${named.filter((n) => n.includes(arm)).length} of ${steps.length} rules`).join(', a learned ')}`;
   }
   const beaten = (steps, it) => learned(steps, window.rushStudyVerdicts.winners, `beat ${it}`);
@@ -72,8 +72,14 @@
       won ? `${won} in the newest test${esc(but(grown.steps))}.` : gain ? `${gain} in the newest test, but that is not proven.` : trade ? `${trade} in the newest test, but with more false alarms.` : grown ? `No learned rule has beaten ${it} yet.` : now ? nowHtml(now) : 'No graph or tree has been grown from this question yet.'}`;
   }
 
-  // The growth step behind a final reading: the same rule, the same method.
+  // The policies of a final reading and the growth step behind each: the same rule, the same method. It
+  // can also read what an earlier study grew, and then names that run.
+  const armsOf = ({ final }) => (final.policies?.length ? final.policies.map(({ name }) => name) : ['graph', 'tree']);
   const grownBy = (record, final, arm) => record.steps.find((s) => s.kind === arm && s.area === final.area && s.group === final.group);
+  function grownBefore(records, { final }, arm) {
+    const run = final.policies?.find(({ name }) => name === arm)?.record;
+    return run && records.flatMap((r) => r.steps).find((s) => s.records?.some(({ id }) => id === run));
+  }
 
   // The two experiments side by side: the question each starts from, what it gets right today and what
   // was learned from it since. The Overview opens with these.
@@ -103,13 +109,13 @@
     return steps.map((s) => window.rushStudyVerdicts.best(s)).filter(Boolean).sort((a, b) => share(b) - share(a))[0];
   }
 
-  function growthHtml({ record, steps }) {
+  function growthHtml({ record, steps }, records) {
     const [won, gain, trade] = [beaten, gained, traded].map((find) => find(steps, 'the simple question'));
     // A study with several rules has no single outcome, so its question stands above them.
     const title = steps.some((s) => s.group) ? record.title : won ? `${won}${but(steps)}` : gain ? `${gain}, not proven`
       : trade ? `${trade}, but with more false alarms` : 'No learned rule beat the simple question';
-    const learnedHtml = (step) => ['graph', 'tree'].map((arm) => [arm, grownBy(record, step, arm)]).filter(([, s]) => s && window.rushStudyVerdicts.words(s))
-      .map(([arm, s]) => `<div class="standing-words"><b>What the ${arm} learned</b>${window.rushStudyVerdicts.words(s)}</div>`).join('');
+    const learnedHtml = (step) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
+      .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}</div>
         <h2>${esc(title)}</h2></header>
       ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}
@@ -122,7 +128,7 @@
         <h2>${step ? `A ${step.kind} is growing now` : 'A study is running now'}</h2></header>
       ${now.steps.map((s) => `<p>${esc(s.title)}${s.progress ? `: ${soFar(s)}` : ''}.</p>${window.rushStudyVerdicts.words(s)}`).join('')}
       ${now.record.steps.filter((s) => s.area === here && s.growth).map((s) => `<h3>The ${s.kind} is finished</h3>${window.rushStudyVerdicts.growth(s)}`).join('')}
-      <p><a href="?${window.rushAreaQuery(here)}&amp;now=1#lab">See it in Prompt lab <span aria-hidden="true">→</span></a></p>`;
+      <p><a href="?${window.rushAreaQuery(here)}&amp;now=1#${now.record.steps.some((s) => s.area === here && s.kind === 'graph') ? 'lab' : 'policy-tree'}">See it in Prompt lab <span aria-hidden="true">→</span></a></p>`;
   }
 
   function baselineHtml({ record, rows, panel, numbers }) {
@@ -152,9 +158,9 @@
     const last = newest(grown), older = grown.filter((one) => !last.includes(one));
     fill('introStanding', lineHtml(base, last[0], now));
     // Older studies wait behind their titles.
-    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), ...last.map(growthHtml), base && baselineHtml(base)].filter(Boolean)
+    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), ...last.map((one) => growthHtml(one, records)), base && baselineHtml(base)].filter(Boolean)
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
-        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one)}</article></details>`).join(''))
+        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join(''))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
     if (!records.length || window.rushSideTest) return;
     const questions = await Promise.all(asked);

@@ -10,6 +10,7 @@ plumbing per slice; per-feature handlers stay in their own modules.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import sys
@@ -77,11 +78,23 @@ def public_text(handler, text: str) -> str:
     return text
 
 
+def packed(handler, raw: bytes) -> tuple[bytes, dict[str, str]]:
+    """The body as it goes out, and the headers that say so. Text shrinks to about a tenth, which
+    counts when a study fills the line with images at the same time."""
+    headers = {"Vary": "Accept-Encoding"}
+    asked = handler.headers.get("Accept-Encoding") or ""
+    if len(raw) > 1400 and re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))", asked):
+        raw = gzip.compress(raw, compresslevel=5, mtime=0)
+        headers["Content-Encoding"] = "gzip"
+    return raw, {**headers, "Content-Length": str(len(raw))}
+
+
 def send_json(handler, status: int, payload: dict[str, Any]) -> None:
-    raw = public_text(handler, json.dumps(payload, sort_keys=False)).encode("utf-8")
+    raw, headers = packed(handler, public_text(handler, json.dumps(payload, sort_keys=False)).encode("utf-8"))
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
-    handler.send_header("Content-Length", str(len(raw)))
+    for name, value in headers.items():
+        handler.send_header(name, value)
     handler.send_header("Cache-Control", "no-store")
     handler.end_headers()
     handler.wfile.write(raw)

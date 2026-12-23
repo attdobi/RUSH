@@ -323,8 +323,12 @@
   };
   const grownFromQuestion = files => /^version: \w+\.v0\.0$/m.test(files.body);
 
+  window.addEventListener('rush-lab-experiment', () => { if (state.mode === 'prompt' && state.prompt.built) loadPrompt(); });
+
   async function loadPrompt() {
-    const version = graphVersion?.value || '';
+    // The graph on show can be another experiment's when this one grew only a tree.
+    const treeOnly = window.rushLabAlone === 'tree';
+    const version = treeOnly ? 'v0.0' : graphVersion?.value || '';
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
     if (!window.RUSH_API?.available) {
@@ -380,7 +384,7 @@
     pre.scrollTop = 0;
     byId('labPromptEmpty').hidden = true;
     state.prompt.shown = shown.body;
-    note.textContent = render === 'judge' ? 'The whole text a judge gets with the images:' : `Showing ${FORMS[render].note}.`;
+    note.textContent = render === 'judge' ? `The whole text a judge gets with the images${treeOnly ? ' first. The questions of the tree come after it, one at a time' : ''}:` : `Showing ${FORMS[render].note}.`;
     byId('labPromptCopy').disabled = false;
     const download = byId('labPromptDownload');
     download.href = renderUrl(version, render);

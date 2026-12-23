@@ -390,6 +390,7 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 #policyEvolution > .lab-nothing[hidden] {display:none}
 .lab-nothing h3 {margin:0;font-size:20px}
 .lab-nothing p {margin:0;max-width:720px;line-height:1.55;text-wrap:pretty}
+.lab-nothing .lab-ways {display:flex;flex-wrap:wrap;gap:10px}
 .lab-nothing blockquote {margin:0;padding:4px 0 4px 16px;border-left:3px solid var(--nav-ink);font-size:18px;font-weight:560}
 .lab-nothing .ui-btn {height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;line-height:1.35}
 .lab-scores {display:grid;gap:9px;width:100%;max-width:560px;margin:0}

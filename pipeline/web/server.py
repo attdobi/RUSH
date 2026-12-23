@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ._safety import APIError, safe_static_path, utcnow_iso, whitelisted_static_prefix
 from .build_id import get_build_id
-from .handlers_runs import handle_api, public_text, send_api_error
+from .handlers_runs import handle_api, packed, public_text, send_api_error
 from .run_registry import RunRegistry
 
 SERVER_VERSION = "rush-web-server-v1"
@@ -117,12 +117,13 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         if not index_path.is_file():
             self.send_error(404, "not_found")
             return
-        raw = _rewrite_index_html(index_path.read_bytes(), get_build_id())
+        raw, headers = packed(self, _rewrite_index_html(index_path.read_bytes(), get_build_id()))
         self._cache_control_override = "no-cache, must-revalidate"
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
+            for name, value in headers.items():
+                self.send_header(name, value)
             self.end_headers()
             if not head_only:
                 self.wfile.write(raw)
@@ -131,8 +132,11 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
                 delattr(self, "_cache_control_override")
 
     def send_head(self):  # noqa: ANN201 - inherited API
-        """A run's stored files can name folders of this host. Those leave as every API reply does."""
+        """The parts of the page go out packed. A run's stored files can name folders of this host, so
+        those leave as every API reply does."""
         path = Path(self.translate_path(self.path))
+        if path.suffix in {".js", ".css", ".json"} and path.is_file() and path.is_relative_to(self.web_root.resolve()):
+            return self._send_page_part(path)
         if not (path.is_file() and path.is_relative_to(self.repo_root / "data/runs")):
             return super().send_head()
         try:
@@ -143,6 +147,18 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", self.guess_type(str(path)))
         self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        return BytesIO(raw)
+
+    def _send_page_part(self, path: Path):  # noqa: ANN202 - what send_head returns
+        raw, headers = packed(self, path.read_bytes())
+        if "Content-Encoding" not in headers or "If-Modified-Since" in self.headers:
+            return super().send_head()  # It knows when the visitor's copy is still good.
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Last-Modified", self.date_time_string(path.stat().st_mtime))
         self.end_headers()
         return BytesIO(raw)
 
