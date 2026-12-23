@@ -205,7 +205,7 @@ One step is planned: from one labeler to a group of labelers. Rules written for 
 
 All three together cost $0.57 per 1,000 digits, Haiku alone $0.04. That is 14 times as much for every image, so the sizes of the image sets have to be chosen with this price in mind.
 
-**For the next time a graph grows,** a setting is being built that lets it grow faster: several clusters of rules, each for another kind of mistake, and more than one new rule per step ([why](#why-the-graphs-stayed-small--23-december-2026)). No run has used it.
+**For the next time a graph grows,** a setting is built ([pull request 56](https://github.com/attdobi/RUSH/pull/56)) that lets it grow faster: several clusters of rules, each for another kind of mistake, and more than one new rule per step ([why](#why-the-graphs-stayed-small--23-december-2026)). No run has used it.
 
 ### How far these results reach
 
@@ -739,7 +739,7 @@ A mistake counts here if Haiku makes it in all three readings. A good score is 1
 | | 134 of the 5,000 final digits are still wrong with the graph | The graph with three changes beat the tree with twelve, 97.3% to 96.1%. But only it could show labeled digits |
 | AI photos | Nothing in these records | 144 rules were written and one was kept. The trees, free to grow deep, kept nothing in tests 1 and 3, and three questions without a proven gain in test 2 |
 
-**For the next time.** A setting that lets a graph grow faster is being built: several clusters of rules, each for another kind of mistake, more than one new rule per step, and a first trial that counts both ways. It is off unless it is switched on, and no run has used it. More growth costs money and needs the owner's word.
+**For the next time.** A setting that lets a graph grow faster is built and waits in [pull request 56](https://github.com/attdobi/RUSH/pull/56): several clusters of rules, each for another kind of mistake, more than one new rule per step, and a first trial that counts both ways. It is off unless it is switched on, and no run has used it. More growth costs money and needs the owner's word.
 
 ### A tree below the new graph · 23 December 2026
 

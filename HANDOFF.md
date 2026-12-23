@@ -28,6 +28,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 | Pull request | Branch, and where it goes | What it holds |
 | --- | --- | --- |
+| [56](https://github.com/attdobi/RUSH/pull/56) | `claude/project-thread-whtpy4` to `main` | The setting `--clusters`, with which a graph can grow in several places at once ([what is left](#what-is-left), point 3). Off by default, ready to be merged |
 | [49](https://github.com/attdobi/RUSH/pull/49) | `claude/project-thread-xmmus4` to `claude/project-thread-whtpy4`, whose own pull request (48) is on `main` since 23 December | A tree compiled from a pool of questions, a second look learned from right answers, and a small digit network for reference |
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
@@ -56,7 +57,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **2. Half-price readings.** [Pull request 48](https://github.com/attdobi/RUSH/pull/48) is on `main` since 23 December. No paid run has used its half-price readings yet. The first one should be a single judge pass on 50 images. The host gets this code with the next site release.
 
-**3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is being built on branch `claude/project-thread-whtpy4`, tested without any paid call. A run with it needs the owner's word.
+**3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built, off by default and tested without any paid call, and waits in [pull request 56](https://github.com/attdobi/RUSH/pull/56). A run with it needs the owner's word.
 
 **4. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
