@@ -1,0 +1,17 @@
+{
+ "schema": "rush.side-tests/1",
+ "day": "2026-12-22",
+ "day_is": "Pacific",
+ "note": "Tests on training images that prepared the second growth round. They ran outside the site's data folder, so the day's counter does not include them. Haiku reads, Astra writes or checks. The only validation images are named in their row.",
+ "total_usd": 28.86,
+ "tests": [
+  {"from_utc": "2026-12-23T01:17Z", "to_utc": "2026-12-23T01:26Z", "purpose": "Why small digits got the answer of the picture before", "area": "MNIST_Digits", "costs": [{"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 0.69}, {"model": "openai/gpt-6-luna-low", "agent": "judge", "usd": 0.25}]},
+  {"from_utc": "2026-12-23T02:01Z", "to_utc": "2026-12-23T02:13Z", "purpose": "Can stronger models read the photos Luna keeps getting wrong?", "area": "Generative_AI", "costs": [{"model": "openai/gpt-6.3-astra-medium", "agent": "judge", "usd": 1.97}, {"model": "openai/gpt-6-luna-low", "agent": "judge", "usd": 0.12}, {"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 0.05}]},
+  {"from_utc": "2026-12-23T02:13Z", "to_utc": "2026-12-23T02:43Z", "purpose": "Picture size for digits, for judges and Decisions models", "area": "MNIST_Digits", "costs": [{"provider": "google", "agent": "judge", "usd": 1.57}, {"provider": "openai", "agent": "judge", "usd": 0.50}, {"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 0.28}]},
+  {"from_utc": "2026-12-23T02:27Z", "to_utc": "2026-12-23T02:42Z", "purpose": "Haiku as the photo judge, and which of its mistakes can be read", "area": "Generative_AI", "costs": [{"model": "openai/gpt-6.3-astra-medium", "agent": "judge", "usd": 1.34}, {"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 0.82}, {"model": "openai/gpt-6-luna-low", "agent": "judge", "usd": 0.03}]},
+  {"from_utc": "2026-12-23T02:54Z", "to_utc": "2026-12-23T03:01Z", "purpose": "Uploaded photos: speed, and the order of photos and rules", "area": "Generative_AI", "costs": [{"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 1.51}]},
+  {"from_utc": "2026-12-23T03:04Z", "to_utc": "2026-12-23T03:04Z", "purpose": "Two tree questions in mixed requests, on 1,000 validation digits of the first round", "area": "MNIST_Digits", "costs": [{"model": "anthropic/claude-haiku-5-5-low", "agent": "decider", "usd": 0.13}]},
+  {"from_utc": "2026-12-23T03:05Z", "to_utc": "2026-12-23T03:14Z", "purpose": "48 rules, one kind of mistake each, read one by one and the best together", "area": "both, separately", "costs": [{"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 10.67}, {"model": "openai/gpt-6.3-astra-medium", "agent": "drafter", "usd": 6.86}]},
+  {"from_utc": "2026-12-23T03:22Z", "to_utc": "2026-12-23T04:15Z", "purpose": "Reason before the label, and second readings of the best rules", "area": "both, separately", "costs": [{"model": "anthropic/claude-haiku-5-5-low", "agent": "judge", "usd": 2.07}]}
+ ]
+}
