@@ -56,6 +56,7 @@
     return null;
   }
 
+  const judgeOf = vote => String(vote.labeler_id || vote.model_id || vote.model || 'unknown model');
   function voteStats(vote) {
     const input = tokenValue(vote, 'input_tokens', 'prompt_tokens');
     const output = tokenValue(vote, 'output_tokens', 'completion_tokens');
@@ -80,9 +81,10 @@
   const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   const hasValue = value => value !== null && value !== undefined && value !== '';
 
-  function renderVote(vote, truth) {
+  // `was`: the same judge's answer before a change that was tried on this image.
+  function renderVote(vote, truth, was) {
     const stats = voteStats(vote);
-    const model = String(vote.labeler_id || vote.model_id || vote.model || 'unknown model');
+    const model = judgeOf(vote);
     const provider = model.includes('/') ? model.split('/')[0] : '';
     const name = model.includes('/') ? model.split('/').slice(1).join('/') : model;
     const label = hasValue(vote.label) ? String(vote.label) : '—';
@@ -112,6 +114,8 @@
       ${vote.justification
         ? `<p class="justifications-text">${esc(vote.justification)}</p>`
         : '<p class="justifications-muted">No justification text available for this vote.</p>'}
+      ${was ? `<details class="justifications-before"><summary>${was.label === vote.label ? 'It said the same before the change' : `Before the change it said <strong>${esc(hasValue(was.label) ? word(was.label) : 'nothing')}</strong>`}</summary>
+        <p class="justifications-text">${esc(was.justification || 'No justification text available for this vote.')}</p></details>` : ''}
       ${citations.length ? `<div class="justifications-cited"><span class="ui-kicker">Cited rules</span><div class="justifications-citations">${citations.map(id => `<button type="button" class="justifications-citation" data-policy-node-id="${attr(id)}">${esc(id)}</button>`).join('')}</div></div>` : ''}
       ${quotes.map(quote => `<blockquote class="justifications-quote">${esc(quote)}</blockquote>`).join('')}
     </article>`;
@@ -136,6 +140,7 @@
     opener = previous;
     const imageId = record.image_id || record.sample_id || '';
     const votes = Array.isArray(record.votes) ? record.votes : (Array.isArray(record.voters) ? record.voters : []);
+    const before = Array.isArray(record.before) ? record.before : [];
     const total = totals(votes);
     const image = sourceImageSrc(record);
     const runId = record.run_id || window.runState?.selectedRunId || '';
@@ -172,8 +177,8 @@
           <div><span>total cost</span><strong>${formatCost(total.cost || null)}</strong></div>
         </section>` : ''}
         <section class="justifications-votes" aria-label="What each judge said">
-          <h3 class="ui-kicker">What each judge said</h3>
-          ${votes.length ? votes.map(vote => renderVote(vote, truth)).join('') : '<div class="justifications-vote justifications-muted">No per-model vote details available for this row.</div>'}
+          <h3 class="ui-kicker">What each judge said${before.length ? ' after the change' : ''}</h3>
+          ${votes.length ? votes.map(vote => renderVote(vote, truth, before.find(one => judgeOf(one) === judgeOf(vote)))).join('') : `<div class="justifications-vote justifications-muted">${esc(record.note || 'No per-model vote details available for this row.')}</div>`}
         </section>
       </div>
     `;

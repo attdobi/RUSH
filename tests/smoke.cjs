@@ -12,7 +12,7 @@ const [, , base, prefix] = process.argv;
 assert.ok(base && prefix, 'Usage: node smoke.cjs BASE_URL SCREENSHOT_PREFIX');
 const origin = new URL(base).origin;
 assert.match(origin, /^https?:\/\/(?:localhost|127\.0\.0\.1|rush\.attiladobi\.com)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+(?:\/images)?)?|tree-experiments(?:\/texp-[^/]+(?:\/images(?:\/[tk]\d+)?)?)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|images|render|proposals(?:\/[^/]+)?))$/;
 // A fresh clone has no run outputs and no photos. RUSH_SMOKE_NO_RUN_DATA=1 treats every missing one as optional.
 const optional = process.env.RUSH_SMOKE_NO_RUN_DATA ? /^\/data\/(?:runs|images)\// : /^\/data\/runs\/[^/]+\/(?:cascade\.json|errors\.jsonl)$/;
 const beacon = url => url.hostname === 'static.cloudflareinsights.com' && url.pathname.startsWith('/beacon.min.js');
@@ -282,8 +282,13 @@ async function testScreen(browser, width, height) {
     await view('lab');
     assert.equal(await at('#run-judges').isVisible(), false);
     await at('#labExperiment p:not([role="status"])').waitFor();
-    const labWords = await at('body').innerText();
+    const [labWords, historyWords] = await page.evaluate(() => {
+      const history = document.getElementById('runTimeline').innerText;
+      return [document.body.innerText.replace(history, ''), history];
+    });
     assert.doesNotMatch(labWords, /\bv\d+\.\d+|July|side test/i, 'The lab opens on the current experiments, without version numbers');
+    // The step by step view names its run by its day, and never by a version number.
+    assert.doesNotMatch(historyWords, /\bv\d+\.\d+/, 'No version number in the step by step view');
     if (await at('#labNothing').isVisible()) {
       assert.match(await at('#labNothing blockquote').innerText(), /^Is this image AI-generated/, 'The exact question stands where nothing was learned');
     }
@@ -338,11 +343,9 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.pgx-modes [data-graph-mode="map"]').getAttribute('aria-pressed'), 'true');
     // With the graph, the strip of how it grew shows one card per closed cycle, with the final policy links.
     const growthCards = await at('#experimentKgCycles .kgg-card').count();
-    if (growthCards) await at('#runTimeline > summary').click();
-    if (growthCards) assert.ok(await at('#experimentKgCycles .kgg-card').first().isVisible(), 'The graph shows how it grew');
+    if (growthCards) assert.ok(await at('#experimentKgCycles .kgg-card').first().isVisible(), 'The graph shows how it grew without a click');
     const finalLinks = await at('#experimentKgCycles .experiment-kg-artifact a').count();
     if (finalLinks) assert.ok(await at('#experimentKgCycles .experiment-kg-artifact a').first().isVisible(), 'The final policy links show with the graph');
-    if (growthCards) await at('#runTimeline > summary').click();
     await part('rules');
     assert.equal(await at('.pgx-table tbody tr').count(), guidelines, 'Records has one row for each guideline');
     await at('.pgx-table [data-sort="links"]').click();
@@ -406,7 +409,6 @@ async function testScreen(browser, width, height) {
     assert.match(await at('#labComparison').innerText(), /0 of 4 answer pairs changed/);
     await part('history');
     await at('#ttUnlock').waitFor();
-    await at('#runTimeline > summary').click();
     await at('#lab-history').waitFor();
     await at('#lab-sandbox').waitFor({state:'hidden'});
     assert.equal(await at('.policy-graph-block').isVisible(), false);
