@@ -31,7 +31,7 @@
   function sideHtml() {
     const cost = (c) => `${c.model ? readerName(c.model) : `${{ google: 'Google', openai: 'OpenAI' }[c.provider] || c.provider} models`} as ${AGENTS[c.agent] || esc(c.agent)} ${window.rushSpend.money(c.usd, 1)}`;
     const of = (area) => ({ Generative_AI: 'Photos', MNIST_Digits: 'Digits' }[area] || 'Photos and digits, separately');
-    return `<p class="spend-note">These tests prepared the second growth round. They ran outside the site, so the day’s count above leaves them out.</p>
+    return `<p class="spend-note">These tests prepared the growth rounds. They ran outside the site, so the day’s count above leaves them out.</p>
       <ul class="study-side">${side.tests.map((t) => `<li><b>${esc(t.purpose)}</b> <span>${window.rushSpend.money(t.costs.reduce((sum, c) => sum + c.usd, 0), 1)}</span>
         <small>${esc(of(t.area))} · ${esc(clock(t.from_utc))} · ${t.costs.map((c) => esc(cost(c))).join(', ')}</small></li>`).join('')}</ul>`;
   }

@@ -2,7 +2,8 @@
   "schema": "rush.studies/1",
   "remarks": {
     "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees.",
-    "exp-20261223T010649-4c6ab0": "The digits were so small for Haiku that it gave some of them the answer of the picture before. The run was stopped in its third step, and a new one starts with larger digits."
+    "exp-20261223T010649-4c6ab0": "The digits were so small for Haiku that it gave some of them the answer of the picture before. The run was stopped in its third step, and a new one starts with larger digits.",
+    "texp-20261223T070519-c884a2": "It kept two questions in its first two steps and nothing in the next eleven. Haiku had to give a reason with every answer, and then it says yes more often, also where the answer is no. So the study was stopped, and a new one asks for yes or no alone."
   },
   "growth_options": {
     "graph": ["--k-max", "60", "--writers", "12", "--pool-min-net", "3", "--draft-attempts", "3",
