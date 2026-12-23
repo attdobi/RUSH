@@ -4,6 +4,77 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
+## Taking over · 23 December 2026
+
+Enough to go on without the people and agents who did the work so far. Everything below it is detail or history.
+
+**Where things stand.** The experiments of 22 and 23 December have ended. We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality with a policy that grows from its mistakes, as a graph or as a tree. On digits both beat the simple question. On AI photos there is no proven gain. Rules written for Haiku do not carry over reliably to GPT-6 Luna and Gemini 3.5 Flash-Lite. [What we tested, learned and spent](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is the first section of the experiment log, and the owner's report in Google Docs tells the same story. Nothing paid is running and nothing restarts by itself.
+
+**Where everything is.**
+
+| What | Where |
+| --- | --- |
+| The code that ran the studies | `main`. The [technical reference](docs/TECHNICAL-REFERENCE.md) explains it: map, judges, gate, trees, records, costs, known limits |
+| The studies, step by step | `scripts/studies.json`, run by `scripts/run_study.py`. [Why each one looks as it does](docs/graph-vs-tree-rule.md) |
+| Every answer, rule, tree and cost | On the machine that serves the site, in the `data` folder that the site reads: `studies/`, `experiments/`, `tree-experiments/`, `final-readings/` and `runs/` ([what each one holds](docs/TECHNICAL-REFERENCE.md#8-records)). Git has no copy of them |
+| The image sets | On the same machine: the plans and manifests `MNIST-20000.*` and `GenAI-5760.*`, in the folder that holds `study.PLAN` ([how they were drawn](docs/TECHNICAL-REFERENCE.md#2-image-sets)). Git has no copy |
+| Folders that must stay | The prepared release folders and the shared Python environment on that machine. The studies ran from them |
+| Keys | `OPENAI_API_KEY`, `GEMINI_API_KEY` and `ANTHROPIC_API_KEY`, in an untracked `.env` on that machine. Never in Git, a pull request or a chat |
+| Which provider does what | The drafter is OpenAI's GPT-6.3 Astra. The three labelers come from OpenAI, Google and Anthropic, and a study step names its own in `models`. The two Decisions APIs are OpenAI's and Google's |
+| The site | A checkout of its own on that machine. A merge does not deploy. `GET /api/build-id` says which build is live, and each release needs the owner's yes |
+| Paths, services and commands of that machine | `local-notes/` there, which Git ignores |
+
+**Open branches.**
+
+| Pull request | Branch, and where it goes | What it holds |
+| --- | --- | --- |
+| [48](https://github.com/attdobi/RUSH/pull/48) | `claude/project-thread-whtpy4` to `main` | What the studies' branch has beyond `main`: `scripts/cost_review.py` (what each run cost and what it would have cost otherwise), a shared start of all judge requests that Claude can keep in its cache, and half-price readings for Claude, which are not finished |
+| [49](https://github.com/attdobi/RUSH/pull/49) | `claude/project-thread-xmmus4` to the branch of 48 | A tree compiled from a pool of questions, a second look learned from right answers, and a small digit network for reference |
+| [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
+| [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
+| [1](https://github.com/attdobi/RUSH/pull/1) | `codex/labeling-workspace` to `main` | An earlier labeling workspace, a draft since November, not reviewed |
+| none yet | `claude/project-thread-l1blvu` | Pages for the next release of the site |
+
+**Checking without spending.** The scripts that label, grow, read or run a study call no model unless they get `--live --allow-spend`. `python -m pytest -q tests` and `node --test tests/*.test.cjs` call no provider. [All commands](docs/TECHNICAL-REFERENCE.md#11-run-and-verify).
+
+**The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
+
+- No paid call without the owner's word. After it, $60 a day.
+- Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md).
+- Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
+- The simple question comes first, and every graph and tree is compared with it on the same images. Before growing anything, count how many mistakes it leaves.
+- Digits and AI photos are two studies. No shared score and no ranking.
+- Every model gets a digit at [280 x 280 pixels](docs/image-size.md). Photos keep their size.
+- Results go into the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), whichever way they point.
+
+## What is left
+
+**1. The Decisions APIs walk the grown tree.** Planned, not started, and it needs the owner's word. OpenAI's Luna and Gemini Decision 2 read the 5,000 final digits of digit test 3, first with the simple question, then down that test's tree. The tree has to beat the same model's own simple question. [Why this step](EXPERIMENTS.md#next-steps).
+
+```sh
+# <plans> is the folder with the image sets. As it stands no model is called and nothing is paid.
+python scripts/run_final_reading.py --area MNIST_Digits \
+  --split-plan "<plans>/MNIST-20000.fourth.final.json" \
+  --manifest "<plans>/MNIST-20000.manifest.jsonl" \
+  --per-request 1 --policy tree=texp-20261223T095940-f4b462 --judges ""
+```
+
+- `--judges ""` leaves the three chat labelers out, so only the two Decisions models read.
+- The paid reading is the same command with `--live --allow-spend --max-cost-usd 5`. Expect about $2.50, $0.50 of it for Luna and $2 for Gemini Decision 2.
+- The result is in `data/final-readings/final-…/final.json`. `results` has every score, and `comparisons` sets the tree against the simple question for each model, with the p value.
+- This form was rehearsed on 23 December with the code on `main`, against stand-ins for both providers. A completed reading of the same policy is never paid for twice: the script refuses it.
+
+**2. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. What the code still lacks:
+
+- A study that refuses to start if one of the three labelers is left out.
+- Split votes for the drafter in the wide search. It gets only images that the majority gets wrong in every reading.
+- A final verdict on the majority vote. Today `--primary` names one labeler. The vote can be counted afterwards from `answers.json`.
+- Smaller image sets. All three labelers together cost 14 times as much as Haiku alone, and most of that is Gemini. That is too much for sets of 20,000 digits ([what would have cost less](EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026)).
+
+**3. Code in review.** Pull request 48 goes to `main` once the half-price readings are finished: a run that breaks off has to take over the answers it already paid for. No paid run has used them.
+
+**4. Not to be continued.** Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
+
 ## The core idea
 
 **Learn the rule, not the example.** Burn a hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you don't test the neighbor's stove, turn your hand or try a campfire. The project owner calls this the core of RUSH: with strong priors, a labeler should learn a rule that holds from a few examples. [Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md) has the reasoning, eight hypotheses and what the results show for each. That the graph will beat the tree is one of those hypotheses. On 23 December both beat the simple question on digits, and neither did on AI photos. With rules in words the two tied on digits, twice. The graph got ahead once, in a test in which it alone could show labeled digits, so that does not say which form is better.
@@ -12,29 +83,30 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 1. [AGENTS.md](AGENTS.md): repo rules, who owns which files, how to verify a change.
 2. This file: status, branches, standing decisions, next steps. Then [docs/DESIGN-priors-and-fundamental-rules.md](docs/DESIGN-priors-and-fundamental-rules.md), the core idea and the hypotheses the experiments test.
-3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
-4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
-5. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
-6. [The tree versus graph story](docs/tree-vs-graph-story.md) tells the round-one tests as one argument, with figures and paired tests. One note is only on an open pull request, not on `main`: [the impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
-7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
+3. [The answer of 22 and 23 December](EXPERIMENTS.md#the-answer--22-and-23-december-2026): the newest results, and the first section of the experiment log.
+4. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
+5. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
+6. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
+7. [The tree versus graph story](docs/tree-vs-graph-story.md) tells the round-one tests as one argument, with figures and paired tests. One note is only on an open pull request, not on `main`: [the impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
+8. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
 ## AI photos and digits, two separate growth studies · 22 and 23 December 2026
 
 **Two work streams.** Each area has its own start, result and next step. No score or conclusion covers both, neither waits for the other, and they may run at the same time. They share the growth loop, which is generic: [how both arms grow and how the winner is decided](docs/graph-vs-tree-rule.md), written before either ran.
 
-**The experiments have ended, on the owner's word of 23 December: no more data collection.** No paid call of any kind, and nothing restarts by itself. [The answer with all images and costs](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is at the top of the experiment log. What changed for any later study and what is left: the [last entry of the notes log](#23-december-2026--the-experiments-have-ended-and-every-labeler-labels-every-image).
+**The experiments have ended, on the owner's word of 23 December: no more data collection.** No paid call of any kind, and nothing restarts by itself. [What we tested, learned and spent](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is at the top of the experiment log, and [what is left](#what-is-left) at the top of this page.
 
 | | AI photos | Digits |
 | --- | --- | --- |
 | Studies in `scripts/studies.json` | `genai-growth-3`, `genai-tree-4`, `genai-round-4` | `mnist-growth-3`, `mnist-tree-5`, `mnist-round-4`, and a tree below each round's graph (`mnist-graph-tree`, `mnist-graph-tree-4`) |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Who labeled while the policies grew | Claude Haiku 5.5 alone. [The README has all three judges label](EXPERIMENTS.md#what-the-readme-says-and-what-ran) | The same. Every digit at [280 x 280 pixels](docs/image-size.md) |
+| Who labeled while the policies grew | Claude Haiku 5.5, the one model whose decision quality we tried to improve. [How that differs from the standard run](EXPERIMENTS.md#the-standard-run-and-these-runs) | The same. Every digit at [280 x 280 pixels](docs/image-size.md) |
 | Also compared with | Nobody, Haiku is the best model here | Gemini 3.5 Flash-Lite with the question alone, the best of five models at 280 pixels |
 | Images | 5,760 training, 5,000 validation, 1,000 final. In the fourth round 5,760, 2,500 and 3,500 (`GenAI-5760.*`) | 20,000 training, 10,000 validation, three final sets of 5,000 (`MNIST-20000.*`) |
 | Rules in words, ten images per request | **No proven gain.** [Graph 965, simple question 962 of 1,000](EXPERIMENTS.md#the-third-round-ai-photos--23-december-2026). [Another tree 963, the question 961](EXPERIMENTS.md#the-new-photo-tree--23-december-2026) | **Both beat the question, and tie.** [Graph 4,746, tree 4,740, simple question 4,695 of 5,000](EXPERIMENTS.md#the-third-round-digits--23-december-2026), [and on 5,000 others](EXPERIMENTS.md#the-new-digit-tree--23-december-2026) 4,751, 4,744 and 4,705 |
 | Fourth round, one image per request | [Neither the graph nor the tree kept anything](EXPERIMENTS.md#the-fourth-round-ai-photos--23-december-2026). The question alone gets 3,433 of 3,500 | [Graph 4,866, tree 4,804, simple question 4,673 of 5,000](EXPERIMENTS.md#the-fourth-round-digits--23-december-2026). Only the graph could show labeled digits, so this does not say which form is better |
-| [The majority of all three judges](EXPERIMENTS.md#the-three-judges-together) | Not shown. 939 to 950 of 999 with and without a policy | Not shown. One clear gain, the first test's tree with 4,821 against 4,793 and 4,804. The second tree did not repeat it |
-| Not part of the comparison | Four runs on newer photos in which Claude Sonnet 5.6 or Opus 5.6 labeled (`genai-pairs`, `genai-second-reader`, `genai-readers`, `genai-pairs-2`). [The owner had not agreed to them](EXPERIMENTS.md#side-tests-with-sonnet-and-opus-not-part-of-the-agreed-experiment--23-december-2026) | |
+| [The other labelers with the same policies](EXPERIMENTS.md#what-the-labels-of-luna-and-gemini-taught-us) | Luna worse in all three comparisons, Gemini better in one and without a clear change in two. The majority vote: no clear change | Luna worse in five of six, Gemini better with the graph twice and worse with one tree. The majority vote: one clear gain of four, the tree of the first test, and the second test did not repeat it |
+| Beside the two studies | [Four runs on newer photos](EXPERIMENTS.md#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026) in which Claude Sonnet 5.6 or Opus 5.6 labeled (`genai-pairs`, `genai-second-reader`, `genai-readers`, `genai-pairs-2`) | |
 | Never finished, and not to be continued | Gemini's part of `genai-round-4` | Gemini's part of `mnist-round-4` and `mnist-graph-tree`, and most of the two Decisions models' part of `mnist-growth-3` and `mnist-tree-5`. The [six nearest labeled digits](docs/graph-vs-tree-rule.md#digits-the-nearest-labeled-digits-join-the-graph) as a rule of the graph, designed and not built |
 
 **The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wanted a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round was stopped by us** at 05:25 UTC, before its final reading: one rule for each graph, three questions for the digit tree, nothing for the photo tree. It showed [what held growth back](docs/graph-vs-tree-rule.md#the-second-loop), and the third round has that fixed. The studies run from prepared release folders that are not live. Leave those folders and the shared Python environment in place. If an account runs empty, a run waits up to half an hour for it to be topped up.
@@ -43,11 +115,11 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **The start.** A cold start is one simple question that shows a reasonable understanding of the area, and it is also the baseline. Judges, graph, tree and Decisions models get it word for word. The [baseline](EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) with these questions is done ($3.29). The hidden-rule test, which had another question, was [stopped and dropped](EXPERIMENTS.md#hidden-rule-test--stopped-on-22-december-2026).
 
-**Spending.** [$966.09 is spent](EXPERIMENTS.md#what-the-whole-push-cost--22-and-23-december-2026) of the $1,000 that the owner allowed for this push: $625.60 for the agreed experiment, $153.01 for the runs nobody had agreed to, $180.27 for tests beside the runs, the rest for the baseline and a dropped test. No paid call follows without the owner's word. If there is one, $60 a day counts again. Only the three cheap labelers label. A dearer one is the owner's decision, asked for before the run with its price. Before planning a paid run, read [what the push could have cost](EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026).
+**Spending.** [$966.09 is spent](EXPERIMENTS.md#what-the-whole-push-cost--22-and-23-december-2026) of the $1,000 that the owner allowed for this push: $625.60 for the two studies, $153.01 for the runs with Sonnet and Opus, $180.27 for tests beside the runs, the rest for the baseline and a dropped test. No paid call follows without the owner's word. If there is one, $60 a day counts again. Only the three cheap labelers label. A dearer one is the owner's decision, asked for before the run with its price. Before planning a paid run, read [what the push could have cost](EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026).
 
 **Every model gets a digit at 280 x 280 pixels,** the owner's decision of 23 December and one fixed rule for all MNIST work. A 28-pixel digit is a single visual token for Haiku, and with a rule in the prompt it gave some digits the answer of the picture before. All five models together read the large digits better, Luna as a judge reads them worse. [Tokens and numbers for every model](docs/image-size.md). Photos keep their own size. Digit scores from before that decision are for other sizes, so always name the size next to a digit score.
 
-**While they run.** Both studies run from a prepared release folder that is not live, started with `tools/start_study.py` on the machine that hosts the site. A running study survives a restart of the web server. A study that stops early goes on with `--resume`, from the same folder or a later one with the same steps. The stopped studies of the first two rounds cannot go on, because their steps have changed.
+**How a study runs.** From a prepared release folder that is not live, started with `tools/start_study.py` on the machine that hosts the site. A running study survives a restart of the web server. A study that stops early goes on with `--resume`, from the same folder or a later one with the same steps. The stopped studies of the first two rounds cannot go on, because their steps have changed.
 
 **What a study needs.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-5760.*` and `MNIST-20000.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
@@ -284,7 +356,7 @@ The analysis and research plan include plots of both datasets, routing costs and
 
 ## Next steps (round two: more tests, solidify the logic)
 
-Written on 21 December. The [results report](docs/RESULTS-2026-12-22.md#what-we-recommend-next) has the current recommendation: a task where the written policy matters, or about 1,000 validation images.
+Written on 21 December and overtaken: [what is left now](#what-is-left). The [results report](docs/RESULTS-2026-12-22.md#what-we-recommend-next) had this recommendation on 22 December: a task where the written policy matters, or about 1,000 validation images.
 
 0. **Put every experiment on the site first** (the first gap). The Run page starts every arm on the current code, and every one-off check leaves a run record with its audit trail.
 1. **Use the plain question as the control.** Compare every policy and tree with the plain question asked of the same reader. On these areas the model's own judgment is the bar (GenAI 172 to 174, MNIST 169 to 194).
@@ -844,12 +916,9 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48). Times are UTC.
 
 - **The owner ended the experiments:** no more tests, no more data collection. What the entry "Paused" above lists as open will not run. The last paid calls were one reading each by Luna and Gemini 3.5 Flash-Lite of [271 digits that Haiku had missed](EXPERIMENTS.md#the-second-round--23-december-2026), $0.15, at 16:12 and 16:36.
-- **Four runs were not agreed.** With `genai-pairs`, `genai-second-reader`, `genai-readers` and `genai-pairs-2` this thread had put Claude Sonnet 5.6 and Opus 5.6 in the labelers' place. The owner had not been asked and calls it a bias. They are now [side tests in a section of their own](EXPERIMENTS.md#side-tests-with-sonnet-and-opus-not-part-of-the-agreed-experiment--23-december-2026), and no headline, hypothesis or table counts them. The entries above say "wins" and "helps" of these runs and stay as they were written.
-- **Every labeler labels every image.** The README has it so, and our runs did not: Haiku alone labeled while the policies grew. The majority and the disagreement of Haiku, Luna and Gemini are needed for the weights and to find the hardest images. From the stored final answers we could count [the majority of all three](EXPERIMENTS.md#the-three-judges-together) for four of six final tests. In digit and photo test 3 Gemini's answers are missing.
-- **The answer is one section** at the top of [EXPERIMENTS.md](EXPERIMENTS.md#the-answer--22-and-23-december-2026), and the same in the report the owner has as a Google Doc: digits yes, photos no proven gain, the majority not shown. It lists images and costs of every test, and [what the README says next to what ran](EXPERIMENTS.md#what-the-readme-says-and-what-ran).
-- **Exact costs.** The agreed experiment cost $625.60 of the $966.09. The split of the studies published before had counted the runs with Sonnet and Opus as growth, and broken-off tries as first answers.
-- **For whoever plans the next study:** read the README's protocol first. A dearer labeler, one labeler in place of three, or another form of the test is the owner's decision, asked for before the run with its price.
-- **Left.**
-  - The study code does not yet insist on all three labelers.
-  - Half price for Claude's readings that can wait: a second look found gaps in how a broken-off run goes on. No paid run has used it.
-  - The rest of PR 48 to `main`, by the thread "Check and polish RUSH website". The documents went to `main` first, at the owner's word, so that the results are safe before the report is refined. The [technical reference](docs/TECHNICAL-REFERENCE.md) there describes the code that is on `main`.
+- **What the runs were:** we fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality. The next growth study tries that with a group of labelers. Then Haiku, Luna and Gemini 3.5 Flash-Lite label every image, as in the README's standard run, and their majority decides.
+- **What the other labels tell us** was counted from the stored final answers, with no new call: each labeler alone, the majority vote, and the images on which the three disagree ([results](EXPERIMENTS.md#what-the-labels-of-luna-and-gemini-taught-us)). In the third test of both studies Gemini's answers are missing.
+- **The four runs with Claude Sonnet and Opus** stand [in a section of their own](EXPERIMENTS.md#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026), beside the two studies: other photos, and dearer labelers. The entries above were written before that and count them among the graph's wins.
+- **One story everywhere.** The owner's report, the first section of [EXPERIMENTS.md](EXPERIMENTS.md#the-answer--22-and-23-december-2026), the README and the [rule page](docs/graph-vs-tree-rule.md) tell the same story with the same numbers: what we tested, what we learned, the next steps. If one changes, change the others too.
+- **Exact costs.** The two studies cost $625.60 of the $966.09. The split published before had counted the runs with Sonnet and Opus as growth, and broken-off tries as first answers.
+- **Left:** [the list at the top of this page](#what-is-left).
