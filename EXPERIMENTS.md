@@ -205,7 +205,7 @@ One step is planned: from one labeler to a group of labelers. Rules written for 
 
 All three together cost $0.57 per 1,000 digits, Haiku alone $0.04. That is 14 times as much for every image, so the sizes of the image sets have to be chosen with this price in mind.
 
-**For the next time a graph grows,** a setting is being built that lets it grow faster: several clusters of rules, each for another kind of mistake, and more than one new rule per step ([why](#why-the-graphs-stayed-small--23-december-2026)). No run has used it.
+**For the next time a graph grows,** a setting lets it grow faster: several clusters of rules, each for another kind of mistake, and more than one new rule per step ([why](#why-the-graphs-stayed-small--23-december-2026), [how it works](docs/TECHNICAL-REFERENCE.md#clusters)). It is off by default, and no run has used it.
 
 ### How far these results reach
 
@@ -739,7 +739,19 @@ A mistake counts here if Haiku makes it in all three readings. A good score is 1
 | | 134 of the 5,000 final digits are still wrong with the graph | The graph with three changes beat the tree with twelve, 97.3% to 96.1%. But only it could show labeled digits |
 | AI photos | Nothing in these records | 144 rules were written and one was kept. The trees, free to grow deep, kept nothing in tests 1 and 3, and three questions without a proven gain in test 2 |
 
-**For the next time.** A setting that lets a graph grow faster is being built: several clusters of rules, each for another kind of mistake, more than one new rule per step, and a first trial that counts both ways. It is off unless it is switched on, and no run has used it. More growth costs money and needs the owner's word.
+**For the next time.** With the setting `--clusters` a graph can grow faster: several clusters of rules, each for another kind of mistake, more than one new rule per step, and a first trial that counts both ways ([how it works and what it trades away](docs/TECHNICAL-REFERENCE.md#clusters)). It is off unless it is switched on, and no run has used it. More growth costs money and needs the owner's word.
+
+**What it would find in these four graphs.** The new code sorted the stored mistakes of their first step, as if three rounds of writers kept nothing. No model was asked.
+
+| | Digits, test 3 | Digits, test 1 | AI photos, test 1 | AI photos, test 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Lasting mistakes | 610 | 520 | 70 | 41 |
+| Kinds of mistakes made at least twice | 44 | 47 | 2 | 2 |
+| Clusters in the first round, at most 8 | 8 | 8 | 5 | 3 |
+| Different clusters after three rounds | 14 | 15 | 5 | 3 |
+| The same with at most 12 in a round | 21 | 21 | 5 | 3 |
+
+So on digits there is room for a wide graph. On these photos there is not, with this setting or without it: too few mistakes are left to sort. A large photo graph needs photos on which more mistakes are left. Whether more rules in more clusters also make a better graph is [H9](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), and still open.
 
 ### A tree below the new graph · 23 December 2026
 
