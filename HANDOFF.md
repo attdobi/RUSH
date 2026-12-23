@@ -798,3 +798,13 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **It pays for no answer twice.** A graph step may take over stored answers to the starting question (`start` in `studies.json`, `--start-answers`, [`pipeline/stored_answers.py`](pipeline/stored_answers.py)). In `genai-pairs` such answers cost the graph $4.14 a second time.
 - **Fresh photos.** The collection has 2,762 pairs left that no model has judged and whose two pictures are photographs (553 of Stable Diffusion 3.5, 322 of FLUX.1, 403 of FLUX.2, 695 of Qwen-Image, 789 of Z-Image). `build_photo_pairs.py --second-final 2500` takes 1,250 of them, 250 from each generator. Nano Banana 2 and GPT-Image 2 are used up.
 - **Left.** Draw the photos on the study machine, start the study, and add its results here, to [EXPERIMENTS.md](EXPERIMENTS.md) and to the [hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence).
+
+### 23 December 2026 · Side tests leave the headlines, and some photos show only blurred
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. Times are UTC.
+
+- **Release `3182359` is built and checked on the site's host, not live.** The owner was asked at 16:25. `e9cc772` and `ba0482b` are withdrawn and must never be released: they draw training photos with nudity openly.
+- **The owner's rule of today:** only cheap models label in the agreed experiment. The four studies in which Sonnet or Opus labeled are side tests on every page (`agreed` in `web/study-format.js`), and what growing and labeling cost stays visible (Run page, "Growing or labeling").
+- **Checked against the real study records:** headlines, the cost table and the side tests. The table's sums equal the records, $376.34 for digits, $252.53 for photos and $153.02 for the side tests.
+- **All photos were read twice for nudity and gore.** 1,084 ids and 60 paths are on the host's private list. Files in the folders of source photos and thumbnails open only if a published manifest names them.
+- **Left.** The release itself, then the marks "not in `e9cc772`" above, a pull request to `main`, and the owner's answer to the cleanup idea. The labels of the two older published benchmark sets can be read under `/manifests/`, while the Run page calls the benchmark locked: close them or change the word.
