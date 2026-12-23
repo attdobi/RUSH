@@ -463,6 +463,7 @@ def evaluate_split(
     seed: int | str = 0,
     rationale: str = "",
     test_members: Sequence[Sample] | None = None,
+    labels: tuple[str, str] | None = None,
 ) -> SplitEval:
     """Score ``question`` as a split of the samples at one leaf.
 
@@ -478,6 +479,10 @@ def evaluate_split(
     (with the gain measured on them alone). A question carried over from an
     earlier attempt was picked as the best near miss on the samples seen
     then, so it is retested only on samples added since.
+
+    ``labels``, when given, are what yes and no predict. They were chosen on other
+    samples, so that these ones only test them. Otherwise each child predicts the
+    label that most of its samples have.
     """
     text = normalize_question(question)
     qid = question_id(text)
@@ -497,8 +502,9 @@ def evaluate_split(
     after = 0.0 if n == 0 else (n_yes / n) * impurity(counts_yes, criterion) + (
         n_no / n
     ) * impurity(counts_no, criterion)
-    yes_label = majority_label(counts_yes, classes=classes, prefer=leaf_label)
-    no_label = majority_label(counts_no, classes=classes, prefer=leaf_label)
+    yes_label, no_label = labels or (
+        majority_label(counts_yes, classes=classes, prefer=leaf_label),
+        majority_label(counts_no, classes=classes, prefer=leaf_label))
 
     # Share of images (seen by 2+ routers at this leaf) with unanimous answers.
     per_image: dict[str, set[str]] = defaultdict(set)

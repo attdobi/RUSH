@@ -32,8 +32,9 @@ def _asked(name, members, yes, leaf="r.y"):
             {name: {s.pair: "yes" if n in yes else "no" for n, s in enumerate(members)}})
 
 
-def _ranked(branches, *asked, **settings):
+def _ranked(branches, *asked, refused=(), **settings):
     answers = {k: v for _, says in asked for k, v in says.items()}
+    settings["refused"] = {(leaf, frozenset(ids)): net for leaf, ids, net in refused}
     places = question_pool.ranked([one for one, _ in asked], branches, answers, classes=CLASSES,
                          **{**dict(min_leaf=1, max_depth=6), **settings})
     return [(p.leaf_id, p.drafted.question_id, p.net, p.then and (p.then.question_id, p.side)) for p in places]
@@ -86,7 +87,7 @@ def test_a_refused_question_does_not_come_back_below_one_that_adds_nothing():
     idle = _asked("idle", here, {*range(6), *range(12, 18)})             # keeps all that "good" changes together
     apart = _asked("apart", here, {*range(6, 12), *range(12, 18)})       # leaves out the three wrong ones
     assert _ranked({"r.y": ("a", here)}, good, idle)[0] == ("r.y", "good", 3, None)
-    tried = dict(skip={("r.y", "good")}, refused={("r.y", "good"): 3})
+    tried = dict(skip={("r.y", "good")}, refused=[("r.y", ["good"], 3)])
     assert not _ranked({"r.y": ("a", here)}, good, idle, **tried)
     # Below a question that takes out what it broke, it is another change.
     assert _ranked({"r.y": ("a", here)}, good, apart, **tried, min_more=3) == [("r.y", "apart", 6, ("good", "yes"))]
@@ -94,8 +95,28 @@ def test_a_refused_question_does_not_come_back_below_one_that_adds_nothing():
     # The same holds further down the tree.
     below = _members(*"a" * 9, *"b" * 6)
     again = _asked("good", below, {*range(9, 15)})
-    assert not _ranked({"r.y.n": ("a", below)}, again, refused={("r.y", "good"): 4}, min_more=3)
-    assert _ranked({"r.y.n": ("a", below)}, again, refused={("r.y", "good"): 3}, min_more=3)[0][2] == 6
+    assert not _ranked({"r.y.n": ("a", below)}, again, refused=[("r.y", ["good"], 4)], min_more=3)
+    assert _ranked({"r.y.n": ("a", below)}, again, refused=[("r.y", ["good"], 3)], min_more=3)[0][2] == 6
+
+
+def test_a_refused_pair_does_not_come_back_in_reverse_order():
+    here = _members(*"aaaaaaabbb")
+    pair = _asked("broad", here, {4, 5, 6, 7, 8, 9}), _asked("partner", here, {0, 1, 2, 3, 7, 8, 9})
+    second = "r.y", ["partner"], 3
+    assert _ranked({"r.y": ("a", here)}, *pair, skip={("r.y", "broad")}, refused=[second]) == [
+        ("r.y", "partner", 3, ("broad", "yes"))]
+    assert not _ranked({"r.y": ("a", here)}, *pair, skip={("r.y", "broad")},
+                       refused=[second, ("r.y", ["partner", "broad"], 3)])
+
+
+def test_a_place_says_what_yes_and_no_predict():
+    here = _members(*"aaaaaaabbb")
+    broad, partner = _asked("broad", here, {4, 5, 6, 7, 8, 9}), _asked("partner", here, {0, 1, 2, 3, 7, 8, 9})
+    good = _asked("good", here, {0, 1, 2, 3, 4, 5, 6})
+    for asked, gives in (((broad, partner), ("b", "a")), ((good,), ("a", "b"))):
+        answers = {k: v for _, says in asked for k, v in says.items()}
+        assert question_pool.ranked([one for one, _ in asked], {"r.y": ("a", here)}, answers, classes=CLASSES,
+                                    min_leaf=1, max_depth=6)[0].gives == gives
 
 
 # ---- building on an earlier question -------------------------------------------------------------
@@ -199,17 +220,24 @@ RED = "Is there a red object in the photo?"
 LEFT = "Does the person look to the left?"
 WARM = "Is the light in the photo warm?"
 CUES = (SKIN, HANDS, SCREEN, NOTHING, ROUND, RED, LEFT, WARM)
+
+
+def chance(n, ai):  # noqa: ARG001 - an answer that has nothing to do with the label
+    return n % 7 < 3
+
+
 SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candidates=3, refine_rounds=2,
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, usage=None, by_sheet=False, only_on_the_seen_half=(), **settings):
+def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, **settings):
+    """``other_half`` holds other answers to some questions, for the images that no writer sees."""
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
     def cue(image_id, which):
         n, ai = int(image_id[-3:]), truth[image_id] == AI
-        if which in only_on_the_seen_half and image_id not in crank._look:
-            return n % 7 < 3
+        if which in (other_half or {}) and image_id not in crank._look:
+            return other_half[which](n, ai)
         return {SKIN: ai and n % 6 == 0, HANDS: ai and n % 6 == 3, SCREEN: not ai and n % 10 == 0,
                 ROUND: n % 2 == 0 or ai and n % 3 == 0, RED: ai or n % 2 == 1, LEFT: n % 2 == 0,
                 WARM: (n % 2 == 0) == (ai and n % 3 == 0)}.get(which, False)
@@ -294,7 +322,7 @@ def test_two_questions_that_only_help_together_are_checked_as_one_change(tmp_pat
 
 def test_a_pair_that_fails_its_check_leaves_nothing_in_the_tree(tmp_path):
     crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1,
-                           only_on_the_seen_half=(LEFT, WARM))
+                           other_half={LEFT: chance, WARM: chance})
     splits = state["cycles"][1]["splits"]
     assert not state["n_accepted"] and crank.working.questions() == crank.base_tree.questions()
     # The first question is then looked at alone. It tells the labels apart no better than chance.
@@ -305,12 +333,50 @@ def test_a_pair_that_fails_its_check_leaves_nothing_in_the_tree(tmp_path):
 
 def test_a_refused_question_is_not_checked_again_below_others(tmp_path):
     # LEFT tells nothing apart, but all images with SKIN are among its yes answers.
-    crank, state, _ = _run(tmp_path, lambda wrong: [SKIN, LEFT, SCREEN], k_max=3, only_on_the_seen_half=(SKIN,))
+    crank, state, _ = _run(tmp_path, lambda wrong: [SKIN, LEFT, SCREEN], k_max=3, other_half={SKIN: chance})
     ids = {row["question"]: row["question_id"] for row in state["pool"]}
     checked = [split["from_pool"]["question_id"] for c in state["cycles"][1:] for split in c["splits"]]
     assert checked.count(ids[SKIN]) == 1
-    (at,) = [key for key in crank._pool_refused if key[1] == ids[SKIN]]
+    (at,) = [key for key in crank._pool_refused if key[1] == {ids[SKIN]}]
     assert crank._pool_refused[at] >= SMALL.get("pool_min_net", 3)
+
+
+def test_the_other_half_does_not_choose_what_an_answer_means(tmp_path):
+    # There, no instead of yes marks the missed AI images. That is no proof of what the first half said.
+    crank, state, _ = _run(tmp_path, lambda wrong: [SKIN] if wrong == "gen_ai" else [], k_max=1,
+                           other_half={SKIN: lambda n, ai: not (ai and n % 3 == 0)})
+    (split,) = state["cycles"][1]["splits"]
+    (row,) = split["candidates"]
+    assert split["status"] == "no_valid_split" and (row["yes_label"], row["no_label"]) == (AI, REAL)
+    check = row["extra"]["training_check"]
+    assert check["flips_bad"] > check["flips_good"] == 0 and not state["n_accepted"]
+
+
+def test_a_pair_is_checked_even_if_its_first_question_would_change_answers_there(tmp_path):
+    crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1,
+                           other_half={WARM: lambda n, ai: ai and n % 3 == 0 or n % 10 == 1})
+    (split,) = state["cycles"][1]["splits"]
+    first, second = split["learned"]
+    assert (first["question"], second["question"]) == (WARM, LEFT) and split["status"] == "accepted"
+    assert (first["yes_label"], first["no_label"]) == (REAL, REAL)
+
+
+def test_a_refusal_counts_against_the_question_that_was_checked(tmp_path):
+    # On the other half nothing has WARM, so the pair cannot be checked. LEFT is as good as before.
+    crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1,
+                           refine_rounds=0, other_half={WARM: lambda n, ai: False})
+    ids = {row["question"]: row["question_id"] for row in state["pool"]}
+    (split,) = state["cycles"][1]["splits"]
+    assert split["from_pool"]["question_id"] == ids[WARM] and split["status"] == "no_valid_split"
+    assert [asked for _, asked in crank._pool_refused] == [{ids[WARM]}]
+
+
+def test_a_refused_pair_counts_in_both_orders(tmp_path):
+    crank, state, _ = _run(tmp_path, lambda wrong: [LEFT, WARM] if wrong == "gen_ai" else [], k_max=1,
+                           refine_rounds=0, other_half={LEFT: chance, WARM: chance})
+    ids = {row["question"]: row["question_id"] for row in state["pool"]}
+    second = state["cycles"][1]["splits"][0]["from_pool"]["question_id"]
+    assert {asked for _, asked in crank._pool_refused} == {frozenset([second]), frozenset(ids.values())}
 
 
 def test_a_later_writer_gets_the_images_on_one_side_of_an_earlier_question(tmp_path):
