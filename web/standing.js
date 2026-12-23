@@ -10,13 +10,15 @@
   const { esc, count, plural, day, area: areaName, readerName, simpleQuestion, soFar, refill } = window.rushStudyFormat;
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
 
-  // The newest study that read validation images with the simple question alone.
+  // The newest study that read validation images with the simple question alone. A growth study can
+  // begin with such a reading, which counts as soon as its own steps are done.
   function baseline(records, area) {
     for (const record of records) {
       const rows = (record.results || []).filter((r) => r.area === area && r.policy === 'simple question' && (r.images || 'validation') === 'validation');
       const panel = rows.find((r) => r.reader === 'panel' && r.reading === 1);
       const judges = new Set(rows.map((r) => r.reader).filter((id) => id !== 'panel' && !id.startsWith('decisions/'))).size;
-      if (panel) return { record, rows, panel, judges };
+      const own = record.steps.filter((s) => s.area === area && (s.group || '') === (panel?.group || ''));
+      if (panel && (record.status === 'completed' || (own.length && own.every((s) => s.status === 'completed')))) return { record, rows, panel, judges };
     }
     return null;
   }
@@ -65,7 +67,7 @@
   // was learned from it since. The Overview opens with these.
   const BOTH = ['MNIST_Digits', 'Generative_AI'];
   function experimentHtml(area, records, question) {
-    const base = baseline(records.filter((r) => r.status === 'completed'), area), [grown] = growth(records, area), now = growing(records, area);
+    const base = baseline(records, area), [grown] = growth(records, area), now = growing(records, area);
     const top = grown && best(grown.steps);
     const said = top ? `A learned ${esc(top.arm)} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
       { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but(grown.steps))}.`
@@ -119,7 +121,7 @@
   const asked = window.rushSideTest ? [] : BOTH.map(simpleQuestion);
   async function show(data) {
     const records = data?.records || [];
-    const base = baseline(records.filter((r) => r.status === 'completed'), here), grown = growth(records, here), now = growing(records, here);
+    const base = baseline(records, here), grown = growth(records, here), now = growing(records, here);
     const fill = (id, html) => {
       const el = document.getElementById(id);
       if (el) { refill(el, html); el.hidden = !html; }

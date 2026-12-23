@@ -105,6 +105,18 @@ test('a graph or tree is followed on both pages while it grows', async () => {
   assert.match(top.innerHTML, /<q>A closed &lt;loop&gt; is a 6\.<\/q>/);
 });
 
+test('a new baseline at the start of a growth study counts once its own steps are done', async () => {
+  const group = 'The simple question again';
+  const at = (status) => ({ study_id: 'study-4', title: 'Digits', status: 'running', started_at: '2026-12-24T20:00:00Z',
+    results: [row('panel', 1, 973), row(luna, 1, 965)].map((r) => ({ ...r, group })),
+    steps: [{ title: 'Judges', kind: 'graph', area: 'MNIST_Digits', status: 'completed', group }, { title: 'Decisions models', kind: 'direct', area: 'MNIST_Digits', status, group },
+      { title: 'Tree', kind: 'tree', area: 'MNIST_Digits', status: 'waiting' }] });
+  const { top, change } = await page([at('running'), baseline]);
+  assert.match(top.innerHTML, /The number to beat is 955/);
+  await change([at('completed'), baseline]);
+  assert.match(top.innerHTML, /The number to beat is 973/);
+});
+
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
