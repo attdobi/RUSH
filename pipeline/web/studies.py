@@ -85,6 +85,13 @@ def records(repo_root: Path, *, running: Container[str]) -> list[dict[str, Any]]
         if state["status"] == "running" and state["study"] not in running:
             # The worker was killed before it could close its record.
             state.update(status="stopped", stop_reason="worker_ended")
+            _follow(Path(repo_root), state)
+            for step in state["steps"]:
+                if step["status"] == "running":
+                    step["status"] = "stopped"
+                    # The step still names no record of its own. Its run is the one it was growing.
+                    if run := step.pop("progress", None):
+                        step["records"] = [{"kind": step["kind"], "id": run["id"]}]
         out.append(state)
     return out
 
@@ -120,6 +127,12 @@ def today(repo_root: Path) -> dict[str, Any]:
     limit = daily_limit.read(Path(repo_root) / "data")
     return {"spent_usd": spend["total_usd"], "limit_usd": limit, "spend": spend,
             "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
+
+
+def refuse_past_limit(repo_root: Path) -> None:
+    """Every start that spends money asks this first, a single run as much as a study."""
+    if today(repo_root)["reached"]:
+        raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
 
 
 def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
@@ -351,8 +364,7 @@ def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
     if _in_the_way(study, _running(registry)):
         raise APIError(409, "run_in_flight", "Another run on this dataset is not finished. Wait for it.")
-    if today(registry.repo_root)["reached"]:
-        raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
+    refuse_past_limit(registry.repo_root)
     resume = body.get("resume")
     if resume is not None and resume != _resumable(study, records(registry.repo_root, running=())):
         raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",

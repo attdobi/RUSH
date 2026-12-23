@@ -567,4 +567,6 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **While a step grows,** the study's total, its spending by agent and the step itself include what the step has cost so far. The study's own record adds a step once it is done.
 - **Judge passes of a final reading** are left out of all lists and files until that reading is complete, like the images (`study_images.is_closed_run`). Stored run files leave the server without the folders of the host.
 - **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
-- **Not seen yet:** real records of either study. The pages were checked on rehearsal records with made-up answers.
+- **Live** since 23 December 2026, 01:02 UTC, code `091c15a`, and on `main` (PR 46). Both studies started two minutes later on that build. Don't restart the site or put another build live before they are done.
+- **Next, on the same branch, not live:** every start that spends money asks the day's limit first, a single run as much as a study. The step of a study whose worker was killed reads as stopped, with its cost and its run. The Run page lists the study that ran last first. Every stored text file of a run leaves the server without the folders of the host.
+- **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.

@@ -34,6 +34,11 @@ from .demo_area import area_from_query, policy_version_matches_area
 from .run_registry import RunRegistry
 
 
+# These call paid models. A study asks for its share of the day in studies.start.
+_PAID = {"/api/runs/start", "/api/runs/start-cascade", "/api/experiments/start",
+         "/api/policy/propose-diff", "/api/policy/cold-start", "/api/policy/grow-batch"}
+
+
 def _host_folders(handler) -> list[tuple[str, str]]:
     """Folders of this host that must not appear in a response, longest first."""
     from pipeline.io_paths import REPO_ROOT
@@ -208,6 +213,10 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
         if method == "POST":
             body_in = read_json_body(handler)
             require_launch_code(body_in)
+            # Only an experiment can be rehearsed. The other routes know no "live" and would spend.
+            rehearsal = path == "/api/experiments/start" and body_in.get("live") is False
+            if path in _PAID and not rehearsal:
+                studies.refuse_past_limit(registry.repo_root)
 
         if method == "GET" and path == "/api/training-traces":
             from . import training_traces

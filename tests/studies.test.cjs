@@ -55,6 +55,13 @@ test('a ready study states its cost and starts with the study name alone', async
   assert.deepEqual(JSON.parse(JSON.stringify(posts[0])), ['/api/studies/start', { study: 'one', allow_spend: true, launch_pin: 'typed' }]);
 });
 
+test('the study that ran last is listed first', async () => {
+  const studies = ['never', 'one', 'two'].map((id) => ({ ...study, id }));
+  const records = [{ ...record, study: 'two', study_id: 'study-2', started_at: '2026-12-23T01:00:00Z', status: 'running' }, record];
+  const { host } = await page({ running: true, studies, records });
+  assert.deepEqual([...host.innerHTML.matchAll(/study-card" data-study="(\w+)"/g)].map((m) => m[1]), ['two', 'one', 'never']);
+});
+
 test('a stopped study can go on where it stopped', async () => {
   const stopped = { ...study, resume: 'study-1' };
   const { host, posts, asked, click } = await page({ running: false, studies: [stopped], records: [record] });
