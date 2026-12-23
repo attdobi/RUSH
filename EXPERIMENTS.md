@@ -126,6 +126,18 @@ It helps the digits a little and harms the photos, a lot once rules are there. S
 
 **Rules after the photos.** In the second round the rules come after the ten photos of a request ([why](docs/TECHNICAL-REFERENCE.md#studies)), and the question stays in front. The three photo rules above were read together in that order. Read one by one, they stood in front of the photos, so a part of their gain together could come from the order. An older rule did about the same both ways: 1,857 right in front, 1,852 and 1,845 after the photos.
 
+**A tree's question after the photos** was checked before the second round, on 500 training portraits, 250 AI and 250 real, with three questions made from the rules above. A good question gets yes on real portraits and no on AI ones. Two readings per order, 6,000 answers, no request failed ($0.85).
+
+| Question from rule | Yes on AI / real, question first | Yes on AI / real, question after the photos |
+| --- | ---: | ---: |
+| 07 | 30% / 62% | 35% / 95% |
+| 09 | 54% / 84% | 57% / 95% |
+| 10 | 43% / 82% | 59% / 98% |
+
+- **It works at least as well after the photos,** clearly better for one question (p 0.004) and the same within chance for the others. Haiku says yes more often this way.
+- **The two orders disagree on a quarter to a third of the photos.** So one study uses one order throughout.
+- **The place in the request matters more:** AI portraits among the first five of ten got yes more often than those among the last five (43% against 28%, 70% against 46%, 61% against 57%). Every photo keeps its place in all readings of a study, so this does not favor a draft.
+
 ## What 22 December cost, tests included
 
 The site's counter reads the records in `data/`. The tests that prepared the second round ran outside it, so they are listed here. The day is a Pacific day and had cost $71.72 when the second round was ready to start.
