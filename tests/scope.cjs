@@ -4,9 +4,9 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-module.exports = function scope(search = '') {
-  const window = { location: { search, href: `http://localhost/${search}` }, localStorage: { getItem: () => null, setItem() {} } };
+module.exports = function scope(search = '', hash = '') {
+  const window = { location: { search, hash, href: `http://localhost/${search}${hash}` }, localStorage: { getItem: () => null, setItem() {} } };
   runInNewContext(readFileSync(join(__dirname, '../web/demos.js'), 'utf8'), { window, URL, URLSearchParams });
-  const { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery } = window;
-  return { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery };
+  const { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushLabExample } = window;
+  return { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushLabExample };
 };

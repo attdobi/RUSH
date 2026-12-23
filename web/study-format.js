@@ -28,6 +28,21 @@
     soFar({ kind, progress: { done, of, learned = [] } }) {
       return `iteration ${count(done)} of ${count(of)}, ${learned.length ? `${plural(learned.length, kind === 'tree' ? 'question' : 'rule')} kept so far` : 'nothing kept yet'}`;
     },
+    // The models that learn from the simple question of an area, by its studies so far. Before the first
+    // one starts it is the learner of the planned one.
+    learners({ records, studies }, area) {
+      const known = (studies || []).filter((s) => s.learner && s.steps.some((step) => step.area === area));
+      const begun = known.filter((s) => (records || []).some((r) => r.study === s.id));
+      return (begun.length ? begun : known.slice(0, 1)).map((s) => s.learner);
+    },
+    // What learned rules are held against: what each learner gets right with the simple question alone,
+    // and last what the area's best model gets, which can be a learner itself. All read the same images.
+    toBeat(learners, rows) {
+      const models = rows.filter((r) => r.reader !== 'panel' && r.reading === 1).sort((a, b) => b.right - a.right);
+      const [best] = models, others = models.filter((r) => r !== best && learners.includes(r.reader)), also = learners.includes(best?.reader);
+      return best ? [...others.map((row) => ({ row, role: also ? 'a model that learns' : 'the model that learns' })),
+        { row: best, best: true, role: !also ? 'the best model' : others.length ? 'the best model, which learns too' : 'the model that learns, and the best one' }] : [];
+    },
     // Writes a page anew only when it changed. What was open and the control in use are put back.
     refill(host, markup) {
       if (host.dataset.shown === markup) return;

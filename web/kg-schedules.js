@@ -155,7 +155,7 @@
       ${data.takeaway ? `<p class="kg-takeaway">${esc(data.takeaway)}</p>` : ''}
       ${valid(data.between_starts?.changed) ? `<p>Before any edits, the judges’ majority decision differed on <b>${count(data.between_starts.changed)} of ${count(data.between_starts.n)} images</b> between runs.</p>` : ''}
       <details class="kg-method"><summary>How we compared the schedules</summary>
-        <p>Both runs started with the same rules written by hand and used the same 80 training images in order. The writer saw selected examples from each group. Each judge received up to 10 images per API request.</p>
+        <p>Both runs started with the same rules from an AI draft and used the same 80 training images in order. The writer saw selected examples from each group. Each judge received up to 10 images per API request.</p>
         <p>Validation used 100 AI images and 100 real photos. The benchmark stayed closed.</p>
         <p>Start and final show the first full validation pass for each policy. If no edit was kept, both columns use the same pass.</p>
         <p>Each dot is one training decision that changed. Open a step to see the proposed rule and why it passed or stopped.</p>

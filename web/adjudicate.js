@@ -274,7 +274,7 @@
       const imp = run.importance || {};
       const where = `${esc(run.kind)}${run.k !== null && run.k !== undefined ? ` · ${run.k ? `iteration ${esc(run.k)}` : 'start'}` : ''}`;
       const facts = [
-        fact('The judges had', esc(run.policy === 'v0.0' ? 'the simple question' : /^v0\./.test(run.policy) ? 'rules written by hand' : run.policy ? 'learned rules' : '—')),
+        fact('The judges had', esc(run.policy === 'v0.0' ? 'the simple question' : /^v0\./.test(run.policy) ? 'rules from an AI draft' : run.policy ? 'learned rules' : '—')),
         fact('Back the label', `${esc(s.n_agree ?? '—')}/${esc(s.decisive ?? '—')}`),
         fact('Same answer', `${esc(c.majority_count ?? '—')}/${esc(c.decisive ?? '—')}${c.tie ? ' tie' : ''}`),
         fact('Confidence', fmt(run.avg_confidence)),

@@ -1108,6 +1108,7 @@ def summed_comparison(
     requests: Sequence[Sequence[str]] | None = None,
     standing: dict[str, Any] | None = None,
     shown: Iterable[str] = (),
+    about: str | None = None,
     system_exclude: frozenset[str] | set[str] = frozenset(),
     basis: str = "common",
 ) -> dict[str, Any]:
@@ -1122,6 +1123,11 @@ def summed_comparison(
     as one draw. Without them each image does. ``shown`` are images the edit was
     written from. It suits those anyway, so they are left out of ``sign_p``.
 
+    ``about`` is the label that a rule speaks for. With ten labels, most answers
+    that move by chance have nothing to do with it. So ``sign_p`` counts only the
+    images that changed to this label or away from it in the first reading. Both
+    directions count: an answer that wavers is as likely to come as to go.
+
     The rates move by the average change over the readings. They start where
     the last kept edit left them (``standing``, its comparison), or else at the
     first reading, so they show what the edits did and not what moved between
@@ -1133,21 +1139,19 @@ def summed_comparison(
     if requests is not None and not set(ids) <= {i for group in requests for i in group}:
         raise ValueError("every changed image needs a request")
 
-    def right(readings: Sequence[list[dict[str, Any]]]) -> dict[str, int]:
-        decided = [system_decisions(votes, truth_labels, task=task, system_exclude=system_exclude)
-                   for votes in readings]
-        return {i: sum(_item_correct(d.get(i, UNDECIDED), truth_labels[i], task) for d in decided)
-                for i in ids}
-
-    was, now = right(before), right(after)
+    said = [[system_decisions(votes, truth_labels, task=task, system_exclude=system_exclude)
+             for votes in readings] for readings in (before, after)]
+    was, now = ({i: sum(_item_correct(d.get(i, UNDECIDED), truth_labels[i], task) for d in side)
+                 for i in ids} for side in said)
     gains = {i: now[i] - was[i] for i in ids}
+    concerned = {i for i in ids if about is None or about in (side[0].get(i) for side in said)}
     good, bad = [i for i in ids if gains[i] > 0], [i for i in ids if gains[i] < 0]
     by_truth: dict[str, dict[str, int]] = {}
     for key, images in (("good", good), ("bad", bad)):
         for i in images:
             by_truth.setdefault(truth_labels[i], {"good": 0, "bad": 0})[key] += 1
     known = set(shown)
-    unseen = {i: n for i, n in gains.items() if i not in known}
+    unseen = {i: n for i, n in gains.items() if i not in known and i in concerned}
     sums = [sum(unseen.get(i, 0) for i in group) for group in requests or [[i] for i in ids]]
     gain = sum(gains.values())
 
@@ -1168,6 +1172,10 @@ def summed_comparison(
         "gain": gain, "readings": len(readings), "requests": sum(1 for n in sums if n),
         # The sums are as likely up as down by chance, so one side is half of both.
         "sign_p": round(flip_p(sums) / 2, 6) if sum(sums) > 0 else 1.0}
+    if about is not None:
+        out["flips"]["about"] = {"label": about, "good": len(concerned.intersection(good)),
+                                 "bad": len(concerned.intersection(bad)),
+                                 "gain": sum(gains[i] for i in concerned)}
     return out
 
 
@@ -1438,8 +1446,11 @@ def _flip_words(flips: dict[str, Any], what: str = "image(s)") -> str:
     good, bad = int(flips.get("good") or 0), int(flips.get("bad") or 0)
     if flips.get("gain") is None:
         return f"{good} {what} went wrong to right and {bad} right to wrong"
+    about = flips.get("about")
     return (f"{good} {what} were right more often and {bad} less often, "
-            f"{flips['gain']:+d} right answers over {flips['readings']} readings")
+            f"{flips['gain']:+d} right answers over {flips['readings']} readings"
+            + (f"; of those that changed to or from {about['label']}, {about['good']} and "
+               f"{about['bad']}, {about['gain']:+d}" if about else ""))
 
 
 def recall_fpr_rule(
@@ -2374,6 +2385,7 @@ def screen_draft_rule(
         **({"first_reading": {key: (first.get("flips") or {}).get(key) for key in ("good", "bad")}}
            if first else {}),
         **({"gain": gain, "readings": flips["readings"]} if gain is not None else {}),
+        **({"about": flips["about"]} if flips.get("about") else {}),
         **({"chance_p": flips.get("sign_p"), "chance_level": round(chance_level, 6)}
            if chance_level is not None else {}),
         "n_common": comparison.get("n_common"),

@@ -153,6 +153,8 @@ def build_question_messages(
     contrast_pairs: Sequence[Mapping[str, Any]] | None = None,
     question_bank: Sequence[Mapping[str, Any]] | None = None,
     broken_examples: Sequence[Mapping[str, Any]] | None = None,
+    right_elsewhere: Sequence[Mapping[str, Any]] | None = None,
+    writer: int | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -187,6 +189,10 @@ def build_question_messages(
 
     ``broken_examples`` are training images that a question of this step broke
     (``broken_by``). Their pictures are part of ``images``.
+
+    ``right_elsewhere`` are training images with the true label of the mistakes
+    that end rightly at other leaves. Their pictures come last. ``writer`` is the
+    number of this drafter among those that work side by side.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -218,6 +224,12 @@ def build_question_messages(
     }
     if any(e.get("judges") for e in examples):
         payload["judge_output"] = JUDGE_OUTPUT_NOTE
+    if writer is not None:
+        payload["writer"] = writer
+    if right_elsewhere:
+        payload["right_answers_elsewhere"] = {
+            "note": "The reader labels these images rightly. They end at other leaves.",
+            "examples": [dict(e) for e in right_elsewhere]}
     if broken_examples:
         payload["broken_examples"] = [dict(e) for e in broken_examples]
     if tried_here:
@@ -250,7 +262,8 @@ def build_question_messages(
     ]
     for image in images:
         pair_note = (f" (pair {image['pair']})" if image.get("pair") is not None else
-                     " (broken by an earlier question)" if image.get("broken_by") else "")
+                     " (broken by an earlier question)" if image.get("broken_by") else
+                     " (read rightly, ends at another leaf)" if image.get("elsewhere") else "")
         parts.append({"type": "text", "text": (
             f"example {image.get('image_id')} — true label: {image.get('truth')}{pair_note}"
         )})
@@ -372,7 +385,7 @@ def fake_question_drafter() -> Callable[..., str]:
         leaf = (payload.get("leaf") or {}).get("leaf_id", "r")
         k = payload.get("cycle_k", 0)
         n = int(payload.get("max_candidates") or 1)
-        round_no = len(payload.get("previous_attempts") or [])
+        round_no = payload.get("writer") or len(payload.get("previous_attempts") or [])
         return json.dumps(
             {
                 "candidates": [

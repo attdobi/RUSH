@@ -5,7 +5,7 @@ from typing import Any
 
 from pipeline.providers import kg_label
 from pipeline.providers.base import LabelRequest, LabelResponse, abstain_response, coerce_label_fields
-from pipeline.providers.pricing import compute_call_cost
+from pipeline.providers.pricing import CACHE_WRITE_FACTOR, compute_call_cost
 
 # Replies that reached us without a usable label for an image.
 NO_USABLE_ANSWER = frozenset({"parse_failed", "batch_id_mismatch", "invalid_batch_label"})
@@ -65,12 +65,13 @@ def validate_group(requests):
 
 
 def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, attempts,
-                  inputs, outputs, cached, written=None):
+                  inputs, outputs, cached, written=None, write_factor=CACHE_WRITE_FACTOR):
     """Join only by echoed alias. Restore the original ID on the local response."""
     size = len(requests)
     raw = {**raw, "request_image_count": size}
     price = compute_call_cost(requests[0].model_id, inputs, outputs, image_count=size,
-                              cached_input_tokens=cached, cache_creation_input_tokens=written)
+                              cached_input_tokens=cached, cache_creation_input_tokens=written,
+                              write_factor=write_factor)
     valid = isinstance(items, list)
     rows = [r for r in items if isinstance(r, dict) and isinstance(r.get("image_id"), str)] if valid else []
     ids = Counter(r["image_id"] for r in rows)
