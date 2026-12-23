@@ -148,6 +148,22 @@ Until here every reader got the simple question. The growth experiments have sin
 - **Cost.** $0.000347 a digit, $3.47 for 10,000: Haiku twice, and Sol on 18.9% of the digits at $0.00083. The readings for learning cost $4.77 (Sol with the simple question $1.65, with the rules $3.12, on 1,993 digits each), the price test before them $0.23.
 - The figure on digits left out tests only the rule for asking. The rules and their example digits grew on training digits themselves, so Haiku may read new digits worse.
 
+**Cheaper forms, counted on the same training digits.** The owner asked on 23 December where money can be saved. These rows are counted from the readings above, on the 9,985 training digits the policy was learned on, so they flatter every row a little and none of them is a tested policy. The frozen policy is the last row and is the one that gets tested.
+
+| per 10,000 digits | Sol reads | cost | right on the training digits |
+| --- | --- | --- | --- |
+| the grown rules alone, Haiku once | nothing | $0.95 | 97.08% |
+| and Sol where Haiku scored 0.75 or lower | 3.7% | $1.26 | 97.93% |
+| and Sol where Haiku scored 0.80 or lower | 9.5% | $1.74 | 98.36% |
+| and Sol where Haiku scored 0.85 or lower | 18.8% | $2.51 | 98.51% |
+| the frozen policy: a second Haiku reading as well, and Sol also where the two differ | 18.9% | $3.47 | 98.52% |
+
+- **The second Haiku reading buys one digit.** Nearly every digit on which the two readings differ also has a low score. The second reading is 27% of the policy's price.
+- **Half of Sol's reading buys little.** The digits Haiku scored 0.85 are half of what Sol reads and bring 15 of its 144 digits.
+- **Sol with the simple question, ten digits to a request, costs a tenth** of Sol with the rules and one digit to a request ($0.83 against $8.65 for 1,000 digits), and reads the doubtful digits as well.
+
+**State of the validation test, 23 December 2026, 14:45 UTC: cut off and not scored.** The three turns pick 1,872, 1,865 and 1,850 of the 10,000 validation digits, 1,998 together. Sol had read 360 of them when the provider's account ran out of credit, 41 seconds into the reading (13:21 UTC). No right or wrong answer of a validation digit has been counted, and no final digit has been opened. A second run will read the other 1,638 digits with the same settings and be joined to the first. At 14:41 UTC the owner paused all experiments, so this waits for his word. Spent on this round so far: $5.30.
+
 ## Photos: the learned rule is the fixed one
 
 The growth experiments have the best photo result so far with a fixed rule ([EXPERIMENTS.md](../EXPERIMENTS.md#a-third-look-where-two-readings-disagree--23-december-2026)): Haiku reads each photo twice, once with the photo first and once with the question first, and Claude Opus 5.6 decides where the two answers differ. That gave 3,476 of 3,500 final photos (99.3%). To see whether a learned rule adds to it, the second look was learned on the stored readings of the 2,880 training photos of that test (23 December 2026, 13:50 UTC). No model was called and no validation or final photo was used.
