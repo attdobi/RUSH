@@ -46,7 +46,25 @@ def picture(repo_root: Path | str, area: str | None, image_id: str) -> str | Non
 
 def with_sources(repo_root: Path | str, area: str | None, examples: list[dict[str, str]]) -> list[dict[str, str | None]]:
     """The labeled pictures of a rule, each with the place where the site serves it."""
-    return [{"label": one["label"], "src": picture(repo_root, area, one["image_id"])} for one in examples]
+    older = _published(Path(repo_root) / _PUBLISHED[area]) if area in _PUBLISHED else {}
+    return [{"label": one["label"], "src": picture(repo_root, area, one["image_id"]) or older.get(one["image_id"])}
+            for one in examples]
+
+
+# A training set also holds development images of the published sets, under the names they have there.
+_PUBLISHED = {area: f"data/images/{name}" for area, name in (
+    (DEFAULT_POLICY_AREA, "genai-classification/manifests/combined_labels.portable.jsonl"),
+    (MNIST_POLICY_AREA, "mnist-classification/manifests/combined_labels.jsonl"))}
+
+
+@lru_cache(maxsize=2)
+def _published(manifest: Path) -> dict[str, str]:
+    """Where the development images of a published set are. Its benchmark is left out."""
+    if not manifest.is_file():
+        return {}
+    with manifest.open(encoding="utf-8") as lines:
+        rows = [json.loads(line) for line in lines if line.strip()]
+    return {row["sample_id"]: row["repo_rel_path"] for row in rows if row.get("split") == "dev_golden"}
 
 
 def is_closed_pass(repo_root: Path, manifest: dict[str, Any]) -> bool:

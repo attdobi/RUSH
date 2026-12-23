@@ -365,7 +365,12 @@ def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path)
     folder.mkdir(parents=True)
     for name in ("trn2k_0001.png", "fin1k_0002.png"):
         (folder / name).write_bytes(b"")
-    pictures = [{"label": "8", "image_id": "trn2k_0001"}, {"label": "9", "image_id": "fin1k_0002"}]
+    manifest = tmp_path / "data/images/mnist-classification/manifests/combined_labels.jsonl"
+    manifest.parent.mkdir()
+    manifest.write_text("".join(json.dumps({"sample_id": i, "split": split, "repo_rel_path": f"data/{i}.png"}) + "\n"
+                                for i, split in (("train_00003", "dev_golden"), ("bench_00001", "validation"))))
+    pictures = [{"label": label, "image_id": i} for label, i in (
+        ("8", "trn2k_0001"), ("9", "fin1k_0002"), ("3", "train_00003"), ("1", "bench_00001"))]
     rule = {"rule": "Compare the image with the labeled examples of this rule.", "examples": pictures}
     run = tmp_path / "data/experiments/exp-20261223T010000-abcdef"
     run.mkdir(parents=True)
@@ -386,7 +391,8 @@ def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path)
     _record(tmp_path, 3)
     without, ten, record = _request(web_server, "GET", "/api/studies")[1]["records"]
     assert (without["per_request"], ten["per_request"], record["per_request"]) == (None, 10, 1)
-    shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None}]
+    shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None},
+             {"label": "3", "src": "data/train_00003.png"}, {"label": "1", "src": None}]
     assert record["steps"][1]["growth"]["learned"] == [{"k": 2, "title": "8 or 9", "text": rule["rule"], "examples": shown}]
     pool = _request(web_server, "GET", f"/api/experiments/{run.name}")[1]["pool"]
     assert pool[0]["examples"] == shown and "examples" not in pool[1]
