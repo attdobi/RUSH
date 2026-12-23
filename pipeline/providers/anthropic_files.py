@@ -31,6 +31,8 @@ FILES_VAR = "RUSH_ANTHROPIC_FILES"
 EXAMPLES_VAR = "RUSH_ANTHROPIC_EXAMPLES"
 # Set to 1 for a reading that nobody repeats. Its photos then get no place in the cache.
 ONCE_VAR = "RUSH_ANTHROPIC_ONCE"
+# A time, for requests that are answered later (``anthropic_batches``). An upload that ends before it is not used.
+UNTIL_VAR = "RUSH_ANTHROPIC_FILES_UNTIL"
 SCHEMA = "rush.uploads/1"
 BY_FILE_ID = "by file id, with a graph's rules or a tree's question after the photos"
 EXAMPLES_BY_FILE_ID = "by file id, the images to label in full"
@@ -71,7 +73,8 @@ class Uploads:
         draft.replace(self.path)
 
     def valid(self, key: str, *, left_s: float = MARGIN_S) -> bool:
-        return self.files.get(key, {}).get("expires_at", 0) > time.time() + left_s
+        until = float(os.environ.get(UNTIL_VAR) or time.time() + left_s)
+        return self.files.get(key, {}).get("expires_at", 0) > until
 
     def find(self, image_path: str | Path, prepared_as: Mapping[str, Any]) -> tuple[str, PreparedImage] | None:
         """The file id of a photo, and what was uploaded. The photo itself is not decoded again."""

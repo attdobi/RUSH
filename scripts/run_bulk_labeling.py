@@ -26,6 +26,7 @@ import json
 import os
 import signal
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -314,6 +315,8 @@ def _label_at_half_price(options: dict[str, Any], folder: Path) -> RunSummary:
 
     # To keep a photo costs more than half price saves, and in a batch the next request may not find it.
     os.environ[anthropic_files.ONCE_VAR] = "1"
+    # Both passes have to send every photo in the same way, by its file id or in full.
+    os.environ[anthropic_files.UNTIL_VAR] = str(time.time() + anthropic_batches.ANSWERED_WITHIN_S)
     # A run that is stopped leaves the block below, which cancels its batches.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("[X2] stopped"))
     sdk = build_client(options["models"][0].model_id)._ensure_client()
@@ -499,7 +502,14 @@ def main(argv: list[str] | None = None) -> int:
         stored_answers=args.stored_answers,
     )
     if args.half_price:
-        summary = _label_at_half_price(options, args.runs_root.parent / "half-price")
+        from pipeline.experiment.judge_pass import REFUSED_FOR_MONEY
+        from pipeline.providers.anthropic_batches import RefusedForMoney
+
+        try:
+            summary = _label_at_half_price(options, args.runs_root.parent / "half-price")
+        except RefusedForMoney as exc:
+            print(f"[X2] {exc}", file=sys.stderr)
+            return REFUSED_FOR_MONEY
     else:
         summary = run_labeling(**options, client_factory=_resolve_factory(
             use_live=args.live, reasoning_effort=args.reasoning_effort, local_reasoning=local_reasoning))

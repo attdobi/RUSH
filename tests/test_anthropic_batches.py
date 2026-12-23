@@ -15,6 +15,7 @@ import pytest
 from anthropic import Anthropic
 from PIL import Image
 
+from pipeline.experiment.judge_pass import REFUSED_FOR_MONEY
 from pipeline.io_paths import mint_run_id
 from pipeline.providers import anthropic_batches, anthropic_files, kg_label, retries
 from pipeline.providers.anthropic_client import FIVE_MINUTES, AnthropicClient
@@ -24,6 +25,17 @@ from tests.test_runner_batch import _read_jsonl
 
 HAIKU = "anthropic/claude-haiku-5-5-low"
 IDS = [f"d{n}" for n in range(5)]
+
+
+class BreaksOff(httpx.SyncByteStream):
+    """A connection that is lost while a file comes in."""
+
+    def __init__(self, chunks) -> None:
+        self.chunks = chunks
+
+    def __iter__(self):
+        yield from self.chunks
+        raise httpx.ReadError("the line is down")
 
 
 class Server:
@@ -38,6 +50,8 @@ class Server:
         self.fate: dict[int, dict] = {}
         self.busy = 0
         self.unreadable: set[int] = set()
+        # How many of the next result files break off in the middle.
+        self.breaks = 0
 
     def message(self, params: dict, tier: str, *, readable: bool = True) -> dict:
         blocks = params["messages"][0]["content"]
@@ -76,7 +90,11 @@ class Server:
                 type="succeeded", message=self.message(one["params"], "batch", readable=n not in self.unreadable)))
                 for n, one in enumerate(self.batches[key])]
             # In any order, says the documentation.
-            return httpx.Response(200, text="".join(json.dumps(line) + "\n" for line in reversed(lines)))
+            sent = [(json.dumps(line) + "\n").encode() for line in reversed(lines)]
+            if self.breaks:
+                self.breaks -= 1
+                return httpx.Response(200, stream=BreaksOff(sent[:2]))
+            return httpx.Response(200, content=b"".join(sent))
         else:
             self.looks += 1
             self.busy -= 1
@@ -97,8 +115,9 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(anthropic_batches, "LOOK_EVERY_S", 0)
     monkeypatch.setattr(retries.time, "sleep", lambda _: None)
     monkeypatch.setattr(run_bulk_labeling.signal, "signal", lambda *_: None)
-    # The option sets this for its process, so the test has to put it back.
-    monkeypatch.setenv(anthropic_files.ONCE_VAR, "")
+    # The option sets these for its process, so the test has to put them back.
+    for name in (anthropic_files.ONCE_VAR, anthropic_files.UNTIL_VAR):
+        monkeypatch.setenv(name, "")
 
     def sdk(self):
         self._client = Anthropic(api_key="none", max_retries=0,
@@ -158,21 +177,46 @@ def test_many_requests_go_out_in_several_batches(world, monkeypatch):
 
 
 def test_a_request_without_an_answer_costs_nothing_and_is_missing(world):
-    credit = "Your credit balance is too low to access the Anthropic API."
-    world.server.fate = {1: dict(type="expired"), 3: dict(type="errored", error=dict(
-        type="error", error=dict(type="invalid_request_error", message=credit)))}
+    world.server.fate = {1: dict(type="expired")}
     run = world.label("--half-price")
-    assert len(run.votes) == len(run.costs) == 3 and world.server.direct == []
-    assert sorted(error["reason"] for error in run.errors) == [
-        "provider_error:NotAnswered", "provider_error:NotAnswered:billing_refusal"]
-    assert run.manifest["half_price"]["requests"] == 5 and run.manifest["half_price"]["answered"] == 3
+    assert len(run.votes) == len(run.costs) == 4 and world.server.direct == []
+    assert [error["reason"] for error in run.errors] == ["provider_error:NotAnswered"]
+    assert run.manifest["half_price"]["requests"] == 5 and run.manifest["half_price"]["answered"] == 4
 
 
-def test_an_unreadable_answer_is_asked_for_once_more_at_the_usual_price(world):
+def test_an_empty_account_ends_the_run_and_the_next_one_pays_only_for_the_rest(world, monkeypatch, capsys):
+    credit = "Your credit balance is too low to access the Anthropic API."
+    world.server.fate = {3: dict(type="errored", error=dict(
+        type="error", error=dict(type="invalid_request_error", message=credit)))}
+    refused = world.label("--half-price")
+    assert refused.code == REFUSED_FOR_MONEY and refused.votes == {} and world.server.direct == []
+    assert "1 requests were refused for money" in capsys.readouterr().err
+    assert len(list(world.waiting.iterdir())) == 1
+    # The account has credit again. Four answers are there, and only the fifth request goes out.
+    monkeypatch.setattr(anthropic_batches, "_is_running", lambda process: False)
+    run = world.label("--half-price")
+    assert run.code == 0 and len(run.votes) == 5 and world.server.direct == []
+    assert [len(sent) for sent in world.server.batches.values()] == [5, 1]
+    assert run.manifest["half_price"]["batches"] == ["msgbatch_0", "msgbatch_1"]
+    assert run.manifest["half_price"]["requests"] == run.manifest["half_price"]["answered"] == 5
+    assert list(world.waiting.iterdir()) == []
+
+
+def test_answers_that_break_off_on_the_way_are_fetched_again(world):
+    world.server.breaks = 2
+    run = world.label("--half-price")
+    assert len(run.votes) == 5 and len(world.server.batches) == 1 and world.server.breaks == 0
+
+
+def test_an_unreadable_answer_is_asked_for_once_more_at_the_usual_price(world, monkeypatch):
     world.server.unreadable = {2}
     run = world.label("--half-price")
     assert len(run.votes) == 5 and len(world.server.direct) == 1
     assert Counter(round(row["cost_usd"] * 1e9) for row in run.costs).most_common() == [(53000, 5), (106000, 1)]
+    # That is for a few. If many requests are not the ones that were sent, the run must not pay for them twice.
+    monkeypatch.setattr(anthropic_batches, "FEW", 0)
+    run = world.label("--half-price")
+    assert len(run.votes) == 4 and len(world.server.direct) == 1
 
 
 def test_what_a_run_that_died_had_sent_is_used_and_not_sent_again(world, monkeypatch):
@@ -211,7 +255,9 @@ def test_a_run_that_is_stopped_cancels_what_is_open_and_can_be_taken_up_again(wo
     monkeypatch.setattr(anthropic_batches, "_is_running", lambda process: False)
     world.server.busy, world.server.fate = 0, {4: dict(type="canceled")}
     again = world.label("--half-price")
-    assert len(again.votes) == 4 and len(world.server.batches) == 1 and list(world.waiting.iterdir()) == []
+    # The one that was canceled goes out alone.
+    assert [len(sent) for sent in world.server.batches.values()] == [5, 1]
+    assert len(again.votes) == 5 and list(world.waiting.iterdir()) == []
 
 
 @pytest.mark.parametrize("options", [("--models", "openai/gpt-6-luna-low"), ("--prompt-version", "rubric-v2")])
@@ -237,3 +283,13 @@ def test_no_photo_is_kept_and_what_all_requests_share_is_kept_for_five_minutes(w
     assert {b["source"]["type"] for b in blocks if b["type"] == "image"} == {"file"} and len(run.votes) == 5
     marks = [b for b in blocks if "cache_control" in b]
     assert len(marks) == 5 and all(b["type"] == "text" and b["cache_control"] == FIVE_MINUTES for b in marks)
+    # An upload may end before the batch is answered. Such a photo is sent in full, in both passes.
+    soon = anthropic_files.Uploads(index)
+    next(iter(soon.files.values()))["expires_at"] = time.time() + 20 * 3600
+    soon.save()
+    anthropic_files._read.cache_clear()
+    run = world.label("--half-price")
+    sent = list(world.server.batches.values())[-1]
+    kinds = Counter(b["source"]["type"] for one in sent for b in one["params"]["messages"][0]["content"]
+                    if b["type"] == "image")
+    assert kinds == {"file": 4, "base64": 1} and len(run.votes) == 5 and world.server.direct == []

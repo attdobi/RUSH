@@ -33,6 +33,8 @@ AT_ONCE = {"openai": 24, "anthropic": 24, "decisions": 16}
 PAUSES_S = (30, 120)
 # Among the ``paid`` options of :func:`ask`: Claude's answers in batches (``anthropic_batches``).
 HALF_PRICE = "--half-price"
+# How the labeling script ends if a provider refused such a batch for money. It then has no votes yet.
+REFUSED_FOR_MONEY = 3
 
 
 def at_once(models: Iterable[str]) -> int:
@@ -143,11 +145,11 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
             run = root / "data" / "runs" / run_id
             out.run_ids.append(run_id)
             try:
-                call([SCRIPT, "--area", area, "--models", ",".join(readers),
-                      *policy, "--manifest", str(manifest),
-                      "--sample-ids", listed.argument, "--prompt-version", BRIEF,
-                      "--batch-size", str(per_request), "--concurrency", str(concurrency),
-                      "--run-id", run_id, *paid])
+                code = call([SCRIPT, "--area", area, "--models", ",".join(readers),
+                             *policy, "--manifest", str(manifest),
+                             "--sample-ids", listed.argument, "--prompt-version", BRIEF,
+                             "--batch-size", str(per_request), "--concurrency", str(concurrency),
+                             "--run-id", run_id, *paid])
             finally:
                 for row in judge_rows(run):
                     out.spend.add(step=0, stage=stage, role="judge", **row)
@@ -155,7 +157,7 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
                         charged.add(row["model_id"])
             for path in vote_files(root, [run_id]):
                 out.votes += exp.load_votes(path.parent)
-            refused = refused or bool(billing_refusals(run))
+            refused = refused or code == REFUSED_FOR_MONEY or bool(billing_refusals(run))
         answered = {(_common.labeler_id_for(v), str(v["image_id"])) for v in out.votes
                     if v.get("label") in task.classes}
         out.missing = {m: left for m in models if (left := [i for i in ids if (m, i) not in answered])}

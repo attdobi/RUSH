@@ -19,7 +19,7 @@ def reading(tmp_path, monkeypatch):
     waits, asked = [], []
     monkeypatch.setattr(judge_pass, "wait", lambda seconds, stopped: waits.append(seconds))
 
-    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, paid=()):
+    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, paid=(), code=0):
         def call(argv):
             go.halved.append(judge_pass.HALF_PRICE in argv)
             arg = lambda name: argv[argv.index(name) + 1]  # noqa: E731
@@ -34,6 +34,7 @@ def reading(tmp_path, monkeypatch):
                 (folder / "errors.jsonl").write_text(json.dumps(dict(model_id=judges[0], reason=error)) + "\n")
             (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
                 per_model={m: dict(physical_requests=1, total_cost_usd=usd) for m in judges}))))
+            return code
 
         got = judge_pass.ask(call, tmp_path, area=AREA, task=task_for_area(AREA), models=list(models),
                              ids=list(ids), manifest=tmp_path / "m.jsonl", paid=paid)
@@ -97,6 +98,12 @@ def test_a_judge_without_any_answer_is_asked_again_only_if_it_cost_nothing(readi
 def test_a_refusal_for_money_is_never_asked_again(reading):
     _, asked, waits = reading(lambda n, judge, images: images[:100], error="provider_error:X:billing_refusal")
     assert len(asked) == 1 and waits == []
+
+
+def test_a_batch_that_was_refused_for_money_is_not_sent_again(reading):
+    """The run ends without votes. What the batch had answered waits for the next run."""
+    got, asked, waits = reading(lambda *_: [], usd=0, code=judge_pass.REFUSED_FOR_MONEY)
+    assert len(asked) == 1 and waits == [] and judge_pass.too_many(got.missing, IDS)
 
 
 def test_a_small_set_may_not_go_without_every_answer():
