@@ -78,6 +78,15 @@ test('the lab opens on the newest experiment that grew something, and lists only
   assert.deepEqual(opened, [[null]]);
 });
 
+test('two studies of one dataset are told apart by the model that learns', async () => {
+  const studies = [...learners, { id: 'by-luna', learner: 'openai/luna', steps: [{ area: 'MNIST_Digits', kind: 'final' }] }];
+  const byHaiku = { ...grew('MNIST_Digits', 'digits', 2), study: 'digits-growth' }, byLuna = { ...grew('MNIST_Digits', 'other', 0), study: 'by-luna' };
+  const { host, card } = await lab([byLuna, byHaiku, baseline], { studies });
+  assert.match(host.innerHTML, /luna’s rules · Dec 23 · nothing learned<.*haiku’s rules · Dec 23 · 965 → 978 of 1,000 right</s);
+  assert.match(card.innerHTML, /luna, the model that learns, and the best one<.*<b>965<\/b>.*haiku<.*<b>863<\/b>.*See a learned graph: haiku’s rules/s);
+  assert.match((await lab([byHaiku, baseline], { studies })).host.innerHTML, /Learned rules · Dec 23/);
+});
+
 test('a graph that learned nothing says so in place of a diagram', async () => {
   const { card, parts } = await lab([grew('MNIST_Digits', 'digits', 0, { remarks: { graph: 'Each rule broke as much as it fixed.' } }), baseline]);
   assert.match(card.innerHTML, /This graph learned nothing.*Each rule broke as much as it fixed\. So the judges still get only this question:/s);

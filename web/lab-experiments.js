@@ -11,7 +11,7 @@
   const runs = document.getElementById('experimentSelect');
   if (!host || !lab || window.rushArchive || !window.rushStudies) return;
   const here = window.rushActiveDemo().policyGraph.area;
-  const { esc, count, capital, readerName, simpleQuestion, soFar, toBeat, refill } = window.rushStudyFormat;
+  const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
@@ -51,8 +51,14 @@
   }
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
+  const learnerOf = (one) => planned.find((s) => s.id === one?.record.study)?.learner;
+  // Two studies of one dataset differ in the model that learns, so its name tells them apart.
+  function learnedBy(one) {
+    const learner = learnerOf(one);
+    return learner && learners(given, one.area).length > 1 ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s rules` : '';
+  }
   const title = (one) => (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
-    : one.graph || one.tree ? 'Learned rules' : 'The simple question alone');
+    : one.graph || one.tree ? learnedBy(one) || 'Learned rules' : 'The simple question alone');
   function score(one) {
     const [graph, tree] = [result(one, 'graph'), result(one, 'tree')];
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
@@ -60,7 +66,7 @@
     if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
     if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : 'nothing learned';
     // The learner's own score, as in the experiments that grew something.
-    const { right, n } = toBeat(planned, one.area, one.scores).learner || one.simple;
+    const { right, n } = toBeat(learners(given, one.area), one.scores)[0]?.row || one.simple;
     return `${count(right)} of ${count(n)} right`;
   }
   const label = (one) => `${title(one)} · ${shortDay(one.record.started_at)} · ${score(one)}`;
@@ -79,7 +85,7 @@
     return [said(one, 'graph'), said(one, 'tree'), v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`].filter(Boolean).join(' ');
   }
 
-  let all = [], planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
+  let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
   const linkTo = (one) => {
     const run = runOf(one.graph) || runOf(one.tree);
     return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : ''}#lab`;
@@ -132,7 +138,7 @@
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}
       ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat the model that learns, and is only worth it if it also beats the best model.</p>`}
-      ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}: ${esc(title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
+      ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}: ${esc(learnedBy(other) || title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
   }
 
   // What each judge gets right with the question alone. The two numbers to beat come first.
@@ -141,10 +147,10 @@
     // study that read them with all.
     const { simple, scores } = all.find((one) => one.area === here && one.simple) || {};
     if (!simple) return '';
-    const { learner, best } = toBeat(planned, here, scores), place = (r) => [learner, best].indexOf(r) + 1 || (r === simple ? 4 : 3);
-    const role = (r) => (r === learner ? ', the model that learns' : r === best ? ', the best model' : '');
-    const rows = scores.filter((r) => r === best || !r.reader.startsWith('decisions/')).sort((a, b) => place(a) - place(b) || b.right - a.right);
-    return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map((r) => `<div><dt>${esc(readerName(r.reader))}${role(r)}</dt><dd>
+    const own = learnerOf(shown), first = toBeat(own ? [own] : learners(given, here), scores), beat = first.map(({ row }) => row);
+    const rest = scores.filter((r) => !beat.includes(r) && !r.reader.startsWith('decisions/')).sort((a, b) => (a === simple) - (b === simple) || b.right - a.right);
+    const rows = [...first, ...rest.map((row) => ({ row, role: '' }))];
+    return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }
@@ -153,7 +159,8 @@
   function take(data) {
     const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree();
     all = (data?.records || []).flatMap(experimentsOf);
-    planned = data?.studies || [];
+    given = data || {};
+    planned = given.studies || [];
     ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
     shown = all.find((one) => one.id === id) || null;
     // The tree starts later than the graph, as a run of its own. The graph's run follows itself.

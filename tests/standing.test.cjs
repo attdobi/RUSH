@@ -11,9 +11,9 @@ const baseline = { study_id: 'study-1', title: 'Baseline', status: 'completed', 
 const grown = (comparisons, extra = {}) => ({ study_id: 'study-2', title: 'Hidden rule: can it be learned?', status: 'completed', started_at: '2026-12-23T20:00:00Z', results: [],
   steps: [{ title: 'Final', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], ...comparisons }, ...extra }] });
 
-const studies = [{ id: 'mnist-growth', learner: 'anthropic/claude-haiku-5-5-low', steps: [{ area: 'MNIST_Digits', kind: 'final' }] }, { id: 'baseline', learner: null, steps: [{ area: 'MNIST_Digits' }] }];
+const learning = [{ id: 'mnist-growth', learner: 'anthropic/claude-haiku-5-5-low', steps: [{ area: 'MNIST_Digits', kind: 'final' }] }, { id: 'baseline', learner: null, steps: [{ area: 'MNIST_Digits' }] }];
 
-async function page(records) {
+async function page(records, studies = learning) {
   const element = (hidden) => ({ innerHTML: '', hidden, dataset: {}, querySelectorAll: () => [], contains: () => false });
   const line = element(false), top = element(true), card = element(true), events = {};
   const window = { addEventListener: (name, run) => { events[name] = run; }, rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
@@ -119,6 +119,25 @@ test('a new baseline at the start of a growth study counts once its own steps ar
   assert.match(top.innerHTML, /The numbers to beat are 925 and 967/, 'readings of other steps do not count');
 });
 
+test('two studies of one dataset with different learners stand side by side', async () => {
+  const haiku = 'anthropic/claude-haiku-5-5-low', step = { area: 'MNIST_Digits', kind: 'final' };
+  const studies = [{ id: 'by-haiku', learner: haiku, steps: [step] }, { id: 'by-luna', learner: luna, steps: [step] }];
+  const gain = { verdict: 'better', n: 1000, readings: 5, right_before: 865, right_after: 905 };
+  const byHaiku = { ...grown({ primary_reader: haiku, verdicts: { 'graph against simple question': gain }, best_start: luna, against_best_start: { graph: { right_before: 965, right_after: 905, n: 1000 } } }), study: 'by-haiku' };
+  const byLuna = (extra) => ({ study_id: 'study-5', study: 'by-luna', title: 'Digits, Luna', started_at: '2026-12-24T20:00:00Z', results: [], ...extra });
+  const running = byLuna({ status: 'running', steps: [{ title: 'Grow a graph', kind: 'graph', area: 'MNIST_Digits', status: 'running', records: [], progress: { id: 'exp-1', done: 3, of: 20, learned: [] } }, { title: 'Grow a tree', kind: 'tree', area: 'MNIST_Digits', status: 'waiting', records: [] }] });
+  const { top, card, change } = await page([running, byHaiku, baseline], studies);
+  assert.match(card.innerHTML, /claude-haiku-5-5-low, a model that learns<.*gpt-6-luna-low, the best model, which learns too</s);
+  assert.match(card.innerHTML, /took claude-haiku-5-5-low from 865 to <b>905 of 1,000<\/b> right, but gpt-6-luna-low is still ahead without any learning\..*gpt-6-luna-low is growing a graph from this question now: iteration 3 of 20/s);
+  assert.match(top.innerHTML, /The numbers to beat are 863 and 965 of 1,000/);
+  const done = { ...byLuna({ status: 'completed', steps: grown({ verdicts: { 'graph against simple question': { ...gain, verdict: 'no answer', right_before: 965, right_after: 966 } } }).steps }) };
+  await change([done, byHaiku, baseline], studies);
+  assert.match(card.innerHTML, /has beaten the simple question yet with gpt-6-luna-low\..*took claude-haiku-5-5-low from 865/s);
+  assert.doesNotMatch(top.innerHTML, /Earlier study/, 'neither result hides the other');
+  // The best model alone learns: one number.
+  assert.match((await page([baseline], studies.slice(1))).top.innerHTML, /The number to beat is 965 of 1,000.*the model that learns, and the best one, got 965\. Learning is only worth it/s);
+});
+
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);
@@ -133,7 +152,7 @@ test('the Overview shows both experiments, each with its exact question and its 
   const photos = { ...baseline, results: baseline.results.map((r) => ({ ...r, area: 'Generative_AI', right: r.right - 8 })) };
   const { card, line, top } = await page([{ ...baseline, results: [...baseline.results, ...photos.results] }]);
   const [, digits, images] = card.innerHTML.split('<article');
-  assert.match(digits, /<h3>MNIST digits<\/h3>.*<blockquote>Question of MNIST_Digits &lt;\?&gt;<\/blockquote>.*<b>863<\/b> of 1,000 right<small>claude-haiku-5-5-low, the model that learns<.*<b>965<\/b> of 1,000 right<small>gpt-6-luna-low, the best model without learning</s);
+  assert.match(digits, /<h3>MNIST digits<\/h3>.*<blockquote>Question of MNIST_Digits &lt;\?&gt;<\/blockquote>.*<b>863<\/b> of 1,000 right<small>claude-haiku-5-5-low, the model that learns<.*<b>965<\/b> of 1,000 right<small>gpt-6-luna-low, the best model</s);
   assert.match(images, /<h3>GenAI images<\/h3>.*<blockquote>Question of Generative_AI &lt;\?&gt;<\/blockquote>.*<b>957<\/b> of 1,000 right.*No graph or tree has been grown from this question yet\..*href="\?area=Generative_AI#lab"/s);
   assert.doesNotMatch(card.innerHTML, /One\.|Reply in JSON/, 'the question alone, without rules or instructions');
   assert.doesNotMatch(line.innerHTML + top.innerHTML, /957|855/);
