@@ -50,7 +50,7 @@ The validation test was written down before a stronger reader saw a validation d
 
 ## The official test digits
 
-Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC). The project's 1,000 benchmark digits are among them and count as used for this line from then on.
+Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC), and then made it depend on its worth (05:19 UTC): only if the score is worth its cost, and with prompt caching and batch calls. So no test digit is read until the validation score at 280 pixels and the price are known and the owner has seen both. What follows is fixed for the case that the reading happens. The project's 1,000 benchmark digits are among the 10,000 and count as used for this line from then on.
 
 - **The policy** is the one learned at 280 pixels on the 1,920 training digits by the standard procedure above, as it stands before its validation test. Nothing in it is changed after the validation test, whatever that shows.
 - **The set.** `scripts/build_official_test_set.py` writes the pictures of archive rows 60,000 to 69,999, a manifest and a plan that holds all 10,000 in its benchmark role and nothing to learn or to gate on.
