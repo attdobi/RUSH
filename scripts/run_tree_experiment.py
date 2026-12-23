@@ -281,11 +281,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "questions are written when none is (default %(default)s).")
     ap.add_argument("--idle-rounds", type=int, default=TreeConfig.idle_rounds, metavar="N",
                     help="With --writers: growth ends after N rounds of writers in a row that gave no kept question "
-                         "(default %(default)s). The graph worker has the same option.")
+                         "(default %(default)s). The graph worker has the same option. 0 with --split-on-confidence: "
+                         "no writer is asked.")
     ap.add_argument("--split-on-confidence", action="store_true",
                     help="With --writers: the pool starts with the questions whether the judge was at least "
                          f"{', '.join(map(str, SURE[:-1]))} or {SURE[-1]}% sure of its first answer. The first answer "
                          "settles them, so they need no call.")
+    ap.add_argument("--second-reader-votes", action="append", default=[], type=Path, metavar="FILE",
+                    help="label_votes.jsonl of another judge under the simple question, for every image of this "
+                         "plan. Repeatable. With --split-on-confidence the pool also gets questions on how sure "
+                         "that judge is, once no question about the judge itself is worth a check. A finished "
+                         "tree with such a question needs it as well. Yes/no tasks only.")
     ap.add_argument("--per-request", dest="root_per_request", type=int, default=TreeConfig.root_per_request,
                     metavar="N", help="Images that shared a request when the judges gave their first answers "
                                       "(default %(default)s).")
@@ -1195,8 +1201,11 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(f"{tag} --start-policy: {exc}", file=sys.stderr)
             return 2
-    evidence = first_answers = None
+    evidence = first_answers = second_reader = None
     answers_again: list[dict] = []
+    if args.second_reader_votes and not args.root_answers:
+        print(f"{tag} --second-reader-votes: needs the judge's own answers, --root-answers", file=sys.stderr)
+        return 2
     if args.judge_evidence or args.root_answers:
         from pipeline.tree import judge_votes
 
@@ -1220,6 +1229,10 @@ def main(argv: list[str] | None = None) -> int:
                     image_ids=plan["gate_ids"] if reading else planned,
                     models=models, task=task, **({"max_missing": 1.0} if reading else {}))
                     for files in (args.root_answers, *args.root_answers_again))
+            if args.second_reader_votes:
+                second_reader = judge_votes.second_reader(
+                    judge_votes.read_votes(args.second_reader_votes, live=live),
+                    image_ids=plan["gate_ids"] if reading else planned, task=task)
         except (OSError, ValueError) as exc:
             print(f"{tag} judge votes: {exc}", file=sys.stderr)
             return 2
@@ -1249,6 +1262,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.root_answers_again:
         notes["root_answer_again_runs"] = [[path.resolve().parent.name for path in files]
                                            for files in args.root_answers_again]
+    if second_reader:
+        notes["second_reader"] = {"model": second_reader.model_id,
+                                  "runs": [path.resolve().parent.name for path in args.second_reader_votes]}
     if start_graph:
         notes["start_policy"] = {"record": args.start_policy, "version": start_graph.version,
                                  "rules": start_graph.rules}
@@ -1331,6 +1347,7 @@ def main(argv: list[str] | None = None) -> int:
         drafter_provider=drafter_provider, notes=notes,
         root_examples=root_examples, judge_evidence=evidence, root_answers=first_answers,
         **({"root_answers_again": answers_again} if answers_again else {}),
+        **({"second_reader": second_reader} if second_reader else {}),
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()

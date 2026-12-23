@@ -295,6 +295,8 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
         # Is a judge that has learned better than simply choosing the best model?
         best = by_reader.get(best_start, {})
         if start := [*best.get(SIMPLE, ()), *best.get(SIMPLE_AGAIN, ())]:
+            if len(start) == 1:     # A second reader reads once. That stands beside every reading here.
+                start *= max((len(mine[arm]) for arm in grown), default=1)
             out["against_best_start"] = verdict.decide(_compare_pairs(
                 truth, {**mine, SIMPLE: start}, {arm: (SIMPLE, arm) for arm in grown}, task,
                 requests.get(primary), own), max_loss=max_loss)

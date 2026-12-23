@@ -1,5 +1,6 @@
 """One study is several ordinary runs under one limit and one record."""
 from datetime import date, datetime, timedelta, timezone
+import itertools
 import json
 import os
 from pathlib import Path
@@ -653,6 +654,86 @@ def test_a_tree_can_start_from_a_graph_that_grew_earlier(runner, tmp_path, monke
     assert [step.get("policy") for step in _record(job)["steps"]] == [EARLIER, None]
 
 
+def test_a_study_can_use_the_answers_of_earlier_ones(runner, tmp_path, monkeypatch):
+    """A tree starts from one judge's answers and may use a second one's. Both have been paid for before."""
+    def step(kind, name, **more):
+        return dict(kind=kind, id=name, area=AREA, plan="p.json", title=name, **more)
+
+    grown = dict(policies={"tree": "tree"}, tune="start")
+    studies = {name: dict(id=name, title=name, asks="?", steps=steps) for name, steps in dict(
+        first=[step("judges", "start", models=PANEL[:1], readings=2),
+               step("tree", "tree", models=PANEL[:1], start="start"), step("final", "final", **grown)],
+        second=[step("judges", "again", models=PANEL[1:2])],
+        both=[step("tree", "tree", models=PANEL[:1], start="first/start", second_reader="second/again"),
+              step("final", "final", **grown | dict(tune="first/start", answers_from="first/final"))]).items()}
+    monkeypatch.setattr(run_study, "load_study", studies.__getitem__)
+    commands = []
+
+    def ask(run, root, *, ids, into, **options):
+        into.run_ids = [f"{options['models'][0].split('/')[0]}-{ids[0]}-{len(list(root.glob('data/runs/*')))}"]
+        path = root / "data/runs" / into.run_ids[0] / "label_votes.jsonl"
+        path.parent.mkdir(parents=True)
+        path.write_text("{}\n")
+        into.missing, into.spend = {options["models"][0]: []}, _spent(.5)
+        run([])
+
+    def call(argv):
+        if len(argv) < 3:
+            return 0                    # A judges' reading.
+        kind = "tree" if argv[2].endswith("run_tree_experiment.py") else "final"
+        commands.append(argv)
+        _run_file(kind, argv).write_text(json.dumps(dict(
+            area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[], results=[],
+            primary_reader=PANEL[0], policies=[], cutoff=None, verdicts={}, comparisons={},
+            same_question_twice={}, changed_on_second_reading={})))
+        return 0
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+
+    def job(name, **options):
+        made = run_study.Runner(studies[name], plans=runner.plans, **{"live": True} | options)
+        made._spent_today, made._call = (lambda: 0), call
+        return made
+
+    with pytest.raises(ValueError, match="no study here has completed first/start"):
+        job("both").check()
+    done = {}
+    for name in ("first", "second", "both"):
+        made = job(name)
+        made.check()
+        assert made.run() == 0
+        done[name] = _record(made)
+    start, tree, final = done["first"]["steps"]
+    *_, grow, last = commands
+
+    def named(argv, flag):
+        return [Path(argv[i + 1]).parent.name for i, x in enumerate(argv) if x == flag]
+
+    runs = {(r["reading"], r["images"]): r["id"] for r in start["records"]}
+    assert set(named(grow, "--root-answers")) == {runs[1, "training"], runs[1, "validation"]}
+    assert named(grow, "--judge-evidence") == named(last, "--tune-votes") == [runs[1, "training"]]
+    assert set(named(grow, "--second-reader-votes")) == {r["id"] for r in done["second"]["steps"][0]["records"]}
+    assert last[last.index("--answers-from") + 1] == final["records"][0]["id"]
+    # Its own tree is read, and its record says whose answers it used.
+    mine = done["both"]["steps"]
+    assert f"tree={mine[0]['run_id']}" in last and mine[0]["run_id"] != tree["run_id"]
+    assert mine[0]["answers_of"] == {"start": f"{done['first']['study_id']}: start",
+                                     "second_reader": f"{done['second']['study_id']}: again"}
+    assert set(mine[1]["answers_of"]) == {"tune", "answers_from"}
+    # The newest completed study counts. Answers about other images are of no use.
+    newer = done["second"] | {"study_id": "study-29991223T000000-aaaaaa"}
+    path = tmp_path / "data/studies" / newer["study_id"] / "study.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(newer))
+    assert run_study.earlier_step("second/again", live=True)["study_id"] == newer["study_id"]
+    with pytest.raises(ValueError, match="no study here has completed"):
+        run_study.earlier_step("second/again", live=False)
+    manifest = runner.plans / "m.jsonl"
+    manifest.write_text(manifest.read_text().replace('"label": "1"', '"label": "7"'))
+    with pytest.raises(ValueError, match="answered about other images"):
+        job("both").check()
+
+
 def test_a_first_reading_without_any_answer_ends_the_step(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", id="start", area=AREA, plan="p.json", title="a",
                                   models=PANEL[:1], readings=3)]
@@ -740,6 +821,47 @@ def test_when_one_of_two_fails_the_other_one_is_finished_first(runner):
     again._spent_today, again._call = (lambda: 0), rest
     again.run()
     assert commands == ["run_experiment.py", "run_final_reading.py"]
+
+
+@pytest.mark.parametrize("written", [True, False])
+def test_growth_can_be_ended_by_hand(runner, capsys, written):
+    """What a stopped graph or tree had kept goes on to the final reading, as long as it is all there."""
+    def call(job, argv):
+        kind = "tree" if argv[2].endswith("run_tree_experiment.py") else "graph"
+        _finished_growth(argv, status="stopped", cycles=[
+            dict(k=0, status="baseline", metrics=dict(test={})), dict(k=1, status="stopped", metrics=dict(test={}))])
+        if kind == "tree" and written:
+            path, = (run_study.ROOT / "data/tree-experiments").glob("*/experiment.json")
+            path.with_name("tree.final.json").write_text("{}")
+        return 1
+
+    job = _pair(runner, call)
+    assert job.run() == 1 and [s["status"] for s in _record(job)["steps"]] == ["stopped", "stopped", "waiting"]
+    before = _record(job)
+    assert run_study.main(["--end-growth", job.folder.name]) == (0 if written else 2)
+    after = _record(job)
+    if not written:
+        assert after == before and "before it could write its last tree" in capsys.readouterr().err
+        return
+    assert [s["status"] for s in after["steps"]] == ["completed", "completed", "waiting"]
+    assert {s["growth_ended"]["in_step"] for s in after["steps"][:2]} == {1}
+    assert [s["cost_usd"] for s in after["steps"]] == [s["cost_usd"] for s in before["steps"]]
+    for path in (run_study.ROOT / "data").glob("*experiments/*/experiment.json"):
+        assert json.loads(path.read_text())["growth_stopped"].startswith("Growth was ended by hand in iteration 1,")
+    # The study goes on with the step after them, and there is nothing left to end.
+    commands = []
+
+    def last(argv):
+        commands.append(argv)
+        raise run_study.StudyStopped("canceled")
+
+    again = run_study.Runner(job.study, plans=job.plans, live=True, resume=job.folder.name)
+    again._spent_today, again._call = (lambda: 0), last
+    again.run()
+    argv, = commands
+    assert argv[2].endswith("run_final_reading.py")
+    assert all(s["records"][0]["id"] in " ".join(argv) for s in after["steps"][:2])
+    assert run_study.main(["--end-growth", job.folder.name]) == 2
 
 
 def test_a_stop_reaches_both_steps(runner, tmp_path):
@@ -916,10 +1038,13 @@ def test_every_listed_study_is_runnable():
         assert "order" not in study or (study["per_request"] == 1 and study["order"] in (
             "rules, image, question", "question, rules, image"))
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
+        # ``study/step`` names a step of a study listed further up.
+        for other in itertools.takewhile(lambda other: other["id"] != study["id"], _listed()):
+            earlier |= {f"{other['id']}/{step['id']}": step for step in other["steps"] if "id" in step}
         for step in study["steps"]:
             here = {name: source for name, source in step.get("policies", {}).items()
                     if not run_study.earlier_run(source)}
-            for name in [*(step[key] for key in ("start", "tune") if key in step), *here.values()]:
+            for name in [*(step[key] for key in run_study.USES_ANSWERS if key in step), *here.values()]:
                 source = earlier[name]
                 assert source["area"] == step["area"]
                 # Trained on the same images. A final step has a plan of its own.
@@ -931,9 +1056,11 @@ def test_every_listed_study_is_runnable():
                 assert run_experiment.parse_args(argv[3:]).max_cost_usd == 1
             elif step["kind"] == "tree":
                 policy = earlier[step["start"]].get("policy")
-                argv = run_study.tree_command(step, *files, key="k", evidence=[Path("e")],
-                                              start=[Path("s")], policy=policy, **common)
+                argv = run_study.tree_command(step, *files, key="k", evidence=[Path("e")], start=[Path("s")],
+                                              policy=policy, second=[Path("o")] * ("second_reader" in step), **common)
                 args = run_tree_experiment.parse_args(argv[3:])
+                assert args.second_reader_votes == [Path("o")] * ("second_reader" in step)
+                assert args.idle_rounds or args.split_on_confidence
                 assert args.start_policy == policy
                 assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
                 # A chat judge's own first answers come from outside, one set per reading.
@@ -942,16 +1069,20 @@ def test_every_listed_study_is_runnable():
             elif step["kind"] == "final":
                 assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
                 # A tree that starts from a graph's answers is held against that graph.
-                assert earlier["start"].get("policy") in (None, step["policies"]["graph"])
+                grown = earlier["tree"]
+                assert earlier[grown["start"]].get("policy") in (None, step["policies"]["graph"])
                 args = run_final_reading.parse_args(run_study.final_command(
-                    step, *files, key="final-1", policies={}, tune=[], **common)[3:])
+                    step, *files, key="final-1", policies={}, tune=[], answers_from=step.get("answers_from"),
+                    **common)[3:])
+                assert args.answers_from == step.get("answers_from")
                 # The model that learned gets the verdict. If another judge did best on the simple
                 # question, it is named before any fresh image is read.
-                assert [args.primary] == earlier["tree"]["models"] and args.reading_id == "final-1"
+                assert [args.primary] == grown["models"] and args.reading_id == "final-1"
                 gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
-                newer = study["id"] == "genai-pairs"
+                newer = study["id"] in ("genai-pairs", "genai-readers")
+                second = earlier[grown["second_reader"]]["models"][0] if "second_reader" in grown else None
                 assert (args.readings, args.primary, args.best_start) == (
-                    (2, "anthropic/claude-sonnet-5-6-low", None) if newer else
+                    (2, "anthropic/claude-sonnet-5-6-low", second) if newer else
                     (5, haiku, gemini if step["area"] == "MNIST_Digits" else None))
                 assert run_study.learner(study) == args.primary
                 # The site takes the first graph step of a group for the grown graph. A step that only
@@ -1049,6 +1180,28 @@ def test_on_newer_photos_sonnet_learns_and_the_program_tries_its_confidence():
     assert last[0].judges.split(",") == [sonnet, "anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low"]
     assert [step["plan"].removeprefix("GenAI-pairs.") for step in new["steps"]] == [
         *["validation.json"] * 3, "final.json", "unseen.final.json"]
+
+
+def test_the_tree_with_a_second_reader_differs_from_the_one_before_only_in_that():
+    """Same first answers, photos, limits and checks. It asks no writer, because none helped before."""
+    from scripts import run_final_reading, run_tree_experiment
+    studies = {study["id"]: study for study in _listed()}
+    old, new = studies["genai-pairs"], studies["genai-readers"]
+    files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
+    before, after = (vars(run_tree_experiment.parse_args(run_study.tree_command(
+        step, evidence=[], start=[Path("s")], second=second, **files)[3:]))
+        for step, second in ((old["steps"][2], []), (new["steps"][0], [Path("o")])))
+    assert {key: after[key] for key in after if after[key] != before[key]} == {
+        "second_reader_votes": [Path("o")], "idle_rounds": 0}
+    # Its first answers are the ones the other tree started from.
+    assert new["steps"][0]["start"] == f"genai-pairs/{old['steps'][2]['start']}"
+    assert studies["genai-second-reader"]["steps"][0]["models"] == ["anthropic/claude-opus-5-6-low"]
+    for mine, theirs in zip(new["steps"][1:], old["steps"][3:], strict=True):
+        assert mine["plan"] == theirs["plan"] and mine["answers_from"] == f"genai-pairs/{theirs['id']}"
+        asked = [vars(run_final_reading.parse_args(run_study.final_command(
+            step, policies={}, tune=[], **files)[3:])) for step in (theirs, mine)]
+        assert {key: asked[1][key] for key in asked[1] if asked[1][key] != asked[0][key]} == {
+            "best_start": "anthropic/claude-opus-5-6-low"}
 
 
 def test_the_later_tree_differs_only_in_how_it_asks():

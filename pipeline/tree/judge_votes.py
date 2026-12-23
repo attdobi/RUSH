@@ -1,12 +1,14 @@
 """Use the judges' recorded first answers in tree growth.
 
-Two uses, both from the ``label_votes.jsonl`` files of ordinary judge passes:
+Three uses, all from the ``label_votes.jsonl`` files of ordinary judge passes:
 
 * **Evidence for the drafter.** Each example the tree drafter sees carries the
   judges' label, confidence and short reason, as the graph drafter's do.
 * **The tree's first answers.** A graph and a tree read by the same judge can
   start from the very same answers to the simple question. The tree then asks
   that judge only its follow-up questions.
+* **A second reader.** Another judge's answers, for questions about how sure
+  that one is (``pipeline.tree.first_answer``).
 
 Only passes on the simple question count (``kg-brief-v1`` under ``v0.0``). A tree
 that grows below a finished graph names the graph's version, and then only passes
@@ -22,6 +24,7 @@ from typing import Any
 from pipeline.providers.kg_label import BRIEF
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
+from pipeline.tree.first_answer import SecondReader
 from pipeline.tree.model import NO, YES
 
 SIMPLE = "v0.0"
@@ -112,4 +115,14 @@ def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str]
     return {key: out[key] for key in wanted if key in out}
 
 
-__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers"]
+def second_reader(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str],
+                  task: ScoringTask) -> SecondReader:
+    """The one judge behind ``votes``, with its answers to the simple question for ``image_ids``."""
+    models = {_common.labeler_id_for(vote) for vote in votes}
+    if len(models) != 1:
+        raise ValueError(f"a tree has one second reader, not {len(models)}")
+    answers = root_answers(votes, image_ids=image_ids, models=sorted(models), task=task)
+    return SecondReader(models.pop(), task, {image_id: said for (image_id, _), said in answers.items()})
+
+
+__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers", "second_reader"]

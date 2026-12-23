@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.experiment import judge_pass
 from pipeline.experiment.spend import UsageLog, own_usage
+from pipeline.scoring.tasks import GENAI_BINARY
 from pipeline.tree import first_answer, question_pool
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.growth import Sample
@@ -230,10 +231,11 @@ SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candida
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=(), sure=None, **settings):
+def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=(), sure=None, second=None, **settings):
     """``other_half`` holds other answers to some questions, for the images that no writer sees.
 
     ``sure`` gives the chance of yes for the simple question, from the answer and whether it is an AI image.
+    ``second`` gives the one of a second reader, from the number of the image and whether it is an AI image.
     """
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
@@ -249,7 +251,7 @@ def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=()
         i = image.image_id
         if question.text in CUES:
             return cue(i, question.text)
-        assert not first_answer.is_settled(question.question_id), "nobody has to be asked this"
+        assert question.question_id not in crank._settled, "nobody has to be asked this"
         yes = (truth[i] == AI and int(i[-3:]) % 3 != 0) or cue(i, SCREEN)
         return sure(yes, truth[i] == AI) if sure and question.text not in offered else yes
 
@@ -267,6 +269,9 @@ def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=()
 
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=says)], init_tree=cli.starting_tree(_args())[0],
+                   **({"second_reader": first_answer.SecondReader("anthropic/claude-opus-5-6-low", GENAI_BINARY, {
+                       i: ("yes" if p >= .5 else "no", p, None) for i in truth
+                       for p in (second(int(i[-3:]), truth[i] == AI),)})} if second else {}),
                    **{**SMALL, **settings})
     crank.drafter_usage = [] if usage is None else usage
     crank.notes.update(notes)
@@ -481,6 +486,41 @@ def test_how_sure_the_first_answer_was_splits_a_branch_without_a_call(tmp_path, 
     assert flips["good"] == 45 and (flips["requests"] == 45) is (together == 1)
     assert state["growth_stopped"] == ("Growth ended in iteration 2: 1 round of 3 writers in a row gave no "
                                        "question that was kept.")
+
+
+def test_a_second_reader_is_asked_once_no_free_question_is_left(tmp_path):
+    """The judge misses every third AI image and is sure of every answer. The second reader knows them all."""
+    settings = dict(sure=lambda yes, ai: .95 if yes else .05, question_shape="alone", short_answers=True,
+                    root_per_request=1, split_on_confidence=True, idle_rounds=0)
+    crank, state, seen = _run(tmp_path / "sure", lambda wrong: [NOTHING], second=lambda n, ai: .9 if ai else .1, **settings)
+    fifty, *_ = crank._settled.questions_about_second
+    kept = [split for c in state["cycles"][1:] for split in c.get("splits", ()) if split["status"] == "accepted"]
+    assert (kept[0]["leaf_id"], kept[0]["chosen"]["question"]) == ("r.n", fifty) and not seen
+    # The questions about the judge itself came first. None of them would have changed anything.
+    assert [row["question"] for row in state["pool"][:5]] == [*first_answer.QUESTIONS, fifty]
+    assert not any(row["net"] > 0 for row in state["pool"][:4])
+    assert [crank.tree.node(f"r.n.{branch}").label for branch in "yn"] == [AI, REAL]
+    assert state["growth_stopped"].endswith("no question about how sure a reader was is worth a check any more, "
+                                            "and no writer was to be asked.")
+    # Its answers were recorded before, so growth itself called nobody for them.
+    rows = [json.loads(line) for line in (crank.out_dir / "answers.jsonl").read_text().splitlines()]
+    assert {r["cost_usd"] for r in rows if r["source"] == "second reader"} == {0.0}
+    # If the judge was less sure of the images it missed, that free question does it. The second reader
+    # then has only the false alarms left to repair.
+    crank, state, _ = _run(tmp_path / "guess", lambda wrong: [NOTHING], second=lambda n, ai: .9 if ai else .1,
+                           **{**settings, "sure": lambda yes, ai: .95 if yes else .35 if ai else .05})
+    kept = [split for c in state["cycles"][1:] for split in c.get("splits", ()) if split["status"] == "accepted"]
+    assert [(split["leaf_id"], split["chosen"]["question"] in first_answer.QUESTIONS) for split in kept] == [
+        ("r.n", True), ("r.y", False)]
+
+
+def test_a_tree_that_needs_a_second_reader_does_not_start_without_it(tmp_path):
+    ask = "Is Claude Opus 5.6 at least 50% sure that the image is gen_ai?"
+    tree = cli.starting_tree(_args())[0].split_leaf("r.n", question=ask, yes_label=AI, no_label=REAL)
+    plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
+    with pytest.raises(ValueError, match="needs the answers of a second reader"):
+        _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=lambda *_, **__: "", models=["m1"],
+               routers=[FakeRouter("m1", strategy=lambda *_: True)], init_tree=tree)
 
 
 def test_what_the_writers_cost_is_on_record(tmp_path):

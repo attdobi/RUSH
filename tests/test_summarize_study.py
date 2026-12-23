@@ -151,6 +151,31 @@ def test_a_tree_costs_its_first_answer_and_the_questions_it_needs():
                                      "| tree | 1.25 | $0.125 |"]
 
 
+def test_a_tree_with_a_second_reader_pays_for_it_where_it_asks():
+    run = lambda policy, kind, cost, reader=HAIKU, **more: {  # noqa: E731
+        "policy": policy, "kind": kind, "readers": [reader], "ids": [policy], "cost_usd": cost, **more}
+    text = report.use({"primary_reader": HAIKU, "second_reader": LUNA, "results": [{"n": 2000}], "runs": [
+        run(fr.SIMPLE, "judges", 8, LUNA), run(fr.SIMPLE_AGAIN, "judges", 0, taken_from="final-1"),
+        run(fr.TREE, "tree", 0)]}, questions_of=lambda _: (0, 0),
+        cost_of=lambda run: .2 if run.get("taken_from") else run["cost_usd"], second_of=lambda _: 500)
+    # 1,000 first answers cost $0.10. A quarter of the images then goes to the second reader, at $4 per 1,000.
+    assert text.splitlines()[2:] == ["| tree | 1.25 | $1.100 |"]
+
+
+@pytest.mark.parametrize("shape, held", [("alone", 60), ("branch", 600), ("judge", 600)])
+def test_the_images_in_a_trees_requests_follow_from_its_shape(shape, held):
+    asked = {"ledger_total": {"gate": {"questions": 55, "calls": 60}}, "config": {"question_shape": shape}}
+    assert report.questions(asked) == (55, held)
+
+
+def test_a_tree_that_splits_only_by_how_sure_the_first_answer_was_asks_nobody():
+    assert report.questions({"ledger_total": {"cost_usd": 0}, "config": {"question_shape": "alone"}}) == (0, 0)
+    text = report.use({"primary_reader": HAIKU, "results": [{"n": 2000}], "runs": [
+        {"policy": policy, "kind": kind, "readers": [HAIKU], "ids": ["x"], "cost_usd": cost}
+        for policy, kind, cost in ((fr.SIMPLE_AGAIN, "judges", .2), (fr.TREE, "tree", 0))]}, lambda _: (0, 0))
+    assert text.splitlines()[2:] == ["| tree | 1.00 | $0.100 |"]
+
+
 def test_digits_are_counted_by_label_and_by_kind_of_mistake():
     column = lambda policy, labels, reader=HAIKU: {  # noqa: E731
         "policy": policy, "reader": reader, "answers": labels}

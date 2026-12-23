@@ -29,6 +29,8 @@ from pipeline.labeling.image_prep import OUTPUT_MIME_TYPE, PreparedImage
 
 FILES_VAR = "RUSH_ANTHROPIC_FILES"
 EXAMPLES_VAR = "RUSH_ANTHROPIC_EXAMPLES"
+# Set to 1 for a reading that nobody repeats. Its photos then get no place in the cache.
+ONCE_VAR = "RUSH_ANTHROPIC_ONCE"
 SCHEMA = "rush.uploads/1"
 BY_FILE_ID = "by file id, with a graph's rules or a tree's question after the photos"
 EXAMPLES_BY_FILE_ID = "by file id, the images to label in full"
@@ -39,6 +41,11 @@ MARGIN_S = 900
 # twice the input price once, and every reading after that a tenth.
 CACHE = {"type": "ephemeral", "ttl": "1h"}
 CACHE_WRITE_FACTOR = 2.0
+
+
+def read_again() -> bool:
+    """Whether these photos will be read more than once, so that storing them in the cache pays off."""
+    return os.environ.get(ONCE_VAR) != "1"
 
 
 def fingerprint(raw: bytes) -> str:
