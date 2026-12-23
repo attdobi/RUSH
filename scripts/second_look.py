@@ -29,7 +29,13 @@ where a stronger reader looks again (:mod:`pipeline.tree.second_look`).
 
 A reading is a run folder or a ``label_votes.jsonl``, with ``:<model id>`` when
 the file holds several readers. ``+`` between readings makes a panel that
-answers with its majority. Several ``--first`` (with as many ``--second``) are
+answers with its majority. ``&`` between readings makes one reader that answers
+only where all of them give the same answer: as ``--second`` it lets the policy
+trust the first reader only when every other cheap reading agrees with it.
+``--sample N`` learns on N of the plan's images, drawn by ``--sample-seed``,
+when the stronger readers can read only a part of a large training set.
+``doubt --table 0.5:0.95:0.05`` prints what each level of doubt would take.
+Several ``--first`` (with as many ``--second``) are
 several readings of the same images: ``score`` prints each and their sum. It
 takes one ``--looker`` for all of them, or one for each ``--first`` when the
 looker is a panel with that reading's own cheap readers in it. Name the cheaper
@@ -42,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 from pathlib import Path
 from typing import Any
@@ -59,19 +66,25 @@ from pipeline.tree import second_look as sl  # noqa: E402
 ROLES = {"fit": "fit_ids", "gate": "gate_ids", "benchmark": "validation_ids"}
 
 
+def _one_reading(spec: str) -> dict[str, sl.Reading]:
+    path, _, model = spec.rpartition(":")
+    if "/" not in model or not path:
+        path, model = spec, ""
+    file = Path(path)
+    file = file / "label_votes.jsonl" if file.is_dir() else file
+    found = sl.readings_from_votes(load_label_votes(file), model or None)
+    if not found:
+        raise SystemExit(f"no answers of {model or 'any reader'} in {file.name}")
+    return found
+
+
 def reading(spec: str) -> dict[str, sl.Reading]:
-    """One reader's answers, or the majority of several joined by ``+``."""
+    """One reader's answers. ``+`` joins several into their majority, and ``&``
+    into one reader that answers only where all of them agree."""
     parts = []
     for part in spec.split("+"):
-        path, _, model = part.rpartition(":")
-        if "/" not in model or not path:
-            path, model = part, ""
-        file = Path(path)
-        file = file / "label_votes.jsonl" if file.is_dir() else file
-        found = sl.readings_from_votes(load_label_votes(file), model or None)
-        if not found:
-            raise SystemExit(f"no answers of {model or 'any reader'} in {file.name}")
-        parts.append(found)
+        same = [_one_reading(one) for one in part.split("&")]
+        parts.append(same[0] if len(same) == 1 else sl.agreed(*same))
     return parts[0] if len(parts) == 1 else sl.panel(*parts)
 
 
@@ -79,7 +92,13 @@ def _ids(args: argparse.Namespace) -> list[str]:
     if args.role == "benchmark" and not args.allow_benchmark:
         raise SystemExit("refusing to read benchmark images without --allow-benchmark")
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-    return [str(i) for i in plan[ROLES[args.role]]]
+    ids = [str(i) for i in plan[ROLES[args.role]]]
+    take = getattr(args, "sample", 0)
+    if take:
+        if take > len(ids):
+            raise SystemExit(f"the plan has only {len(ids)} images for a sample of {take}")
+        ids = sorted(random.Random(f"{args.sample_seed}:sample").sample(sorted(ids), take))
+    return ids
 
 
 def _task(args: argparse.Namespace):
@@ -108,6 +127,8 @@ def doubt(args: argparse.Namespace) -> dict[str, Any]:
     first = reading(args.first[0])
     first = {i: first[i] for i in ids if i in first}
     second = reading(args.second[0]) if args.second else None
+    if args.table:
+        return _doubt_table(args, ids, first, second)
     chosen = sl.doubtful(first, second, level=args.level, controls=args.controls,
                          seed=args.seed)
     report = {"schema": "rush-second-look-doubt/1", "role": args.role, "images": len(ids),
@@ -123,10 +144,32 @@ def doubt(args: argparse.Namespace) -> dict[str, Any]:
         line += (f"; they hold {report['first_wrong_among_doubtful']} of the first reader's "
                  f"{len(wrong)} mistakes")
     print(line)
+    if not args.out:
+        raise SystemExit("doubt needs --out for its list of images")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "doubt.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+def _doubt_table(args: argparse.Namespace, ids: list[str], first: dict[str, sl.Reading],
+                 second: dict[str, sl.Reading] | None) -> dict[str, Any]:
+    """How many images each level of doubt takes, and how many mistakes it holds.
+
+    It needs the true labels, so it is for training images, and it writes nothing.
+    """
+    if not args.manifest:
+        raise SystemExit("--table needs --manifest: it counts the first reader's mistakes")
+    truth = _truth(args, ids)
+    wrong = {i for i in first if first[i].label != str(truth[i])}
+    print(f"{len(first)} images, the first reader is wrong on {len(wrong)}")
+    rows = []
+    for level in _levels(args.table):
+        chosen = set(sl.doubtful(first, second, level=level, controls=0)["doubtful"])
+        rows.append({"level": level, "doubtful": len(chosen), "mistakes": len(wrong & chosen)})
+        print(f"score {level:.2f} or lower, or another answer: {len(chosen)} doubtful "
+              f"({100 * len(chosen) / len(first):.1f}%), {len(wrong & chosen)} of the mistakes")
+    return {"images": len(first), "first_wrong": len(wrong), "levels": rows}
 
 
 def learn(args: argparse.Namespace) -> dict[str, Any]:
@@ -247,15 +290,22 @@ def main(argv: list[str] | None = None) -> int:
         if name != "pick":
             p.add_argument("--area", default="MNIST_Digits")
             p.add_argument("--manifest", required=name != "doubt")
-            p.add_argument("--out", required=name in ("doubt", "learn"))
+            p.add_argument("--out", required=name == "learn")
         if name in ("learn", "score"):
             p.add_argument("--looker", action="append", default=[])
         if name in ("pick", "score"):
             p.add_argument("--policy", required=True)
+        if name in ("doubt", "learn"):
+            p.add_argument("--sample", type=int, default=0,
+                           help="work on this many of the plan's images, drawn by --sample-seed")
+            p.add_argument("--sample-seed", default="0")
         if name == "doubt":
             p.add_argument("--level", type=float, default=0.86)
             p.add_argument("--controls", type=int, default=100)
             p.add_argument("--seed", default="0")
+            p.add_argument("--table", default="",
+                           help="print what each of these levels would take (0.5:0.95:0.05) "
+                                "and stop: needs --manifest, writes nothing")
         if name == "learn":
             p.add_argument("--levels", default="0.5:0.95:0.05")
             p.add_argument("--second-levels", default="")

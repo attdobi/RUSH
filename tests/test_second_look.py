@@ -252,3 +252,24 @@ def test_the_doubtful_images_are_picked_without_a_true_label() -> None:
     assert chosen == sl.doubtful(first, second, level=0.86, controls=5, seed=1)
     assert chosen["controls"] != sl.doubtful(first, second, controls=5, seed=2)["controls"]
     assert len(sl.doubtful(first, None, controls=100)["controls"]) == 29
+
+
+def test_several_cheap_readers_count_as_one_that_answers_only_where_they_agree() -> None:
+    first = {f"img-{k}": Reading("3", 0.95) for k in range(4)}
+    one = {"img-0": Reading("3", 0.9), "img-1": Reading("3", 0.9), "img-2": Reading("8", 0.9),
+           "img-3": Reading("3", None)}
+    two = {"img-0": Reading("3", 0.7), "img-1": Reading("5", 0.8), "img-2": Reading("8", 0.6),
+           "img-3": Reading("3", 0.9), "img-9": Reading("1", 0.9)}
+
+    both = sl.agreed(one, two)
+
+    assert both == {"img-0": Reading("3", 0.7), "img-1": Reading(sl.DIFFER, 0.8),
+                    "img-2": Reading("8", 0.6), "img-3": Reading("3", None)}
+    # Only an image on which every reader gives the first reader's answer agrees with it.
+    _, answers = sl.stored_answers(first, both, levels=(0.5,), second_levels=(0.75,))
+    agrees = {i: row[sl.question_id(sl.AGREEMENT)] for (i, _), row in answers.items()}
+    assert agrees == {"img-0": "yes", "img-1": "no", "img-2": "no", "img-3": "yes"}
+    scored = {i: row[sl.question_id(sl.score_question("second reader", 0.75))]
+              for (i, _), row in answers.items()}
+    assert scored == {"img-0": "no", "img-1": "yes", "img-2": "no", "img-3": "unknown"}
+    assert sl.doubtful(first, both, controls=0)["doubtful"] == ["img-1", "img-2"]

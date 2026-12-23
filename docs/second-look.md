@@ -30,6 +30,12 @@ python scripts/second_look.py score --area MNIST_Digits --policy <folder>/policy
 
 Benchmark images are refused unless `--allow-benchmark` is given.
 
+Three more things for large sets and for a reader that was read several times:
+
+- `&` between readings makes one reader that answers only where all of them give the same answer. As `--second` it lets the policy trust the first reader only when every other cheap reading agrees with it (`--second "<run_b>:<model>&<run_c>:<model>"`).
+- `--sample N` (with `--sample-seed`) makes `doubt` and `learn` work on N of the plan's images, drawn by seed, when the stronger readers can read only a part of a large training set.
+- `doubt --table 0.5:0.95:0.05 --manifest <manifest.jsonl>` prints, for training images, how many images each level of doubt takes and how many of the first reader's mistakes it holds. It writes nothing.
+
 ## What was measured on digits
 
 All figures are for MNIST digits with the simple question, ten digits a request. The picture size is named with every figure, because it moves the readers.

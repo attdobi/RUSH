@@ -78,6 +78,28 @@ def panel(*readers: Readings) -> dict[str, Reading]:
     return out
 
 
+DIFFER = "(the readers differ)"
+
+
+def agreed(*readers: Readings) -> dict[str, Reading]:
+    """Several readers as one that answers only where all of them give the same answer.
+
+    For the images that all of them read. Where they differ the label is
+    :data:`DIFFER`, which is no reader's answer, so it agrees with nobody. The
+    score is the lowest of theirs, and none if one of them gave none. As the
+    second reader it makes "the second reader gives the same answer" mean that
+    every one of them does.
+    """
+    out: dict[str, Reading] = {}
+    for image_id in sorted(set.intersection(*(set(reader) for reader in readers))):
+        given = [reader[image_id] for reader in readers]
+        scores = [reading.confidence for reading in given]
+        same = len({reading.label for reading in given}) == 1
+        out[image_id] = Reading(given[0].label if same else DIFFER,
+                                None if None in scores else min(scores))
+    return out
+
+
 def score_question(who: str, level: float) -> str:
     return f"Did the {who} score its own answer above {level:.2f}?"
 
@@ -429,6 +451,7 @@ def cross_validate(
 __all__ = [
     "AGREEMENT",
     "CLASSES",
+    "DIFFER",
     "LEVELS",
     "LOOK",
     "Policy",
@@ -436,6 +459,7 @@ __all__ = [
     "SCHEMA",
     "STORED",
     "TRUST",
+    "agreed",
     "cross_validate",
     "decide",
     "doubtful",
