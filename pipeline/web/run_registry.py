@@ -1119,6 +1119,8 @@ class RunRegistry:
             )
 
         returncode = -15
+        # A study first waits for the reply that its drafter is writing, then closes its record.
+        grace = 60.0 if state.get("kind") == "study" else 5.0
         with self._lock:
             proc = self._processes.get(job_id)
         if proc is not None and proc.poll() is None:
@@ -1131,7 +1133,7 @@ class RunRegistry:
             )
             proc.terminate()
             try:
-                returncode = proc.wait(timeout=5)
+                returncode = proc.wait(timeout=grace)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 returncode = proc.wait()
@@ -1141,7 +1143,7 @@ class RunRegistry:
             refreshed = self._read_state(job_id) or state
             pid = refreshed.get("pid")
             if _process_is_alive(pid):
-                returncode = self._terminate_pid(pid)
+                returncode = self._terminate_pid(pid, timeout=grace)
 
         refreshed = self._read_state(job_id) or state
         self._finalize_dead_job(

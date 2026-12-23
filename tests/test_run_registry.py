@@ -1024,3 +1024,15 @@ def test_ended_jobs_are_not_searched_for_again(monkeypatch, tmp_path: Path) -> N
         "started_at": "2026-12-23T00:02:26Z", "finished_at": "2026-12-23T00:02:30Z", "returncode": 1})
     monkeypatch.setattr(RunRegistry, "_infer_run_id_for_job", lambda *_: pytest.fail("searched again"))
     assert [job["job_id"] for job in RunRegistry(tmp_path).list_jobs()] == [job_id]
+
+
+@pytest.mark.parametrize("kind, seconds", [("study", 60.0), ("run", 5.0)])
+def test_a_canceled_study_gets_time_to_close_its_record(monkeypatch, tmp_path: Path, kind: str, seconds: float) -> None:
+    job_id, waited = "job-20261223T000226-abcd1234", []
+    _write_json(tmp_path / "data/runs/_jobs" / f"{job_id}.json", {
+        "job_id": job_id, "kind": kind, "run_id": None, "pid": 4242, "argv": [], "models": [],
+        "started_at": "2026-12-23T00:02:26Z", "finished_at": None, "returncode": None})
+    monkeypatch.setattr(run_registry_mod, "_process_is_alive", lambda pid: True)
+    monkeypatch.setattr(RunRegistry, "_terminate_pid", lambda self, pid, *, timeout: waited.append(timeout) or -15)
+    assert RunRegistry(tmp_path).cancel_run(job_id)["status"] == "canceled"
+    assert waited == [seconds]
