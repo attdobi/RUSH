@@ -52,6 +52,39 @@ test('an address for another scope drops the run it was opened with', () => {
   assert.match(scoped('?demo=mnist').rushScopeUrl(true, '#benchmarks'), /archive=1.*#benchmarks$/);
 });
 
+test('Prompt lab opens on the full graph and tree of its dataset, and a current run only when asked', () => {
+  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'fexp-mnist5-20261220T234013']]) {
+    for (const hash of ['#lab', '#policy-tree', '#lab-traces', '#lab-drafter']) {
+      const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}`, hash);
+      assert.deepEqual([shown.graph, shown.tree, rushArchive], [graph, tree, true], `${demo} ${hash}`);
+    }
+    for (const asked of ['&now=1', '&run=exp-20261223T010000-abcdef', '&tree=texp-20261223T010000-abcdef']) {
+      const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}${asked}`, '#lab');
+      assert.deepEqual([shown, rushArchive], [null, false], `${demo} ${asked}`);
+    }
+    assert.equal(scoped(`?demo=${demo}`, '#loop').rushLabExample, null, 'the other pages stay on the current experiments');
+    assert.match(scoped(`?demo=${demo}`, '#loop').rushScopeUrl(false, '#lab'), /example=1.*#lab$/);
+    assert.doesNotMatch(scoped(`?demo=${demo}&example=1`, '#lab').rushScopeUrl(false, '#loop'), /example/);
+  }
+});
+
+test('the example says in one line what the run learned and leads to the newest run', async () => {
+  const mode = { labMode: 'graph' }, link = { hash: '#lab' };
+  const host = { hidden: true, addEventListener(name, fn) { this.click = fn; } };
+  const parts = { labExperiment: host, policyEvolution: { dataset: mode, addEventListener() {} } };
+  const running = { ...grew('Generative_AI', 'study-2', 0), steps: [{ area: 'Generative_AI', kind: 'tree', status: 'waiting' }], status: 'running' };
+  const window = { ...scoped('?demo=genai', '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [running] }), rushActiveDemo: () => ({ policyGraph: { area: 'Generative_AI' } }) };
+  const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] }, console };
+  for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
+  await new Promise((done) => setTimeout(done));
+  assert.equal(host.hidden, false);
+  assert.match(host.innerHTML, /Example from an earlier run, [A-Z][a-z]+ \d+:<\/b> 16 rules from an AI draft; the run added 1 and reworded 3\./);
+  assert.match(host.innerHTML, /href="\?[^"]*now=1#lab">Newest run, running now/);
+  mode.labMode = 'tree';
+  host.click({ target: { closest: () => link } });
+  assert.equal(link.hash, '#policy-tree');
+});
+
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
   const waiting = { id: 'digits', waits_for: 'a new plan', steps: [{ area: 'MNIST_Digits', kind: 'graph' }] };
   const { first, host, card } = await lab([baseline], { studies: [waiting, ...learners] });

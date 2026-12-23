@@ -143,7 +143,7 @@ window.rushResolveActiveDemoId();
   });
 })();
 
-// Runs from before the first agreed study (December 22, 2026, 17:00 UTC) are the archive. Most of them began with rules written by hand, so
+// Runs from before the first agreed study (December 22, 2026, 17:00 UTC) are the archive. Most of them began with rules from an AI draft, so
 // their scores don't compare with the experiments that start from the simple question. The pages show
 // the archive only when asked: from the Archive page (?archive=1) or by a link to one of its runs.
 window.rushIsArchived = function rushIsArchived(runId) {
@@ -152,24 +152,53 @@ window.rushIsArchived = function rushIsArchived(runId) {
 };
 // What a run began with, in words. A policy's version number is never shown.
 window.rushStartName = function rushStartName(version) {
-  return !version || version === 'v0.0' ? 'the simple question' : /^v0\./.test(version) ? 'rules written by hand' : 'the rules of an earlier run';
+  return !version || version === 'v0.0' ? 'the simple question' : /^v0\./.test(version) ? 'rules from an AI draft' : 'the rules of an earlier run';
 };
+// Prompt lab opens on each dataset's fullest graph and tree, which earlier runs grew. The drawings are
+// what a visitor comes for, so a current run takes their place here only when its own are worth showing,
+// and only after the owner has seen both. Until then it is one tap away, at &now=1. Its start (an AI draft,
+// v0.1) and what the run learned are counted from the files of the graph and from the tree's own record.
+const LAB_EXAMPLES = {
+  genai: { graph: 'v5.3', run: 'exp-20260710T042349-141f22', tree: 'texp-20261220T043111-6391ea', made: {
+    graph: '16 rules from an AI draft; the run added 1 and reworded 3.',
+    tree: '4 questions from an AI draft, 2 learned by the run.' } },
+  mnist: { graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', tree: 'fexp-mnist5-20261220T234013', made: {
+    graph: '10 rules from an AI draft; the run added 3 and reworded 2.',
+    tree: '10 questions, all learned: 5 trees, merged by a model.' } }
+};
+const isLabHash = (hash) => /^#(lab|policy-tree|policy-graph|prompt-lab)(-|$)/.test(hash || '');
+window.rushFullest = LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;
+window.rushLabExample = (() => {
+  try {
+    const { search, hash } = window.location, asked = new URLSearchParams(search);
+    if (window.rushSideTest || ['run', 'tree', 'archive', 'now'].some((name) => asked.get(name))) return null;
+    return asked.get('example') === '1' || isLabHash(hash) ? window.rushFullest : null;
+  } catch (error) { return null; }
+})();
 window.rushArchive = (() => {
   try {
     const asked = new URLSearchParams(window.location.search);
     const run = asked.get('run') || asked.get('tree');
-    return !window.rushSideTest && (asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
+    return !window.rushSideTest && (Boolean(window.rushLabExample) || asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
   } catch (error) { return false; }
 })();
+// The example's address says so, or a step to a current page would change only the part after the #,
+// and the browser would keep this page.
+if (window.rushLabExample && window.history?.replaceState) {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('example')) { url.searchParams.set('example', '1'); window.history.replaceState(null, '', url); }
+}
 // The address of a page in the archive, or back out of it, on the same dataset.
 window.rushScopeUrl = function rushScopeUrl(archive, hash) {
   const url = new URL(window.location.href);
-  for (const name of ['run', 'tree', 'archive', 'task']) url.searchParams.delete(name);
+  for (const name of ['run', 'tree', 'archive', 'task', 'now', 'example']) url.searchParams.delete(name);
   if (archive) url.searchParams.set('archive', '1');
   url.hash = hash;
+  if (!archive && isLabHash(url.hash)) url.searchParams.set('example', '1');
   return url.toString();
 };
 if (typeof document !== 'undefined') document.documentElement?.setAttribute('data-scope', window.rushArchive ? 'archive' : window.rushSideTest ? 'side' : 'now');
+if (typeof document !== 'undefined' && window.rushLabExample) document.documentElement?.setAttribute('data-example', '');
 
 // The part of an address that opens a run of this policy area.
 window.rushAreaQuery = function rushAreaQuery(area) {

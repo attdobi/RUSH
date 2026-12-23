@@ -372,6 +372,11 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {grid-template-columns:minmax(0,1fr)}
 }
 
+/* The example that Prompt lab opens on, named in one line above the drawing. */
+[data-example] #archiveNote {display:none!important}
+.lab-experiment .lab-example {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 18px;max-width:none;margin:0;font-size:15px}
+.lab-example a {display:inline-flex;gap:5px;align-items:center;min-height:36px;color:var(--action);font-weight:600}
+#policyEvolution[data-lab-mode="tree"] [data-made="graph"], #policyEvolution:not([data-lab-mode="tree"]) [data-made="tree"] {display:none}
 /* The experiment on show. Its picker sets every part of the lab (lab-experiments.js). */
 #policyEvolution > .lab-experiment {margin:0 0 14px}
 .lab-experiment[hidden], .lab-nothing[hidden] {display:none}

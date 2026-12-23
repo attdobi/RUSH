@@ -108,7 +108,11 @@
   function open(mode, { scroll = true } = {}) {
     const target = MODES.includes(mode) ? mode : 'graph';
     if (!inLab()) {
-      history.pushState(null, '', MODE_HASH[target]);
+      // From another page a script opens the run that page shows, not the example.
+      const url = new URL(location.href);
+      if (!window.rushArchive && !window.rushSideTest) url.searchParams.set('now', '1');
+      url.hash = MODE_HASH[target];
+      history.pushState(null, '', url);
       window.rushShowView?.('lab');
     } else if (state.mode !== target) {
       // A jump from one part to another (a related guideline in the sandbox) is a step that Back

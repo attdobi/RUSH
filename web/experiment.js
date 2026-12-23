@@ -130,7 +130,11 @@
         inStudies || inOldest ? 'benchmarks' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       // The current experiments are never on one page with the archive or the side test.
-      const elsewhere = archive ? ['about', 'findings'] : window.rushSideTest ? ['about', 'benchmarks'] : ['benchmarks'];
+      // Prompt lab opens on its example, and a current run in it only by an address that asks for one.
+      const asked = new URLSearchParams(location.search);
+      const current = ['now', 'run', 'tree'].some((name) => asked.get(name));
+      const elsewhere = window.rushLabExample ? VIEWS.filter((name) => name !== 'lab') : archive ? ['about', 'findings']
+        : window.rushSideTest ? ['about', 'benchmarks'] : current ? ['benchmarks'] : ['benchmarks', 'lab'];
       if (elsewhere.includes(view)) {
         location.replace(window.rushScopeUrl(view === 'benchmarks', location.hash));
         return;
@@ -146,7 +150,8 @@
     const go = (view, button) => {
       const address = view === 'benchmarks' ? 'archive' : view;
       // The menu always leads to the current experiments. The archive has links of its own.
-      if (window.rushSideTest || window.rushArchive !== (view === 'benchmarks')) {
+      const stays = view === 'lab' ? window.rushLabExample || (!window.rushArchive && document.body.classList.contains('view-lab')) : window.rushArchive === (view === 'benchmarks') && !window.rushLabExample;
+      if (window.rushSideTest || !stays) {
         location.assign(window.rushScopeUrl(view === 'benchmarks', address));
         return;
       }
@@ -1001,7 +1006,7 @@
   async function loadList(preserveSelection = true) {
     let payload;
     const chosen = await window.rushLabExperiment; // It names the runs, and one of them opens first.
-    if (firstList && askedRun === null) askedRun = chosen?.graph || null;
+    if (firstList && askedRun === null) askedRun = window.rushLabExample?.run || chosen?.graph || null;
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
@@ -3876,7 +3881,7 @@
     const found = await versionOrigin(version);
     if (token !== originToken || version !== $('#policyGraphVersion')?.value) return;
     const start = found?.exp.base_version || version;
-    const from = start === 'v0.0' ? 'the simple question alone' : 'rules written by hand';
+    const from = start === 'v0.0' ? 'the simple question alone' : 'rules from an AI draft';
     const day = found && runDate(found.exp);
     const name = window.rushPolicyGraph?.versionName(version) || '';
     const html = found

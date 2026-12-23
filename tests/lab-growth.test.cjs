@@ -28,7 +28,7 @@ test('graph provenance uses the accepted edit, separate from the selected run an
     cycles: [{k: 1, status: 'skipped', new_version: 'v5.3'}, {k: 7, status: 'accepted', new_version: 'v5.3'}]
   }));
   await update();
-  assert.match(host.innerHTML, /<b>Name of v5\.3<\/b>, kept in iteration 7 without a check\. The run began with rules written by hand\./);
+  assert.match(host.innerHTML, /<b>Name of v5\.3<\/b>, kept in iteration 7 without a check\. The run began with rules from an AI draft\./);
   picker.value = 'v0.1';
   await update();
   assert.match(host.innerHTML, /^<span><b>Name of v0\.1<\/b>\.<\/span>$/);

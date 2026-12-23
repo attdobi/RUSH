@@ -122,7 +122,7 @@
         <h2>${step ? `A ${step.kind} is growing now` : 'A study is running now'}</h2></header>
       ${now.steps.map((s) => `<p>${esc(s.title)}${s.progress ? `: ${soFar(s)}` : ''}.</p>${window.rushStudyVerdicts.words(s)}`).join('')}
       ${now.record.steps.filter((s) => s.area === here && s.growth).map((s) => `<h3>The ${s.kind} is finished</h3>${window.rushStudyVerdicts.growth(s)}`).join('')}
-      <p><a href="#lab">See it in Prompt lab <span aria-hidden="true">→</span></a></p>`;
+      <p><a href="?${window.rushAreaQuery(here)}&amp;now=1#lab">See it in Prompt lab <span aria-hidden="true">→</span></a></p>`;
   }
 
   function baselineHtml({ record, rows, panel, numbers }) {

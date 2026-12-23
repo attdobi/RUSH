@@ -9,6 +9,7 @@
   const empty = document.getElementById('labNothing');
   const lab = document.getElementById('policyEvolution');
   const runs = document.getElementById('experimentSelect');
+  if (host && lab && window.rushLabExample) example(window.rushLabExample);
   if (!host || !lab || window.rushArchive || !window.rushStudies) return;
   const here = window.rushActiveDemo().policyGraph.area;
   const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill } = window.rushStudyFormat;
@@ -17,6 +18,30 @@
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
   const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const runOf = (step) => step?.records?.find((r) => r.kind === step.kind)?.id || step?.run_id || null;
+
+  // Prompt lab opens on the fullest graph and tree of earlier runs (demos.js). One line says what they
+  // are and leads to the newest run.
+  function example({ made, run, tree }) {
+    // The day as the visitor's clock had it, like every other date of the drawings.
+    const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+    const from = (id, text, kind) => `<span data-made="${kind}"><b>Example from an earlier run, ${day(id)}:</b> ${esc(text)}</span>`;
+    const { esc, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    function show(data) {
+      const newest = data?.records?.find((r) => r.steps.some((s) => s.area === area && s.kind === 'tree'));
+      const step = newest?.steps.find((s) => s.area === area && s.status === 'running');
+      const state = step?.progress ? `, growing now: ${far(step)}` : newest?.status === 'running' ? ', running now' : '';
+      write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${
+        newest ? ` <a href="?${window.rushAreaQuery(area)}&amp;now=1#lab">Newest run${state} <span aria-hidden="true">→</span></a>` : ''}</p>`);
+      host.hidden = false;
+    }
+    show(null);
+    window.rushStudies?.then(show);
+    window.addEventListener('rush-studies-changed', ({ detail }) => { if (detail) show(detail); });
+    host.addEventListener('click', ({ target }) => {
+      const link = target.closest?.('.lab-example a');
+      if (link && lab.dataset.labMode === 'tree') link.hash = '#policy-tree';
+    });
+  }
 
   // One experiment per dataset and hidden rule of a study, newest first. Reading the simple question
   // counts as one only when the study grew nothing from it.
@@ -88,7 +113,7 @@
   let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
   const linkTo = (one) => {
     const run = runOf(one.graph) || runOf(one.tree);
-    return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : ''}#lab`;
+    return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : '&now=1'}#lab`;
   };
   const learnedSomething = (one) => ['graph', 'tree'].some((kind) => visible(result(one, kind)));
 

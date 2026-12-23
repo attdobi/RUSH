@@ -1866,7 +1866,7 @@ function bindDemoSelector() {
     const url = new URL(window.location.href);
     url.searchParams.set('demo', id);
     // These name a run or a question of the dataset being left.
-    for (const name of ['task', 'run', 'tree', 'archive']) url.searchParams.delete(name);
+    for (const name of ['task', 'run', 'tree', 'archive', 'now']) url.searchParams.delete(name);
     window.location.href = url.toString();
   };
   selector.addEventListener('click', event => {
