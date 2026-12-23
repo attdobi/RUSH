@@ -30,10 +30,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
-from pipeline.labeling.image_prep import (  # noqa: E402
-    JPEG_QUALITY, MAX_LONGEST_EDGE_PX, prepare_image_bytes,
-)
+from pipeline.labeling.image_prep import JPEG_QUALITY, prepare_image_bytes  # noqa: E402
 from pipeline.providers import anthropic_files  # noqa: E402
+from pipeline.providers.ontology import get_ontology  # noqa: E402
 from pipeline.providers.registry import build_client  # noqa: E402
 from pipeline.providers.retries import retry_call  # noqa: E402
 
@@ -66,10 +65,13 @@ def unchanged(paths: Iterable[Path], uploads: anthropic_files.Uploads, shape: di
         return dict(filter(None, pool.map(one, paths)))
 
 
-def upload(paths: dict[str, Path], index: Path, *, live: bool, at_once: int = 16) -> dict[str, int]:
-    """Bring the index up to date. ``known`` photos were there already."""
+def upload(paths: dict[str, Path], index: Path, *, area: str, live: bool, at_once: int = 16) -> dict[str, int]:
+    """Bring the index up to date. ``known`` photos were there already.
+
+    The area decides the size. A request finds an upload only if it asks for the same one.
+    """
     client = build_client(READER)
-    shape = dict(max_size=(MAX_LONGEST_EDGE_PX,) * 2, jpeg_quality=JPEG_QUALITY)
+    shape = dict(max_size=get_ontology(area).max_image_size, jpeg_quality=JPEG_QUALITY)
     uploads = anthropic_files.Uploads(index)
     if uploads.prepared_as != anthropic_files.settings(**shape):
         uploads.files = unchanged(paths.values(), uploads, shape, at_once=at_once)
@@ -115,11 +117,11 @@ def upload(paths: dict[str, Path], index: Path, *, live: bool, at_once: int = 16
     return done
 
 
-def examples(paths: Iterable[Path]) -> None:
+def examples(paths: Iterable[Path], area: str) -> None:
     """Upload these example pictures, if this study sends them by file id. They go out with every request."""
     index, wanted = os.environ.get(anthropic_files.EXAMPLES_VAR), {str(path): path for path in paths}
     if index and wanted:
-        upload(wanted, Path(index), live=True)
+        upload(wanted, Path(index), area=area, live=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,7 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live", action="store_true")
     args = parser.parse_args(argv)
     try:
-        done = upload(photos(args.split_plan, args.manifest), args.index, live=args.live)
+        done = upload(photos(args.split_plan, args.manifest), args.index,
+                      area=load_split_plan(args.split_plan)["area"], live=args.live)
     except (OSError, ValueError) as exc:
         print(f"[upload] {exc}", file=sys.stderr)
         return 2

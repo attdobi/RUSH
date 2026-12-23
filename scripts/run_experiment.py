@@ -2300,7 +2300,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not asked:
                     return 0.0
                 if live:
-                    upload_photos.examples(ROOT / files_to_look_at[i] for rule, _ in asked for _, i in rule.examples)
+                    upload_photos.examples(
+                        (ROOT / files_to_look_at[i] for rule, _ in asked for _, i in rule.examples), area)
                 version = state["current_version"]
                 short = {"judge_prompt": kg_label.LABEL_ONLY} if (
                     args.short_trials and args.judge_prompt == kg_label.BRIEF) else {}
