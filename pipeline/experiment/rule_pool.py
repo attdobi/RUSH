@@ -8,22 +8,28 @@ The judges then read each rule on a third of that half: every request that holds
 should fix, and others to see what it breaks. That only ranks the rules. The best ones go through
 the training check on the other half and through validation, one at a time. A rule that is not used
 stays in the pool, and is tried out again once the policy has changed.
+
+A rule that fixes much often breaks much, too. So half of the later writers get such a rule to
+improve: mistakes that it set right, next to right answers that it turned wrong (``to_improve``).
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
 from math import ceil
 from typing import Any
 
 from pipeline.experiment.rule_writer import SEVERAL
-from pipeline.tree.question_pool import Kind
+from pipeline.tree.question_pool import Kind, worth_building_on
 
-# Growth ends after this many rounds of writers in a row without a kept rule.
-MAX_IDLE_ROUNDS = 3
 # A rule is tried out on one in this many of the images that writers look at.
 TRIAL_PART = 3
+HOW_TO_IMPROVE = (
+    "An earlier writer wrote this rule. It is not part of the policy. It set the misaligned_samples right, "
+    "but it also turned the right answers listed under turned_wrong wrong. Compare the two groups and find "
+    "what tells them apart. Then write one rule that still sets the first group right and leaves the second "
+    "alone. Keep the cue of the earlier rule and say when it does not count, or use a better cue.")
 HOW_RULES_ARE_CHOSEN = (
     "Your rule is first tried out on training images like these. The best rules are then checked on "
     "training images that no writer has seen. Only the answers that change to or from the label your "
@@ -41,6 +47,7 @@ class Rule:
     step: int
     writer: int
     sheet: dict[str, list[str]]
+    improves: str | None = None
     under: str | None = None
     trial: dict[str, Any] | None = None
     status: str = "ranked"
@@ -51,9 +58,10 @@ class Rule:
         return f"k{self.step}-w{self.writer}"
 
     @property
-    def label(self) -> str | None:
-        """The label the rule speaks for, if it is one."""
-        return None if self.doc["favors"] == SEVERAL else self.doc["favors"]
+    def label(self) -> str:
+        """The label the rule speaks for. If it names several, the true label of its writer's mistakes."""
+        favors = self.doc["favors"]
+        return self.kind.true if favors == SEVERAL else favors
 
     @property
     def net(self) -> int:
@@ -65,8 +73,8 @@ class Rule:
 
     def record(self) -> dict[str, Any]:
         return {"rule_id": self.name, **self.doc, "label": self.kind.label, "true": self.kind.true,
-                "step": self.step, "writer": self.writer, "trial": self.trial, "status": self.status,
-                "tried": self.tried}
+                "step": self.step, "writer": self.writer, "improves": self.improves, "trial": self.trial,
+                "status": self.status, "tried": self.tried}
 
 
 def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Iterable[str],
@@ -86,7 +94,7 @@ def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Ite
 def trial_images(rule: Rule, requests: Sequence[Sequence[str]], lasting: Iterable[str],
                  truth: Mapping[str, str]) -> list[str]:
     """Every request with a lasting mistake the rule should fix, then others up to the usual part."""
-    wanted = {i for i in lasting if truth[i] == (rule.label or rule.kind.true)}
+    wanted = {i for i in lasting if truth[i] == rule.label}
     chosen = [group for group in requests if wanted.intersection(group)]
     if not chosen:
         return []
@@ -107,9 +115,9 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     fixed, broke = [], []
     for i, label in after.items():
         if label == truth[i]:
-            if rule.label in (None, label) and all(answers.get(i) != truth[i] for answers in before):
+            if label == rule.label and all(answers.get(i) != truth[i] for answers in before):
                 fixed.append(i)
-        elif i in safe and rule.label in (None, label):
+        elif i in safe and label == rule.label:
             broke.append(i)
     in_all = len(broke) * len(safe) / max(1, len(safe & after.keys()))
     return {"fixed": len(fixed), "broke": len(broke), "broke_in_all": round(in_all, 1),
@@ -127,6 +135,36 @@ def to_read_again(rules: Iterable[Rule], *, under: str, most: int) -> list[Rule]
     """The best rules that were last tried out under an earlier policy."""
     return sorted((r for r in rules if r.status == "ranked" and r.under != under and r.net > 0),
                   key=lambda r: (-r.net, r.step, r.writer))[:most]
+
+
+def to_improve(rules: Iterable[Rule], kind: Kind, right: Collection[str], turn: int
+               ) -> tuple[Rule, list[str], list[str]] | None:
+    """A rule for this kind of mistake that fixes much but also breaks much, and the images of both.
+
+    Only mistakes that are left and answers that are right today count. The rule that fixes most for
+    what it breaks gets the first ``turn``, the next one the second, and so on.
+    """
+    left, right = set(kind.mistakes), set(right)
+    found = []
+    for rule in rules:
+        if rule.status == "kept" or not rule.trial or rule.label != kind.true:
+            continue
+        fixed = sorted(left.intersection(rule.trial["fixed_ids"]))
+        broke = sorted(right.intersection(rule.trial["broke_ids"]))
+        if len(fixed) > 1 and broke:
+            found.append((worth_building_on(len(fixed), len(broke)), rule, fixed, broke))
+    if not found:
+        return None
+    found.sort(key=lambda one: (-one[0], one[1].step, one[1].writer))
+    return found[turn % len(found)][1:]
+
+
+def improvement(found: tuple[Rule, Sequence[str], Sequence[str]], turned_wrong: Sequence[str]) -> dict[str, Any]:
+    """What the writer is told about the rule that ``to_improve`` found."""
+    rule, fixed, broke = found
+    return {"rule": rule.doc["rule"], "mistakes_it_set_right": len(fixed),
+            "right_answers_it_turned_wrong": len(broke), "turned_wrong": list(turned_wrong),
+            "how": HOW_TO_IMPROVE}
 
 
 def earlier(rules: Iterable[Rule], kind: Kind, most: int = 8) -> list[dict[str, Any]]:

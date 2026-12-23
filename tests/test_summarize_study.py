@@ -52,7 +52,11 @@ def study(tmp_path):
         "cycles": [{"k": 0, "status": "baseline"},
                    {"k": 1, "status": "stacked", "splits": [asked("Is it D?", "stacked", _check(0, 0, 0, True))]},
                    {"k": 2, "status": "accepted", "gate": GATE,
-                    "splits": [asked("Is it E?", "accepted", _check(9, 1, 20, True))]}]})
+                    "splits": [asked("Is it E?", "accepted", _check(9, 1, 20, True))]},
+                   {"k": 3, "status": "skipped", "splits": [
+                       asked("Is it G?", "no_valid_split", _check(3, 3, 0, False), from_pool={
+                           "after": {"question": "Is it F?", "answer": "no", "leaf_id": "r", "question_id": "q"}}),
+                       asked("Is it F?", "no_valid_split", None, from_pool={"then": "Is it G?"})]}]})
     reading = fr.summarize(TRUTH, [
         *[(fr.SIMPLE, LUNA, _answers(30))] * 2, *[(fr.SIMPLE_AGAIN, LUNA, _answers(31))] * 2,
         *[(fr.GRAPH, LUNA, _answers(4))] * 2, *[(fr.NEUTRAL, LUNA, _answers(29))] * 2,
@@ -89,7 +93,10 @@ def test_every_draft_says_what_it_was_and_how_far_it_got(study):
         "| 1 | Is it D? (at r.n) | passed (+0 / -0, +0 answers, p 0.010 of 0.050) |  |  |  |  "
         "| waits for a question below it |",
         "| 2 | Is it E? (at r.n) | passed (+9 / -1, +20 answers, p 0.010 of 0.050) | +31 / -4, +61 answers | 0.003 "
-        "| 80.0% to 86.0% | 4.0% to 5.0% | kept |"]
+        "| 80.0% to 86.0% | 4.0% to 5.0% | kept |",
+        "| 3 | Is it F? If no: Is it G? (at r.n) | failed (+3 / -3, +0 answers, p 0.400 of 0.050) |  |  |  |  "
+        "| not kept |",
+        "| 3 | Is it F? (at r.n) |  |  |  |  |  | not kept |"]
 
 
 def test_growth_says_how_large_it_got_and_why_it_stopped(study):

@@ -773,9 +773,9 @@ def test_every_listed_study_is_runnable():
                 # question, it is named before any fresh image is read.
                 assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
                 assert args.reading_id == "final-1"
-                luna, haiku = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+                gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
                 assert (args.primary, args.best_start) == {
-                    "genai-growth-2": (haiku, None), "mnist-growth-2": (haiku, luna)}[study["id"]]
+                    "genai-growth-3": (haiku, None), "mnist-growth-3": (haiku, gemini)}[study["id"]]
                 assert run_study.learner(study) == haiku
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
@@ -799,7 +799,7 @@ def test_both_areas_grow_with_the_same_settings():
         g = run_experiment.parse_args(run_study.graph_command(graph, key="k", archives=[], **files)[3:])
         t = run_tree_experiment.parse_args(run_study.tree_command(
             tree, key="k", evidence=[], start=[Path("s")], **files)[3:])
-        assert g.k_max == t.k_max == 30 and t.max_depth == 6
+        assert g.k_max == t.k_max == 60 and t.max_depth == 6
         assert g.concurrency == t.concurrency == study["at_once"]
         assert t.question_shape == "judge" and g.batch_size == judge_pass.PER_REQUEST == 10
         assert g.writers == t.writers == 12 and g.pool_min_net == t.pool_min_net == 3 and g.seed == t.seed == 42
@@ -814,7 +814,7 @@ def test_both_areas_grow_with_the_same_settings():
         # With writers, every training image is there from the first step.
         own = ("area", "models", "concurrency", "batch_n")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
-    assert set(seen) == {"genai-growth-2", "mnist-growth-2"} and seen["genai-growth-2"] == seen["mnist-growth-2"]
+    assert set(seen) == {"genai-growth-3", "mnist-growth-3"} and seen["genai-growth-3"] == seen["mnist-growth-3"]
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

@@ -162,9 +162,21 @@ def test_digit_boundary_prompt_keeps_only_the_task_and_decision(tmp_path):
 def test_only_digit_brief_defaults_to_ten_images():
     args = ["--models", "openai/gpt-6-luna-low", "--area", "MNIST_Digits"]
     assert run_bulk_labeling.parse_args(args).batch_size == 20
-    args.extend(["--prompt-version", "kg-brief-v1", "--policy-version", "v0.0"])
-    assert run_bulk_labeling.parse_args(args).batch_size == 10
-    assert run_bulk_labeling.parse_args([*args, "--batch-size", "5"]).batch_size == 5
+    for version in ("kg-brief-v1", "kg-brief-label-v1"):
+        more = [*args, "--prompt-version", version, "--policy-version", "v0.0"]
+        assert run_bulk_labeling.parse_args(more).batch_size == 10
+        assert run_bulk_labeling.parse_args([*more, "--batch-size", "5"]).batch_size == 5
+
+
+def test_a_list_of_images_may_come_from_a_file(tmp_path, capsys):
+    args = ["--models", "openai/gpt-6-luna-low", "--sample-ids"]
+    listed = tmp_path / "images.ids"
+    listed.write_text("a,b", encoding="utf-8")
+    assert run_bulk_labeling.parse_args([*args, "a,b"]).sample_ids == "a,b"
+    assert run_bulk_labeling.parse_args([*args, f"@{listed}"]).sample_ids == "a,b"
+    with pytest.raises(SystemExit):
+        run_bulk_labeling.parse_args([*args, f"@{tmp_path / 'gone.ids'}"])
+    assert "--sample-ids: " in capsys.readouterr().err
 
 
 def test_digit_schema_is_separate_from_binary_outputs():
@@ -178,3 +190,7 @@ def test_digit_schema_is_separate_from_binary_outputs():
     assert persistence.validate_record(historical, persistence.LLM_OUTPUT_SCHEMA)
     compact = dict(prompt_version="kg-label-v1", area="MNIST_Digits", label="1", confidence=None)
     assert persistence.validate_record(compact, persistence.LLM_OUTPUT_SCHEMA)
+    alone = dict(compact, prompt_version="kg-brief-label-v1")
+    assert not persistence.validate_record(alone, persistence.LLM_OUTPUT_SCHEMA)
+    for more in (dict(confidence=.7), dict(justification="A visible cue.")):
+        assert persistence.validate_record({**alone, **more}, persistence.LLM_OUTPUT_SCHEMA)

@@ -43,11 +43,12 @@ import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
+from pipeline.providers.batch_results import NO_USABLE_ANSWER
 from pipeline.providers.decisions import DecisionsClient, _distribution, zero_shot_question
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
@@ -145,11 +146,13 @@ class ImageGroup:
     """Images that share one request, and are sent in the order ``sent``.
 
     ``fillers`` are the ones that complete the request. Their answers are not kept.
+    ``label_only`` leaves out the score and the reason, for answers that only rank questions.
     """
 
     images: tuple[ImageRef, ...]
     fillers: tuple[ImageRef, ...] = ()
     order: tuple[ImageRef, ...] = ()
+    label_only: bool = False
 
     @property
     def sent(self) -> tuple[ImageRef, ...]:
@@ -158,6 +161,12 @@ class ImageGroup:
     @property
     def key(self) -> str:
         return "|".join(image.key for image in self.sent)
+
+    def for_the_unread(self, errors: Mapping[str, str]) -> ImageGroup | None:
+        """The same request for the images whose answer could not be read. The other answers stand."""
+        unread = tuple(i for i in self.images if errors.get(i.image_id) in NO_USABLE_ANSWER)
+        return replace(self, images=unread, order=self.sent, fillers=tuple(
+            i for i in self.sent if i not in unread)) if unread else None
 
 
 @dataclass
@@ -770,11 +779,11 @@ class RegistryRouter:
 
         The request is the one judges get for a policy (``kg-brief-v1``), with the
         question in the policy's place: an answer, a confidence and a short
-        reason per image. Luna reads an image worse when it comes alone.
+        reason per image, or the answer alone. Luna reads an image worse when it comes alone.
         """
         from pipeline.providers.base import LabelRequest
         from pipeline.providers.batch_results import ask_again, refused
-        from pipeline.providers.kg_label import BRIEF
+        from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
         from pipeline.providers.ontology import QUESTION_AREA
 
         if question.options:
@@ -784,7 +793,8 @@ class RegistryRouter:
         try:
             requests = [LabelRequest(
                 image_path=image.path, image_id=image.image_id, policy_markdown=question.text,
-                policy_graph_version="question", prompt_version=BRIEF, model_id=self.model_id,
+                policy_graph_version="question", model_id=self.model_id,
+                prompt_version=LABEL_ONLY if group.label_only else BRIEF,
                 area=QUESTION_AREA, max_image_size=image.max_image_size) for image in images]
             client = self._label_client
             responses, replaced = ask_again(client, requests, client.batch_label(requests))
@@ -1348,6 +1358,9 @@ RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
 RATE_LIMIT_RESET_AFTER = 200
 # A call that failed on a rate limit is asked again up to this many times.
 RATE_LIMIT_RETRIES = 5
+# So is a request whose reply gave some image no usable answer. An image without an answer
+# counts as wrong, whatever the question is worth.
+UNREAD_RETRIES = 3
 # Billing, credit and permission refusals. OpenAI's out-of-credit error
 # comes as a 429 with type insufficient_quota, so these are read first.
 _BILLING_TEXT = re.compile(

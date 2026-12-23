@@ -393,7 +393,8 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         provider="anthropic",
         provider_model_name="claude-haiku-5-5",
         phase=2,
-        params={"max_tokens": 2000, "thinking_effort": "low"},
+        # Ten images take it 2 to 18 seconds. A request that hangs holds up a whole pass.
+        params={"max_tokens": 2000, "thinking_effort": "low", "request_timeout_s": 45.0},
     ),
     "anthropic/claude-sonnet-5-5-medium": ModelSpec(
         model_id="anthropic/claude-sonnet-5-5-medium",
@@ -679,6 +680,7 @@ def build_client(
         max_tokens = params.pop("max_tokens", LABELING_VISIBLE_OUTPUT_TOKENS)
         thinking_budget_tokens = params.pop("thinking_budget_tokens", None)
         thinking_effort = params.pop("thinking_effort", None)
+        timeout_s = params.pop("request_timeout_s", AnthropicClientConfig.request_timeout_s)
         if thinking_budget_tokens:
             # Anthropic's max_tokens is the COMBINED cap (thinking + visible)
             # and the API rejects any request where it does not exceed
@@ -696,6 +698,7 @@ def build_client(
             # budget config; the budget above only sized max_tokens headroom.
             thinking_budget_tokens=None if thinking_effort else thinking_budget_tokens,
             thinking_effort=thinking_effort,
+            request_timeout_s=timeout_s,
             extra_params=params,
         )
         return AnthropicClient(config=config, client=client)

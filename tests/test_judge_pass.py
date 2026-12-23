@@ -1,5 +1,6 @@
 """A judges' reading outlasts a lost connection, and never pays for the same failure twice. No paid calls."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -37,6 +38,17 @@ def reading(tmp_path, monkeypatch):
                              ids=list(ids), manifest=tmp_path / "m.jsonl")
         return got, asked, waits
     return go
+
+
+def test_a_long_list_of_images_goes_into_a_file_that_lives_as_long_as_the_reading():
+    """Linux refuses an argument above 128 KB. A pass over 10,000 digits has more."""
+    assert judge_pass.Listed(["a", "b"]).argument == "a,b"
+    ids = [f"trn2k_{n:05d}" for n in range(10_000)]
+    listed = judge_pass.Listed(ids)
+    path = Path(listed.argument.removeprefix("@"))
+    assert listed.argument.startswith("@") and path.read_text().split(",") == ids
+    del listed
+    assert not path.exists()
 
 
 def test_a_few_missing_answers_are_asked_for_once_more_at_once(reading):

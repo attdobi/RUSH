@@ -103,7 +103,10 @@ def _tree_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
             check = (draft.get("extra") or {}).get("training_check")
             mine = draft["question"] == chosen
             where = ", ".join([split["leaf_id"], *(other["leaf_id"] for other in draft.get("also") or [])])
-            rows.append((f"{draft['question']} (at {where})", _tested(check) if check else "",
+            # Two questions that are checked as one change.
+            first = (split.get("from_pool") or {}).get("after")
+            text = f"{first['question']} If {first['answer']}: {draft['question']}" if first else draft["question"]
+            rows.append((f"{text} (at {where})", _tested(check) if check else "",
                          (split.get("gate") or cycle.get("gate")) if mine else None,
                          mine and split["status"] == "stacked"))
     return rows

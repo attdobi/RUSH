@@ -24,8 +24,9 @@ def batch_caption(position: int) -> str:
 def batch_prompt(ontology, policy, prompt_version=None):
     """Retain the area-specific rubric and describe the same envelope to all judges."""
     if prompt_version in kg_label.VERSIONS:
-        if prompt_version == kg_label.BRIEF:
-            return kg_label.brief_prompt(policy, area=ontology.area)
+        if prompt_version != kg_label.VERSION:
+            return kg_label.brief_prompt(policy, area=ontology.area,
+                                         label_only=prompt_version == kg_label.LABEL_ONLY)
         if ontology.area != "Generative_AI":
             raise ValueError(f"{prompt_version} requires Generative_AI")
         return kg_label.prompt(policy)

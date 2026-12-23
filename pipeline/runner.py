@@ -325,7 +325,7 @@ def _compact_output(record: dict, version: str) -> None:
     for field in ("l2_label", "difficulty", "is_boundary", "is_boundary_between",
                   "policy_citations", "policy_quotes"):
         record.pop(field, None)
-    if version == kg_label.VERSION:
+    if version != kg_label.BRIEF:
         record["confidence"] = None
         record.pop("justification", None)
         record.pop("justification_too_long", None)
@@ -829,7 +829,7 @@ def run_labeling(
     fully live, with the reason recorded in the manifest.
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
-    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version == kg_label.BRIEF
+    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
     if batch_size is None:
         batch_size = 10 if digit_brief else 20
     if concurrency < 1:

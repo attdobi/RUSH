@@ -5,11 +5,11 @@
     "exp-20261223T010649-4c6ab0": "The digits were so small for Haiku that it gave some of them the answer of the picture before. The run was stopped in its third step, and a new one starts with larger digits."
   },
   "growth_options": {
-    "graph": ["--k-max", "30", "--writers", "12", "--pool-min-net", "3", "--draft-attempts", "3",
+    "graph": ["--k-max", "60", "--writers", "12", "--pool-min-net", "3", "--draft-attempts", "3",
               "--drafter-effort", "high", "--screen-scope", "seen", "--draft-scope", "seen",
               "--screen-alpha", "0.05", "--sum-readings", "--gate-flip-alpha", "0.05",
               "--compliance-deweight", "off"],
-    "tree": ["--k-max", "30", "--writers", "12", "--pool-min-net", "3", "--refine-rounds", "2",
+    "tree": ["--k-max", "60", "--writers", "12", "--pool-min-net", "3", "--refine-rounds", "2",
              "--drafter-effort", "high", "--training-screen", "on", "--screen-alpha", "0.05",
              "--sum-readings", "--gate-flip-alpha", "0.05", "--question-shape", "judge",
              "--max-depth", "6", "--max-leaves", "320", "--min-leaf", "5", "--min-gain", "0.0005",
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "genai-growth-2",
+      "id": "genai-growth-3",
       "title": "AI photos: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "estimate_usd": 200,
@@ -55,25 +55,25 @@
       ]
     },
     {
-      "id": "mnist-growth-2",
+      "id": "mnist-growth-3",
       "title": "Digits: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
-      "estimate_usd": 65,
-      "at_once": 64,
+      "estimate_usd": 150,
+      "at_once": 128,
       "steps": [
-        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-5760.validation.json", "id": "start",
-         "title": "Haiku answers the simple question three times, on 5,760 training and 5,000 validation digits",
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 20,000 training and 10,000 validation digits",
          "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
-        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-5760.validation.json", "id": "graph",
+        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "graph",
          "title": "Haiku and twelve writers grow a graph", "models": ["anthropic/claude-haiku-5-5-low"]},
-        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-5760.validation.json", "id": "tree",
+        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "tree",
          "title": "Haiku and twelve writers grow a tree at the same time", "models": ["anthropic/claude-haiku-5-5-low"],
          "start": "start", "side_by_side": true},
-        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-5760.final.json",
-         "title": "All five models read 1,000 fresh digits",
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.final.json",
+         "title": "All five models read 5,000 fresh digits",
          "policies": {"graph": "graph", "tree": "tree"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "openai/gpt-6-luna-low"]}
+                     "--best-start", "google/gemini-3.5-flash-lite"]}
       ]
     }
   ]

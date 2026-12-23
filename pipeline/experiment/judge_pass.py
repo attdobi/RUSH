@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -42,6 +43,21 @@ class JudgePass:
     votes: list[dict[str, Any]] = field(default_factory=list)
     spend: Spend = field(default_factory=Spend)
     missing: dict[str, list[str]] = field(default_factory=dict)
+
+
+class Listed:
+    """These images for ``--sample-ids``. A long list goes into a file: Linux takes 128 KB for one argument.
+
+    The file is gone once nothing holds this object any more.
+    """
+
+    def __init__(self, ids: Iterable[str]):
+        self.argument = ",".join(ids)
+        if len(self.argument) > 100_000:
+            self._file = tempfile.NamedTemporaryFile("w", suffix=".ids", encoding="utf-8")
+            self._file.write(self.argument)
+            self._file.flush()
+            self.argument = "@" + self._file.name
 
 
 def wait(seconds: float, stopped: Callable[[], bool]) -> None:
@@ -109,13 +125,13 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
     for tries, pause in enumerate((*PAUSES_S, None), 1):
         charged, refused = set(), False
         for readers, images in todo:
-            run_id = mint_run_id()
+            run_id, listed = mint_run_id(), Listed(images)
             run = root / "data" / "runs" / run_id
             out.run_ids.append(run_id)
             try:
                 call([SCRIPT, "--area", area, "--models", ",".join(readers),
                       *policy, "--manifest", str(manifest),
-                      "--sample-ids", ",".join(images), "--prompt-version", BRIEF,
+                      "--sample-ids", listed.argument, "--prompt-version", BRIEF,
                       "--batch-size", str(PER_REQUEST), "--concurrency", str(concurrency),
                       "--run-id", run_id, *paid])
             finally:
