@@ -112,8 +112,9 @@ test('the lab opens on the newest experiment that grew something, and lists only
 });
 
 test('two studies of one dataset are told apart by the model that learns', async () => {
-  const studies = [...learners, { id: 'by-luna', learner: 'openai/luna', steps: [{ area: 'MNIST_Digits', kind: 'final' }] }];
-  const byHaiku = { ...grew('MNIST_Digits', 'digits', 2), study: 'digits-growth' }, byLuna = { ...grew('MNIST_Digits', 'other', 0), study: 'by-luna' };
+  // The record says who learned. Its study can have another learner by now.
+  const studies = learners;
+  const byHaiku = { ...grew('MNIST_Digits', 'digits', 2), study: 'digits-growth', learner: haiku }, byLuna = { ...grew('MNIST_Digits', 'other', 0), study: 'digits-growth', learner: 'openai/luna' };
   const { host, card } = await lab([byLuna, byHaiku, baseline], { studies });
   assert.match(host.innerHTML, /luna’s rules · Dec 23 · nothing learned<.*haiku’s rules · Dec 23 · 965 → 978 of 1,000 right</s);
   assert.match(card.innerHTML, /luna, the model that learns, and the best one<.*<b>965<\/b>.*haiku<.*<b>863<\/b>.*See a learned graph: haiku’s rules/s);

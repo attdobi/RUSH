@@ -17,21 +17,25 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
-from pipeline.providers import anthropic_files, auth
+from pipeline.providers import anthropic_files, auth, connections
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS, resolve_temperature
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
 from pipeline.providers import kg_label
-from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
+from pipeline.providers.batch_results import (
+    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+)
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -151,13 +155,13 @@ class AnthropicClient(LabelClient):
 
     def _build_client(self) -> Any:
         try:
-            from anthropic import Anthropic  # type: ignore[import-not-found]
+            from anthropic import Anthropic, DefaultHttpxClient  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("anthropic SDK not installed") from exc
         api_key = auth.get_secret(self.config.api_key_env_var)
         # RUSH's retry loop is the only one (see the OpenAI client).
-        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s,
-                                 max_retries=0)
+        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s, max_retries=0,
+                                 http_client=DefaultHttpxClient(limits=connections.limits()))
         return self._client
 
     @staticmethod
@@ -298,16 +302,30 @@ class AnthropicClient(LabelClient):
             image, source = self._picture(r, uploads)
             prepared.append(image)
             pictures += [{"type": "text", "text": batch_caption(i)}, {"type": "image", "source": source}]
-        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version)
-        if uploads is None:
+        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version, images=len(requests),
+                                    examples=bool(first.examples))
+
+        def words(part: str) -> dict[str, Any]:
+            return {"type": "text", "text": part}
+
+        with_file_id = anthropic_files.for_examples() if first.examples else None
+        examples = example_pieces(first, words, lambda r: {
+            "type": "image", "source": self._picture(r, with_file_id, prepare_example)[1]})
+        if examples:
+            examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
+        before, after = kg_label.around_photos(text, first.area)
+        order = kg_label.one_image_order(first.area) if len(requests) == 1 else None
+        if uploads is not None and not (order and after) and anthropic_files.read_again():
+            # Behind rules of its own a photo would be stored anew for every draft, and never read again.
+            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
+        if first.pictures_first or uploads is None or order:
             # Keep the instructions and policy before the variable image IDs.
-            blocks = [self._policy_block(text), *pictures]
+            blocks = in_order(first, words if first.pictures_first else self._policy_block, text,
+                              examples, pictures)
         else:
             # What changes from run to run comes last, so that the photos stay in the cache.
-            before, after = kg_label.around_photos(text, first.area)
-            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
-            blocks = [*({"type": "text", "text": part} for part in (before,) if part), *pictures,
-                      *({"type": "text", "text": part} for part in (after,) if part)]
+            blocks = [*(words(part) for part in (before,) if part), *examples, *pictures,
+                      *(words(part) for part in (after,) if part)]
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
         params["system"] = system
         params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
@@ -358,13 +376,14 @@ class AnthropicClient(LabelClient):
                              **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if uploads else {}))
 
     def _picture(self, request: LabelRequest, uploads: anthropic_files.Uploads | None,
+                 prepare: Callable[..., PreparedImage] = prepare_image_for_labeling,
                  ) -> tuple[PreparedImage, dict[str, Any]]:
         """One picture as it is sent: its file id if it was uploaded, else its bytes."""
         shape = dict(max_size=request.max_image_size, jpeg_quality=request.jpeg_quality)
         if uploads and (known := uploads.find(request.image_path, anthropic_files.settings(**shape))):
             file_id, image = known
             return image, {"type": "file", "file_id": file_id}
-        image = prepare_image_for_labeling(request.image_path, **shape)
+        image = prepare(request.image_path, **shape)
         return image, {"type": "base64", "media_type": image.mime_type, "data": image.to_base64()}
 
     def label(self, request: LabelRequest) -> LabelResponse:

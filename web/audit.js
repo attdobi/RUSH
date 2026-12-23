@@ -101,7 +101,7 @@
   const movedWords = (s, good, bad, thing) => (summed(s)
     ? good + bad === 0 ? `No ${thing} was right more or less often over ${s.readings} readings`
       : `${plural(good, thing)} right more often, ${bad} less often, ${gained(s)}`
-    : good + bad === 0 ? `No answer on a ${thing} changed` : `${plural(good, thing)} turned right, ${bad} turned wrong`);
+    : good + bad === 0 ? `No answer on any ${thing} changed` : `${plural(good, thing)} turned right, ${bad} turned wrong`);
   // How a draft or question did on the training images, and what the first reading showed on its own.
   const trainingWords = (s) => `${movedWords(s, s.flips_good || 0, s.flips_bad || 0, 'training image')}.${s.first_reading?.good + s.first_reading?.bad > 0
     ? ` The first reading alone showed ${s.first_reading.good} and ${s.first_reading.bad}.` : ''}`;
@@ -208,6 +208,19 @@
       const limit = p && ` (p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${alpha ? `, more than the ${+Number(alpha).toFixed(4)} allowed` : ''})`;
       return `${chance ? 'Could be chance: ' : ''}${counts}${limit || ''}.`;
     }
+    // The training check since December 23 also says how sure the gain is on images the writer never saw.
+    const [, seen, sure, ownP, ownLimit] = text.match(/^(\d+ training image\(s\) .+ readings), (more than|could be) chance on the images its writer was not shown \(p (\d*\.?\d+), limit (\d*\.?\d+)\)$/) || [];
+    if (seen) return `${ruleWord(seen, alone)} On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (p ${Number(ownP) > 0 ? +Number(ownP).toFixed(4) : 'below 0.001'}, limit ${+Number(ownLimit).toFixed(4)}).`;
+    // A rule written for one kind of mistake is judged on the images that changed to or from that answer.
+    const about = text.match(/^of those that changed to or from (\S+), (\d+) and (\d+), ([+-]\d+)(?:, (more than|could be) chance on the images its writer was not shown)?(?: \(p (\d*\.?\d+)(?:(?:, limit| >) (\d*\.?\d+))?\))?$/);
+    if (about) {
+      const [, label, better, worse, gain, sure, p, limit] = about, answer = { gen_ai: 'AI', not_gen_ai: 'real photo' }[label] || label.replace(/_/g, ' ');
+      const odds = p && `p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${limit ? `, limit ${+Number(limit).toFixed(4)}` : ''}`;
+      return `Of the images whose answer changed to or from “${answer}”, ${better} got better and ${worse} worse, ${gain} right answers${sure || !odds ? '' : ` (${odds})`}.${
+        sure ? ` On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (${odds}).` : ''}`;
+    }
+    const few = text.match(/^no (rule|question) set (\d+) more answers right than wrong when it was tried out$/);
+    if (few) return `No ${few[1]} fixed at least ${few[2]} more answers than it broke when it was tried out.`;
     const known = {
       'the edit changed no answer on its own training images': 'It changed no answer there.',
       'neither rate regressed past its tolerance and at least one improved': 'Neither rate moved past its tolerance, and at least one improved.',

@@ -54,7 +54,7 @@ QUESTION_DRAFTER_SYSTEM_PROMPT = (
     f"- Ask about visible evidence only. {NAMING_LABELS} Never ask for the "
     "label itself or for a judgment that restates it.\n"
     "- Answerable with yes or no from the image alone. End it with a "
-    "question mark.\n"
+    "question mark. If it does not apply to an image, the reader answers no.\n"
     "- One condition, or at most two joined by and/or. No vague words "
     "(somewhat, unusual, suspicious, natural-looking) without saying what to "
     "look for.\n"
@@ -136,6 +136,12 @@ class Candidate:
     rationale: str = ""
 
 
+CANDIDATE_ABOVE_NOTE = (
+    "An earlier writer asked this. It is not in the tree yet. Many of the mistakes give this answer, but "
+    "so do many images that the reader labels rightly. All examples and counts here are images with this "
+    "answer. Ask what tells them apart. Your question would come right below this one.")
+
+
 def build_question_messages(
     *,
     tree: DecisionTree,
@@ -155,6 +161,7 @@ def build_question_messages(
     broken_examples: Sequence[Mapping[str, Any]] | None = None,
     right_elsewhere: Sequence[Mapping[str, Any]] | None = None,
     writer: int | None = None,
+    candidate_above: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The drafter packet for one leaf.
 
@@ -193,6 +200,9 @@ def build_question_messages(
     ``right_elsewhere`` are training images with the true label of the mistakes
     that end rightly at other leaves. Their pictures come last. ``writer`` is the
     number of this drafter among those that work side by side.
+
+    ``candidate_above`` (``question``, ``answer``) is an earlier writer's question that is not in the
+    tree yet. All examples and counts are then for the images with this answer.
     """
     leaf = tree.node(leaf_id)
     payload: dict[str, Any] = {
@@ -222,6 +232,8 @@ def build_question_messages(
             for e in examples
         ],
     }
+    if candidate_above:
+        payload["leaf"]["path"].append({"step": "candidate", **candidate_above, "note": CANDIDATE_ABOVE_NOTE})
     if any(e.get("judges") for e in examples):
         payload["judge_output"] = JUDGE_OUTPUT_NOTE
     if writer is not None:

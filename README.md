@@ -60,7 +60,7 @@ Both Decisions APIs answered one direct question more accurately than they follo
 
 ## Round one: tree versus graph (18 to 21 December 2026)
 
-- **Result so far.** One plain question per image, with no policy, scores as well as the round-one policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 157 to 158 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy.
+- **Result so far.** One plain question per image, with no policy, scores as well as the round-one policy graph (GenAI 172 to 174 of 200, MNIST 169 to 185) and better than every decision tree (best 156 to 157 and 153). On GenAI images the written policy helped Gemini and hurt Luna. Merging five small MNIST trees helped (0.43 to 0.72), but no learning loop improved on a good starting policy. [The story](docs/tree-vs-graph-story.md) tells these tests as one argument, with figures, paired tests and the exact models.
 - **Read next.** [HANDOFF.md](HANDOFF.md) for status, branches and next steps; [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md) for every run, its cost and the lessons; then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md) explains how the system works now.
 - **Run a knowledge graph experiment.** The Run page starts the graph worker. Under **Custom settings → Recall and false positive rate**, set the permitted drop in recall and rise in false positive rate (FPR) separately. The default is three percentage points each, with a one-image floor. Legacy macro F1 can improve even when more legitimate content is flagged. In trust and safety, that can mean more wrongful removals. Cost and elapsed time are measured for future optimization. Benchmark scoring stays closed.
 - **Trace the evidence.** Prompt lab → Traces explains each proposed change and its outcome. Results → Findings → December records distinguishes full trails, summaries and gaps. Tree and forest growth and one-off comparisons still have separate entry points.
@@ -108,7 +108,7 @@ The graph drafter receives up to ten misaligned training examples and five corre
 
 **Images per API request.** Hosted graph studies use ten images per judge request. A training batch may span several requests. Rechecks preserve the original groups. The [fixed-policy comparison](docs/image-batching.md) found that twenty cost 22% less but the majority caught fewer AI images in both rounds.
 
-**Picture size.** An MNIST digit is one single token for Haiku and for Luna. Haiku needs it enlarged, Luna does not. [Tokens and test results for every model](docs/image-size.md), and what to check before adding one.
+**Picture size.** An MNIST digit has 28 x 28 pixels, which is one single token for some models. Every model gets it at 280 x 280, a fixed rule for all our MNIST work. [Why, and what it does to each model](docs/image-size.md).
 
 ### The gate: recall and FPR, not F1
 

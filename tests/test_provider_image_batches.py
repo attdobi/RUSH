@@ -516,6 +516,48 @@ def test_brief_kg_wire_and_vote_contract(tmp_path, reader, size, monkeypatch, on
             assert not {"difficulty", "l2_label", "is_boundary", "policy_citations"} & data.keys()
 
 
+@pytest.mark.parametrize("ontology", [GENAI_ONTOLOGY, MNIST_ONTOLOGY], ids=["genai", "mnist"])
+@pytest.mark.parametrize("reader", [LUNA, "google/gemini-3.5-flash-lite", HAIKU])
+def test_the_label_alone_is_asked_and_stored_without_a_made_up_score(tmp_path, reader, ontology):
+    """Readings that only rank drafts. The same pictures and question, a quarter of the answer."""
+    from pathlib import Path
+    from pipeline.manifest import SampleRecord, load_policy_markdown
+    from pipeline.providers import kg_label
+    from pipeline.runner import run_labeling
+
+    policy = Path(__file__).resolve().parents[1] / "policy-graph" / ontology.area / "v0.0"
+    samples = [SampleRecord(req.image_id, str(req.image_path), "dev_golden", "a", ontology.l1_classes[i % 2],
+                            "test", f"{i:064x}", "test")
+               for i, req in enumerate(_requests(tmp_path, reader, 10, ontology))]
+    rows = [{"image_id": f"img{i + 1:03d}", "label": ontology.l1_classes[i % 2]} for i in range(10)]
+
+    def read(items, version):
+        client, send = _mock_client(reader, {"items": items})
+        done = run_labeling(models=[reader], samples=samples, runs_root=tmp_path / "runs", area=ontology.area,
+                            policy_graph_dir=policy, policy_graph_version=f"{ontology.area}.v0.0", batch_size=10,
+                            prompt_version=version, client_factory=lambda _: client, dry_run=False)
+        return done, send
+
+    done, send = read(rows[::-1], kg_label.LABEL_ONLY)
+    send.assert_called_once()
+    system, user = kg_label.brief_prompt(load_policy_markdown(policy), area=ontology.area, label_only=True)
+    long, same = kg_label.brief_prompt(load_policy_markdown(policy), area=ontology.area)
+    assert user == same and system.partition("Each item has")[0] == long.partition("Each item has")[0]
+    sent = json.dumps(send.call_args.kwargs, ensure_ascii=False)
+    assert json.dumps(user, ensure_ascii=False)[1:-1] in sent and "two fields" in sent
+    assert "conf_score" not in sent and "reasoning" not in system
+    votes, outputs = ([json.loads(line) for line in path.read_text().splitlines()]
+                      for path in (done.paths.label_votes, done.paths.llm_outputs))
+    assert done.completed_calls == len(votes) == len(outputs) == 10 and done.errored_calls == 0
+    for vote in [*votes, *(o["output"] for o in outputs)]:
+        assert vote["confidence"] is None and not vote.get("justification")
+        assert vote["prompt_version"] == kg_label.LABEL_ONLY
+    assert sorted(v["label"] for v in votes) == sorted(r["label"] for r in rows)
+    # An answer in the other form is no answer.
+    done, _ = read([{**r, "conf_score": .9, "reasoning": "A cue."} for r in rows], kg_label.LABEL_ONLY)
+    assert done.errored_calls == 10
+
+
 def test_brief_length_and_confidence_are_persisted_with_no_verdict_cache(tmp_path, monkeypatch):
     from pipeline.manifest import SampleRecord
     from pipeline.providers import kg_label

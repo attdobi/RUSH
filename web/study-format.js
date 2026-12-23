@@ -31,9 +31,9 @@
     // The models that learn from the simple question of an area, by its studies so far. Before the first
     // one starts it is the learner of the planned one.
     learners({ records, studies }, area) {
-      const known = (studies || []).filter((s) => s.learner && s.steps.some((step) => step.area === area));
-      const begun = known.filter((s) => (records || []).some((r) => r.study === s.id));
-      return (begun.length ? begun : known.slice(0, 1)).map((s) => s.learner);
+      const names = (list) => [...new Set((list || []).filter((s) => s.learner && s.steps.some((step) => step.area === area)).map((s) => s.learner))];
+      const begun = names(records);
+      return begun.length ? begun : names(studies).slice(0, 1);
     },
     // What learned rules are held against: what each learner gets right with the simple question alone,
     // and last what the area's best model gets, which can be a learner itself. All read the same images.

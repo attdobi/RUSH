@@ -1143,6 +1143,16 @@ class TestRegistry:
         # A refused connection (server restarting) is still retried locally.
         assert local._is_retryable(openai.APIConnectionError(request=request)) is True
 
+    def test_a_hanging_haiku_request_is_given_up_early_and_sent_again(self) -> None:
+        import anthropic
+        import httpx
+
+        haiku = build_client("anthropic/claude-haiku-5-5-low")
+        assert haiku.config.request_timeout_s == 45.0 and "request_timeout_s" not in haiku.config.extra_params
+        assert build_client("anthropic/claude-sonnet-5-5-medium").config.request_timeout_s == 120.0
+        timeout = anthropic.APITimeoutError(request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+        assert haiku._is_retryable(timeout) is True
+
     def test_local_base_url_env_override(self, monkeypatch) -> None:
         from pipeline.providers import registry as _registry
 
@@ -1413,6 +1423,8 @@ class TestGeminiChatTransport:
     ("claude-haiku-5-5", "low"),
     ("claude-sonnet-5-5", "medium"),
     ("claude-opus-5-5", "medium"),
+    ("claude-sonnet-5-6", "low"),
+    ("claude-opus-5-6", "low"),
     ("claude-fable-5-2", "high"),
 ])
 def test_adaptive_benchmark_requests(model, effort, label_request):

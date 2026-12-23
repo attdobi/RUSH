@@ -75,7 +75,7 @@ def _scripted_drafter(*questions: str):
 
 
 def _crank(tmp_path: Path, *, plan, truth, images, routers=None, drafter=None,
-           task=GENAI_BINARY, init_tree=None, **config) -> tc.TreeCrank:
+           task=GENAI_BINARY, init_tree=None, second_reader=None, **config) -> tc.TreeCrank:
     params = dict(area=plan["area"], models=list(MODELS), seed=7, k_max=3, batch_n=10,
                   candidates=2, min_leaf=2, concurrency=2, permutations=100)
     params.update(config)
@@ -84,7 +84,7 @@ def _crank(tmp_path: Path, *, plan, truth, images, routers=None, drafter=None,
     return tc.TreeCrank(
         config=cfg, plan=plan, truth=truth, images=images, task=task, routers=routers,
         drafter_chat=drafter or _scripted_drafter(NOISE, GOOD), out_dir=tmp_path / "run",
-        init_tree=init_tree, log=lambda _text: None,
+        init_tree=init_tree, second_reader=second_reader, log=lambda _text: None,
     )
 
 
@@ -164,7 +164,7 @@ def test_validation_is_locked_until_growth_ends(tmp_path: Path) -> None:
         crank._ensure_routed(tree, one_validation_item, phase="validation", k=None)
     with pytest.raises(tc.ValidationLocked):
         crank._ask_question(Question(question_id(GOOD), GOOD),
-                            [(one_validation_item[0], "m1")], phase="candidates", k=1)
+                            [(one_validation_item[0], "m1")], "r", phase="candidates", k=1)
     assert all(r.n_calls == 0 for r in crank.routers)
 
 

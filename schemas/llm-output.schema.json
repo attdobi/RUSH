@@ -18,7 +18,7 @@
       "if": {"required": ["area"], "properties": {"area": {"const": "MNIST_Digits"}}},
       "then": {
         "properties": {
-          "prompt_version": {"const": "kg-brief-v1"},
+          "prompt_version": {"enum": ["kg-brief-v1", "kg-brief-label-v1"]},
           "label": {"enum": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]}
         }
       },
@@ -26,14 +26,14 @@
         "if": {"required": ["area"], "properties": {"area": {"const": "Flagged_Digits"}}},
         "then": {
           "properties": {
-            "prompt_version": {"const": "kg-brief-v1"},
+            "prompt_version": {"enum": ["kg-brief-v1", "kg-brief-label-v1"]},
             "label": {"enum": ["flag", "no_flag"]}
           }
         },
         "else": {"properties": {"label": {"enum": ["gen_ai", "not_gen_ai"]}}}
       }
     }],
-    "if": {"properties": {"prompt_version": {"const": "kg-label-v1"}}},
+    "if": {"properties": {"prompt_version": {"enum": ["kg-label-v1", "kg-brief-label-v1"]}}},
     "then": {
       "properties": {
         "confidence": {"type": "null"},
@@ -58,8 +58,8 @@
       "description": "Digit brief outputs carry an explicit area. Historical compact outputs are GenAI."
     },
     "prompt_version": {
-      "enum": ["kg-label-v1", "kg-brief-v1"],
-      "description": "Compact responses. Brief votes include chosen-class confidence and a visible cue."
+      "enum": ["kg-label-v1", "kg-brief-v1", "kg-brief-label-v1"],
+      "description": "Compact responses. Brief votes include chosen-class confidence and a visible cue. kg-brief-label-v1 is the brief prompt with the label alone."
     },
     "label": {
       "enum": [

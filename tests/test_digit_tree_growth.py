@@ -5,9 +5,10 @@ import json
 
 import pytest
 
+from pipeline.experiment import judge_pass
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree import trace
-from pipeline.tree.answers import Answer, FakeRouter
+from pipeline.tree.answers import Answer, FakeRouter, Question
 from pipeline.tree.model import DecisionTree
 from scripts import run_tree_experiment as cli
 from tests.test_tree_crank import _crank, _scripted_drafter, _world
@@ -176,7 +177,7 @@ def test_live_preflight_limits_the_router_and_seed(tmp_path):
     cfg.validate_start(MNIST_MULTICLASS, root)
     # A chat judge brings its digits along. The tree never asks it to choose one.
     judge = [*flags, "--models", JUDGE]
-    for refused in (judge, [*judge, "--question-shape", "judge"]):
+    for refused in (judge, [*judge, "--question-shape", "judge"], [*judge, "--question-shape", "branch"]):
         with pytest.raises(ValueError, match="--root-answers"):
             cli.starting_tree(cli.parse_args(refused))
     brought = cli.parse_args([*judge, "--question-shape", "judge", "--root-answers", "votes"])
@@ -187,9 +188,9 @@ def test_live_preflight_limits_the_router_and_seed(tmp_path):
         cli.starting_tree(cli.parse_args([*flags, "--init-tree", str(path)]))
 
 
-def _judged(tmp_path, lost=(), **settings):
+def _judged(tmp_path, lost=(), shape="judge", **settings):
     """A judge read every 0 as a 1 in all three of its own passes, and one 2 as a 3 only once."""
-    crank = _study(tmp_path, planted, models=[JUDGE], n=300, question_shape="judge", sum_readings=True,
+    crank = _study(tmp_path, planted, models=[JUDGE], n=300, question_shape=shape, sum_readings=True,
                    training_screen="on", **settings)
     ids = [*crank.fit_pool, *crank.gate_ids]
     once = next(i for i in crank.gate_ids if crank.truth[i] == "2")
@@ -225,6 +226,72 @@ def test_a_chat_judge_starts_from_its_own_digits_and_reads_the_questions_in_tens
     zero = next(r for r in walk if r["truth"] == "0")
     assert [s["branch"] for s in zero["path"]] == ["1", "yes"] and zero["label"] == "0"
     assert zero["path"][0]["branch_confidence"] == .9 and zero["path"][0]["reason"]
+
+
+def test_a_question_can_go_to_ten_images_of_its_own_branch(tmp_path):
+    """Haiku reads a mix of all digits far worse than ten digits that it took for the same one."""
+    crank, state = _judged(tmp_path, shape="branch")
+    assert state["status"] == "completed" and state["n_accepted"] == 1, state.get("error")
+    assert [c["validation_panel"]["correct"] for c in state["cycles"]] == [269, 299]
+    (question,) = (n.question_id for n in crank.tree.nodes.values() if n.question == QUESTION)
+    ((judge, branch, asked), sent), = crank._company.items()
+    assert (judge, branch, asked) == (JUDGE, "r.1", question)
+    # Nobody but the images that the judge read as a 1 is in these requests.
+    assert {crank.truth[i] for request in sent.values() for i in request} == {"0", "1"}
+    here = [i for i in crank.gate_ids if crank.truth[i] in "01"]
+    requests = judge_pass.requests_of(here)
+    assert len(requests) == 6 and {sent[i] for i in here} == set(map(tuple, requests))
+    # They are the draws of the chance test, and no request had to carry fillers.
+    assert sorted(crank._draws(crank.base_tree, crank.tree, crank.gate_ids)) == sorted(requests)
+    rows = [json.loads(line) for line in (tmp_path / "run/answers.jsonl").read_text().splitlines()]
+    calls = {r["call_id"] for r in rows if r["question_id"] == question and r["image_id"] in here}
+    assert len(calls) == 6
+
+
+def test_a_further_reading_sends_the_same_ten_images(tmp_path):
+    crank, _ = _judged(tmp_path, shape="branch")
+    (at,) = crank._company
+    here = [i for i in crank.gate_ids if crank.truth[i] in "01"]
+    late = next(i for i in crank.gate_ids if crank.truth[i] == "5")
+    question = Question(at[2], QUESTION)
+    (_, group, _), = crank._calls_for(crank.routers[0], question, [crank.images[here[0]]], "r.1")
+    assert [i.image_id for i in group.images] == [here[0]] and here[0] in {i.image_id for i in group.sent}
+    assert [i.image_id for i in group.sent] == list(crank._company[at][here[0]]) and len(group.fillers) == 9
+    # One that a further reading brings to the branch gets nine that were there, of its own set.
+    (_, group, _), = crank._calls_for(crank.routers[0], question, [crank.images[late]], "r.1")
+    assert [i.image_id for i in group.images] == [late] and len(group.sent) == 10
+    assert {i.image_id for i in group.fillers} < set(here)
+
+
+def test_with_one_image_per_request_every_image_counts_by_itself(tmp_path, monkeypatch):
+    sent, ask = [], FakeRouter.ask_group
+    monkeypatch.setattr(FakeRouter, "ask_group", lambda self, group, question: (
+        sent.append(group), ask(self, group, question))[1])
+    crank, state = _judged(tmp_path, shape="alone", short_answers=True)
+    # The picture stands before the question.
+    assert {(len(group.sent), group.pictures_first, group.label_only) for group in sent} == {(1, True, True)}
+    assert state["status"] == "completed" and state["n_accepted"] == 1, state.get("error")
+    assert [c["validation_panel"]["correct"] for c in state["cycles"]] == [269, 299]
+    root = crank.tree.node("r").question_id
+    rows = [json.loads(line) for line in (tmp_path / "run/answers.jsonl").read_text().splitlines()]
+    asked = [r for r in rows if r["question_id"] != root]
+    assert len({r["call_id"] for r in asked}) == len(asked) > 100
+    here = [i for i in crank.gate_ids if crank.truth[i] in "01"]
+    assert sorted(crank._draws(crank.base_tree, crank.tree, crank.gate_ids)) == sorted([i] for i in here)
+
+
+def test_every_answer_can_be_yes_or_no_alone(tmp_path, monkeypatch):
+    """Haiku says yes too often once it has to give a reason, so the checks can ask like the trials do."""
+    sent, ask = [], FakeRouter.ask_group
+    monkeypatch.setattr(FakeRouter, "ask_group", lambda self, group, question: (
+        sent.append(group.label_only), ask(self, group, question))[1])
+    for short in (False, True):
+        sent.clear()
+        crank, state = _judged(tmp_path / str(short), shape="branch", short_answers=short)
+        assert state["n_accepted"] == 1 and state["config"]["short_answers"] is short, state.get("error")
+        assert len(sent) > 10 and set(sent) == {short}
+    with pytest.raises(ValueError, match="short_answers"):
+        replace(crank.config, question_shape="single").validate()
 
 
 def test_a_digit_the_judge_never_gave_stays_undecided(tmp_path):

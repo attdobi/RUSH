@@ -1,6 +1,7 @@
 """Validate a shared prompt, then join multi-image replies by ID with exact usage totals."""
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from pipeline.providers import kg_label
@@ -21,11 +22,45 @@ def batch_caption(position: int) -> str:
     return f"IMAGE {position} image_id={_image_alias(position)}"
 
 
-def batch_prompt(ontology, policy, prompt_version=None):
-    """Retain the area-specific rubric and describe the same envelope to all judges."""
+def example_pieces(first: LabelRequest, text: Callable[[str], Any], picture: Callable[[LabelRequest], Any]
+                   ) -> list[Any]:
+    """The labeled pictures that come with a policy or a question, in the format of one provider.
+
+    ``text`` and ``picture`` make one piece of its request. The last picture is the last but one piece.
+    """
+    if not first.examples:
+        return []
+    pieces = [text(kg_label.BEFORE_EXAMPLES)]
+    for answer, path in first.examples:
+        pieces += [text(kg_label.example_caption(answer, first.area)), picture(replace(first, image_path=path))]
+    return [*pieces, text(kg_label.AFTER_EXAMPLES)]
+
+
+def in_order(first: LabelRequest, words: Callable[[str], Any], text: str, examples: Sequence[Any],
+             pictures: Sequence[Any]) -> list[Any]:
+    """The examples stand right before the pictures. ``text`` is the question with a policy's rules.
+
+    ``words`` makes one piece of the request out of a text.
+    """
+    if not first.pictures_first:
+        return [words(text), *examples, *pictures]
+    rules = ""
+    if kg_label.one_image_order(first.area) == kg_label.RULES_FIRST:
+        text, rules = kg_label.around_photos(text, first.area)
+    return [*([words(rules)] if rules else []), *examples, *pictures, words(text)]
+
+
+def batch_prompt(ontology, policy, prompt_version=None, *, images=None, examples=False):
+    """Retain the area-specific rubric and describe the same envelope to all judges.
+
+    ``images`` is how many the request holds. Only a tree's question names the number.
+    """
     if prompt_version in kg_label.VERSIONS:
-        if prompt_version == kg_label.BRIEF:
-            return kg_label.brief_prompt(policy, area=ontology.area)
+        if prompt_version != kg_label.VERSION:
+            if images and ontology.area == "Tree_Question":
+                policy = kg_label.question_for_each(policy, images)
+            return kg_label.brief_prompt(policy, area=ontology.area, examples=examples,
+                                         label_only=prompt_version == kg_label.LABEL_ONLY)
         if ontology.area != "Generative_AI":
             raise ValueError(f"{prompt_version} requires Generative_AI")
         return kg_label.prompt(policy)
@@ -58,10 +93,14 @@ def validate_group(requests):
         kg_label.encoding()
     if len({r.image_id for r in requests}) != len(requests):
         raise ValueError("Duplicate image ID in request")
-    if any((r.model_id, r.area, r.policy_markdown, r.policy_graph_version, r.prompt_version)
-           != (first.model_id, first.area, first.policy_markdown, first.policy_graph_version,
-               first.prompt_version) for r in requests):
+    if any((r.model_id, r.area, r.policy_markdown, r.policy_graph_version, r.prompt_version, r.examples,
+            r.pictures_first) != (first.model_id, first.area, first.policy_markdown,
+                                  first.policy_graph_version, first.prompt_version, first.examples,
+                                  first.pictures_first) for r in requests):
         raise ValueError("A batch must share one reader, task and policy")
+    if (first.examples or first.pictures_first) and first.prompt_version not in (
+            kg_label.BRIEF, kg_label.LABEL_ONLY):
+        raise ValueError(f"{first.prompt_version} has no place for example pictures or another order")
 
 
 def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, attempts,

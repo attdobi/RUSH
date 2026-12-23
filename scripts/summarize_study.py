@@ -7,17 +7,20 @@ still running shows what it has so far::
     python -m scripts.summarize_study study-20261222T184124-daeee0 --root PATH_WITH_DATA
 
 ``--plans`` names the private folder of the image sets. With it, a graph also shows what the
-gate's test makes of two readings of the same question.
+gate's test makes of two readings of the same question, and photos are counted by source.
+``--points`` prints JSON instead: the right answers on validation over the time of growth, for a plot.
 
 The numbers for ``EXPERIMENTS.md`` and the write-ups come from here.
 """
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 import json
 from pathlib import Path
+from statistics import mean
 import sys
 from typing import Any
 
@@ -36,6 +39,7 @@ GROWTH = ["Step", "Draft", "Training images", "Validation: right more, less ofte
           "Result"]
 COMPARED = ["Comparison", "Reader", "Images right more, less often", "Net images", "Recall, points (95%)",
             "FPR, points (95%)", "p", "p, corrected", "Verdict"]
+POLICIES = (final_reading.SIMPLE, final_reading.GRAPH, final_reading.TREE)
 
 
 def table(head: Sequence[str], rows: Iterable[Sequence[Any]]) -> str:
@@ -103,7 +107,10 @@ def _tree_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
             check = (draft.get("extra") or {}).get("training_check")
             mine = draft["question"] == chosen
             where = ", ".join([split["leaf_id"], *(other["leaf_id"] for other in draft.get("also") or [])])
-            rows.append((f"{draft['question']} (at {where})", _tested(check) if check else "",
+            # Two questions that are checked as one change.
+            first = (split.get("from_pool") or {}).get("after")
+            text = f"{first['question']} If {first['answer']}: {draft['question']}" if first else draft["question"]
+            rows.append((f"{text} (at {where})", _tested(check) if check else "",
                          (split.get("gate") or cycle.get("gate")) if mine else None,
                          mine and split["status"] == "stacked"))
     return rows
@@ -136,6 +143,35 @@ def grown(kind: str, state: Mapping[str, Any]) -> str:
     return (f"{done}{kept} checks passed. The kept tree has {size(state['current_tree'])}"
             + (f", the largest had {size(largest)}" if largest else "") + ". "
             + (f"Why it stopped: {state['growth_stopped'].rstrip('.')}." if state.get("growth_stopped") else ""))
+
+
+def _right(gate: Mapping[str, Any], when: str) -> int:
+    """Right answers on validation before or after a change, the mean over the gate's readings."""
+    counted = gate["comparison"]
+    recalled = gate[f"recall_{when}"] / counted["recall_unit"]
+    if counted["rates_basis"] == "macro":
+        return round(recalled)      # Every digit has the same number of images.
+    return round(recalled + (1 - gate[f"fpr_{when}"]) / counted["fpr_unit"])
+
+
+def growth_points(kind: str, state: Mapping[str, Any]) -> dict[str, Any]:
+    """Every kept change of a run with its minute and what it did on validation."""
+    cycles = [cycle for cycle in state["cycles"] if cycle.get("k")]
+
+    def minute(cycle: Mapping[str, Any]) -> float:
+        began, ended = (datetime.fromisoformat(t) for t in (cycles[0]["started_at"], cycle["closed_at"]))
+        return round((ended - began).total_seconds() / 60, 1)
+
+    kept = []
+    for cycle in cycles:
+        for text, _, gate, _ in (_graph_drafts if kind == "graph" else _tree_drafts)(cycle):
+            if gate and gate.get("decision") == "accept":
+                kept.append({"step": cycle["k"], "minute": minute(cycle), "change": text, **{
+                    f"{name}_{when}": value for when in ("before", "after") for name, value in (
+                        ("right", _right(gate, when)), ("recall", gate[f"recall_{when}"]),
+                        ("fpr", gate[f"fpr_{when}"]))}})
+    return {"minutes": max((minute(cycle) for cycle in cycles if cycle.get("closed_at")), default=0),
+            "steps": len(cycles), "stopped": state.get("growth_stopped"), "kept": kept}
 
 
 def chance_check(area: str, truth: Mapping[str, str], first: list[dict], again: list[dict]) -> str:
@@ -201,10 +237,85 @@ def final(reading: Mapping[str, Any]) -> list[str]:
     return parts + [table(COMPARED, rows) for rows in (others, twice) if rows]
 
 
+def questions(tree: Mapping[str, Any]) -> tuple[int, int]:
+    """How many answers a tree's reading needed, and how many images its requests held.
+
+    Both are zero for a tree that only splits by how sure the first answer was: it asks nobody.
+    """
+    asked = tree["ledger_total"].get("gate") or {"questions": 0, "calls": 0}
+    return asked["questions"], asked["calls"] * (1 if tree["config"].get("question_shape") in ("single", "alone") else 10)
+
+
+def use(reading: Mapping[str, Any], questions_of: Callable[[str], tuple[int, int]],
+        cost_of: Callable[[Mapping[str, Any]], float] = lambda run: run["cost_usd"],
+        second_of: Callable[[str], int] = lambda tree_id: 0) -> str:
+    """What the primary reader does and costs per image with each policy.
+
+    A tree starts from a reading of the simple question. Its further questions may go out with ten
+    images per request, some of which only fill it up. Those are left out of the cost here.
+    ``cost_of`` knows what a reading cost that was taken over from another record. ``second_of`` says how
+    many images of a tree's reading needed the answer of a second reader, which then costs as much per
+    image as its own reading here.
+    """
+    n = reading["results"][0]["n"]
+    cost, answers = defaultdict(list), defaultdict(list)
+    second = sum(cost_of(run) for run in reading["runs"] if run["readers"] == [reading.get("second_reader")])
+    for run in reading["runs"]:
+        if run["readers"] != [reading["primary_reader"]]:
+            continue
+        tree = run["kind"] == "tree"
+        needed, asked = questions_of(run["ids"][0]) if tree else (n, n)
+        others = second_of(run["ids"][0]) if tree else 0
+        cost[run["policy"]].append(cost_of(run) * needed / (asked or 1) + second * others / n)
+        answers[run["policy"]].append((needed + others) / n)
+    rows = []
+    for policy in (p for p in POLICIES if cost[p]):
+        first = mean(cost[final_reading.SIMPLE_AGAIN]) if policy == final_reading.TREE else 0
+        rows.append([policy, f"{mean(answers[policy]) + (policy == final_reading.TREE):.2f}",
+                     f"${1000 / n * (mean(cost[policy]) + first):.3f}"])
+    return table(["Policy", "Answers per image", "Cost per 1,000 images"], rows)
+
+
+def where(reader: str, answers: Mapping[str, Any], groups: Sequence[str]) -> list[str]:
+    """The primary reader's right answers by group of images, and its most common mistakes.
+
+    All numbers are averages over its readings.
+    """
+    truth, got = answers["truth"], defaultdict(list)
+    for column in answers["columns"]:
+        if column["reader"] == reader and column["policy"] in POLICIES:
+            got[column["policy"]].append(column["answers"])
+    policies = [p for p in POLICIES if got[p]]
+
+    def counted(what: Callable[[str, str, str | None], Any]) -> dict[str, Counter]:
+        return {p: Counter(what(*image) for labels in got[p] for image in zip(groups, truth, labels, strict=True))
+                for p in policies}
+
+    def cells(sums: Mapping[str, Counter], key: Any) -> list[str]:
+        return [f"{sums[p][key] / len(got[p]):.1f}" for p in policies]
+
+    right = counted(lambda group, true, label: group if label == true else None)
+    out = [table(["Images", "Number", *policies],
+                 [[group, size, *cells(right, group)] for group, size in sorted(Counter(groups).items())])]
+    if len(set(truth)) > 2:
+        wrong = counted(lambda _, true, label: None if label in (true, None) else (true, label))
+        common = sum(wrong.values(), Counter())
+        del common[None]
+        out.append(table(["Mistake", *policies], [[f"{true} read as {label}", *cells(wrong, (true, label))]
+                                                  for (true, label), _ in common.most_common(12)]))
+    return out
+
+
 # ---- the study -------------------------------------------------------------
 
 
-def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
+def _records(step: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The kind and the id of each record of a step, with the one that is being written."""
+    running = [(step["kind"], step["run_id"])] if step["status"] == "running" and step.get("run_id") else []
+    return [*((row["kind"], row["id"]) for row in step["records"]), *running]
+
+
+def summarize(root: Path, study_id: str, plans: Path | None = None, points: bool = False) -> str:
     data = root / "data"
 
     def read(*path: str) -> Any:
@@ -214,7 +325,36 @@ def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
         path = data / "runs" / run_id / "label_votes.jsonl"
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
+    def questions_of(tree_id: str) -> tuple[int, int]:
+        return questions(read(FOLDERS["tree"], tree_id, FILES["tree"]))
+
+    def cost_of(run: Mapping[str, Any]) -> float:
+        if not (earlier := run.get("taken_from")):
+            return run["cost_usd"]
+        found = (cost_of(one) for one in read(FOLDERS["final"], earlier, FILES["final"])["runs"]
+                 if one["policy"] == run["policy"] and set(one["ids"]) & set(run["ids"]))
+        return sum(found)
+
+    def second_of(tree_id: str) -> int:
+        rows = (json.loads(line) for line in (data / FOLDERS["tree"] / tree_id / "answers.jsonl").read_text(
+            encoding="utf-8").splitlines() if '"second reader"' in line)
+        return len({row["image_id"] for row in rows})
+
+    def by_group(step: Mapping[str, Any], state: Mapping[str, Any], answers: Mapping[str, Any]) -> list[str]:
+        groups = answers["truth"]
+        if len(set(groups)) == 2 and plans:
+            manifest = plans / load_split_plan(plans / step["plan"])["manifest"]
+            rows = (json.loads(line) for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip())
+            source = {row["sample_id"]: row["dataset"] for row in rows}
+            groups = [f"{source[i]}, {label}" for i, label in zip(answers["images"], groups, strict=True)]
+        return where(state["primary_reader"], answers, groups)
+
     study = read("studies", study_id, "study.json")
+    if points:
+        return json.dumps({kind: growth_points(kind, read(FOLDERS[kind], name, FILES[kind]))
+                           for step in study["steps"] for kind, name in _records(step)
+                           if kind in ("graph", "tree") and (data / FOLDERS[kind] / name / FILES[kind]).is_file()},
+                          ensure_ascii=False, indent=1) + "\n"
     parts = [f"# {study['title']}", (
         f"`{study_id}`, {study['status']}{' (' + study['stop_reason'] + ')' if study.get('stop_reason') else ''}, "
         f"{study['started_at']} to {study.get('finished_at') or 'now'}, code `{study['git_commit']}`, "
@@ -223,9 +363,7 @@ def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
     again = [(record["reading"], record["id"]) for step in study["steps"] if step["kind"] == "judges"
              for record in step["records"] if record.get("reading")]
     for step in study["steps"]:
-        records = [(r["kind"], r["id"]) for r in step["records"]]
-        if step["status"] == "running" and step.get("run_id"):
-            records.append((step["kind"], step["run_id"]))
+        records = _records(step)
         parts.append(f"## {step['title']}\n\n{step['status']}, ${step.get('cost_usd') or 0:.2f}, records "
                      + (", ".join(f"`{name}`" for _, name in records) or "none yet"))
         for kind, name in records:
@@ -234,6 +372,8 @@ def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
             state = read(FOLDERS[kind], name, FILES[kind])
             if kind == "final":
                 parts += final(state) if state.get("results") else []
+                if state.get("results") and (data / FOLDERS[kind] / name / "answers.json").is_file():
+                    parts += [use(state, questions_of, cost_of, second_of), *by_group(step, state, read(FOLDERS[kind], name, "answers.json"))]
                 continue
             parts += [grown(kind, state), table(GROWTH, steps_of(kind, state))]
             if kind == "graph" and again and plans and len(state["judge_models"]) == 1:
@@ -252,8 +392,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("study_id")
     ap.add_argument("--root", type=Path, default=ROOT, help="The folder that holds data/ (default: this checkout).")
     ap.add_argument("--plans", type=Path, help="The private folder of the image sets, for the check against chance.")
+    ap.add_argument("--points", action="store_true", help="Print the course of growth as JSON, for a plot.")
     args = ap.parse_args(argv)
-    print(summarize(args.root, args.study_id, args.plans), end="")
+    print(summarize(args.root, args.study_id, args.plans, args.points), end="")
     return 0
 
 

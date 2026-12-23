@@ -259,6 +259,13 @@ def test_worker_checks_all_baseline_and_candidate_votes(monkeypatch, candidate, 
     monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
     result = {"run_id": "example"}
     driver._check_live_votes(result, args, task=GENAI_BINARY)
+    # A trial asks for the label alone. Its answers never pass for complete ones.
+    alone = [{**v, "confidence": None, "justification": "", "prompt_version": kg_label.LABEL_ONLY} for v in votes]
+    monkeypatch.setattr(driver.exp, "load_votes", lambda _: alone)
+    driver._check_live_votes(result, {**args, "judge_prompt": kg_label.LABEL_ONLY}, task=GENAI_BINARY)
+    with pytest.raises(driver.LabelPassFailed):
+        driver._check_live_votes(result, args, task=GENAI_BINARY)
+    monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
     if failure == "missing":
         votes.pop()
     elif failure == "duplicate":

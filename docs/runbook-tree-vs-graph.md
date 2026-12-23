@@ -275,6 +275,8 @@ The report also reads the tree alone through its probabilities (binary tasks, as
 
 Comparison for the write-up, on the same benchmark items: Decisions on the tree, Luna and Gemini on the tree (`compare_policy_arms.py`), the tree as a full prompt (`--document-final`), the knowledge graph as a full prompt (graph arm), and the cascade at the picked threshold.
 
+**Zero-shot baseline.** Before reading any of these as "the tree helps", compare with the same Decisions API asked one direct question per image and given no tree (`scripts/run_zero_shot_baseline.py`, method and results in [zero-shot-baseline.md](zero-shot-baseline.md)).
+
 ## 8. Knowledge graph with a router (**paid**, about $1.30 for 200 images)
 
 Attila's step 4: a cheap router picks which policy nodes the judge sees, so the judge reads fewer input tokens. `data/policy-routing/Generative_AI.v0.1.json` lists the always-on nodes (root, the negative class, the generic boundaries, about 40% of the policy's characters) and one applicability question per other node ("Are any hands visible?", "Is there any text?"); the questions ask whether a node's subject is present, never whether the image is generated. The Decisions API answers all ten in one call per image. A node is kept at P(yes) of at least 0.2, or when unanswered, and the selection pulls in parents, exception children and boundary or confusion neighbours (`pipeline/policy_graph/subgraph.py`). A node without a question stays in, so nodes the graph loop adds are never silently dropped.

@@ -37,6 +37,8 @@ _BASE_RATES = {
     "claude-haiku-4-5": (1.0, 5.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-opus-5-6": (4.0, 20.0),
+    "claude-sonnet-5-6": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
     "gemini-3.1-pro-preview": (2.0, 12.0),
     "gemini-3-flash-preview": (0.50, 3.0),
@@ -205,6 +207,7 @@ CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
 CACHE_WRITE_FACTOR = 1.25
 _READ_OVERRIDES = {
     "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-2": 0.025,
+    "claude-opus-5-6": 0.05, "claude-sonnet-5-6": 0.05,
     "gpt-6.1-terra": 0.05, "gpt-6.2-sol": 0.05, "gpt-6.3-astra": 0.05,
     "gemini-helium": 0.05, "gemini-4-neon": 0.05, "gemini-4-carbon": 0.05,
 }

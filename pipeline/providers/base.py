@@ -160,6 +160,11 @@ class LabelRequest:
     # Optional override for downsampler knobs — defaults match the spec.
     max_image_size: tuple[int, int] = (1024, 1024)
     jpeg_quality: int = 85
+    # Labeled training images that a policy or a tree's question comes with: the
+    # correct answer and the file. They are shown first and never labeled.
+    examples: tuple[tuple[str, Path], ...] = ()
+    # The question stands after the pictures, not before them.
+    pictures_first: bool = False
 
 
 @dataclass

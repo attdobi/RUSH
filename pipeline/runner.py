@@ -289,10 +289,11 @@ def _build_request(
     policy_graph_version: str,
     prompt_version: str,
     area: str,
+    examples: tuple[tuple[str, Path], ...] = (),
+    pictures_first: bool = False,
 ) -> LabelRequest:
-    # Area-aware downsampler cap: MNIST prepares tiny (~112px) images so image
-    # token cost stays low; GenAI keeps the 1024px baseline. Threaded from the
-    # ontology down to prepare_image_for_labeling via LabelRequest.max_image_size.
+    # The area sets the picture size: every digit goes out at 280 x 280 pixels, a photo
+    # at up to 1024. It reaches prepare_image_for_labeling as LabelRequest.max_image_size.
     max_image_size = get_ontology(area).max_image_size
     return LabelRequest(
         image_path=sample.absolute_path,
@@ -303,7 +304,28 @@ def _build_request(
         model_id=model_spec.model_id,
         area=area,
         max_image_size=max_image_size,
+        examples=examples,
+        pictures_first=pictures_first,
     )
+
+
+def picture_first(per_request: int, prompt_version: str, area: str) -> bool:
+    """An image that is read alone stands in front of the question, unless the study says otherwise.
+
+    The older prompts keep their order.
+    """
+    return (per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
+            and kg_label.one_image_order(area) != kg_label.QUESTION_FIRST)
+
+
+def _policy_examples(policy_markdown: str, prompt_version: str) -> tuple[tuple[str, Path], ...]:
+    """The example pictures of a policy. The older prompts show none, so they refuse such a policy."""
+    examples = tuple((label, REPO_ROOT / path) for label, path in kg_label.example_pictures(policy_markdown))
+    if examples and prompt_version not in (kg_label.BRIEF, kg_label.LABEL_ONLY):
+        raise ValueError(f"{prompt_version} cannot show the example pictures of this policy")
+    if missing := [path.name for _, path in examples if not path.is_file()]:
+        raise FileNotFoundError(f"{len(missing)} example pictures of the policy are missing, such as {missing[0]}")
+    return examples
 
 
 def _coerce_optional_confidence(value: object) -> float | None:
@@ -325,7 +347,7 @@ def _compact_output(record: dict, version: str) -> None:
     for field in ("l2_label", "difficulty", "is_boundary", "is_boundary_between",
                   "policy_citations", "policy_quotes"):
         record.pop(field, None)
-    if version == kg_label.VERSION:
+    if version != kg_label.BRIEF:
         record["confidence"] = None
         record.pop("justification", None)
         record.pop("justification_too_long", None)
@@ -829,7 +851,7 @@ def run_labeling(
     fully live, with the reason recorded in the manifest.
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
-    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version == kg_label.BRIEF
+    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
     if batch_size is None:
         batch_size = 10 if digit_brief else 20
     if concurrency < 1:
@@ -876,6 +898,7 @@ def run_labeling(
 
     policy_dir = policy_graph_dir or DEFAULT_POLICY_GRAPH_DIR
     policy_markdown = load_policy_markdown(policy_dir)
+    policy_examples = _policy_examples(policy_markdown, prompt_version)
     if digit_brief:
         if compressed_models:
             raise ValueError("MNIST brief judgments require the original digit boundary text")
@@ -1267,6 +1290,9 @@ def run_labeling(
                 policy_graph_version=policy_graph_version,
                 prompt_version=prompt_version,
                 area=run_area,
+                examples=policy_examples,
+                pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
+                                             prompt_version, run_area),
             )
             for sample, model_spec in live_pairs
         ]

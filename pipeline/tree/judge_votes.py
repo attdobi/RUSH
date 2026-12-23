@@ -1,14 +1,18 @@
-"""Use the judges' recorded answers to the simple question in tree growth.
+"""Use the judges' recorded first answers in tree growth.
 
-Two uses, both from the ``label_votes.jsonl`` files of ordinary judge passes:
+Three uses, all from the ``label_votes.jsonl`` files of ordinary judge passes:
 
 * **Evidence for the drafter.** Each example the tree drafter sees carries the
   judges' label, confidence and short reason, as the graph drafter's do.
 * **The tree's first answers.** A graph and a tree read by the same judge can
   start from the very same answers to the simple question. The tree then asks
   that judge only its follow-up questions.
+* **A second reader.** Another judge's answers, for questions about how sure
+  that one is (``pipeline.tree.first_answer``).
 
-Only passes on the simple question count (``kg-brief-v1`` under ``v0.0``).
+Only passes on the simple question count (``kg-brief-v1`` under ``v0.0``). A tree
+that grows below a finished graph names the graph's version, and then only passes
+with that graph's rules count.
 """
 from __future__ import annotations
 
@@ -20,10 +24,10 @@ from typing import Any
 from pipeline.providers.kg_label import BRIEF
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
+from pipeline.tree.first_answer import SecondReader
 from pipeline.tree.model import NO, YES
 
-# GenAI records leave out the area name.
-_SIMPLE_VERSION = re.compile(r"(\w+\.)?v0\.0")
+SIMPLE = "v0.0"
 _DRY_RUN = "Deterministic dry-run response"
 # A judge may leave a few images unanswered even when asked twice. More than
 # this share means that a file is missing or belongs to other images.
@@ -32,15 +36,18 @@ MAX_MISSING_SHARE = 0.02
 FirstAnswer = tuple[str, float | None, str | None]
 
 
-def read_votes(paths: Iterable[Path], *, live: bool) -> list[dict[str, Any]]:
+def read_votes(paths: Iterable[Path], *, live: bool, version: str = SIMPLE) -> list[dict[str, Any]]:
     """Every vote in ``paths``. One vote per image and judge, or an error."""
     rows, seen = [], set()
+    # GenAI records leave out the area name.
+    wanted = re.compile(rf"(\w+\.)?{re.escape(version)}")
     for path in paths:
         for vote in _common.load_label_votes(Path(path)):
             key = (str(vote.get("image_id") or ""), _common.labeler_id_for(vote))
             if (vote.get("prompt_version") != BRIEF
-                    or not _SIMPLE_VERSION.fullmatch(str(vote.get("policy_graph_version") or ""))):
-                raise ValueError(f"{Path(path).parent.name} did not answer the simple question")
+                    or not wanted.fullmatch(str(vote.get("policy_graph_version") or ""))):
+                raise ValueError(f"{Path(path).parent.name} did not answer the simple question" + (
+                    "" if version == SIMPLE else f" with the rules of {version}"))
             if live and str(vote.get("justification") or "").startswith(_DRY_RUN):
                 raise ValueError(f"{Path(path).parent.name} is a rehearsal")
             if key in seen:
@@ -108,4 +115,14 @@ def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str]
     return {key: out[key] for key in wanted if key in out}
 
 
-__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers"]
+def second_reader(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str],
+                  task: ScoringTask) -> SecondReader:
+    """The one judge behind ``votes``, with its answers to the simple question for ``image_ids``."""
+    models = {_common.labeler_id_for(vote) for vote in votes}
+    if len(models) != 1:
+        raise ValueError(f"a tree has one second reader, not {len(models)}")
+    answers = root_answers(votes, image_ids=image_ids, models=sorted(models), task=task)
+    return SecondReader(models.pop(), task, {image_id: said for (image_id, _), said in answers.items()})
+
+
+__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers", "second_reader"]

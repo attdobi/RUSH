@@ -57,6 +57,7 @@ import json
 import math
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -83,6 +84,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment import grown_graph  # noqa: E402
 from pipeline.experiment.spend import UsageLog  # noqa: E402
 from pipeline.experiment.split_plan import POOL_SPLIT, load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
@@ -112,6 +114,7 @@ from pipeline.tree.crank import (  # noqa: E402
     tree_experiments_root,
 )
 from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
+from pipeline.tree.first_answer import SURE  # noqa: E402
 from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
 from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
@@ -203,6 +206,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="The files of one more reading of the same questions by the same judges, "
                          "once for each reading that --gate-reask adds. Needed for "
                          "--sum-readings with --root-answers.")
+    ap.add_argument("--start-policy", metavar="EXP", default=None,
+                    help="The graph run whose rules the judges had for --root-answers. The tree then "
+                         "grows below the graph's answers. The writers see its rules, and a final "
+                         "reading starts the tree from the same graph.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -273,10 +280,36 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers: a question of the pool is worth a check when it sets at "
                          "least N more images right than wrong on the half it was asked on, and new "
                          "questions are written when none is (default %(default)s).")
+    ap.add_argument("--idle-rounds", type=int, default=TreeConfig.idle_rounds, metavar="N",
+                    help="With --writers: growth ends after N rounds of writers in a row that gave no kept question "
+                         "(default %(default)s). The graph worker has the same option. 0 with --split-on-confidence: "
+                         "no writer is asked.")
+    ap.add_argument("--split-on-confidence", action="store_true",
+                    help="With --writers: the pool starts with the questions whether the judge was at least "
+                         f"{', '.join(map(str, SURE[:-1]))} or {SURE[-1]}% sure of its first answer. The first answer "
+                         "settles them, so they need no call.")
+    ap.add_argument("--second-reader-votes", action="append", default=[], type=Path, metavar="FILE",
+                    help="label_votes.jsonl of another judge under the simple question, for every image of this "
+                         "plan. Repeatable. With --split-on-confidence the pool also gets questions on how sure "
+                         "that judge is, once no question about the judge itself is worth a check. A finished "
+                         "tree with such a question needs it as well. Yes/no tasks only.")
+    ap.add_argument("--per-request", dest="root_per_request", type=int, default=TreeConfig.root_per_request,
+                    metavar="N", help="Images that shared a request when the judges gave their first answers "
+                                      "(default %(default)s).")
+    ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=TreeConfig.short_trials,
+                    help="With --writers and --question-shape judge, branch or alone: a chat judge answers yes or no "
+                         "alone while the questions of the pool are only ranked. Every check keeps the score and "
+                         "the reason. The graph worker has the same option.")
+    ap.add_argument("--short-answers", action="store_true",
+                    help="With --question-shape judge, branch or alone: a chat judge answers every question below the "
+                         "first with yes or no alone, in the checks too. The final reading asks the same way.")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
-                         "for a policy. Decisions models always get one image.")
+                         "for a policy. branch: the same, and all ten images are at the branch that "
+                         "asks the question. alone: the same request with one image and the question "
+                         "after it, so that the chance test counts every image by itself. Decisions models "
+                         "always get one image.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")
@@ -470,7 +503,8 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["redraft_images"] = getattr(args, "redraft_images", None) or 0
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
-                     "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net"):
+                     "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net",
+                     "idle_rounds", "split_on_confidence", "root_per_request", "short_trials", "short_answers"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
@@ -975,7 +1009,7 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         raise ValueError("Unknown tree area")
     if digits and args.mode == "boost":
         raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
-    if digits and (live or args.question_shape == "judge") and not args.root_answers:
+    if digits and (live or args.question_shape != "single") and not args.root_answers:
         routers = [m.strip() for m in args.models.split(",") if m.strip()]
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
             raise ValueError("A chat judge chooses the digit in its own pass on the starting "
@@ -1159,11 +1193,24 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(estimate, indent=1))
         return 0
 
-    evidence = first_answers = None
+    start_graph = None
+    if args.start_policy:
+        try:
+            if not args.root_answers:
+                raise ValueError("needs the graph's answers, --root-answers")
+            start_graph = grown_graph.load_start(ROOT, args.start_policy, area)
+        except (OSError, ValueError) as exc:
+            print(f"{tag} --start-policy: {exc}", file=sys.stderr)
+            return 2
+    evidence = first_answers = second_reader = None
     answers_again: list[dict] = []
+    if args.second_reader_votes and not args.root_answers:
+        print(f"{tag} --second-reader-votes: needs the judge's own answers, --root-answers", file=sys.stderr)
+        return 2
     if args.judge_evidence or args.root_answers:
         from pipeline.tree import judge_votes
 
+        version = start_graph.version if start_graph else judge_votes.SIMPLE
         try:
             reading = start_kind == "finished_tree"
             if boost_mode or (
@@ -1171,18 +1218,22 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("needs a single tree that starts from the simple question")
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
-                    judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
+                    judge_votes.read_votes(args.judge_evidence, live=live, version=version), plan["fit_ids"])
             if config.sum_readings and args.root_answers and (
                     len(args.root_answers_again) != config.gate_reask):
                 raise ValueError(f"--sum-readings needs --root-answers-again {config.gate_reask} "
                                  "times, once for each further reading")
             if args.root_answers:
                 first_answers, *answers_again = (judge_votes.root_answers(
-                    judge_votes.read_votes(files, live=live),
+                    judge_votes.read_votes(files, live=live, version=version),
                     # A finished tree reads the gate images only.
                     image_ids=plan["gate_ids"] if reading else planned,
                     models=models, task=task, **({"max_missing": 1.0} if reading else {}))
                     for files in (args.root_answers, *args.root_answers_again))
+            if args.second_reader_votes:
+                second_reader = judge_votes.second_reader(
+                    judge_votes.read_votes(args.second_reader_votes, live=live),
+                    image_ids=plan["gate_ids"] if reading else planned, task=task)
         except (OSError, ValueError) as exc:
             print(f"{tag} judge votes: {exc}", file=sys.stderr)
             return 2
@@ -1212,6 +1263,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.root_answers_again:
         notes["root_answer_again_runs"] = [[path.resolve().parent.name for path in files]
                                            for files in args.root_answers_again]
+    if second_reader:
+        notes["second_reader"] = {"model": second_reader.model_id,
+                                  "runs": [path.resolve().parent.name for path in args.second_reader_votes]}
+    if start_graph:
+        shown = Counter(label for label, _ in start_graph.examples)
+        notes["start_policy"] = {"record": args.start_policy, "version": start_graph.version,
+                                 "rules": start_graph.rules,
+                                 **({"example_pictures": dict(sorted(shown.items()))} if shown else {})}
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
@@ -1291,6 +1350,7 @@ def main(argv: list[str] | None = None) -> int:
         drafter_provider=drafter_provider, notes=notes,
         root_examples=root_examples, judge_evidence=evidence, root_answers=first_answers,
         **({"root_answers_again": answers_again} if answers_again else {}),
+        **({"second_reader": second_reader} if second_reader else {}),
         image_meta=_image_meta(manifest, planned, images, by_id),
     )
     state = crank.run()

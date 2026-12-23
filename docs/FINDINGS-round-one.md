@@ -49,8 +49,8 @@ Set names, used everywhere since 20 December: **training** (the drafter learns f
 | Seed tree (4 questions), Gemini routing | `texp-20261220T043111-6391ea` | 158 | 61% | 3% | |
 | Grown tree (old F1 gate), Gemini routing | same run | 152 | 88% | 36% | |
 | Seed tree, Luna routing | same run | 108 | | 2% | |
-| Seed tree, Decisions API, cut 0.5 | `texp-20261220T051030-63c5f0` | 105 | | | $0.15 to $0.18 |
-| Seed tree, Decisions API, cut 0.03 picked on gate | same run | 152 | 81% | 29% | $0.15 to $0.18 |
+| Seed tree, Decisions API, cut 0.5 | `texp-20261220T051030-63c5f0` | 105 | | | $0.15 to $0.16 |
+| Seed tree, Decisions API, cut 0.03 picked on gate | same run | 152 | 81% | 29% | $0.15 to $0.16 |
 
 - **Building or walking a tree takes more calls than reading a graph.** Every tree call carries one image and one question (or a few), so walking the tree over the 200 benchmark images took 1,561 calls, 8.8 minutes and $0.48, against the graph's 221 calls, 1.9 minutes and $0.32. A Decisions API walk also takes several calls per image. Per iteration of growth, though, a tree cycle is 2 to 4 times cheaper than a graph cycle ($0.18 to $0.40 against $0.80 to $1.00), because it reads only the images at one leaf and has no large drafter packet; it is slower in wall time.
 - **Routing a sub-graph** (step 4 of the plan): a router kept about 13 of 17 nodes per image and cut judge input by 17%. Accuracy was the same within noise, but the router cost more than it saved, and a prompt that changes per image loses Gemini's prompt cache.
@@ -119,7 +119,7 @@ Haiku wrote the label "violative" on 4 images, which RUSH refuses (the ranges co
 - v0.1 graph on the 200 benchmark digits: Luna 194, Gemini 185, both agreeing 180 (20 ties, all of which one judge had right). The two-judge tie rule loses to Luna alone.
 - Two graph runs (`exp-20261220T182042-03c0a1`, $0.79; `exp-20261220T184803-5751ee`, $1.55): the first made no edit (training batches of 20 held 0 or 1 error, and the drafter got the GenAI advice), the second drafted two real edits that passed the screen, and the gate kept neither (1 good and 0 bad flips after re-asks, then 0 and 1).
 - With two judges every disagreement on ten classes is a tie, and one wrong digit moves macro FPR by about 0.001, so the 0.03 FPR tolerance cannot bind: on MNIST the gate is in effect accuracy plus the flip check.
-- The judges read the digits at their native 28 pixels. Since 23 December Haiku gets them at 224, because 28 was [too small for it](../EXPERIMENTS.md#digit-size-test--22-december-2026). Luna reads the native size better.
+- The judges read the digits at their native 28 pixels. Since 23 December every model gets them at 280, because 28 was [too small for some](image-size.md). Luna as a judge reads the native size better.
 
 ## Local models
 
@@ -173,7 +173,7 @@ Approved by the project owner, up to $25 together, run one at a time on the RUSH
 
 ## 21 December: the plain-question bar
 
-The owner asked whether the tree or the graph actually helps. These checks answer it on the same 200 benchmark images. Run ids are in [EXPERIMENTS-AND-LEARNINGS.md](../EXPERIMENTS-AND-LEARNINGS.md); the full argument, the paired tests and the figures are in `docs/tree-vs-graph-story.md` and `docs/zero-shot-baseline.md` (PR 16).
+The owner asked whether the tree or the graph actually helps. These checks answer it on the same 200 benchmark images. Run ids are in [EXPERIMENTS-AND-LEARNINGS.md](../EXPERIMENTS-AND-LEARNINGS.md); the full argument, the paired tests and the figures are in [tree-vs-graph-story.md](tree-vs-graph-story.md) and [zero-shot-baseline.md](zero-shot-baseline.md).
 
 | Right of 200 | GenAI | MNIST |
 | --- | --- | --- |
@@ -181,14 +181,14 @@ The owner asked whether the tree or the graph actually helps. These checks answe
 | Plain question, OpenAI Decisions (`gpt-6-luna`) | 174 (186 at a cut picked on validation) | 169 |
 | Plain question in the chat judge's prompt: Gemini 3.1 Flash-Lite / Luna low | 162 / 167 | 187 / 194 |
 | Graph v0.1: Gemini / Luna | 173 to 174 / 131 to 150 | 185 / 192 to 194 |
-| Best tree, chat judge | 157 to 158 | 153 (model merge) |
+| Best tree, chat judge | 156 to 157 | 153 (model merge) |
 | Best tree, Decisions API | 152 (seed tree, both APIs) | 120 (model merge, Gemini Decision 2; OpenAI 34) |
 | Plain question as nine yes/no steps, then 15 growth iterations (Gemini Decision 2) | | 177, no split accepted |
 
 - **The plain question beats every tree and ties the graph** (paired tests in the story). Through a Decisions API it is also the cheapest: $0.02 to $0.13 per 1,000 images.
 - **The graph's effect depends on the reader.** On GenAI it helps Gemini (20 images gained, 8 or 9 lost, p 0.036 to 0.061; false positives 25% to 9%) and hurts Luna (p 0.008 or less). On MNIST no difference. Caveat: with the policy removed, the chat prompt still carries about 4,600 (GenAI) and 3,800 (MNIST) characters of labeling instructions.
 - **Readers differ on trees.** Gemini Decision 2 walks the MNIST trees far better than OpenAI's Decisions API, which answers their compound shape questions worse than always saying "no" (326 against 340 right of 500) while naming the digit from one direct question (80 of 100).
-- **Labeling cost is a tie.** A Decisions API walks a tree for $0.14 to $0.16 per 1,000 images; Luna reads the whole MNIST graph, ten images a call, for $0.14 (194 right). Chat judges walking a tree cost $1.0 to $1.7 per 1,000.
+- **Labeling cost is a tie.** A Decisions API walks a tree for $0.07 to $0.16 per 1,000 images; Luna reads the whole MNIST graph, ten images a call, for $0.14 (194 right). Chat judges walking a GenAI tree cost $0.73 to $2.11 per 1,000.
 - **Growing from the plain question found nothing to add** (`texp-20261221T043529-a24860`, $3.07, 9.5 minutes, 500 training and 1,000 validation images). Leaves held only 2 to 12 wrong images; 9 candidates reached the gate and none passed. The best fixed 5 images and broke 1 (p 0.109 against the 0.10 bar).
 
 ## Where else to read
@@ -197,4 +197,4 @@ The owner asked whether the tree or the graph actually helps. These checks answe
 - Google Drive (owner access): "RUSH round one: analysis and next steps" (this round as a Google Doc, with the quality, cost and time figures) and "RUSH tree versus graph: the story so far", plus the earlier learnings doc and the two KDD 2027 research plans. Links in [HANDOFF.md](../HANDOFF.md).
 - On `main` (PR 7): `docs/runbook-tree-vs-graph.md`, `docs/ai-handoff/HANDOFF-decision-trees.md`, `docs/drafter-acceptance-review.md`, `docs/speed-tree-vs-graph.md`.
 - PR 10 (`claude/project-thread-e3gvoa`): `docs/DESIGN-impurity-guided-growth.md`, `docs/ai-handoff/HANDOFF-impurity-growth.md`.
-- PR 16 (`claude/project-thread-8i5h30`): `docs/tree-vs-graph-story.md`, `docs/zero-shot-baseline.md`.
+- The tests as one argument: [tree-vs-graph-story.md](tree-vs-graph-story.md), with [the paired tests](data/paired-tests.md) and [the plain-question baseline](zero-shot-baseline.md).
