@@ -33,7 +33,7 @@ def photos(tmp_path, monkeypatch):
         paths.append(tmp_path / f"real-{n}.png")
         Image.effect_noise((300, 240), 40 + n).convert("RGB").save(paths[-1])
     index = tmp_path / "uploads/anthropic.json"
-    shape = dict(max_size=(1024, 1024), min_edge=200, jpeg_quality=85)
+    shape = dict(max_size=(1024, 1024), jpeg_quality=85)
     uploads = files.Uploads(index)
     uploads.prepared_as = files.settings(**shape)
     for n, path in enumerate(paths[:2]):
@@ -134,7 +134,7 @@ def test_an_upload_that_ended_or_was_made_another_way_is_not_used(photos, tmp_pa
     files._read.cache_clear()
     _, blocks = photos.ask(_policy(tmp_path))
     assert _kinds(blocks)[2::2] == ["base64", "file", "base64"]
-    uploads.prepared_as["min_edge"] = 0
+    uploads.prepared_as["jpeg_quality"] = 70
     uploads.save()
     files._read.cache_clear()
     _, blocks = photos.ask("Is it round?", area="Tree_Question")

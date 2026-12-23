@@ -550,8 +550,6 @@ class LabelClient(ABC):
     """
 
     provider_id: str = "unknown"
-    # A picture with a shorter longest edge is enlarged before it is sent.
-    min_image_edge: int = 0
 
     def __init__(self, *, config: ClientConfig) -> None:
         self.config = config

@@ -294,7 +294,8 @@ class Growth:
         for r in self.records:
             if r.sample_id in fit:
                 check(r.split == "dev_golden", "Training split changed")
-                self.hashes[r.sample_id] = prepare_image_for_labeling(r.absolute_path).sha256
+                self.hashes[r.sample_id] = prepare_image_for_labeling(
+                    r.absolute_path, digits_as_they_are=True).sha256
         check(len(set(self.hashes.values())) == len(self.records) == len(self.truth), "Repeated image")
         check(s["cycles"] and s["cycles"][0]["status"] == "baseline", "Missing baseline")
         self.passes = []
