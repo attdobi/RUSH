@@ -58,7 +58,7 @@
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
     const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
     if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
-    if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : 'nothing learned';
+    if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : 'nothing learned';
     return `${count(one.simple.right)} of ${count(one.simple.n)} right`;
   }
   const label = (one) => `${title(one)} · ${shortDay(one.record.started_at)} · ${score(one)}`;
@@ -118,6 +118,7 @@
     const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, 'The judges get only this question:']
       : r.state === 'growing' ? [`This ${kind} is growing now`, 'It appears here when the run has kept its first rule. Until then the judges get only this question:']
       : r.state === 'waiting' ? [`This ${kind} has not started`, 'An earlier step of the experiment is still running. Until then the judges get only this question:']
+      : r.state === 'stopped' ? [`This ${kind} was stopped early`, `${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} The judges still get only this question:`]
       : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges still get only this question:`];
     empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>`
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}

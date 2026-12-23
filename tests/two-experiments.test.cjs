@@ -83,6 +83,17 @@ test('a graph that learned nothing says so in place of a diagram', async () => {
   assert.equal(parts.policyEvolution.flags['data-lab-nothing'], true);
 });
 
+test('a graph that was stopped is not said to have learned nothing', async () => {
+  const run = grew('MNIST_Digits', 'digits', 0);
+  const stopped = (remarks) => ({ ...run, status: 'stopped', stop_reason: 'canceled', steps: [{ ...run.steps[0], status: 'stopped', growth: undefined, remarks }, { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'waiting', records: [] }] });
+  const { host, card } = await lab([stopped(), baseline]);
+  assert.match(host.innerHTML, /Learned rules · Dec 23 · stopped early<.*<b>Graph:<\/b> stopped early\./s);
+  assert.match(card.innerHTML, /This graph was stopped early.*it has no result\. The judges still get only this question:/s);
+  assert.doesNotMatch(host.innerHTML + card.innerHTML, /learned nothing|nothing learned|passed the checks/);
+  const told = await lab([stopped({ graph: 'The digits were too small to read.' }), baseline]);
+  assert.match(told.card.innerHTML, /The digits were too small to read\. The judges still/);
+});
+
 test('a tree is shown while it grows, and read again whenever it kept a question', async () => {
   const grown = grew('MNIST_Digits', 'digits', 2);
   const at = (tree) => [{ ...grown, status: 'running', steps: [...grown.steps, { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', records: [], ...tree }] }, baseline];
