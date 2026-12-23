@@ -248,7 +248,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
-    script = {"dropped": 0, "dropped_for_good": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
+    script = {"dropped": 0, "dropped_for_good": 0, "refused": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
               "exits": [], "once": []}
     monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
@@ -293,15 +293,21 @@ def world(tmp_path, monkeypatch):
                 status="completed", cost_usd_total=.2,
                 traces=[dict(role="gate", file="traces/gate-t0.jsonl")])))
         else:
+            code = script["exits"].pop(0) if script["exits"] else 0
             for api in models:
+                broke = code and api == models[-1]    # Halfway. The ones before it were through.
                 folder = tmp_path / "data/zero-shot" / f"zs-{len(calls)}-{api[-1]}"
                 folder.mkdir(parents=True)
                 (folder / "calls.jsonl").write_text("".join(json.dumps(dict(
                     api=api, image_id=i, truth=truth[i], cost_usd=.001, input_tokens=9,
-                    pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
+                    pred_plain_rule=None if i in ids["final"][:script["refused"]]
+                    else answer(i, "--policy-dir" in argv))) + "\n"
+                    for i in ids["final"][:N // 2 if broke else N]))
+                (folder / "run.json").write_text(json.dumps(dict(
+                    status="stopped_unpriced" if broke else "incomplete" if script["refused"] else "finished")))
         if len(calls) == script["canceled_at"]:
             raise script["ending"]
-        return script["exits"].pop(0) if "--apis" in argv and script["exits"] else 0
+        return code if "--apis" in argv else 0
 
     monkeypatch.setattr(cli.Reading, "_call", call)
     tune = tmp_path / "tune/label_votes.jsonl"
@@ -614,9 +620,10 @@ def test_readers_side_by_side_give_the_same_result(world):
     for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
         assert all_at_once[key] == one[key]
     assert _rows(all_at_once) == _rows(one)
-    # Each judge has runs of its own, so the slowest does not hold up the others.
-    judges = [c[c.index("--models") + 1] for c in world["calls"][before:] if "--models" in c]
-    assert {j for j in judges if "," in j} == {",".join(cli.DECISIONS)} and set(cli.PANEL) < set(judges)
+    # Each model has runs of its own, so the slowest does not hold up the others.
+    calls = [dict(zip(c, c[1:])) for c in world["calls"][before:]]
+    assert {c["--models"] for c in calls if "--models" in c} == {*cli.PANEL, *cli.DECISIONS}
+    assert {c["--apis"] for c in calls if "--apis" in c} == set(cli.DECISIONS)
 
 
 @pytest.fixture
@@ -691,11 +698,12 @@ def test_half_price_is_for_claude_and_says_so(world, capsys):
 
 
 def test_a_reader_that_breaks_off_does_not_stop_the_others_side_by_side(world):
-    world["script"]["exits"] = [4]    # A refusal for money, at the Decisions models.
+    world["script"]["exits"] = [4]    # A refusal for money, at one of the Decisions models.
     code, state = world["go"]("--max-cost-usd", "5", "--readings", "2", "--side-by-side")
     assert code != 0 and state["status"] == "stopped"
-    assert {r["reader"]: r["readings"] for r in state["results"] if r["policy"] == "tree"} == {
-        **dict.fromkeys(cli.PANEL, 1), LUNA: 2}
+    walked = {r["reader"]: r["readings"] for r in state["results"] if r["policy"] == "tree"}
+    (other,) = set(walked) & set(cli.DECISIONS)
+    assert walked == {**dict.fromkeys((*cli.PANEL, other), 1), LUNA: 2}
 
 
 def test_final_images_are_read_once(world):
@@ -725,10 +733,14 @@ def test_a_lost_call_of_a_decisions_model_does_not_end_a_reading_that_was_paid_f
     world["script"]["exits"] = [cli.DIRECT_LOST_CALL]
     code, state = world["go"]("--max-cost-usd", "5")
     assert code == 0 and state["status"] == "completed"
-    # The first try is paid for and on the record. Its answers are not used.
-    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4 + .2)
-    lost, again = [run for run in state["runs"] if run["kind"] == "direct"][:2]
-    assert lost["broke_off"] and "broke_off" not in again and not set(lost["ids"]) & set(again["ids"])
+    # The first try of the one that broke off is paid for and on the record. Its answers are not used.
+    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4 + .05)
+    first, lost, again = [run for run in state["runs"] if run["kind"] == "direct"][:3]
+    assert lost["broke_off"] and "broke_off" not in first and "broke_off" not in again
+    assert [run["readers"] for run in (first, lost, again)] == [[api] for api in (*cli.DECISIONS, cli.DECISIONS[1])]
+    assert [argv[argv.index("--apis") + 1] for argv in world["calls"] if "--apis" in argv][:2] == [
+        ",".join(cli.DECISIONS), cli.DECISIONS[1]]
+    assert lost["ids"] != again["ids"]
     assert all(r["readings"] == 1 for r in state["results"] if r["reader"] in cli.DECISIONS)
 
 
@@ -737,6 +749,31 @@ def test_a_decisions_model_that_stays_away_ends_the_reading(world, exits):
     world["script"]["exits"] = list(exits)
     code, state = world["go"]("--max-cost-usd", "5")
     assert code != 0 and state["status"] != "completed" and world["script"]["exits"] == []
+    # Half of its answers are no result, and the one before it has its own.
+    assert {r["reader"] for r in state["results"] if r["reader"] in cli.DECISIONS} == {cli.DECISIONS[0]}
+
+
+def test_a_decisions_model_that_stays_away_does_not_take_the_other_one_along(world):
+    world["script"]["exits"] = [4]
+    code, state = world["go"]("--max-cost-usd", "5", "--judges", "", "--side-by-side", tuned=False)
+    assert code != 0 and state["status"] == "stopped"
+    assert Counter(r["reader"] for r in state["results"]) in [{api: 3} for api in cli.DECISIONS]
+    # Going on asks only the one that is missing.
+    (there,) = {r["reader"] for r in state["results"]}
+    code, state, calls = _go_on(world, state["reading_id"], "--max-cost-usd", "5", "--judges", "",
+                                "--side-by-side", tuned=False)
+    assert code == 0 and state["status"] == "completed" and not any(there in " ".join(argv) for argv in calls)
+    assert Counter(r["reader"] for r in state["results"]) == dict.fromkeys(cli.DECISIONS, 3)
+
+
+@pytest.mark.parametrize("refused, code", [(2, 0), (4, 1)])
+def test_a_decisions_model_may_leave_out_as_many_images_as_a_judge(world, refused, code):
+    world["script"]["refused"] = refused
+    ended, state = world["go"]("--max-cost-usd", "5")
+    assert ended == code
+    row = next(r for r in state["results"] if (r["policy"], r["reader"]) == (final.SIMPLE, cli.DECISIONS[0]))
+    assert (row["n"], row["missing"]) == (N, refused)
+    assert state["stop_reason"] == (None if code == 0 else "a Decisions model left out too many images")
 
 
 def test_a_judge_without_enough_answers_ends_the_reading(world):
@@ -771,7 +808,9 @@ def test_a_stopped_reading_goes_on_where_it_was(world):
         (r["policy"], r["ids"], 0) for r in stopped["runs"]]
     assert {r["taken_from"] for r in taken} == {stopped["reading_id"]}
     paid_for = [run for run in state["runs"] if not run.get("taken_from")]
-    assert len(calls) == len(paid_for) == len(whole["runs"]) - 5
+    assert len(paid_for) == len(whole["runs"]) - 5
+    # The Decisions models answered the simple question and the graph in one call each, with an entry per model.
+    assert len(calls) == len(paid_for) - 2
     assert state["cost_usd_total"] == pytest.approx(sum(run["cost_usd"] for run in paid_for))
     for key in ("results", "verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
         assert state[key] == whole[key]

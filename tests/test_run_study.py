@@ -1131,7 +1131,7 @@ def test_every_listed_study_is_runnable():
                     # Two Decisions models alone, with the grown tree of an earlier study. No judge, no verdict.
                     args = run_final_reading.parse_args(run_study.final_command(
                         step, *files, key="final-1", policies=step["policies"], tune=[], **common)[3:])
-                    assert (args.judges, args.apis.split(",")) == ("", [*run_study.DECISIONS])
+                    assert (args.judges, args.apis.split(",")) == ("", [*run_study.DECISIONS]) and args.side_by_side
                     assert args.policy == ["tree=texp-20261223T095940-f4b462"] and study["max_usd"] == 10
                     continue
                 assert set(step["policies"]) >= {"graph", "tree"}

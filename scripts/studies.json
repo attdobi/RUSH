@@ -351,7 +351,7 @@
       "steps": [
         {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.fourth.final.json",
          "title": "Both Decisions APIs read round four’s 5,000 final digits, with the simple question and with the tree",
-         "policies": {"tree": "texp-20261223T095940-f4b462"}, "options": ["--judges", ""]}
+         "policies": {"tree": "texp-20261223T095940-f4b462"}, "options": ["--judges", "", "--side-by-side"]}
       ]
     }
   ]

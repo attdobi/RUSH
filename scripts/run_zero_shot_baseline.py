@@ -25,6 +25,11 @@ Each API gets its own run record in ``data/zero-shot/<run id>/``:
 ``calls.jsonl`` (one line per image: truth, probabilities, answer, tokens,
 cost, time, error).
 
+An image that the provider's safety filter refuses stays unanswered, and the
+run goes on. Such a refusal is an HTTP error without usage, and is not billed.
+A call without a reply is asked once more after all the others, and has a line
+of its own in ``calls.jsonl``. If that one is lost as well, the run stops.
+
     # free rehearsal (no call is made, answers are hash noise)
     python scripts/run_zero_shot_baseline.py --area MNIST_Digits \\
         --split-plan data/split-plans/MNIST_Digits.seed42.fit100.gate100.val200.json \\
@@ -80,6 +85,8 @@ SETS = {"validation": "gate_ids", "benchmark": "validation_ids"}
 # Before the first answer, a call is assumed to cost this much when checking
 # the cap (a 1024-px image is about 1,300 input tokens at $0.10 per 1M).
 FIRST_CALL_BOUND_USD = 0.0005
+# How many calls without a reply a run asks again. More of them are an outage.
+LOST_CALLS = 20
 
 
 def _utcnow() -> str:
@@ -170,6 +177,16 @@ def rank_auc(scores: Sequence[float], positives: Sequence[bool]) -> float | None
     return wins / (len(pos) * len(neg))
 
 
+def _blocked(row: dict[str, Any]) -> bool:
+    """Whether a safety filter refused the image."""
+    return str(row.get("error")).startswith("safety_block:")
+
+
+def _unpriced(rows: Sequence[dict[str, Any]]) -> int:
+    """The calls that may have cost something nobody knows."""
+    return sum(r.get("cost_usd") is None and not _blocked(r) for r in rows)
+
+
 def score_run(rows: list[dict[str, Any]], task: ScoringTask) -> dict[str, Any]:
     """Scores per set; for a binary area the cut is picked on validation and
     applied unchanged to the benchmark."""
@@ -208,8 +225,8 @@ def score_run(rows: list[dict[str, Any]], task: ScoringTask) -> dict[str, Any]:
         lat = [r["latency_ms"] for r in items if r.get("latency_ms")]
         block["coverage"] = len(answered) / len(items)
         block["refusals"] = sum(r.get("error") == "refusal" for r in items)
-        block["safety_blocks"] = sum(str(r.get("error")).startswith("safety_block:") for r in items)
-        block["unpriced_calls"] = len(items) - len(costs)
+        block["safety_blocks"] = sum(map(_blocked, items))
+        block["unpriced_calls"] = _unpriced(items)
         block["known_cost_usd"] = round(sum(costs), 12)
         block["cost_usd"] = None if block["unpriced_calls"] else block["known_cost_usd"]
         block["usd_per_1000_images"] = (None if block["unpriced_calls"] else
@@ -248,7 +265,10 @@ class FakeDecisions:
 def run_one(api: str, client: Any, items: list[dict[str, Any]], question: DecisionQuestion,
             task: ScoringTask, *, concurrency: int, max_cost_usd: float | None,
             max_image_size: tuple[int, int], calls_path: Path) -> dict[str, Any]:
-    """Ask every item once; stop sending at the cap or on a billing refusal."""
+    """Ask every item once; stop sending at the cap or on a billing refusal.
+
+    A call without a reply is asked once more, after all the others.
+    """
     rows: list[dict[str, Any]] = []
     spent = 0.0
     max_call = 0.0
@@ -256,10 +276,14 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
     stop_detail = None
     started = time.monotonic()
     pending = list(items)
+    lost: list[dict[str, Any]] = []
+    asked_again = 0
     in_flight: dict[Future, dict[str, Any]] = {}
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool, \
             calls_path.open("a", encoding="utf-8") as log:
-        while pending or in_flight:
+        while pending or in_flight or lost:
+            if not pending and not in_flight:
+                pending, lost, asked_again = lost, [], len(lost)
             while pending and len(in_flight) < max(1, concurrency) and status == "finished":
                 bound = max(max_call, FIRST_CALL_BOUND_USD)
                 if max_cost_usd is not None and spent + (len(in_flight) + 1) * bound > max_cost_usd:
@@ -290,7 +314,12 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
                     "at": _utcnow(),
                 }
                 row["pred_plain_rule"] = _prediction(row, task)
-                rows.append(row)
+                no_reply = str(res.error).startswith("provider_error:") and not res.billing
+                if again := (no_reply and status == "finished" and not asked_again
+                             and len(lost) < LOST_CALLS):
+                    lost.append(item)
+                else:
+                    rows.append(row)
                 log.write(json.dumps(row) + "\n")
                 log.flush()
                 if res.cost_usd is not None:
@@ -298,13 +327,14 @@ def run_one(api: str, client: Any, items: list[dict[str, Any]], question: Decisi
                     max_call = max(max_call, res.cost_usd)
                 if res.billing and status != "stopped_billing":
                     status, stop_detail = "stopped_billing", f"{api}: {res.error}"
-                    pending.clear()
-                elif res.cost_usd is None and status != "stopped_billing":
+                elif _unpriced([row]) and not again and status != "stopped_billing":
                     status, stop_detail = "stopped_unpriced", f"{api}: missing or invalid usage"
+                if status != "finished":
                     pending.clear()
+                    lost.clear()
     if status == "finished" and any(r["pred_plain_rule"] is None for r in rows):
         status, stop_detail = "incomplete", "one or more questions unanswered"
-    return {"rows": rows, "status": status, "stop_detail": stop_detail,
+    return {"rows": rows, "status": status, "stop_detail": stop_detail, "asked_again": asked_again,
             "spent_usd": round(spent, 12), "wall_s": round(time.monotonic() - started, 2)}
 
 
@@ -439,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             block["unsubmitted"] = block["planned"] - block["attempted"]
             block["coverage"] = (block["attempted"] - block.get("plain_rule", {}).get(
                 "unanswered", 0)) / block["planned"]
-        unpriced = sum(r["cost_usd"] is None for r in result["rows"])
+        unpriced = _unpriced(result["rows"])
         record = {
             "schema": "rush.zero_shot_baseline/1",
             "run_id": run_id,
@@ -471,6 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             "plain_rule": ("yes when P(yes) >= 0.5" if task.positive_class
                            else "provider choice or unique highest probability"),
             "calls": n,
+            "asked_again": result["asked_again"],
             "unpriced_calls": unpriced,
             "known_cost_usd": result["spent_usd"],
             "cost_usd": None if unpriced else result["spent_usd"],

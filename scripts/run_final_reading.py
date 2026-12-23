@@ -21,9 +21,9 @@ Each image then counts by how often it was right, and the images of one request
 count together. In the hidden-rule test it also reads the true rule
 (``--true-rule``), which shows what a perfectly written rule could reach.
 
-With ``--side-by-side`` every judge takes these steps on its own and the
-Decisions models take theirs, all at the same time. So the slowest judge no
-longer holds up the primary one. If one of them breaks off, the others finish.
+With ``--side-by-side`` every judge and every Decisions model takes these steps
+on its own, all at the same time. So the slowest judge no longer holds up the
+primary one. If one of them breaks off, the others finish.
 
 A gain can also come from any added rule, or from any second look at an image.
 With ``--controls`` the primary reader reads both: the simple question with a
@@ -76,7 +76,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
 from pipeline.experiment import grown_graph, judge_pass, rule_writer, start_flag  # noqa: E402
-from pipeline.experiment.spend import Spend, direct_runs, direct_spend, tree_spend  # noqa: E402
+from pipeline.experiment.spend import Spend, direct_model, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
@@ -99,8 +99,8 @@ TAG = "[final]"
 DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
 # What one judge may cost per 1,000 images before a reading has shown it.
 FIRST_PASS_USD = 0.5
-# Exit codes of a direct reading: it left some images unanswered, or it ended because a call was lost.
-DIRECT_UNANSWERED, DIRECT_LOST_CALL = 6, 5
+# The exit code of a direct reading that ended because a call was lost.
+DIRECT_LOST_CALL = 5
 
 
 class Stopped(RuntimeError):
@@ -152,6 +152,12 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
         raise ValueError(f"{record} was not grown on this plan's training images, "
                          "or it chose its rules on the final images")
     return {"name": name, "record": record, **out}
+
+
+def _asked_all(folder: Path) -> bool:
+    """Whether a direct reading got to every image. It may have left some unanswered."""
+    record = folder / "run.json"
+    return record.is_file() and _read(record)["status"] in ("finished", "incomplete")
 
 
 def _final_traces(folder: Path) -> list[Path]:
@@ -514,35 +520,43 @@ class Reading:
                     out.append(self._asked_again(policy))
         return out
 
-    def apis_read(self, policy: str, folder: Path | None) -> None:
-        """The Decisions models. One lost call ends their reading, so it starts again after a pause."""
-        if self._taken_over(policy, "direct", self.apis):
-            return
+    def apis_read(self, policy: str, folder: Path | None, apis: list[str]) -> None:
+        """These Decisions models, one after the other. Whoever loses a call starts again after a pause."""
+        waiting = [api for api in apis if not self._taken_over(policy, "direct", [api])]
         for pause in (*judge_pass.PAUSES_S, None):
-            code, folders = self._apis_answer(folder)
-            ids, spend = [p.name for p in folders], direct_spend(folders, stage="final")
-            if code != DIRECT_LOST_CALL or pause is None:
-                break
-            self._done(policy, "direct", ids, spend, None, self.apis)
-            print(f"{TAG} a Decisions model lost a call. Asking again in {pause} seconds.", flush=True)
-            judge_pass.wait(pause, stopped=lambda: self.stopping)
-        self._done(policy, "direct", ids, spend, self._answers_of("direct", ids), self.apis)
-        if code not in (0, DIRECT_UNANSWERED):
-            raise Stopped("step_failed")
+            if not waiting:
+                return
+            code, runs = self._apis_answer(folder, waiting)
+            for api, run in runs.items():
+                answers = self._answers_of("direct", [run.name]) if _asked_all(run) else None
+                self._done(policy, "direct", [run.name], direct_spend([run], stage="final"), answers, [api])
+                if answers is None:
+                    continue
+                waiting.remove(api)
+                if judge_pass.too_many({api: [i for i in self.ids if i not in answers[api]]}, self.ids):
+                    raise Stopped("a Decisions model left out too many images")
+            if waiting and (code != DIRECT_LOST_CALL or pause is None):
+                raise Stopped("step_failed")
+            if waiting:
+                print(f"{TAG} a Decisions model lost a call. Asking again in {pause} seconds.", flush=True)
+                judge_pass.wait(pause, stopped=lambda: self.stopping)
 
-    def _apis_answer(self, folder: Path | None) -> tuple[int, list[Path]]:
+    def _apis_answer(self, folder: Path | None, apis: list[str]) -> tuple[int, dict[str, Path]]:
+        """The exit code, and every model's run. A model that was not asked has none."""
         out = ROOT / "data" / "zero-shot"
         before = {p.name for p in out.glob("zs-*")}
         argv = [str(Path(__file__).with_name("run_zero_shot_baseline.py")), "--area", self.area,
                 "--split-plan", str(self.args.split_plan), "--manifest", str(self.args.manifest),
-                "--apis", ",".join(self.apis), "--sets", "validation", "--out-dir", str(out)]
+                "--apis", ",".join(apis), "--sets", "validation", "--out-dir", str(out)]
         if folder is not None:
             argv += ["--policy-dir", str(folder)]
 
-        def written() -> list[Path]:
-            return direct_runs(out, before=before, truth=self.truth)
+        def written() -> dict[str, Path]:
+            """The other Decisions model may read at the same time."""
+            runs = {direct_model(path): path for path in direct_runs(out, before=before, truth=self.truth)}
+            return {api: runs[api] for api in apis if api in runs}
 
-        with self._counting(lambda: direct_spend(written(), stage="final")):
+        with self._counting(lambda: direct_spend(written().values(), stage="final")):
             code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
                                       or ["--dry-run"]))
         return code, written()
@@ -639,15 +653,15 @@ class Reading:
             self._left(need=need)
         return out
 
-    def _apis_round(self, grown: list[dict]) -> None:
-        self.apis_read(final.SIMPLE, None)
+    def _apis_round(self, apis: list[str], grown: list[dict]) -> None:
+        self.apis_read(final.SIMPLE, None, apis)
         for policy in grown:
             if policy["kind"] == "graph":
                 # Their requests hold one image, so there is no place for example pictures.
                 if "example_pictures" not in policy:
-                    self.apis_read(policy["name"], policy["path"])
+                    self.apis_read(policy["name"], policy["path"], apis)
             elif not {"start_policy", "second_reader"} & policy.keys():
-                self.walk_tree(policy, self.apis, [])
+                self.walk_tree(policy, apis, [])
 
     def _read_all(self) -> None:
         # The graphs come first, because a tree may start from their answers.
@@ -660,10 +674,13 @@ class Reading:
                     load_policy_markdown(policy["path"]))), self.area)
         if self.second:
             self.second_votes = self.judges_read(final.SIMPLE, [self.second], "v0.0", once=True)
-        judges = [[judge] for judge in self.judges] if self.args.side_by_side else [self.judges]
-        parts = [partial(self._all_rounds, readers, grown, written) for readers in judges if readers]
-        if self.apis:
-            parts.append(partial(self._apis_round, grown))
+
+        def apart(models: list[str]) -> list[list[str]]:
+            """Who reads together. An empty group reads nothing."""
+            return [[model] for model in models] if self.args.side_by_side else [models] * bool(models)
+
+        parts = [partial(self._all_rounds, readers, grown, written) for readers in apart(self.judges)]
+        parts += [partial(self._apis_round, apis, grown) for apis in apart(self.apis)]
         if not self.args.side_by_side:
             for part in parts:
                 part()
@@ -737,7 +754,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--side-by-side", action="store_true",
-                    help="Every judge reads on its own, and so do the Decisions models, all at once.")
+                    help="Every judge reads on its own, and so does every Decisions model, all at once.")
     ap.add_argument("--half-price", action="store_true",
                     help="Claude judges answer the simple question, and every graph without labeled pictures, in "
                          "batches. That costs half and takes up to an hour, rarely a day. Trees and other judges "
