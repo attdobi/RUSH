@@ -57,6 +57,7 @@ import json
 import math
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1266,8 +1267,10 @@ def main(argv: list[str] | None = None) -> int:
         notes["second_reader"] = {"model": second_reader.model_id,
                                   "runs": [path.resolve().parent.name for path in args.second_reader_votes]}
     if start_graph:
+        shown = Counter(label for label, _ in start_graph.examples)
         notes["start_policy"] = {"record": args.start_policy, "version": start_graph.version,
-                                 "rules": start_graph.rules}
+                                 "rules": start_graph.rules,
+                                 **({"example_pictures": dict(sorted(shown.items()))} if shown else {})}
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]
