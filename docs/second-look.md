@@ -92,7 +92,7 @@ How to read it:
 
 ## The second look on top of the grown rules
 
-Until here every reader got the simple question. The growth experiments have since ended with rules that Haiku reads digits better with: one rule in words and 27 labelled example digits, one digit to a request, at 280 pixels. Their record gives 9,702 of 10,000 validation digits as the mean of three readings (97.0%), against 9,309 with the simple question. The standard procedure now runs with that reader in first place. This section was written on 23 December 2026 at 13:10 UTC, before any policy was learned for it. A stronger reader had read 20 training digits to find its price.
+Until here every reader got the simple question. The growth experiments have since ended with rules that Haiku reads digits better with: one rule in words and 27 labelled example digits, one digit to a request, at 280 pixels. Their record gives 9,702 of 10,000 validation digits as the mean of three readings (97.0%), against 9,309 with the simple question. The standard procedure now runs with that reader in first place. This section was written on 23 December 2026 at 13:09 UTC, before any policy was learned for it. A stronger reader had read 20 training digits to find its price.
 
 **What the stored training readings show.** The growth study stored three readings of all 20,000 training digits of its larger set with these rules. Counting them costs nothing.
 
@@ -121,8 +121,16 @@ Until here every reader got the simple question. The growth experiments have sin
 - The stronger reader reads once every digit that the policy sends to it in any of the three turns, in the form the policy names. A digit it leaves unanswered keeps the first reader's answer.
 - The score is the three turns summed: the number right with the second look against the first readers alone, with the test by request at 0.05. Each turn is printed beside the sum.
 - This policy is scored once. If the growth experiments end with other rules in first place, a policy for those gets its own single test, and both are reported.
-- How to read the figures: the rules were accepted step by step on these same validation digits, so the figure for the rules alone may flatter them. The second look is measured on the same digits against the same readings. A figure for digits that nothing was chosen on needs the final digits of that set, which belong to the growth experiments and stay closed here unless one reading with the frozen policy is agreed.
-- No final digit and no official test digit is read for this.
+- How to read the figures: the rules were accepted step by step on these same validation digits, so the figure for the rules alone may flatter them. The second look is measured on the same digits against the same readings. A figure for digits that nothing was chosen on needs final digits.
+- No official test digit is read for this.
+
+**The final digits, added at 13:11 UTC, still before the policy was learned.** The growth experiments agreed at 13:10 UTC to one reading of the frozen policy on their final digits.
+
+- After the validation test, whatever it shows, the same policy file is scored once on the 5,000 final digits of the growth's fourth round. Nothing is changed in between.
+- The cheap tier is the growth study's own final reading of these digits with the same rules, five readings in all. Its readings one and two are the first and the second reader, as on the training digits. The stronger reader reads once the digits the policy sends it.
+- Reported: the rules alone in reading one, the second look, the digits better and worse, and the exact two-sided p. The p is computed three ways, by digit, by the script's requests of ten and by the stronger reader's own requests, and the largest one counts.
+- It is given twice: for all 5,000 digits, and without 410 of the 500 fives. MNIST has no unused fives left for one more set, so these 410 were training and validation digits of a test that was dropped ([the rule for graph against tree](graph-vs-tree-rule.md) has the details). No rule of the growth experiments was learned on them.
+- The networks of [the other line](digit-network.md) are not readers here. No final digit is opened before the validation test is counted.
 
 ## The official test digits
 
