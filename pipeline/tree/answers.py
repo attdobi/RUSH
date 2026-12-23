@@ -146,7 +146,7 @@ class ImageGroup:
     """Images that share one request, and are sent in the order ``sent``.
 
     ``fillers`` are the ones that complete the request. Their answers are not kept.
-    ``label_only`` leaves out the score and the reason, for answers that only rank questions.
+    ``label_only`` leaves out the score and the reason.
     """
 
     images: tuple[ImageRef, ...]

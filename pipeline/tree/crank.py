@@ -299,6 +299,9 @@ class TreeConfig:
     #     more images right than wrong on the half of the images to look at.
     #   short_trials: the pool's answers are yes or no alone, without the score and
     #     the reason. They only rank the questions.
+    #   short_answers: every answer to a question below the first is yes or no alone,
+    #     also in the checks and when the finished tree is read. A judge that has to
+    #     give a reason says yes more often, also where the answer is no.
     screen_alpha: float = 1.0
     first_batch_n: int | None = None
     min_mistakes: int = 1
@@ -308,6 +311,7 @@ class TreeConfig:
     writers: int = 0
     pool_min_net: int = 3
     short_trials: bool = False
+    short_answers: bool = False
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -410,6 +414,8 @@ class TreeConfig:
                              "needs ask_scope path, gate_shape alone and one candidate question per call")
         if self.question_shape == "branch" and (type(self) is not TreeConfig or self.every_branch):
             raise ValueError("question_shape branch needs a single tree and takes no every_branch")
+        if self.short_answers and self.question_shape == "single":
+            raise ValueError("short_answers needs question_shape judge or branch")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -1120,7 +1126,8 @@ class TreeCrank:
             sent = tuple(self.images[i] for i in group)
             if mine := tuple(image for image in sent if image.image_id in asked):
                 jobs.append((router, ImageGroup(
-                    mine, tuple(image for image in sent if image.image_id not in asked), sent), [question]))
+                    mine, tuple(image for image in sent if image.image_id not in asked), sent,
+                    label_only=self.config.short_answers), [question]))
         return jobs
 
     def _requests_with(self, image_id: str) -> list[list[str]]:
@@ -2326,6 +2333,7 @@ class TreeCrank:
         the judges name the answer alone. Both cost a fraction of what a check does.
         """
         jobs: list[Job] = []
+        short = self.config.short_trials or self.config.short_answers
         for router in self.routers:
             in_groups = self._reads_in_groups(router)
             for one, leaves in asked:
@@ -2337,7 +2345,7 @@ class TreeCrank:
                     self._guard_roles(ids, "candidates")
                     for group in judge_pass.requests_of(ids) if in_groups else [[i] for i in ids]:
                         images = tuple(self.images[i] for i in group)
-                        jobs.append((router, ImageGroup(images, label_only=self.config.short_trials)
+                        jobs.append((router, ImageGroup(images, label_only=short)
                                      if in_groups else images[0], [question]))
         if jobs:
             self._dispatch(jobs, phase="candidates", k=k, store=self._pool_answers)

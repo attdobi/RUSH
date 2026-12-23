@@ -878,12 +878,14 @@ def test_the_later_tree_differs_only_in_how_it_asks():
     """Same images, writers, limits and checks as in the third round. So a better tree is due to its requests."""
     from scripts import run_tree_experiment
     trees = {study["id"]: next((s for s in study["steps"] if s["kind"] == "tree"), None) for study in _listed()}
-    for area in ("genai", "mnist"):
+    for before, after, change in (
+            ("genai-growth-3", "genai-tree-4", {"question_shape": "branch"}),
+            ("mnist-growth-3", "mnist-tree-5", {"question_shape": "branch", "short_answers": True})):
         old, new = (vars(run_tree_experiment.parse_args(run_study.tree_command(
-            trees[f"{area}-{name}"], Path("p"), Path("m"), key="k", budget=1, live=True, evidence=[],
-            start=[Path("s")])[3:])) for name in ("growth-3", "tree-4"))
-        assert {key: new[key] for key in new if new[key] != old[key]} == {"question_shape": "branch"}
-        assert all(trees[f"{area}-growth-3"][key] == trees[f"{area}-tree-4"][key] for key in ("plan", "models", "at_once"))
+            trees[name], Path("p"), Path("m"), key="k", budget=1, live=True, evidence=[],
+            start=[Path("s")])[3:])) for name in (before, after))
+        assert {key: new[key] for key in new if new[key] != old[key]} == change
+        assert all(trees[before][key] == trees[after][key] for key in ("plan", "models", "at_once"))
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

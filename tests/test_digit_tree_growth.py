@@ -263,6 +263,20 @@ def test_a_further_reading_sends_the_same_ten_images(tmp_path):
     assert {i.image_id for i in group.fillers} < set(here)
 
 
+def test_every_answer_can_be_yes_or_no_alone(tmp_path, monkeypatch):
+    """Haiku says yes too often once it has to give a reason, so the checks can ask like the trials do."""
+    sent, ask = [], FakeRouter.ask_group
+    monkeypatch.setattr(FakeRouter, "ask_group", lambda self, group, question: (
+        sent.append(group.label_only), ask(self, group, question))[1])
+    for short in (False, True):
+        sent.clear()
+        crank, state = _judged(tmp_path / str(short), shape="branch", short_answers=short)
+        assert state["n_accepted"] == 1 and state["config"]["short_answers"] is short, state.get("error")
+        assert len(sent) > 10 and set(sent) == {short}
+    with pytest.raises(ValueError, match="short_answers"):
+        replace(crank.config, question_shape="single").validate()
+
+
 def test_a_digit_the_judge_never_gave_stays_undecided(tmp_path):
     probe = _study(tmp_path / "probe", planted, models=[JUDGE], n=300)
     lost = {next(i for i in probe.gate_ids if probe.truth[i] == "5"), probe.fit_pool[0]}
