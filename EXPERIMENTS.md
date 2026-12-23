@@ -397,7 +397,7 @@ A third, cheaper reader adds nothing. The best of 35 variants on the same photos
 - **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
 - Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
 
-**Is it enough to ask Opus where Sonnet is unsure?** The tree calls those photos AI without asking. So the other way round, again from stored answers and at no cost: clearly real for Sonnet stays real, clearly AI stays AI, and Opus decides only in between. The two limits are the ones with the most right answers on the training photos, for at most 10, 20, 30, 40 or 50% of photos sent to Opus. From 20% on they are the same, because more questions bring nothing there.
+**Is it enough to ask Opus where Sonnet is unsure?** The tree calls those photos AI without asking. So the other way round, again from stored answers and at no cost: clearly real for Sonnet stays real, clearly AI stays AI, and Opus decides only in between. The two limits are the ones with the most right answers on the training photos, for at most 10, 20, 30, 40 or 50% of photos sent to Opus. From 20% on they are the same, because more questions bring nothing there. [`ask_where_unsure.py`](scripts/ask_where_unsure.py) does this arithmetic for any two readers.
 
 | Final photos, mean of two readings | Right of 1,500 | Recall | False alarms | Right of 372 from unseen generators | Asked Opus | Per 1,000 photos |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
