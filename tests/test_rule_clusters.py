@@ -40,13 +40,25 @@ def test_every_kind_of_mistake_is_a_cluster_and_the_smallest_wait():
     assert len(rule_clusters.clusters(kinds, {}, 8)) == 4 and rule_clusters.clusters([], {}, 8) == []
 
 
+def test_a_kind_that_had_drafts_makes_room_for_the_smaller_ones():
+    kinds = [kind("4", "9", 60), kind("9", "4", 20), kind("1", "7", 12), kind("5", "3", 11), kind("2", "3", 9)]
+    had, rounds = Counter(), []
+    for _ in range(3):
+        found = rule_clusters.clusters(kinds, {}, 3, had=had)
+        rounds.append([one.label for one in found])
+        question_pool.share_out(found, 4, had, each=True)
+    # The two largest kinds have mistakes enough for more drafts. The smaller ones take turns.
+    assert rounds == [["4", "9", "1"], ["4", "9", "5"], ["4", "9", "2"]]
+
+
 def test_two_kinds_are_divided_by_the_words_of_the_judges_until_there_are_enough():
     missed, alarms = kind("not_gen_ai", "gen_ai", 40), kind("gen_ai", "not_gen_ai", 9)
-    # The question's own words, small words and words about the file say nothing about an image.
+    # The question's words in any form, small words, words that only judge and words about the file say
+    # nothing about what is in an image.
     reasons = {i: "Real photograph with natural lighting" for i in missed.mistakes}
     for n, i in enumerate(missed.mistakes):
         reasons[i] += ", detailed skin" if n < 18 else ", soft fabric" if n < 30 else ""
-        reasons[i] += ", high resolution" if n % 2 else ", mostly"
+        reasons[i] += ", high resolution, realistic" if n % 2 else ", overly synthetic generation, mostly"
     found = rule_clusters.clusters([missed, alarms], reasons, 4, task=PHOTOS)
     assert [(one.title, len(one.mistakes)) for one in found] == [
         ("gen_ai read as not_gen_ai (detailed)", 18), ("gen_ai read as not_gen_ai (fabric)", 12),

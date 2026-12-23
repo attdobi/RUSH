@@ -30,19 +30,21 @@ from pipeline.draft_validation import _DIAGNOSTICS
 from pipeline.experiment.start_empty import wording_problem
 from pipeline.tree.question_pool import SHOWN, Kind
 
-# Both parts of a divided cluster have at least as many mistakes as one writer sees.
+# Both parts of a divided cluster have at least as many mistakes as one writer sees. A rule for fewer could
+# hardly show more than chance in its check.
 LEAST = SHOWN
-# Words of four letters and more that say nothing about an image.
+# Words of four letters and more that do not say what is in an image: small ones, and those that only judge.
 SMALL_WORDS = frozenset("""
-    about above across after again against almost along also although among another around because been before
-    behind being below beneath beside between both cannot clearly could does down each either enough especially
-    every fairly from fully further have having here high highly however inside instead into itself just large least
-    less like likely little look looking looks mainly many mere more most mostly much near nearly neither none
-    only onto other others over overall partly perhaps possible possibly quite rather seem seems several should
-    show showing shown shows since slight slightly small some somewhat still strongly such suggest suggesting
-    suggests than that their them then there these they this those though through throughout together toward
-    towards typical typically under until upon usual usually very visible visibly well were what when where
-    whether which while whole with within without would yet your
+    about above across after again against almost along also although among another around artificial authentic
+    because been before behind being below beneath beside between both cannot clearly coherent consistent
+    consistently convincing could does down each either enough especially every fairly from fully further genuine
+    have having here high highly however inside instead into itself just large least less like likely little look
+    looking looks mainly many mere more most mostly much natural naturally near nearly neither none normal only
+    onto ordinary other others over overall overly partly perhaps plausible possible possibly quite rather seem
+    seems several should show showing shown shows since slight slightly small some somewhat still strange strongly
+    such suggest suggesting suggests synthetic than that their them then there these they this those though
+    through throughout together toward towards typical typically under unnatural until unusual upon usual usually
+    very visible visibly well were what when where whether which while whole with within without would yet your
 """.split())
 NODE = """---
 id: {id}
@@ -95,26 +97,28 @@ def _words(reason: str) -> set[str]:
     return set(re.findall(r"[a-z]{4,}", reason.lower())) - SMALL_WORDS
 
 
-def _dividing_word(one: Cluster, reasons: Mapping[str, str], known: Collection[str],
+def _dividing_word(one: Cluster, reasons: Mapping[str, str], known: tuple[str, ...],
                    used: Collection[tuple[str, ...]]) -> str | None:
     """The word that divides a cluster most evenly. One that the graph already has a node for goes first."""
     n = len(one.mistakes)
     found = Counter(word for i in one.mistakes for word in _words(reasons.get(i, "")))
-    fits = [word for word, times in found.items() if LEAST <= times <= n - LEAST and word not in known
+    fits = [word for word, times in found.items() if LEAST <= times <= n - LEAST and not word.startswith(known)
             and not wording_problem(word) and not _DIAGNOSTICS.search(word)]
     return min(fits, key=lambda word: ((*one.pair, word) not in used, abs(2 * found[word] - n), word), default=None)
 
 
 def clusters(kinds: Sequence[Kind], reasons: Mapping[str, str], most: int, *, task: str = "",
-             used: Collection[tuple[str, ...]] = ()) -> list[Cluster]:
+             used: Collection[tuple[str, ...]] = (), had: Counter[tuple[str, ...]] = Counter()) -> list[Cluster]:
     """Up to ``most`` clusters, the largest first. ``kinds`` come in that order.
 
-    With more kinds of mistakes than that, the smallest wait for a later step. With fewer, a cluster is
-    divided: the mistakes whose reason has one word are a new cluster below it, and it keeps the others.
-    The words of the ``task`` divide nothing. ``used`` names the clusters that have a rule already.
+    With more kinds of mistakes than that, those with the most mistakes for each draft they ``had`` come
+    first, so the smaller ones get their turn in a later round. With fewer, a cluster is divided: the
+    mistakes whose reason has one word are a new cluster below it, and it keeps the others. The words of the
+    ``task`` divide nothing, in no form of theirs. ``used`` names the clusters that have a rule already.
     """
-    known = _words(task)
-    found = [Cluster(kind.leaf_id, kind.label, kind.true, kind.mistakes) for kind in kinds[:most]]
+    known = tuple(word[:5] for word in _words(task))
+    turn = sorted(kinds, key=lambda kind: -len(kind.mistakes) / (1 + had[kind.pair]))
+    found = [Cluster(kind.leaf_id, kind.label, kind.true, kind.mistakes) for kind in turn[:most]]
     while len(found) < most:
         by_size = sorted(found, key=lambda one: -len(one.mistakes))
         one, word = next(((one, word) for one in by_size if (word := _dividing_word(one, reasons, known, used))),

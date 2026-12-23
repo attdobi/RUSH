@@ -2430,7 +2430,8 @@ def main(argv: list[str] | None = None) -> int:
                                            if v.get("label") == answers[0][i]) for i in lasting}
                     every_kind = rule_clusters.clusters(kinds, {}, len(kinds))
                     kinds = rule_clusters.clusters(kinds, reasons, args.clusters, task=kg_label.task_of(area),
-                                                   used={r.kind.pair for r in rules if r.status == "kept"})
+                                                   used={r.kind.pair for r in rules if r.status == "kept"},
+                                                   had=sheets_had + examples_had)
                 sheets, to_improve = [], []
                 for n, (kind, turn) in enumerate(question_pool.share_out(
                         kinds, args.writers, sheets_had, each=clusters), start=1):
