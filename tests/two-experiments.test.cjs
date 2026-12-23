@@ -56,6 +56,7 @@ test('example pictures are read from the header of a rule and shown with their l
   // The judges do not get the sentence that stands for a rule without words.
   const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source('../pipeline/providers/kg_label.py'))[1];
   assert.equal(inWords(`# A ${alone}`), '# A It has no words. The judges see only its pictures.');
+  assert.equal(titled('Shows labeled images of not_gen_ai and gen_ai, which are easily confused'), 'Shows labeled AI images and real photos, which are easily confused');
   assert.deepEqual(['gen_ai or not_gen_ai by example', 'not_gen_ai unless at least 60% sure', '4 or 9 by example', undefined].map(titled), ['AI image or real photo by example', 'Real photo unless at least 60% sure', '4 or 9 by example', '']);
   assert.deepEqual([inWords('A bar is a 7.'), inWords(undefined), wordless(`${alone}\n${alone}`), wordless('A bar')], ['A bar is a 7.', undefined, 2, 0]);
 });

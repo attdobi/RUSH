@@ -8,7 +8,8 @@ from urllib.parse import quote
 
 import pytest
 
-from pipeline.web import handlers_dq, study_images
+from pipeline.thumbnails import thumbnail_rel_path_for_source
+from pipeline.web import covers, handlers_dq, study_images
 from pipeline.web.server import create_server
 
 
@@ -172,6 +173,39 @@ def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_
         # The same ID in another dataset is another image, and stays closed.
         opened = ["fin1k_0001.png", "fin1k_10001.png"] if live and status == "completed" else []
         assert sorted(served()) == sorted([*always, *opened])
+
+
+def test_a_photo_on_the_private_list_leaves_only_blurred(secure_web_server, tmp_path: Path) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    photos, digits, older = (f"data/images/{name}/" for name in (
+        "genai-classification/study-training", "mnist-classification/study-1000", "genai-classification/source-datasets/set"))
+    thumbnail = thumbnail_rel_path_for_source(older + "a.jpg").as_posix()
+    files = [photos + "trn2k_0001.jpg", photos + "trn2k_0002.jpg", digits + "trn2k_0001.png", older + "a.jpg", older + "b.jpg", thumbnail]
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        # Fine stripes, so that a blurred copy cannot look like the photo.
+        Image.effect_mandelbrot((90, 60), (-3, -2.5, 2, 2.5), 100).convert("RGB").save(tmp_path / name)
+    manifest = tmp_path / "data/images/genai-classification/manifests/combined_labels.portable.jsonl"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("\n".join(json.dumps(dict(sample_id=one, repo_rel_path=f"{older}{one}.jpg", split="dev_golden")) for one in "ab"))
+
+    def blurred():
+        out = []
+        for name in files:
+            status, body, headers = _request(secure_web_server, "GET", "/" + name)
+            assert status == 200 and int(headers["content-length"]) == len(body)
+            assert _request(secure_web_server, "HEAD", "/" + name)[2]["content-length"] == str(len(body))
+            if body != (tmp_path / name).read_bytes():
+                assert Image.open(BytesIO(body)).size == (320, 213)
+                out.append(name)
+        return out
+
+    assert blurred() == []
+    (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "a", "gone"])))
+    assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
 
 
 @pytest.mark.parametrize("finals", [["fin1k_0001", "fin1k_0002"], ["fin1k_10001", "fin1k_10002"]])

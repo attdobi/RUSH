@@ -27,6 +27,9 @@ policy-graph/Generative_AI/[0-9]*.md
 # Keep new source images and manifests local. Files already tracked stay tracked.
 data/images/
 
+# Which photos the site shows only blurred.
+data/covered-images.json
+
 # Bulk-labeling run output (X2): per-run artifacts are not committed.
 data/runs/
 

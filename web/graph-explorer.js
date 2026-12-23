@@ -1342,12 +1342,15 @@
       { x: anchor.x - w / 2, y: anchor.y - anchor.reach - h },
       { x: anchor.x - w / 2, y: anchor.y + anchor.reach }
     ];
+    // A rule's labeled images are what the reader points at. The card never hides one of them.
+    const pictures = exploring ? [] : g.model.nodes.flatMap(node => G.pictureSpots(node).map(at => ({ x: t.applyX(at.x), y: t.applyY(at.y), half: at.half * t.k })));
     let best = null;
     let bestCost = Infinity;
     spots.forEach((raw, index) => {
       const x0 = Math.max(6, Math.min(width - w - 6, raw.x));
       const y0 = Math.max(6, Math.min(height - h - 6, raw.y));
       let cost = index * 0.6 + (Math.abs(x0 - raw.x) + Math.abs(y0 - raw.y)) * 0.03;
+      if (pictures.some(at => at.x + at.half > x0 && at.x - at.half < x0 + w && at.y + at.half > y0 && at.y - at.half < y0 + h)) return;
       dots.forEach(dot => {
         const sx = t.applyX(dot.x);
         const sy = t.applyY(dot.y);
@@ -1361,6 +1364,10 @@
         best = { x: x0, y: y0 };
       }
     });
+    if (!best) {
+      hideCard();
+      return false;
+    }
     card.style.left = `${Math.round(best.x)}px`;
     card.style.top = `${Math.round(best.y)}px`;
     return true;

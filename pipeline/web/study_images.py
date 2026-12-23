@@ -46,7 +46,7 @@ def picture(repo_root: Path | str, area: str | None, image_id: str) -> str | Non
 
 def with_sources(repo_root: Path | str, area: str | None, examples: list[dict[str, str]]) -> list[dict[str, str | None]]:
     """The labeled pictures of a rule, each with the place where the site serves it."""
-    older = _published(Path(repo_root) / _PUBLISHED[area]) if area in _PUBLISHED else {}
+    older = published(Path(repo_root), area)
     return [{"label": one["label"], "src": picture(repo_root, area, one["image_id"]) or older.get(one["image_id"])}
             for one in examples]
 
@@ -55,6 +55,11 @@ def with_sources(repo_root: Path | str, area: str | None, examples: list[dict[st
 _PUBLISHED = {area: f"data/images/{name}" for area, name in (
     (DEFAULT_POLICY_AREA, "genai-classification/manifests/combined_labels.portable.jsonl"),
     (MNIST_POLICY_AREA, "mnist-classification/manifests/combined_labels.jsonl"))}
+
+
+def published(repo_root: Path, area: str) -> dict[str, str]:
+    """Where the development images of the published set of a dataset are, by id."""
+    return _published(Path(repo_root) / _PUBLISHED[area]) if area in _PUBLISHED else {}
 
 
 @lru_cache(maxsize=2)

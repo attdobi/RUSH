@@ -14,6 +14,11 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[ch]);
   const thousands = (n) => Number(n).toLocaleString('en-US');
+  // A run that grows from a pool of drafts reads its training images in rounds of its own size, not in batches of `batch_n`.
+  function trainedOn(exp) {
+    const read = [...new Set((exp.cycles || []).map((c) => c.train_ids?.length).filter(Boolean))].sort((a, b) => a - b);
+    return read.length ? [...new Set([read[0], read.at(-1)])].map(thousands).join(' to ') : esc(exp.batch_n);
+  }
 
   const METRICS = [
     ['macro_f1', 'Macro F1'],
@@ -1605,7 +1610,7 @@
           : exp.gate_mode === 'metric_only' || !exp.gate_model
             ? `Metric rule <small>${esc(gateLabel)}</small>`
             : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>`}
-        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${esc(exp.batch_n)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${trainedOn(exp)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -2993,7 +2998,7 @@
       return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
         <td class="hx-rec-k"><b>${esc(cycleName(c.k))}</b></td>
         <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
-        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.pool?.sheets?.length ? `${new Set(c.pool.sheets.flatMap((s) => s.wrong_ids || [])).size} shown to the ${c.pool.sheets.length} writers` : exp.pool?.length ? 'no writer was asked' : `${c.anchor_ids.length} sent to the drafter`}</small>` : ''}</td>
+        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them were used as examples for the drafts">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.pool?.sheets?.length ? `${new Set(c.pool.sheets.flatMap((s) => s.wrong_ids || [])).size} shown to the ${c.pool.sheets.length} writers` : exp.pool?.length ? 'no writer was asked' : `${c.anchor_ids.length} sent to the drafter`}</small>` : ''}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
         <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this iteration">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
@@ -3466,7 +3471,7 @@
       .sort((a, b) => b[1].count - a[1].count)
       .map(([truth, s]) => {
         const top = topConfusion(s.confusion);
-        return `<span class="experiment-node-stat" title="Images labelled ${esc(truth)} that the drafter was shown because a judge misread them">
+        return `<span class="experiment-node-stat" title="${esc(`Images whose right answer is ${said(truth)}, chosen for the drafts because a judge misread them`)}">
           <i>right answer</i><strong>${esc(said(truth))}</strong><span>${s.count} image${s.count === 1 ? '' : 's'} misread</span>${top ? `<span>mostly as <strong>${esc(said(top[0]))}</strong> (${top[1]})</span>` : ''}</span>`;
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
@@ -3522,7 +3527,7 @@
       cards.push(`
         <div class="experiment-node-card">
           <div class="experiment-node-card-head">
-            <strong>${esc(title || id)}</strong>
+            <strong>${esc(window.rushStudyFormat?.titled(title) || title || id)}</strong>
             ${changeChip(change)}
             ${nodeHealthChip(id, healthByNode[id])}
             ${cycleChips ? `<span class="experiment-node-cycle-chips">${cycleChips}</span>` : ''}

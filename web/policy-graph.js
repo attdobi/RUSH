@@ -1038,10 +1038,12 @@
       if (node.pictures.length) {
         const small = width < COMPACT_BELOW, [least, slot, apart] = small ? [20, 24, 14] : [32, 40, 26];
         // A photo needs more room than a digit, as long as the ring stays small enough for the drawing.
-        const photos = node.pictures.some(picture => answerOf(picture).length > 2), arc = Math.PI * 2 * PICTURE_ARC, gap = photos && !small ? 12 : slot - least;
-        const size = photos ? Math.max(least, Math.min(small ? 34 : 50, (small ? 66 : 125) * arc / node.pictures.length - gap)) : least;
+        const photos = node.pictures.some(picture => answerOf(picture).length > 2), arc = Math.PI * 2 * PICTURE_ARC, large = photos && !small, gap = slot - least;
+        // Two photos side by side on a slant need 1.42 times their width to keep their corners apart.
+        const size = !photos ? least : Math.max(least, large ? Math.min(50, 130 * arc / node.pictures.length / 1.42)
+          : Math.min(34, 66 * arc / node.pictures.length - gap));
         node.pictureSize = Math.round(size);
-        node.pictureRing = Math.max(node.r + size / 2 + apart, node.pictures.length * (size + gap) / arc);
+        node.pictureRing = Math.max(node.r + size / 2 + apart, node.pictures.length * (large ? size * 1.42 : size + gap) / arc);
         node.halo = node.pictureRing + size / 2 + (photos ? 26 : 18);
       }
       node.labelWidth = node.lines.length ? Math.max(...node.lines.map(line => textWidth(line, LABEL_FONT))) * 1.05 + 2 : 0;
@@ -1579,6 +1581,10 @@
   const answerOf = picture => window.rushStudyFormat?.label?.(picture.label) || picture.label;
   const pictureAngle = ({ at, pictures }, index) => (at.angle ?? -Math.PI / 2)
     + (index - (pictures.length - 1) / 2) * Math.min(0.85, Math.PI * 2 * PICTURE_ARC / Math.max(1, pictures.length));
+  const pictureSpots = node => node.pictures.map((_, index) => {
+    const angle = pictureAngle(node, index), half = node.pictureSize / 2;
+    return { x: node.x + Math.cos(angle) * node.pictureRing, y: node.y + Math.sin(angle) * node.pictureRing, half };
+  });
   function drawPictures(group, node) {
     const { pictures, pictureSize: size, pictureRing: ring } = node;
     const word = pictures.some(one => answerOf(one).length > 2);
@@ -2010,9 +2016,8 @@
         const px = Math.max(x0, Math.min(other.x, x0 + w));
         const py = Math.max(y0, Math.min(other.y, y0 + h));
         // The labeled images around a rule should stay in view as well.
-        other.pictures.forEach((_, at) => {
-          const [ix, iy] = [Math.cos, Math.sin].map(way => way(pictureAngle(other, at)) * other.pictureRing), half = other.pictureSize / 2;
-          if (other.x + ix + half > x0 && other.x + ix - half < x0 + w && other.y + iy + half > y0 && other.y + iy - half < y0 + h) cost += 5;
+        pictureSpots(other).forEach(at => {
+          if (at.x + at.half > x0 && at.x - at.half < x0 + w && at.y + at.half > y0 && at.y - at.half < y0 + h) cost += 5;
         });
         if ((px - other.x) ** 2 + (py - other.y) ** 2 >= (other.r + 3) ** 2) return;
         cost += other.id === node.id ? 40 : linked.has(other.id) ? 3 : 1;
@@ -2201,6 +2206,7 @@
     nodeKind,
     kindLabel,
     shapePath,
+    pictureSpots,
     linkClass,
     edgeSource,
     edgeTarget,

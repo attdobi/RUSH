@@ -9,6 +9,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from . import covers
 from ._safety import APIError, safe_static_path, utcnow_iso, whitelisted_static_prefix
 from .build_id import get_build_id
 from .handlers_runs import handle_api, packed, public_text, send_api_error
@@ -137,15 +138,19 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         path = Path(self.translate_path(self.path))
         if path.suffix in {".js", ".css", ".json"} and path.is_file() and path.is_relative_to(self.web_root.resolve()):
             return self._send_page_part(path)
+        if path.is_file() and covers.is_covered(self.repo_root, path):
+            return self._send_bytes(covers.blurred(path, path.stat().st_mtime_ns), "image/jpeg")
         if not (path.is_file() and path.is_relative_to(self.repo_root / "data/runs")):
             return super().send_head()
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:  # a picture
             return super().send_head()
-        raw = public_text(self, text).encode()
+        return self._send_bytes(public_text(self, text).encode(), self.guess_type(str(path)))
+
+    def _send_bytes(self, raw: bytes, kind: str) -> BytesIO:
         self.send_response(200)
-        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         return BytesIO(raw)
