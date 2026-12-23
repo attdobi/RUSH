@@ -170,7 +170,7 @@
       "title": "Digits, round four: one digit per request, and example pictures",
       "asks": "Haiku now reads one digit per request. The graph can also show it labeled pictures of its own mistakes. Does growing help from there? Which one is better, the graph or the tree?",
       "estimate_usd": 200,
-      "at_once": 128,
+      "at_once": 64,
       "per_request": 1,
       "example_uploads": true,
       "steps": [

@@ -942,10 +942,11 @@ def test_round_four_differs_from_round_three_only_in_what_a_request_shows():
             "genai-growth-3", "genai-round-4", {"batch_size": 1, "gate_reask_original_groups": False},
             {"question_shape": "branch", "short_answers": True}), (
             # The graph draws example pictures. They need fewer writers and a trial on more digits.
+            # Fewer requests at a time change the pace, not the answers.
             "mnist-growth-3", "mnist-round-4", {
-                "batch_size": 1, "gate_reask_original_groups": False, "writers": 6, "example_pictures": 2,
+                "concurrency": 64, "batch_size": 1, "gate_reask_original_groups": False, "writers": 6, "example_pictures": 2,
                 "rules_by_example": 12, "short_trials": False, "trial_part": 5, "pool_min_net": 10},
-            {"question_shape": "alone", "short_answers": True})):
+            {"concurrency": 64, "question_shape": "alone", "short_answers": True})):
         old, new = studies[before], studies[after]
         assert [run_study._per_request(old[name]) for name in old] == [10] * 4
         assert {run_study._per_request(new[name]) for name in ("start", "graph", "final")} == {
