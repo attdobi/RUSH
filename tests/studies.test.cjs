@@ -166,8 +166,8 @@ test('a final test that the learning model has finished can go on for the others
   const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', step: 0, policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
   const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped', records: [], final }],
     results: [row('openai/gpt-6-luna-low', 900, 0), row('decisions/gemini-decision-2', 0, 1000)] }] });
-  assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
-  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
+  assert.match(host.innerHTML, /Not every model read the final images\..*data-resume="study-1"[^>]*>Continue</s);
+  assert.match(host.innerHTML, /Finished, not read by every model<.*<td>900<.*Has not read these images: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
   assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
   // Opus read the images of this test in a later study.
   const later = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'completed', records: [], final: { ...final, best_start_later: true } }], results: [row('openai/gpt-6-luna-low', 900, 0)] }] });

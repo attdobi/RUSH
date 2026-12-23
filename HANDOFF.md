@@ -877,3 +877,13 @@ Same thread and branch. **Built, not live.** The owner (17:27 UTC): the dropdown
 - **Any element with `data-demo-id`** switches the dataset (`bindDemoSelector` in `web/app.js`), and `applyDemoChrome` marks the open one with `aria-pressed`. In the archived side test neither is marked.
 - **Tests.** `tests/dataset-switch.test.cjs` is new. `tests/smoke.cjs` switches with the card.
 - **Left.** The owner's yes to the release.
+
+### 23 December 2026 · A link to the results report, and no gain where asking again gets as far
+
+Same thread and branch. **Built, not live.** The owner allowed a request (17:53 UTC) to link the site to the results report and to carry one correction into it: Gemini with the tree of the second photo test is no clear change.
+
+- **Links.** "Results report ↗" stands at the top of Findings (`.results-report` in `web/index.html` and `web/study-results.css`) and in the footer. Anyone with the link can open the document.
+- **The correction.** The site never gave a count of Gemini's gains. Its table "Other readers and policies" showed 846 → 864 with p 0.026 and no word on the second reading of the simple question, which also got 864. The table now names both readings per model and marks such a row "No clear change". The same rule keeps a loss inside that range out of "It did not help every model" (`askedAgain`, `between` and `bothReadings` in `web/study-verdicts.js`).
+- **"Not read by every model"** replaces "some models have yet to read it", because the experiments have ended.
+- **Tests.** Two more in `tests/standing.test.cjs`.
+- **Left.** The owner's yes to the release, together with the two entries above.

@@ -99,7 +99,7 @@
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     // What happened to the study comes before what keeps it from starting again.
     const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
-    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Some models have yet to read the final images.' : ''}` : wait;
+    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Not every model read the final images.' : ''}` : wait;
     const again = now || wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
@@ -157,7 +157,7 @@
   const groupsHtml = (record, waiting) => grouped(record.steps, (group, steps) => {
     const results = (record.results || []).filter((r) => (r.group || '') === group);
     const tests = window.rushStudyVerdicts.joined(steps), beside = window.rushStudyVerdicts.beside(tests);
-    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
+    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s, record.results)).join('')}
       ${window.rushStudyVerdicts.tables(results, here, record.steps)}
       <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
@@ -171,7 +171,7 @@
     const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
     const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
       : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew'
-        : window.rushStudyVerdicts.tested(record) ? 'Finished, some models have yet to read it' : STOPPED[record.stop_reason] || 'Stopped';
+        : window.rushStudyVerdicts.tested(record) ? 'Finished, not read by every model' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>

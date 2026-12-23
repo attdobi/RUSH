@@ -81,7 +81,7 @@
   // A study can read a second set of final images, such as photos of other generators. The first
   // final test gives the verdict. Those after it stand beside it and change nothing.
   const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
-  const besideHtml = (step) => (step.final ? `<h3>${esc(step.title)}</h3><p>A second final test, on other images. It stands beside the verdict and does not change it.</p>${final(step)}` : '');
+  const besideHtml = (step, results) => (step.final ? `<h3>${esc(step.title)}</h3><p>A second final test, on other images. It stands beside the verdict and does not change it.</p>${final(step, results)}` : '');
 
   // The learned policies whose comparison with the simple question holds up, for each reader shown.
   function against(step, holds) {
@@ -187,10 +187,19 @@
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
   }
 
+  // The other readers read each policy once and the simple question twice. A comparison is with its first
+  // reading. The second one shows how far that model moves by itself. One that lost answers says nothing.
+  function askedAgain(results, reader, v) {
+    const mine = (results || []).filter((r) => r.images === 'final' && r.policy === 'simple question' && r.reader === reader);
+    const first = mine.find((r) => r.reading === 1 && r.right === v.right_before);
+    return mine.find((r) => first && r.reading === 2 && r.step === first.step && r.unanswered * 200 < r.n);
+  }
+  const between = (v, again) => Boolean(again) && v.right_after >= Math.min(v.right_before, again.right) && v.right_after <= Math.max(v.right_before, again.right);
+
   // A policy can harm a model that did not learn it. That belongs beside the verdict, not in a closed part.
-  function harmed(step) {
+  function harmed(step, results) {
     if (unfinished(step) || !step.final.verdicts) return '';
-    const rows = others(step.final).filter(([name, v]) => name.endsWith(SIMPLE) && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)) && heard(step, v)), worse = rows.filter(([, v]) => v.right_after < v.right_before && v.p < 0.05 / rows.length);
+    const rows = others(step.final).filter(([name, v]) => name.endsWith(SIMPLE) && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)) && heard(step, v)), worse = rows.filter(([, v, reader]) => v.right_after < v.right_before && !between(v, askedAgain(results, reader, v)) && v.p < 0.05 / rows.length);
     const said = [...new Set(worse.map(([, , reader]) => reader))].map((reader) => {
       const mine = worse.filter((row) => row[2] === reader);
       return `${esc(readerName(reader))} got worse: ${count(mine[0][1].right_before)} right with the simple question, ${
@@ -219,22 +228,27 @@
   }
 
   // Every other comparison on record: the other readers, and policies that no verdict was planned for.
-  function secondary(step) {
+  function secondary(step, results) {
     const { final } = step;
     const shown = new Set(compared(step).map(([name, , reader = final.primary_reader]) => `${reader} ${name}`));
     const rows = [...Object.entries(final.comparisons || {}).map(([name, v]) => [name, v, final.primary_reader]), ...others(final)]
       .filter(([name, v, reader]) => heard(step, v) && !shown.has(`${reader} ${name}`) && !name.startsWith('the true rule') && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)));
     if (!rows.length) return '';
-    return fold('others', step, 'Other readers and policies', `<div class="study-table"><table><caption>Each policy against the simple question, read once. No verdict was planned for these.</caption>
+    return fold('others', step, 'Other readers and policies', `<div class="study-table"><table><caption>Each policy against the first reading of the simple question. No verdict was planned for these.</caption>
         <thead><tr><th scope="col">Reader and policy</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th></tr></thead>
-        ${[...new Set(rows.map(([, , reader]) => reader))].map((reader) => `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>${
-          rows.filter((row) => row[2] === reader).map(([name, v]) => `<tr><th scope="row">${esc(capital(name.endsWith(SIMPLE) ? name.slice(0, -SIMPLE.length) : name))}</th><td>${
+        ${[...new Set(rows.map(([, , reader]) => reader))].map((reader) => `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}${bothReadings(reader, rows, results)}</th></tr>${
+          rows.filter((row) => row[2] === reader).map(([name, v]) => `<tr><th scope="row">${esc(capital(name.endsWith(SIMPLE) ? name.slice(0, -SIMPLE.length) : name))}${
+            name.endsWith(SIMPLE) && v.p < 0.05 && between(v, askedAgain(results, reader, v)) ? '<small>No clear change: the simple question asked again gets this far too</small>' : ''}</th><td>${
             count(v.right_before)} → ${count(v.right_after)}</td><td>${count(v.fixed)} / ${count(v.broken)}</td><td>${v.p < 0.001 ? '&lt; 0.001' : v.p.toFixed(v.p < 0.1 ? 3 : 2)}</td></tr>`).join('')}</tbody>`).join('')}
       </table></div>`);
   }
+  function bothReadings(reader, rows, results) {
+    const v = rows.find((row) => row[2] === reader && row[0].endsWith(SIMPLE))?.[1], again = v && askedAgain(results, reader, v);
+    return again ? `<small>The simple question got ${count(v.right_before)}, and ${count(again.right)} when asked again</small>` : '';
+  }
   const fold = (key, step, title, inner) => `<details class="study-fold"><summary data-keep="${esc(`${key} ${step.group || ''} ${step.title || ''}`)}">${title}</summary>${inner}</details>`;
 
-  function final(step) {
+  function final(step, results) {
     if (!step.final) return '';
     const found = compared(step);
     const { n, readings } = found.map(([, v]) => v).find((v) => v.n) || {};
@@ -244,8 +258,8 @@
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step)}${bestStart(step)}
-      ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step)}</div>`;
+      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${bestStart(step)}
+      ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step, results)}</div>`;
   }
 
   // What a growth step kept, or has kept so far, in the drafter's words.
@@ -321,7 +335,7 @@
         ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
         found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${
         unread.length ? `<p>Not read on these images: ${unread.map(esc).join(', ')}.</p>` : ''}${
-        silent.length ? `<p>Has not read these images yet: ${silent.map((reader) => esc(readerName(reader))).join(', ')}.</p>` : ''}</div>`;
+        silent.length ? `<p>Has not read these images: ${silent.map((reader) => esc(readerName(reader))).join(', ')}.</p>` : ''}</div>`;
     }).join('');
   }
 

@@ -291,11 +291,11 @@ test('a final test that stopped part of the way proves nothing', async () => {
   assert.match((await page([due(4), baseline])).line.innerHTML, /No final test of a learned rule is finished yet/);
   const { line: counted, top: meta } = await page([due(5), baseline]);
   assert.match(counted.innerHTML, /A learned graph beat the simple question in the newest test/);
-  assert.match(meta.innerHTML, /some models have yet to read it<.*<h2>A learned graph beat the simple question/s);
+  assert.match(meta.innerHTML, /not read by every model<.*<h2>A learned graph beat the simple question/s);
   assert.match(top.innerHTML, /stopped early</);
   // Where nothing grew, the readings of the simple question say how far the test got.
   const flat = structuredClone(open); Object.assign(flat.steps[0].final, { readings_due: 5, verdicts: { 'graph against simple question': { verdict: 'did not grow' } }, same_question_twice: { readings: 5, p: 0.6 } });
-  assert.match((await page([flat, baseline])).top.innerHTML, /some models have yet to read it<.*<h2>No learned rule beat the simple question/s);
+  assert.match((await page([flat, baseline])).top.innerHTML, /not read by every model<.*<h2>No learned rule beat the simple question/s);
   // A finished test beside it counts, and counts alone.
   const done = { ...grown({ verdicts: { 'graph against simple question': { ...v, n: 1000, right_before: 865, right_after: 870 } } }), study: 'b' };
   assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);
@@ -309,6 +309,30 @@ test('a policy that nobody has read yet has no score', async () => {
   const { top } = await page([open, baseline]);
   assert.match(top.innerHTML, /Other readers and policies.*<th scope="row">Tree<\/th><td>4,703 → 4,755</s);
   assert.doesNotMatch(top.innerHTML, /→ 0|Old tree|2,800/);
+});
+
+test('a score that the simple question reaches when it is asked again is no clear change', async () => {
+  const flash = 'google/gemini-flash', v = (right_after, p) => ({ n: 1000, readings: 1, right_before: 846, right_after, fixed: 30, broken: 12, p, verdict: 'better' });
+  const again = (reader, reading, right, unanswered = 0, step = 0) => ({ area: 'MNIST_Digits', images: 'final', step, policy: 'simple question', reader, reading, n: 1000, right, unanswered });
+  const planned = { 'graph against simple question': { ...v(860, 0.4), verdict: 'no answer' } };
+  const study = (results, extra = {}) => ({ ...grown({ verdicts: planned, other_comparisons: { [flash]: { 'graph against simple question': v(880, 0.001), 'tree against simple question': v(864, 0.026) } }, ...extra }), results });
+  const html = (await page([study([again(flash, 1, 846), again(flash, 2, 864)]), baseline])).top.innerHTML;
+  assert.match(html, /gemini-flash<small>The simple question got 846, and 864 when asked again<\/small>/);
+  assert.equal(html.match(/No clear change/g).length, 1, 'only the tree lies between the two readings');
+  assert.match(html, /<th scope="row">Tree<small>No clear change: the simple question asked again gets this far too<\/small><\/th><td>846 → 864</);
+  // No second reading, one that lost answers, or one of another test says nothing.
+  for (const results of [[again(flash, 1, 846)], [again(flash, 1, 846), again(flash, 2, 864, 300)], [again(flash, 1, 846), again(flash, 2, 864, 0, 1)], undefined])
+    assert.doesNotMatch((await page([study(results), baseline])).top.innerHTML, /No clear change|asked again<\/small>/);
+  // The same holds for a loss: it is not named as harm.
+  const loss = { ...v(832, 0.001), right_before: 846 }, lost = (second) => study([again(flash, 1, 846), again(flash, 2, second)], { other_comparisons: { [flash]: { 'graph against simple question': loss } } });
+  assert.match((await page([lost(845), baseline])).top.innerHTML, /gemini-flash got worse/);
+  assert.doesNotMatch((await page([lost(830), baseline])).top.innerHTML, /got worse/);
+});
+
+test('the results report is linked on the Findings page and in the footer', () => {
+  const html = source('index.html'), link = /<a [^>]*href="https:\/\/docs\.google\.com\/document\/d\/[\w-]+\/edit" target="_blank" rel="noopener noreferrer">Results report ↗<\/a>/;
+  assert.match(html.slice(html.indexOf('id="findings"'), html.indexOf('id="studyStanding"')), link);
+  assert.match(html.slice(html.indexOf('aria-label="Footer"')), link);
 });
 
 test('a study that was stopped before its final test still shows what it grew', async () => {

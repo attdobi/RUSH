@@ -158,6 +158,10 @@ More in this repository: [What the loop learns](../README.md#what-the-loop-learn
 
 The page opens on the newest finished studies: whether a learned graph or tree beat the simple question on fresh images, whether a simpler change may explain that, and the number to beat. While a study runs, it starts with what the graph or tree has kept so far. A win says so when the best model is still ahead without any learning, and more right answers at the price of more false alarms are no win. All of it is read from the study records on the [Run page](#agreed-studies). The page never mixes the two datasets.
 
+**Results report ↗** at the top, and in the footer of every page, opens the written report on both studies, with every table and what it cost. It is a document of its own, so the page and the report are corrected separately.
+
+**Other readers and policies**, under each final test, shows what the learned policies did for the models that did not learn them. These models read the simple question twice. The table names both scores, and a policy whose score lies between them is marked **No clear change**, even if its p against the first reading is small. **Not read by every model** in a heading means that some models never read the final images of that test.
+
 The rest of this section describes the reports from before 22 December, which are in the [Archive](#archive) (`?archive=1&demo=genai#archive`).
 
 In **GenAI → Results → Archive**, select **Explore six rule proposals**. Choose a numbered proposal to see the rule, the original training step, corrections, new mistakes and a second reading. The dashed line connects the baseline and numbered proposals in display order. Every proposal starts from the same unchanged policy. In the Run and Audit plots the dashed line follows consecutive scored iterations, including rejected edits. Gaps mark missing scores. Arrows compare each edit with the policy that produced it. Set axis limits to inspect small changes, or reset both to automatic. [The report](rule-study.md) explains how these proposals differ from adopted changes.

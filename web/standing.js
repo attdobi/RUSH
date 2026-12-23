@@ -56,7 +56,7 @@
     return `<p>Asked about one image at a time, ${esc(readerName(single.reader))} gets ${share(single)} of the validation images right with the question alone. With ${count(more.at_once)} at a time it was ${share(more)}.</p>`;
   }
   const alone = (record) => (record.per_request === 1 ? ', one image per request' : '');
-  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : window.rushStudyVerdicts.tested(record) ? 'some models have yet to read it' : 'stopped early'}`);
+  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : window.rushStudyVerdicts.tested(record) ? 'not read by every model' : 'stopped early'}`);
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
   function learned(steps, pick, did) {
@@ -159,7 +159,7 @@
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}${agreed(record) ? '' : `, labeled by ${esc(labelers([record]))}`}</div>
         <h2>${esc(title)}</h2></header>
-      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}${beside.map(window.rushStudyVerdicts.besideHtml).join('')}
+      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s, record.results)}`).join('')}${beside.map((s) => window.rushStudyVerdicts.besideHtml(s, record.results)).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
   }
 
