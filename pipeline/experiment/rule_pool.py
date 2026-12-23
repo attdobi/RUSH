@@ -100,23 +100,22 @@ class Rule:
                 **({"by_example": True} if self.by_example else {})}
 
 
-def pictures(sheet: Sheet, a_side: int, *, seed: str) -> tuple[tuple[str, str], ...]:
-    """``a_side`` mistakes of a sheet with their true label, and as many right answers beside them.
+def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str) -> tuple[tuple[str, str], ...]:
+    """``a_side`` mistakes of a sheet and as many right answers beside them, all with their true label.
 
     The right answers have the label that the judges gave the mistakes. For a writer that improves a
-    rule they are the ones its rule turned wrong.
+    rule they are the ones its rule turned wrong, and those can have any label.
     """
     rng = random.Random(seed)
-    out = [(label, i) for label, ids in ((sheet.kind.true, sheet.wrong), (sheet.kind.label, sheet.right_here))
-           for i in rng.sample(ids, min(a_side, len(ids)))]
+    out = [(truth[i], i) for ids in (sheet.wrong, sheet.right_here) for i in rng.sample(ids, min(a_side, len(ids)))]
     rng.shuffle(out)
     return tuple(out)
 
 
-def by_example(sheet: Sheet, step: int, n: int, a_side: int, *, seed: str) -> Rule:
+def by_example(sheet: Sheet, step: int, n: int, a_side: int, truth: Mapping[str, str], *, seed: str) -> Rule:
     """A rule without a writer. It names the two labels, and its pictures show them."""
     true, label = sheet.kind.true, sheet.kind.label
-    shown = pictures(sheet, a_side, seed=seed)
+    shown = pictures(sheet, a_side, truth, seed=seed)
     doc = {"summary": f"Shows labeled images of {true} and {label}, which are easily confused",
            "title": f"{true} or {label} by example", "rule": BY_EXAMPLE, "favors": true}
     return Rule(doc, sheet.kind, step, n, {"wrong_ids": [i for name, i in shown if name == true],

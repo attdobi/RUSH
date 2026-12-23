@@ -156,19 +156,27 @@ def test_the_runner_sends_the_pictures_of_a_policy_with_every_request(tmp_path, 
 
 KIND = Kind("9", "9", "8", tuple("abcdef"))
 SHEET = Sheet(KIND, wrong=tuple("abcdef"), right_here=tuple("rstuvw"), right_elsewhere=("z",))
+TRUTH = {**dict.fromkeys("abcdef", "8"), **dict.fromkeys("rstuvw", "9")}
 
 
 def test_the_pictures_of_a_rule_show_both_labels_of_its_mistakes():
-    shown = rule_pool.pictures(SHEET, 2, seed="1")
-    assert len(shown) == 4 and shown == rule_pool.pictures(SHEET, 2, seed="1") != rule_pool.pictures(SHEET, 2, seed="2")
+    shown, again, other = (rule_pool.pictures(SHEET, 2, TRUTH, seed=seed) for seed in "112")
+    assert len(shown) == 4 and shown == again != other
     assert {label for label, i in shown if i in KIND.mistakes} == {"8"}
     assert {label for label, i in shown if i in SHEET.right_here} == {"9"}
-    assert rule_pool.pictures(SHEET, 0, seed="1") == ()
-    rule = rule_pool.by_example(SHEET, 3, 1, 2, seed="1")
+    assert rule_pool.pictures(SHEET, 0, TRUTH, seed="1") == ()
+    rule = rule_pool.by_example(SHEET, 3, 1, 2, TRUTH, seed="1")
     assert rule.name == "k3-e1" and rule.label == "8" and len(rule.examples) == 4
     assert sorted(rule.sheet["wrong_ids"] + rule.sheet["right_ids"]) == sorted(i for _, i in rule.examples)
     row = rule.record()
     assert row["by_example"] and row["examples"][0] == dict(zip(("label", "image_id"), rule.examples[0]))
+
+
+def test_every_picture_has_its_own_true_label():
+    """A writer that improves a rule sees the answers its rule turned wrong. They can have any label."""
+    truth = {**TRUTH, "r": "4", "s": "2", "t": "7"}
+    shown = rule_pool.pictures(replace(SHEET, right_here=("r", "s", "t")), 3, truth, seed="1")
+    assert len(shown) == 6 and all(label == truth[i] for label, i in shown)
 
 
 def test_a_set_shows_mistakes_of_several_kinds():
@@ -205,7 +213,8 @@ def test_all_that_a_set_changes_counts_when_it_is_tried_out():
 def test_a_rule_by_example_shows_and_says_nothing(tmp_path):
     kinds = [KIND, Kind("7", "7", "2", tuple("ghi"))]
     graph = START
-    for n, rule in enumerate((rule_pool.by_example(SHEET, 3, 1, 2, seed="1"), rule_pool.a_set(kinds, 4, 2, 2, seed="1"))):
+    for n, rule in enumerate((
+            rule_pool.by_example(SHEET, 3, 1, 2, TRUTH, seed="1"), rule_pool.a_set(kinds, 4, 2, 2, seed="1"))):
         shown = [(label, f"data/images/{i}.png") for label, i in rule.examples]
         files, _, _ = RuleWriter(AREA).place(rule.doc, base_dir=graph, examples=shown)
         assert validate_candidate(base_dir=graph, files=files, removed=[]) == []

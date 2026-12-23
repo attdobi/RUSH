@@ -2394,7 +2394,7 @@ def main(argv: list[str] | None = None) -> int:
                         return {**row, "refused": refused, "error": f"{type(exc).__name__}: {exc}"[:400]}, None
                     _persist_agent_exchange(exp_dir, k=k, role=f"writer{n}", messages=messages, raw=raw)
                     rule = rule_pool.Rule(doc, one.kind, k, n, shown, improves, examples=rule_pool.pictures(
-                        one, args.example_pictures, seed=f"{seed}:pictures:{k}:{n}"))
+                        one, args.example_pictures, look_truth, seed=f"{seed}:pictures:{k}:{n}"))
                     return {**row, "rule_id": rule.name, "refused": refused, "error": None,
                             "cost_usd": round(_text_call_cost(args.drafter_model, used()), 6)}, rule
 
@@ -2408,7 +2408,7 @@ def main(argv: list[str] | None = None) -> int:
                 pairs = (args.rules_by_example + 1) // 2
                 found += [rule_pool.by_example(
                     question_pool.sheet(kind, right, labels, seed=f"{seed}:example:{k}:{n}"),
-                    k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
+                    k, n, args.example_pictures, look_truth, seed=f"{seed}:example:{k}:{n}")
                     for n, (kind, _) in enumerate(question_pool.share_out(kinds, pairs, examples_had), start=1)]
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
                           for n in range(pairs + 1, args.rules_by_example + 1)]
