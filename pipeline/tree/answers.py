@@ -49,11 +49,12 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from pipeline.providers.batch_results import NO_USABLE_ANSWER
-from pipeline.providers.decisions import DecisionsClient, _distribution, zero_shot_question
-from pipeline.scoring.tasks import MNIST_MULTICLASS
+from pipeline.providers.decisions import DecisionQuestion, DecisionsClient, _distribution, zero_shot_question
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
 _DIGIT = zero_shot_question(MNIST_MULTICLASS.classes, None)
+_PHOTO = zero_shot_question(GENAI_BINARY.classes, GENAI_BINARY.positive_class)
 
 DECISIONS_PREFIX = "decisions/"
 # https://developers.openai.com/api/docs/guides/decisions and
@@ -125,6 +126,24 @@ def _digit_only(questions: Sequence[Question]) -> bool:
     if q.options != _DIGIT.options or q.text != _DIGIT.instructions:
         raise ValueError("Expected the direct digit question with options 0 to 9")
     return True
+
+
+def _direct_question(questions: Sequence[Question]) -> DecisionQuestion | None:
+    """The simple question of an area, asked alone. A Decisions model gets the baseline's request.
+
+    Until 23 December 2026 the photos' question had the opening sentence of the tree's own
+    questions. With it Luna got 816 of 1,000 photos right, with the baseline's 856.
+    """
+    if _digit_only(questions):
+        return _DIGIT
+    return _PHOTO if [q.text for q in questions] == [_PHOTO.instructions] else None
+
+
+def _named(questions: Sequence[Question]) -> dict[str, str]:
+    """The name of each question in a Decisions request, with its id in the tree."""
+    if direct := _direct_question(questions):
+        return {direct.name: questions[0].question_id}
+    return {q.question_id: q.question_id for q in questions}
 
 
 @dataclass(frozen=True)
@@ -864,27 +883,28 @@ def _decision_answers(questions: Sequence[Question], replies: Any, *, kind: str,
                       threshold: float) -> tuple[dict[str, str], dict[str, float | None],
                                                  dict[str, str]]:
     """Match provider answers by name and preserve failures on their own questions."""
-    answers = {q.question_id: UNKNOWN for q in questions}
+    named = _named(questions)
+    answers = dict.fromkeys(named.values(), UNKNOWN)
     probabilities: dict[str, float | None] = dict.fromkeys(answers)
     errors: dict[str, str] = {}
     # OpenAI returns a list of named replies. Gemini returns a keyed object.
     if kind == "predicate":
         entries = replies if isinstance(replies, (list, tuple)) else ()
-        by_id: dict[str, Any] = {}
+        by_name: dict[str, Any] = {}
         for entry in entries:
             name = _decision_field(entry, "name")
-            if isinstance(name, str) and name in answers:
+            if isinstance(name, str) and name in named:
                 # A repeated name is ambiguous regardless of response order.
-                by_id[name] = None if name in by_id else entry
+                by_name[name] = None if name in by_name else entry
         field_name = "probability"
     else:
-        by_id = replies if isinstance(replies, dict) else {}
+        by_name = replies if isinstance(replies, dict) else {}
         field_name = "noul"
-    for qid in answers:
-        if qid not in by_id:
+    for name, qid in named.items():
+        if name not in by_name:
             errors[qid] = "missing_answer"
             continue
-        entry = by_id[qid]
+        entry = by_name[name]
         answer_type = _decision_field(entry, "type")
         if answer_type == "refusal":
             errors[qid] = "refusal"
@@ -951,7 +971,8 @@ class DecisionsRouter:
     The image is a base64 data URL in a shared ``input_image`` part. Each
     question has a unique ``name`` and its own ``instructions``. Inspect the
     type of every answer before reading its probability. A refusal can
-    accompany valid answers in a successful HTTP response.
+    accompany valid answers in a successful HTTP response. The simple question
+    of an area goes out as in the direct baseline (:func:`_direct_question`).
     """
 
     provider = "openai"
@@ -967,7 +988,7 @@ class DecisionsRouter:
         self.model_id = model_id
         self.spec = spec
         self.threshold = float(threshold)
-        self._digit_client = DecisionsClient(model_id)  # serialization and parsing only
+        self._direct_client = DecisionsClient(model_id)  # serialization and parsing only
         self._client = client
         self._client_lock = threading.Lock()
 
@@ -989,10 +1010,10 @@ class DecisionsRouter:
             return self._client
 
     def build_payload(self, data_url: str, questions: Sequence[Question]) -> dict[str, Any]:
-        if _digit_only(questions):
+        if direct := _direct_question(questions):
             header, data = data_url.split(",", 1)
             mime = header.removeprefix("data:").removesuffix(";base64")
-            return self._digit_client.build_payload(base64.b64decode(data), mime, _DIGIT)
+            return self._direct_client.build_payload(base64.b64decode(data), mime, direct)
         return {
             "model": self.spec["provider_model_name"],
             "input": [
@@ -1058,7 +1079,7 @@ class DecisionsRouter:
             )
         elapsed = int((time.monotonic() - start) * 1000)
         if choice:
-            return _digit_call(self._digit_client, image, questions[0].question_id, response,
+            return _digit_call(self._direct_client, image, questions[0].question_id, response,
                                latency_ms=elapsed)
         answers, probabilities, errors = _decision_answers(
             questions, _decision_field(response, "answers"), kind="predicate", threshold=self.threshold)
@@ -1144,7 +1165,8 @@ class GeminiDecisionsRouter:
     ``[A-Za-z0-9_-]{1,64}`` rule). Reply: ``answers`` is a map under the same
     keys, ``{"type": "noul", "noul": P(yes), "confidence": c}``, and
     ``usage.total_input_tokens`` is the billed input. Replies are matched by
-    key. The router makes no assumption about response order.
+    key. The router makes no assumption about response order. The simple question
+    of an area goes out as in the direct baseline (:func:`_direct_question`).
 
     Errors come back as a call with ``error`` set by
     :func:`provider_error_text` (HTTP status and Google status name up front),
@@ -1169,7 +1191,7 @@ class GeminiDecisionsRouter:
         self.model_id = model_id
         self.spec = spec
         self.threshold = float(threshold)
-        self._digit_client = DecisionsClient(model_id)  # serialization and parsing only
+        self._direct_client = DecisionsClient(model_id)  # serialization and parsing only
         self._client = client
         self._api_key = api_key
         self._client_lock = threading.Lock()
@@ -1190,9 +1212,9 @@ class GeminiDecisionsRouter:
 
     def build_payload(self, image_b64: str, mime_type: str,
                       questions: Sequence[Question]) -> dict[str, Any]:
-        if _digit_only(questions):
-            return self._digit_client.build_payload(
-                base64.b64decode(image_b64), mime_type, _DIGIT)
+        if direct := _direct_question(questions):
+            return self._direct_client.build_payload(
+                base64.b64decode(image_b64), mime_type, direct)
         image_block: dict[str, Any] = {"type": "image", "data": image_b64,
                                        "mime_type": mime_type}
         if self.spec.get("image_resolution"):
@@ -1273,7 +1295,7 @@ class GeminiDecisionsRouter:
             )
         elapsed = int((time.monotonic() - start) * 1000)
         if choice:
-            return _digit_call(self._digit_client, image, questions[0].question_id, body,
+            return _digit_call(self._direct_client, image, questions[0].question_id, body,
                                latency_ms=elapsed, attempts=max(1, attempts["n"]))
         answers, probabilities, errors = _decision_answers(
             questions, body.get("answers"), kind="noul", threshold=self.threshold)

@@ -83,7 +83,7 @@ A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Ma
 | GenAI | Is this image AI-generated (made by a generative image model) rather than a real photograph? |
 | MNIST | Review the image and return the digit in the image (0–9). |
 
-Both come from one place in the code (`GENAI_QUESTION` and `MNIST_QUESTION` in [`kg_label.py`](../pipeline/providers/kg_label.py)). The judges, the first question of a tree and the Decisions models get the same words.
+Both come from one place in the code (`GENAI_QUESTION` and `MNIST_QUESTION` in [`kg_label.py`](../pipeline/providers/kg_label.py)). The judges, the first question of a tree and the Decisions models get the same words. A Decisions model also gets the same request around them, whether the question stands alone or opens a tree (`_direct_question` in [`answers.py`](../pipeline/tree/answers.py)). For photos that holds since 23 December 2026. Before, a tree sent another opening sentence, and [that alone moved the score](../EXPERIMENTS.md#the-new-photo-tree--23-december-2026).
 
 A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, `MD.learned.rule_001` for MNIST. Digit runs before 23:00 UTC on 22 December could only learn a boundary between two digits, named like `MD.boundary.4_vs_9`. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
 

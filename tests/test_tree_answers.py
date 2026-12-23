@@ -12,6 +12,8 @@ import pytest
 from PIL import Image
 
 from pipeline.labeling.image_prep import prepare_image_for_labeling
+from pipeline.providers.decisions import DecisionsClient, zero_shot_question
+from pipeline.scoring.tasks import GENAI_BINARY
 from pipeline.tree import answers as ans
 from pipeline.tree.model import NO, UNKNOWN, YES, question_id
 
@@ -697,6 +699,27 @@ def test_gemini_decisions_router_edges(image: ans.ImageRef) -> None:
     assert isinstance(ans.build_router("decisions/gpt-6-luna", client=object()), ans.DecisionsRouter)
     assert "decisions/gemini-decision-2" in ans.known_router_ids()
     assert ans.router_lane(ans.GeminiDecisionsRouter(client=object(), api_key="k")) is None
+
+
+@pytest.mark.parametrize("p, answer", [(0.5, YES), (0.49, NO)])
+def test_a_photo_tree_starts_with_the_request_of_the_simple_question(image: ans.ImageRef, p: float, answer: str) -> None:
+    simple = zero_shot_question(GENAI_BINARY.classes, GENAI_BINARY.positive_class)
+    first = ans.Question(question_id(simple.instructions), simple.instructions)
+    openai = _Decisions({"answers": [{"type": "predicate", "name": simple.name, "probability": p}]})
+    gemini, transport = _gemini(_g_ok(**{simple.name: p}))
+    prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+    for router in (ans.DecisionsRouter(client=openai), gemini):
+        call = router.ask(image, [first])
+        sent = openai.payloads[-1] if router is not gemini else transport.posts[-1]["json"]
+        assert sent == DecisionsClient(router.model_id).build_payload(prepared.bytes_, prepared.mime_type, simple)
+        # The answer belongs to the tree's own question.
+        assert call.error is None and not call.question_errors
+        assert call.answers == {first.question_id: answer} and call.probabilities == {first.question_id: p}
+        # Next to another question it is one of the tree's questions, under its own id.
+        assert router.ask(image, [first, Q1]).question_errors == {
+            first.question_id: "missing_answer", Q1.question_id: "missing_answer"}
+        sent = openai.payloads[-1] if router is not gemini else transport.posts[-1]["json"]
+        assert ans.DECISIONS_INPUT_TEXT in json.dumps(sent) and simple.name not in json.dumps(sent)
 
 
 @pytest.mark.parametrize("bad", [True, "0.6", None, -0.01, 1.01, float("nan"), float("inf")])
