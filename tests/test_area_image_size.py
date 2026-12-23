@@ -3,20 +3,25 @@
 MNIST source digits are 28x28. At 1024px they blow the context of compact local
 reasoning models (gemma 400s / over-reasons + abstains), so MNIST prepares small
 (<=224px). GenAI keeps the 1024px baseline. The runner threads the ontology's
-max_image_size onto LabelRequest. Only the Claude client enlarges a tiny picture.
+max_image_size onto LabelRequest. Only a model that reads tiny pictures badly gets
+them enlarged (docs/image-size.md).
 """
 from __future__ import annotations
 
+import base64
 from io import BytesIO
+from types import SimpleNamespace
 
 from PIL import Image
 import pytest
 
 from pipeline.labeling.image_prep import prepare_image_bytes
+from pipeline.providers.decisions import DecisionQuestion, DecisionsClient
 from pipeline.providers.ontology import get_ontology
 from pipeline.providers.registry import MODEL_REGISTRY, build_client
 from pipeline.runner import _build_request
 from pipeline.manifest import SampleRecord
+from pipeline.tree import answers
 
 
 def _png(width: int, height: int) -> bytes:
@@ -29,11 +34,39 @@ def _png(width: int, height: int) -> bytes:
     ("anthropic/claude-haiku-5-5-low", 224), ("openai/gpt-6-luna-low", 28),
     ("google/gemini-3.5-flash-lite", 28),
 ])
-def test_only_claude_gets_a_digit_enlarged(model, size):
+def test_of_the_judges_only_claude_gets_a_digit_enlarged(model, size):
     prepared = prepare_image_bytes(
         _png(28, 28), max_size=get_ontology("MNIST_Digits").max_image_size,
         min_edge=build_client(model, client=object()).min_image_edge)
     assert (prepared.width, prepared.height) == (size, size)
+
+
+@pytest.mark.parametrize("model, router, size", [
+    ("decisions/gpt-6-luna", answers.DecisionsRouter, 56),
+    ("decisions/gemini-decision-2", answers.GeminiDecisionsRouter, 28),
+])
+def test_a_decisions_model_gets_the_same_size_alone_and_in_a_tree(tmp_path, model, router, size):
+    path = tmp_path / "digit.png"
+    path.write_bytes(_png(28, 28))
+    sent = []
+
+    class Service:      # stands in for the OpenAI SDK and for httpx
+        def __init__(self):
+            self.decisions = self
+
+        def create(self, **payload):
+            sent.append(payload["input"][0]["content"][1]["image_url"].split(",")[1])
+            return {}
+
+        def post(self, _, *, json, headers):
+            sent.append(json["input"][1]["data"])
+            return SimpleNamespace(status_code=200, json=dict, text="", headers={})
+
+    keys = {"api_key": "k"} if "gemini" in model else {}
+    DecisionsClient(model, client=Service(), **keys).ask(path, DecisionQuestion("q", "yes_no", "Is it a 3?"))
+    router(model, client=Service(), **keys).ask(
+        answers.ImageRef(image_id="a", path=path), [answers.Question("q", "Is it a 3?")])
+    assert [Image.open(BytesIO(base64.b64decode(data))).size for data in sent] == [(size, size)] * 2
 
 
 def test_a_tiny_picture_is_enlarged_by_a_whole_factor_and_never_cropped():

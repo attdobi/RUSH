@@ -648,11 +648,14 @@ def test_every_listed_study_is_runnable():
                 assert set(step["policies"].values()) <= set(earlier)
                 args = run_final_reading.parse_args(run_study.final_command(
                     step, *files, key="final-1", policies={}, tune=[], **common)[3:])
-                # The model that learned gets the verdict. The best one on the simple question is
-                # another judge, named before any fresh image is read.
+                # The model that learned gets the verdict. If another judge did best on the simple
+                # question, it is named before any fresh image is read.
                 assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
                 assert args.reading_id == "final-1"
-                assert args.best_start in set(PANEL) - {args.primary}
+                luna, haiku = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+                assert (args.primary, args.best_start) == {
+                    "genai-growth": (luna, haiku), "genai-growth-haiku": (haiku, None),
+                    "mnist-growth": (haiku, luna)}[study["id"]]
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
                 first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
@@ -691,8 +694,8 @@ def test_both_areas_grow_with_the_same_settings():
         assert question in kg_label.task_of(tree["area"])
         own = ("area", "models")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
-    assert set(seen) == {"genai-growth", "mnist-growth"}
-    assert seen["genai-growth"] == seen["mnist-growth"]
+    assert set(seen) == {"genai-growth", "genai-growth-haiku", "mnist-growth"}
+    assert seen["genai-growth"] == seen["genai-growth-haiku"] == seen["mnist-growth"]
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

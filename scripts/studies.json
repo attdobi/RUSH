@@ -16,7 +16,7 @@
              "--drafter-effort", "high", "--training-screen", "on", "--screen-alpha", "0.05",
              "--sum-readings", "--gate-flip-alpha", "0.05", "--question-shape", "judge",
              "--max-depth", "6", "--max-leaves", "320", "--min-leaf", "5", "--min-gain", "0.0005",
-             "--min-mistakes", "8", "--waiting-questions", "--every-branch"]
+             "--min-mistakes", "9", "--waiting-questions", "--every-branch"]
   },
   "studies": [
     {
@@ -59,6 +59,31 @@
          "policies": {"graph": "graph", "tree": "tree"}, "tune": ["start"],
          "options": ["--primary", "openai/gpt-6-luna-low", "--readings", "5", "--controls",
                      "--best-start", "anthropic/claude-haiku-5-5-low"]}
+      ]
+    },
+    {
+      "id": "genai-growth-haiku",
+      "title": "AI photos: Haiku grows a graph and a tree",
+      "asks": "Haiku sees most of what Luna misses. Do learned rules make it better still?",
+      "estimate_usd": 50,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-1920.validation.json",
+         "title": "Haiku answers the simple question on the training photos", "id": "start",
+         "models": ["anthropic/claude-haiku-5-5-low"]},
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-1920.validation.json",
+         "title": "Haiku answers it twice more, on the training and validation photos", "id": "again",
+         "models": ["anthropic/claude-haiku-5-5-low"], "further_readings": 2},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-1920.validation.json",
+         "title": "Haiku and the drafter grow a graph", "id": "graph",
+         "models": ["anthropic/claude-haiku-5-5-low"]},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-1920.validation.json",
+         "title": "Haiku and the drafter grow a tree from the same answers", "id": "tree",
+         "models": ["anthropic/claude-haiku-5-5-low"], "evidence": ["start"], "start": ["start", "graph"],
+         "start_again": "again"},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-1920.final.json",
+         "title": "All five models read 1,000 fresh photos",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": ["start"],
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls"]}
       ]
     },
     {

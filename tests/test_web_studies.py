@@ -87,8 +87,9 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
     monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
     monkeypatch.setattr(studies, "ready", lambda study: True)
     listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
-    assert listed == {"baseline": True, "genai-growth": True, "mnist-growth": False}
-    for study in ("genai-growth", "baseline"):
+    photos = ("genai-growth", "genai-growth-haiku")
+    assert listed == {"baseline": True, **dict.fromkeys(photos, True), "mnist-growth": False}
+    for study in (*photos, "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
 
