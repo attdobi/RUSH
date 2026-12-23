@@ -35,7 +35,7 @@
   // The study that grows something from this dataset's simple question right now, and the steps it is at.
   function growing({ records = [], studies = [] }, area) {
     const record = records.find((r) => r.status === 'running' && r.steps.some((s) => s.area === area && s.kind === 'tree'));
-    return record && { record, learner: studies.find((s) => s.id === record.study)?.learner, steps: record.steps.filter((s) => s.area === area && s.status === 'running') };
+    return record && { record, learner: record.learner, steps: record.steps.filter((s) => s.area === area && s.status === 'running') };
   }
   const nowHtml = ({ steps, learner }) => steps.map((s) => (s.progress ? `${learner ? `${esc(readerName(learner))} is growing a ${s.kind}` : `A ${s.kind} is growing`} from this question now: ${soFar(s)}.` : `Running now: ${esc(s.title)}.`)).join(' ');
   const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : 'stopped early'}`);

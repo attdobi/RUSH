@@ -76,7 +76,7 @@
   }
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
-  const learnerOf = (one) => planned.find((s) => s.id === one?.record.study)?.learner;
+  const learnerOf = (one) => one?.record.learner;
   // Two studies of one dataset differ in the model that learns, so its name tells them apart.
   function learnedBy(one) {
     const learner = learnerOf(one);

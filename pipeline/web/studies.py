@@ -63,6 +63,18 @@ def _learner(study: dict[str, Any]) -> str | None:
     return dict(zip(options, options[1:])).get("--primary")
 
 
+def _who_learned(state: dict[str, Any]) -> str | None:
+    """The model that learned in this record. A study can name another learner later, so the record
+    itself comes first: its own field, else the one model that answered the training images."""
+    if state.get("learner"):
+        return state["learner"]
+    judges = {row["model_id"] for step in state["steps"] if step["kind"] == "judges"
+              for row in (step.get("spend") or {}).get("rows", []) if row.get("role") == "judge"}
+    if len(judges) == 1:
+        return judges.pop()
+    return next((_learner(study) for study in definitions() if study["id"] == state["study"]), None)
+
+
 def _running(registry: Any) -> list[dict[str, Any]]:
     return [job for job in registry.list_jobs(running_only=True) if job["kind"] in ("study", "experiment")]
 
@@ -244,6 +256,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     jobs = _running(registry)
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
+        state["learner"] = _who_learned(state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)

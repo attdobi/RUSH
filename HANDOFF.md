@@ -585,6 +585,7 @@ Claude (cloud thread "Check and polish RUSH website"). Built on a branch of its 
 - A tree that has not started shows its question alone. A run stopped after it kept rules shows them as solid dots.
 - Tested with 24 drafts a step, on a phone and on a desktop. Drafts that were only ranked need a state of their own once the run records name them.
 - `ruleWords` in `web/audit.js` now also words the training check on images the writer was not shown.
+- The pages take the learner's name from the study record (`learner`, else the model that answered the training images), no longer from the study's present definition. A study can get another learner later, and its old records then carried the wrong name.
 
 ### 23 December 2026 · Prompt lab opens on the full graph and tree again
 
