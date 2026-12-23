@@ -171,6 +171,9 @@ def test_live_preflight_limits_the_router_and_seed(tmp_path):
     cfg.max_leaves = 9
     with pytest.raises(ValueError, match="ten leaves"):
         cfg.validate_start(MNIST_MULTICLASS, root)
+    # The limits are for growth. A final reading takes a finished tree of any size.
+    cfg.k_max = 0
+    cfg.validate_start(MNIST_MULTICLASS, root)
     # A chat judge brings its digits along. The tree never asks it to choose one.
     judge = [*flags, "--models", JUDGE]
     for refused in (judge, [*judge, "--question-shape", "judge"]):

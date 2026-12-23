@@ -165,11 +165,17 @@ def judge_rows(run_dir: Path) -> list[dict[str, Any]]:
                  "output_tokens": row.get("total_output_tokens"),
                  "cost_usd": row.get("total_cost_usd")}
                 for model_id, row in per_model.items()]
-    # Interrupted: the ledger has a row for each image. Images of one request
-    # share a batch id.
+    return _judge_calls(_read_jsonl(run_dir / "costs.jsonl"))    # Interrupted.
+
+
+def _judge_calls(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One row per judge, from the ledger of a pass.
+
+    The ledger has a row for each image. Images of one request share a batch id.
+    """
     totals: dict[str, dict[str, Any]] = {}
     batches: dict[str, set[Any]] = {}
-    for row in _read_jsonl(run_dir / "costs.jsonl"):
+    for row in rows:
         model_id = str(row.get("model_id") or "unknown")
         out = totals.setdefault(model_id, {"model_id": model_id, "cost_usd": 0.0,
                                            **dict.fromkeys(_TOKENS, 0)})
@@ -180,9 +186,9 @@ def judge_rows(run_dir: Path) -> list[dict[str, Any]]:
     return [{**row, "calls": len(batches[model_id])} for model_id, row in totals.items()]
 
 
-def _agent_rows(experiment_dir: Path) -> Iterator[dict[str, Any]]:
-    """The drafter and gate reviewer calls of a graph run."""
-    for row in _read_jsonl(experiment_dir / "costs.jsonl"):
+def _agent_rows(rows: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The drafter and gate reviewer calls in the ledger of a graph run."""
+    for row in rows:
         if match := _AGENT_ROW.match(str(row.get("image_id") or "")):
             stage, role = _AGENT[match.group(2)]
             yield {"step": int(match.group(1)), "stage": stage, "role": role,
@@ -197,20 +203,21 @@ def graph_spend(experiment_dir: Path, runs_dir: Path,
     for run_id, step, stage in graph_passes(state):
         for row in judge_rows(runs_dir / run_id):
             spend.add(step=step, stage=stage, role="judge", **row)
-    for row in _agent_rows(experiment_dir):
+    for row in _agent_rows(_read_jsonl(experiment_dir / "costs.jsonl")):
         spend.add(**row)
     return spend.block(state.get("cost_usd_total"))
 
 
-def direct_runs(folder: Path, *, before: Container[str], images: Container[str]) -> list[Path]:
-    """The direct readings in ``folder`` that are not in ``before``, oldest first.
+def direct_runs(folder: Path, *, before: Container[str], truth: Mapping[str, str]) -> list[Path]:
+    """My direct readings in ``folder``: the ones that are not in ``before``, oldest first.
 
-    A study of another area may run at the same time. Their images tell the two apart.
-    A reading that made no call has nothing to show and is left out.
+    A study of another area may run at the same time and name its images alike.
+    ``truth`` holds the labels of my images. A reading is mine if its first image
+    has the same label there. One that made no call has nothing to show.
     """
     started = [path for path in sorted(folder.glob("zs-*")) if path.name not in before]
-    return [path for path in started
-            if (call := next(_read_jsonl(path / "calls.jsonl"), None)) and call["image_id"] in images]
+    return [path for path in started if (call := next(_read_jsonl(path / "calls.jsonl"), None))
+            and call["truth"] == truth.get(call["image_id"])]
 
 
 def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:
@@ -221,11 +228,15 @@ def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:
     """
     spend = Spend()
     for folder in folders:
-        for call in _read_jsonl(folder / "calls.jsonl"):
-            spend.add(step=0, stage=stage, role="router", model_id=call["api"],
-                      input_tokens=call.get("input_tokens"), cost_usd=call.get("cost_usd"),
-                      cached_input_tokens=call.get("cached_tokens"))
+        for row in _direct_rows(_read_jsonl(folder / "calls.jsonl")):
+            spend.add(stage=stage, **row)
     return spend
+
+
+def _direct_rows(calls: Iterable[Mapping[str, Any]]) -> Iterator[dict[str, Any]]:
+    for call in calls:
+        yield {"step": 0, "role": "router", "model_id": call["api"], "cost_usd": call.get("cost_usd"),
+               "input_tokens": call.get("input_tokens"), "cached_input_tokens": call.get("cached_tokens")}
 
 
 def tree_stage(phase: str, k: int | None) -> str:
@@ -297,28 +308,47 @@ def forest_spend(forest_dir: Path, record: Mapping[str, Any] | None = None) -> d
 
 
 def spent_since(data: Path, start: datetime) -> Spend:
-    """What every run started since ``start`` has cost so far, by agent and model.
+    """What every paid call since ``start`` has cost so far, by agent and model.
 
-    ``data`` is a checkout's data folder. Run names carry their start time in
-    UTC. Judge passes are counted from their own folders, so a graph run adds
-    only its drafter and reviewer here.
+    ``data`` is a checkout's data folder. A run's name carries its start time in
+    UTC. Of a run that began before ``start`` only the later calls count, by the
+    time each one has in the log. Judge passes are counted from their own
+    folders, so a graph run adds only its drafter and reviewer here.
     """
-    stamp, spend = f"{start.astimezone(timezone.utc):%Y%m%dT%H%M%S}", Spend()
+    start, spend = start.astimezone(timezone.utc), Spend()
+    stamp, moment = f"{start:%Y%m%dT%H%M%S}", f"{start:%Y-%m-%dT%H:%M:%S}"
 
-    def fresh(folder: str, prefix: str = "") -> Iterator[Path]:
-        return (p for p in sorted((data / folder).glob(f"{prefix}2*")) if p.name[len(prefix):] >= stamp)
+    def runs(folder: str, prefix: str = "") -> Iterator[tuple[Path, bool]]:
+        """Every run of a kind, and whether it began since ``start``."""
+        for path in sorted((data / folder).glob(f"{prefix}2*")):
+            yield path, path.name[len(prefix):] >= stamp
 
-    for run in fresh("runs"):
-        for row in judge_rows(run):
+    def later(log: Path) -> Iterator[dict[str, Any]]:
+        """The calls since ``start`` in the log of an older run. Few of those logs still changed."""
+        if log.is_file() and log.stat().st_mtime >= start.timestamp():
+            for row in _read_jsonl(log):
+                if str(row.get("recorded_at") or row.get("at") or "") >= moment:
+                    yield row
+
+    for run, fresh in runs("runs"):
+        for row in judge_rows(run) if fresh else _judge_calls(later(run / "costs.jsonl")):
             spend.add(step=0, stage="start", role="judge", **row)
-    for run in fresh("experiments", "exp-"):
-        for row in _agent_rows(run):
+    for run, fresh in runs("experiments", "exp-"):
+        for row in _agent_rows((_read_jsonl if fresh else later)(run / "costs.jsonl")):
             spend.add(**row)
-    for run in fresh("tree-experiments", "texp-"):
-        spend.merge(tree_spend(run))
-    for run in fresh("tree-forests", "fexp-"):
-        spend.merge(forest_spend(run))
-    spend.merge(direct_spend(fresh("zero-shot", "zs-")).block())
+    for run, fresh in runs("tree-experiments", "texp-"):
+        for row in _tree_rows((_read_jsonl if fresh else later)(run / "calls.jsonl")):
+            spend.add(**row)
+    for run, fresh in runs("tree-forests", "fexp-"):
+        if fresh:
+            spend.merge(forest_spend(run))
+        else:
+            for log in (*run.glob("trees/*/calls.jsonl"), run / "calls.jsonl"):
+                for row in _tree_rows(later(log)):
+                    spend.add(**row)
+    for run, fresh in runs("zero-shot", "zs-"):
+        for row in _direct_rows((_read_jsonl if fresh else later)(run / "calls.jsonl")):
+            spend.add(stage="start", **row)
     return spend
 
 
