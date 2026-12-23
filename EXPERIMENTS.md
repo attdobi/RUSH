@@ -397,6 +397,41 @@ A third, cheaper reader adds nothing. The best of 35 variants on the same photos
 - **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
 - Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
 
+**Is it enough to ask Opus where Sonnet is unsure?** The tree calls those photos AI without asking. So the other way round, again from stored answers and at no cost: clearly real for Sonnet stays real, clearly AI stays AI, and Opus decides only in between. The two limits are the ones with the most right answers on the training photos, for at most 10, 20, 30, 40 or 50% of photos sent to Opus. From 20% on they are the same, because more questions bring nothing there.
+
+| Final photos, mean of two readings | Right of 1,500 | Recall | False alarms | Right of 372 from unseen generators | Asked Opus | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sonnet alone | 1,359.0 | 82.1% | 0.9% | 344.0 | | $2.19 |
+| Sonnet with a tuned cutoff | 1,427.5 | 93.5% | 3.2% | 355.5 | | $2.19 |
+| **Opus where Sonnet is unsure, up to 10%** | 1,443.0 | 94.7% | 2.3% | 356.5 | 9% | $2.55 |
+| **The same, 20% and more** | **1,444.5** | 94.9% | **2.3%** | 356.5 | 12.5% | **$2.69** |
+| The tree with both readers | 1,443.5 | 96.8% | 4.3% | 356.0 | 52% | $4.27 |
+| Opus alone | 1,436.0 | 92.7% | 1.2% | 358.0 | all | $4.04 |
+
+- **As many right as the tree, with about half its false alarms and for 63% of its price.** It misses more AI photos.
+- **Against Opus alone** 29 photos are right more often and 16 less often (p 0.07), for two thirds of the price. On the unseen generators it is no better than Opus.
+- **This is no fresh test.** The limits come from the training photos alone, but we knew the results on these final photos when we thought of it.
+
+### Labeled photos for Sonnet · 23 December 2026
+
+Labeled pictures were the strongest help for Haiku [on digits](#example-pictures--23-december-2026). On these photos they [gave Haiku nothing](#photos-of-newer-generators-a-trial--23-december-2026), because it does not see enough there. Do they teach Sonnet, which does? It read the 1,500 validation photos of `genai-pairs` with 12 labeled training photos in front. They are six pairs, an AI photo and the real one it was made from. In two draws the AI photos are ones that Sonnet had called real three times out of three. A third draw is random. No writer, no final photo, one reading each. [Written down before its numbers](docs/graph-vs-tree-rule.md#changes-to-this-page).
+
+| In front of the photo | Right of 1,500 | Recall | False alarms | Against nothing: better / worse | With a cutoff learned on the other half of the pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nothing | 1,372 | 83.7% | 0.8% | | 1,443 |
+| The graph's rule, "at least 80% sure" | 1,426 | 92.1% | 2.0% | 64 / 10 | 1,443 |
+| **Six pairs Sonnet had misread, first draw** | 1,440 | 93.3% | 1.3% | 76 / 8 | 1,455 |
+| **The same, second draw** | 1,447 | 94.3% | 1.3% | 82 / 7 | 1,457 |
+| Six random pairs | 1,430 | 91.3% | 0.7% | 65 / 7 | 1,458 |
+| **The second draw and the graph's rule** | **1,459** | 97.6% | 3.1% | 105 / 18 | 1,459 |
+
+- **Twelve labeled photos find 8 to 11 more of 100 AI photos, and false alarms hardly move.** The second draw beats the graph's rule (32 better, 11 worse, p 0.002) with fewer false alarms. The first does so narrowly (29 / 15, p 0.049).
+- **They cost next to nothing.** The 12 photos are read from the cache, $2.19 to $2.28 per 1,000 photos in place of $2.18.
+- **They need not be mistakes.** Six random pairs do nearly as well, and just as well once a cutoff is learned. On digits half of the gain came from picking the mistakes.
+- **Do they teach more than where to draw the line? Not shown.** With a cutoff on both sides the better draw gets 14 more right (p 0.029). We had asked for 15 and p below 0.025. All four variants separate the two labels better than Sonnet alone (area under the curve 0.993 to 0.995, against 0.988), so a small real gain may be there. One reading each cannot settle it: with a cutoff Sonnet alone gets 1,443, 1,442 and 1,452 in its three readings.
+- **It fits what others found in 2026.** On portraits the best models now beat young adults, and [where they draw the line is what differs](https://arxiv.org/abs/2608.30210). Other labeled examples flip about one answer in four there, so the draw matters. About ten labeled examples in the prompt, among them pairs of like images with opposite labels, are also the core of [ArtifactLens](https://arxiv.org/abs/2602.09475), which finds faults in AI images better than models trained for it.
+- **These photos chose the draw and the graph's rule,** so this is a hint and no final result. The cost was $13.79.
+
 ### The third round, digits · 23 December 2026
 
 `mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59 so far.
