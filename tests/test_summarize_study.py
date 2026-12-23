@@ -162,3 +162,24 @@ def test_digits_are_counted_by_label_and_by_kind_of_mistake():
     assert by_label.splitlines() == ["| Images | Number | simple question | graph |", "| --- | --- | --- | --- |",
                                      "| 3 | 1 | 0.5 | 1.0 |", "| 8 | 2 | 0.5 | 2.0 |", "| 9 | 1 | 1.0 | 0.5 |"]
     assert mistakes.splitlines()[2:] == ["| 8 read as 9 | 1.5 | 0.0 |", "| 9 read as 8 | 0.0 | 0.5 |"]
+
+
+def test_the_course_of_growth_can_be_drawn():
+    def grew(**counted):
+        kept = {"k": 1, "started_at": "2026-12-23T06:00:00Z", "closed_at": "2026-12-23T06:03:30+00:00",
+                "draft_screen": {"screens": [{"pass": False}, {"pass": True, "learned": [{"rule": "Look at C."}]}]},
+                "gate": {**GATE, "comparison": counted}}
+        refused = {"k": 2, "started_at": "2026-12-23T06:03:30Z", "closed_at": "2026-12-23T06:10:00Z",
+                   "gate": {**kept["gate"], "decision": "skip"}, "draft_screen": kept["draft_screen"]}
+        return report.growth_points("graph", {"cycles": [{"k": 0}, kept, refused, {"k": 3, "status": "open"}]})
+
+    photos = grew(rates_basis="positive class gen_ai", recall_unit=1 / 50, fpr_unit=1 / 100)
+    assert (photos["minutes"], photos["steps"]) == (10, 3)
+    (one,) = photos["kept"]
+    assert (one["minute"], one["change"], one["fpr_after"]) == (3.5, "Look at C.", .05)
+    assert (one["right_before"], one["right_after"]) == (40 + 96, 43 + 95)
+    # Digits have one rate per digit. The mean of their recalls is the share of right answers.
+    (one,) = grew(rates_basis="macro", recall_unit=1 / 1000, fpr_unit=1 / 9000)["kept"]
+    assert (one["right_before"], one["right_after"]) == (800, 860)
+    assert report.growth_points("tree", {"cycles": [{"k": 0}]}) == {
+        "minutes": 0, "steps": 0, "stopped": None, "kept": []}

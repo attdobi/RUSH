@@ -8,6 +8,7 @@ still running shows what it has so far::
 
 ``--plans`` names the private folder of the image sets. With it, a graph also shows what the
 gate's test makes of two readings of the same question, and photos are counted by source.
+``--points`` prints JSON instead: the right answers on validation over the time of growth, for a plot.
 
 The numbers for ``EXPERIMENTS.md`` and the write-ups come from here.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 import json
 from pathlib import Path
 from statistics import mean
@@ -143,6 +145,35 @@ def grown(kind: str, state: Mapping[str, Any]) -> str:
             + (f"Why it stopped: {state['growth_stopped'].rstrip('.')}." if state.get("growth_stopped") else ""))
 
 
+def _right(gate: Mapping[str, Any], when: str) -> int:
+    """Right answers on validation before or after a change, the mean over the gate's readings."""
+    counted = gate["comparison"]
+    recalled = gate[f"recall_{when}"] / counted["recall_unit"]
+    if counted["rates_basis"] == "macro":
+        return round(recalled)      # Every digit has the same number of images.
+    return round(recalled + (1 - gate[f"fpr_{when}"]) / counted["fpr_unit"])
+
+
+def growth_points(kind: str, state: Mapping[str, Any]) -> dict[str, Any]:
+    """Every kept change of a run with its minute and what it did on validation."""
+    cycles = [cycle for cycle in state["cycles"] if cycle.get("k")]
+
+    def minute(cycle: Mapping[str, Any]) -> float:
+        began, ended = (datetime.fromisoformat(t) for t in (cycles[0]["started_at"], cycle["closed_at"]))
+        return round((ended - began).total_seconds() / 60, 1)
+
+    kept = []
+    for cycle in cycles:
+        for text, _, gate, _ in (_graph_drafts if kind == "graph" else _tree_drafts)(cycle):
+            if gate and gate.get("decision") == "accept":
+                kept.append({"step": cycle["k"], "minute": minute(cycle), "change": text, **{
+                    f"{name}_{when}": value for when in ("before", "after") for name, value in (
+                        ("right", _right(gate, when)), ("recall", gate[f"recall_{when}"]),
+                        ("fpr", gate[f"fpr_{when}"]))}})
+    return {"minutes": max((minute(cycle) for cycle in cycles if cycle.get("closed_at")), default=0),
+            "steps": len(cycles), "stopped": state.get("growth_stopped"), "kept": kept}
+
+
 def chance_check(area: str, truth: Mapping[str, str], first: list[dict], again: list[dict]) -> str:
     """The start's second reading on the validation images, scored as if it were a new policy.
 
@@ -261,7 +292,13 @@ def where(reader: str, answers: Mapping[str, Any], groups: Sequence[str]) -> lis
 # ---- the study -------------------------------------------------------------
 
 
-def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
+def _records(step: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """The kind and the id of each record of a step, with the one that is being written."""
+    running = [(step["kind"], step["run_id"])] if step["status"] == "running" and step.get("run_id") else []
+    return [*((row["kind"], row["id"]) for row in step["records"]), *running]
+
+
+def summarize(root: Path, study_id: str, plans: Path | None = None, points: bool = False) -> str:
     data = root / "data"
 
     def read(*path: str) -> Any:
@@ -286,6 +323,11 @@ def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
         return where(state["primary_reader"], answers, groups)
 
     study = read("studies", study_id, "study.json")
+    if points:
+        return json.dumps({kind: growth_points(kind, read(FOLDERS[kind], name, FILES[kind]))
+                           for step in study["steps"] for kind, name in _records(step)
+                           if kind in ("graph", "tree") and (data / FOLDERS[kind] / name / FILES[kind]).is_file()},
+                          ensure_ascii=False, indent=1) + "\n"
     parts = [f"# {study['title']}", (
         f"`{study_id}`, {study['status']}{' (' + study['stop_reason'] + ')' if study.get('stop_reason') else ''}, "
         f"{study['started_at']} to {study.get('finished_at') or 'now'}, code `{study['git_commit']}`, "
@@ -294,9 +336,7 @@ def summarize(root: Path, study_id: str, plans: Path | None = None) -> str:
     again = [(record["reading"], record["id"]) for step in study["steps"] if step["kind"] == "judges"
              for record in step["records"] if record.get("reading")]
     for step in study["steps"]:
-        records = [(r["kind"], r["id"]) for r in step["records"]]
-        if step["status"] == "running" and step.get("run_id"):
-            records.append((step["kind"], step["run_id"]))
+        records = _records(step)
         parts.append(f"## {step['title']}\n\n{step['status']}, ${step.get('cost_usd') or 0:.2f}, records "
                      + (", ".join(f"`{name}`" for _, name in records) or "none yet"))
         for kind, name in records:
@@ -325,8 +365,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("study_id")
     ap.add_argument("--root", type=Path, default=ROOT, help="The folder that holds data/ (default: this checkout).")
     ap.add_argument("--plans", type=Path, help="The private folder of the image sets, for the check against chance.")
+    ap.add_argument("--points", action="store_true", help="Print the course of growth as JSON, for a plot.")
     args = ap.parse_args(argv)
-    print(summarize(args.root, args.study_id, args.plans), end="")
+    print(summarize(args.root, args.study_id, args.plans, args.points), end="")
     return 0
 
 
