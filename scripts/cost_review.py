@@ -93,10 +93,10 @@ def parts_of(row: Mapping[str, Any]) -> dict[str, float]:
     model = _priced(row["model_id"])
     price = pricing.price_for(model) or {}
     output = (row.get("output_tokens") or 0) * price.get("output_per_mtok", 0.0) / 1e6
-    reads = row.get("cached_input_tokens") or 0
-    # Claude reports cached input apart from the rest, the others inside it.
-    cached = pricing.compute_call_cost(model, 0 if model.startswith("anthropic/") else reads, 0,
-                                       cached_input_tokens=reads) or 0.0
+    # A line holds many requests. Priced as one, their sum would get the higher rates of a very long request, so
+    # the price comes from 1,000 tokens. Claude reports cached input apart from the rest, the others inside it.
+    cached = (row.get("cached_input_tokens") or 0) / 1000 * (pricing.compute_call_cost(
+        model, 0 if model.startswith("anthropic/") else 1000, 0, cached_input_tokens=1000) or 0.0)
     cost = float(row.get("cost_usd") or 0.0)
     return {"output": min(output, cost), "cache": min(cached, max(0.0, cost - output)),
             "input": max(0.0, cost - output - cached)}
