@@ -463,8 +463,7 @@ class OpenAIClient(LabelClient):
 
         examples = example_pieces(first, words, lambda r: shown(prepare_example(
             r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality)))
-        question = words(user_text)
-        user_content: list[dict[str, Any]] = in_order(first, question, examples, [
+        user_content: list[dict[str, Any]] = in_order(first, words, user_text, examples, [
             piece for idx, prepared in enumerate(prepared_images, start=1)
             for piece in (words(batch_caption(idx)), shown(prepared))])
         messages = [
@@ -480,7 +479,7 @@ class OpenAIClient(LabelClient):
         if (self.config.model_name == "gpt-6-luna" and self.config.base_url is None
                 and requests[0].model_id.startswith("openai/")):
             if examples or not first.pictures_first:
-                (examples[-1] if examples else question)["prompt_cache_breakpoint"] = {"mode": "explicit"}
+                (examples[-1] if examples else user_content[0])["prompt_cache_breakpoint"] = {"mode": "explicit"}
             api_params["extra_body"]["prompt_cache_options"] = {"mode": "explicit"}
         # The registry cap is sized for ONE image (reasoning plus one JSON
         # object). A batch shares the reasoning budget and returns one item

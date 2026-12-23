@@ -31,6 +31,8 @@ A stop signal is passed on to the running steps, so Cancel works.
 
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
+With one image per request, ``order`` says how its parts follow each other, if not image,
+question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study as well.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -69,7 +71,7 @@ from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
-from pipeline.providers import anthropic_files  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
@@ -213,7 +215,7 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
                  policy: str | None = None) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
-            "--concurrency", str(_at_once(step)),
+            "--concurrency", str(_at_once(step)), "--per-request", str(_per_request(step)),
             "--max-cost-usd", f"{budget:.4f}"]
     for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
         for path in paths:
@@ -390,6 +392,7 @@ class Runner:
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
+            **({"one_image_order": study["order"]} if "order" in study else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -509,7 +512,8 @@ class Runner:
         if self.stopping or self.at_limit:
             raise StudyStopped(self._early())
         child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, bufsize=1, env={**os.environ, **self._photos(), **self._examples()})
+                                 text=True, bufsize=1, env={**os.environ, **self._photos(), **self._examples(),
+                                                            **self._order()})
         self.children.add(child)
         if self.stopping or self.at_limit:
             self._end_children()
@@ -529,6 +533,10 @@ class Runner:
         """The same for the example pictures of a graph, which its own runs upload (``example_uploads``)."""
         index = ROOT / "data" / "uploads" / "anthropic-examples.json"
         return {anthropic_files.EXAMPLES_VAR: str(index)} if self.study.get("example_uploads") else {}
+
+    def _order(self) -> dict[str, str]:
+        """How requests with one image are laid out. A study that does not say has the usual order."""
+        return {kg_label.ORDER_VAR: self.study.get("order", "")}
 
     def _upload(self, step: dict) -> None:
         """The photos of this step, without those that are there already."""

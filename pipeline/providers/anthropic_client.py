@@ -313,15 +313,17 @@ class AnthropicClient(LabelClient):
             "type": "image", "source": self._picture(r, with_file_id, prepare_example)[1]})
         if examples:
             examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
-        if uploads is not None:
+        before, after = kg_label.around_photos(text, first.area)
+        order = kg_label.one_image_order(first.area) if len(requests) == 1 else None
+        if uploads is not None and not (order and after):
+            # Behind rules of its own a photo would be stored anew for every draft, and never read again.
             pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
-        if first.pictures_first or uploads is None:
+        if first.pictures_first or uploads is None or order:
             # Keep the instructions and policy before the variable image IDs.
-            blocks = in_order(first, words(text) if first.pictures_first else self._policy_block(text),
+            blocks = in_order(first, words if first.pictures_first else self._policy_block, text,
                               examples, pictures)
         else:
             # What changes from run to run comes last, so that the photos stay in the cache.
-            before, after = kg_label.around_photos(text, first.area)
             blocks = [*(words(part) for part in (before,) if part), *examples, *pictures,
                       *(words(part) for part in (after,) if part)]
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)

@@ -113,6 +113,7 @@ from pipeline.tree.crank import (  # noqa: E402
     tree_experiments_root,
 )
 from pipeline.tree.drafter import MAX_CANDIDATES_HARD_CAP, fake_question_drafter  # noqa: E402
+from pipeline.tree.first_answer import SURE  # noqa: E402
 from pipeline.tree.growth import CRITERIA, DEFAULT_PERMUTATIONS  # noqa: E402
 from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
@@ -278,6 +279,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers: a question of the pool is worth a check when it sets at "
                          "least N more images right than wrong on the half it was asked on, and new "
                          "questions are written when none is (default %(default)s).")
+    ap.add_argument("--idle-rounds", type=int, default=TreeConfig.idle_rounds, metavar="N",
+                    help="With --writers: growth ends after N rounds of writers in a row that gave no kept question "
+                         "(default %(default)s). The graph worker has the same option.")
+    ap.add_argument("--split-on-confidence", action="store_true",
+                    help="With --writers: the pool starts with the questions whether the judge was at least "
+                         f"{', '.join(map(str, SURE[:-1]))} or {SURE[-1]}% sure of its first answer. The first answer "
+                         "settles them, so they need no call.")
+    ap.add_argument("--per-request", dest="root_per_request", type=int, default=TreeConfig.root_per_request,
+                    metavar="N", help="Images that shared a request when the judges gave their first answers "
+                                      "(default %(default)s).")
     ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=TreeConfig.short_trials,
                     help="With --writers and --question-shape judge, branch or alone: a chat judge answers yes or no "
                          "alone while the questions of the pool are only ranked. Every check keeps the score and "
@@ -486,7 +497,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
                      "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net",
-                     "short_trials", "short_answers"):
+                     "idle_rounds", "split_on_confidence", "root_per_request", "short_trials", "short_answers"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)

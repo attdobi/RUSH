@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import threading
 
 import pytest
@@ -125,6 +126,24 @@ def test_the_best_rules_come_first_and_old_ones_are_tried_again():
     assert [(row["rule"], row["outcome"]) for row in told] == [("rule 4", "kept"), ("rule 5", "not checked yet")]
 
 
+def test_the_program_counts_how_sure_a_judge_should_be():
+    missed = question_pool.Kind("no", "no", "yes", ("a", "b"))
+    alarms = question_pool.Kind("yes", "yes", "no", ("k",))
+    truth = dict(a="yes", b="yes", c="no", d="yes", e="no", f="no", k="no", l="yes")
+    # Under 60% two of three are wrong, under 70% three of four. Under 80 and 90% as many are right as wrong.
+    answers = dict(a=("no", .5), b=("no", .55), c=("no", .59), d=("no", .6), e=("no", .7), f=("no", .79),
+                   k=("yes", .95), l=("yes", None))
+    rules = rule_pool.by_count([missed, alarms], answers, 2, truth)
+    assert [r.doc["rule"] for r in rules] == [
+        f"Choose yes unless you are at least {n}% sure that the image is no." for n in (60, 70)]
+    assert [(r.name, r.label, r.sheet) for r in rules] == [
+        ("k2-c1", "yes", {"wrong_ids": ["a", "b"], "right_ids": ["c"]}),
+        ("k2-c2", "yes", {"wrong_ids": ["a", "b", "d"], "right_ids": ["c"]})]
+    assert all(r.record()["by_count"] and "by_example" not in r.record() for r in rules)
+    # What was tried under this policy already is not tried again.
+    assert [r.name for r in rule_pool.by_count([missed], answers, 3, truth, known={rules[0].doc["rule"]})] == ["k3-c1"]
+
+
 # ---- a run --------------------------------------------------------------------------------------
 
 WIDE = DEEPER[:DEEPER.index("--first-batch-n")]
@@ -140,6 +159,8 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     shaky: set[str] = set()
     # What the judges flag as soon as they name the label alone.
     odd: set[str] = set()
+    # How sure the judges are when they flag nothing. A rule can tell them what to do then.
+    sure: dict[str, float] = {}
     reads: dict[str, list[str]] = {}
     prompts: dict[str, str] = {}
     sizes: set[int] = set()
@@ -155,12 +176,15 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
         caught |= shows(rules)
         caught |= one | set(sorted(truth.keys() - {*one, *two})[::3]) if "Too wide" in rules else set()
+        if asked := re.search(r"at least (\d+)% sure that the image is no_flag", rules):
+            caught |= {i for i, conf in sure.items() if 100 * conf < int(asked[1])}
         caught |= shaky if label.endswith("current r2") else set()
         caught |= odd if judge_prompt == LABEL_ONLY else set()
         folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         records = [dict(image_id=i, sme_truth=truth[i], votes=[
-            dict(image_id=i, model_id=m, label="flag" if i in caught else "no_flag") for m in models])
+            dict(image_id=i, model_id=m, label="flag" if i in caught else "no_flag",
+                 **({"confidence": sure[i]} if i in sure else {})) for m in models])
             for i in sample_ids]
         for r in records:
             r["misalignment_type"] = ("all_agree" if all(v["label"] == r["sme_truth"] for v in r["votes"])
@@ -190,7 +214,7 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
-    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, prompts=prompts, sizes=sizes,
+    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, sure=sure, prompts=prompts, sizes=sizes,
                 out=tmp_path / "data/experiments")
 
 
@@ -314,9 +338,9 @@ def test_a_rule_can_come_with_pictures_and_some_rules_need_no_writer(wide):
     # Two mistakes with their true label and two right answers, all from the half that writers may see.
     look, truth = question_pool.half_to_look_at(steps[0]["train_ids"]), wide["truth"]
     for name, row in pool.items():
-        # The last one is a set. It shows only mistakes, two of each kind, and there is one kind here.
+        # The last one is a set. It shows only mistakes, twelve in all, and there is one kind of them here.
         both = [] if name == "k1-e2" else ["no_flag", "no_flag"]
-        assert sorted(e["label"] for e in row["examples"]) == ["flag", "flag", *both]
+        assert sorted(e["label"] for e in row["examples"]) == ["flag"] * (2 if both else 12) + both
         assert (row["label"], row["true"]) == (("no_flag", "flag") if both else ("several", "several"))
         assert all(truth[e["image_id"]] == e["label"] and e["image_id"] in look for e in row["examples"])
         assert not {e["image_id"] for e in row["examples"]} & set(row["trial"]["fixed_ids"])
@@ -390,3 +414,18 @@ def test_settings_that_do_not_fit_together_are_refused(capsys, options):
     code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
                            "--policy-version", "v0.0", "--screen-scope", "seen", *options])
     assert code == 2 and "--writers needs" in capsys.readouterr().err
+
+
+def test_a_rule_can_move_the_line_between_the_two_labels_without_a_writer(wide):
+    truth = wide["truth"]
+    wide["sure"].update({i: .65 if i in wide["one"] | wide["two"] else .95 for i in truth})
+    state, steps, told = wide["go"]("Nothing", options=["--rules-by-count", "--k-max", "2"])
+    lines = [row for row in state["pool"] if row.get("by_count")]
+    assert state["rules_by_count"] and [row["title"] for row in lines] == [
+        f"flag unless at least {n}% sure" for n in (70, 80, 90)]
+    # One of them sets every mistake right, so growth is over.
+    (kept,) = (row for row in state["pool"] if row["status"] == "kept")
+    assert kept in lines and steps[0]["status"] == "accepted" and len(told) == 3
+    assert steps[0]["metrics"]["test"]["system"]["accuracy"] == 1
+    (graph,) = wide["out"].parents[1].glob(f"policy-graph/{AREA}/{state['current_version']}")
+    assert kept["rule"] in load_policy_markdown(graph)

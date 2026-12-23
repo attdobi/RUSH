@@ -1423,6 +1423,8 @@ class TestGeminiChatTransport:
     ("claude-haiku-5-5", "low"),
     ("claude-sonnet-5-5", "medium"),
     ("claude-opus-5-5", "medium"),
+    ("claude-sonnet-5-6", "low"),
+    ("claude-opus-5-6", "low"),
     ("claude-fable-5-2", "high"),
 ])
 def test_adaptive_benchmark_requests(model, effort, label_request):

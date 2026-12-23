@@ -160,6 +160,7 @@ When there is little data, the prior decides. A rule that comes with a mechanism
 | 2. GenAI growth | One graph and one tree, 5,760 training, 5,000 validation and 1,000 final photos in the third round | H6, and the first two of the three questions, for AI images. Done, nothing proven |
 | 3. MNIST growth | The same on digits, 20,000, 10,000 and 5,000 | The same for digits. Done, graph and tree both help, a tie between them |
 | 4. The fourth round | Both again with one image per request. The digit graph may also show pictures | H2 and H6. Photos: nothing kept. Digits: [HANDOFF.md](../HANDOFF.md) has the state |
+| 5. Photos of newer generators | One more graph and tree in the same form, on photos where [Haiku gets 87% right and cannot learn, and Claude Sonnet 5.6 can](../EXPERIMENTS.md#photos-of-newer-generators-a-trial--23-december-2026). Sonnet learns. What it keeps is also read on generators nobody learned from | H1, H2 and H6 for AI images. [HANDOFF.md](../HANDOFF.md) has the state |
 | Hidden-rule test | Digits with a label from a rule the judges are not told | Nothing. [Dropped](graph-vs-tree-rule.md#the-hidden-rule-test) by the owner |
 
 The plan ends with the comparison that bears on H6: three judges and two Decisions APIs each read the simple question, the final graph and the final tree on 1,000 fresh images per dataset, used once. Compare the graph and the tree within one reader, and each with that reader's own answer to the question.
@@ -228,3 +229,5 @@ Put each one behind a switch that is off by default, so earlier runs stay compar
 - Tenenbaum, Kemp, Griffiths and Goodman, [How to grow a mind: statistics, structure, and abstraction](https://collaborate.princeton.edu/en/publications/how-to-grow-a-mind-statistics-structure-and-abstraction/), Science 331, 1279 to 1285 (2011).
 - Arjovsky, Bottou, Gulrajani and Lopez-Paz, [Invariant risk minimization](https://arxiv.org/abs/1907.02893), arXiv 1907.02893 (2019).
 - Schölkopf et al., [Toward causal representation learning](https://arxiv.org/abs/2102.11107), arXiv 2102.11107 (2021), also in Proceedings of the IEEE.
+- [ACT: Agentic Classification Tree](https://arxiv.org/abs/2509.26433), arXiv 2509.26433 (2025). Yes/no questions in plain language as splits, grown and refined on text. Our tree grows in this spirit.
+- Mesabah, Elmansoury, Großmann, Neigel and Vollmer, [MYOPIA: Understanding the Limits of Tree-Based Reasoning in Vision-Language Models](https://arxiv.org/abs/2610.21573), arXiv 2610.21573 (2026). Trees written from the class names read images worse than the direct question in all 12 cases.

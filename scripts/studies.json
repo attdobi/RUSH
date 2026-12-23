@@ -193,6 +193,40 @@
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
                      "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
+    },
+    {
+      "id": "genai-pairs",
+      "title": "AI photos of newer generators: Claude Sonnet learns",
+      "asks": "Every AI photo was made after a real one, by one of five newer generators. Haiku cannot see enough there, so Claude Sonnet 5.6 reads and learns. Does growing a graph help it? Does a tree? Which one is better, does it do more than a better cutoff, and does it hold for generators that nobody learned from?",
+      "estimate_usd": 130,
+      "uploads": true,
+      "at_once": 64,
+      "per_request": 1,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "start",
+         "title": "Sonnet answers the simple question three times, on 1,200 training and 1,500 validation photos",
+         "models": ["anthropic/claude-sonnet-5-6-low"], "readings": 3},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "graph",
+         "title": "Sonnet and six writers grow a graph", "models": ["anthropic/claude-sonnet-5-6-low"],
+         "options": ["--rules-by-count", "--writers", "6", "--idle-rounds", "3"]},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "tree",
+         "title": "Sonnet and six writers grow a tree at the same time", "models": ["anthropic/claude-sonnet-5-6-low"],
+         "start": "start", "side_by_side": true,
+         "options": ["--split-on-confidence", "--writers", "6", "--idle-rounds", "3",
+                     "--short-answers", "--question-shape", "alone"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.final.json",
+         "title": "Sonnet, Haiku and Luna read 1,500 final photos",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-sonnet-5-6-low", "--readings", "2", "--apis", "",
+                     "--judges", "anthropic/claude-sonnet-5-6-low,anthropic/claude-haiku-5-5-low,openai/gpt-6-luna-low",
+                     "--side-by-side"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.unseen.final.json",
+         "title": "The same three read 372 photos of two generators that nobody learned from",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-sonnet-5-6-low", "--readings", "2", "--apis", "",
+                     "--judges", "anthropic/claude-sonnet-5-6-low,anthropic/claude-haiku-5-5-low,openai/gpt-6-luna-low",
+                     "--side-by-side"]}
+      ]
     }
   ]
 }

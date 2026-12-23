@@ -16,6 +16,10 @@ With ``--example-pictures``, a rule comes with labeled pictures from its writer'
 judges see in front of the images. Some rules then need no writer. They show pictures and say
 nothing: either the two labels of one kind of mistake (``by_example``), or mistakes of several kinds
 (``a_set``). They cost no writer, so after each kept rule new ones are drawn from what is still wrong.
+
+A judge may see enough and still draw the line between two labels in the wrong place. Then its mistakes
+are the answers it is least sure of, and no writer has to find that out. With ``--rules-by-count`` the
+program counts on the training images how sure a judge should be, and says so in a rule (``by_count``).
 """
 from __future__ import annotations
 
@@ -28,12 +32,14 @@ from typing import Any
 
 from pipeline.experiment.rule_writer import SEVERAL
 from pipeline.providers.kg_label import BY_EXAMPLE
-from pipeline.tree.question_pool import Kind, Sheet, worth_building_on
+from pipeline.tree.question_pool import SHOWN, Kind, Sheet, worth_building_on
 
 # A rule is tried out on one in this many of the images that writers look at.
 TRIAL_PART = 3
 # A set of examples has mistakes of up to this many kinds.
 KINDS_IN_A_SET = 6
+# How sure a judge has to be, in percent. A rule by count names one of these.
+SURE = (60, 70, 80, 90)
 HOW_TO_IMPROVE = (
     "An earlier writer wrote this rule. It is not part of the policy. It set the misaligned_samples right, "
     "but it also turned the right answers listed under turned_wrong wrong. Compare the two groups and find "
@@ -66,12 +72,13 @@ class Rule:
     tried: list[dict[str, Any]] = field(default_factory=list)
     # The labeled pictures that the judges see with the rule: the label and the image.
     examples: tuple[tuple[str, str], ...] = ()
-    # No writer. ``writer`` is then its number among the rules by example of its step.
+    # No writer. ``writer`` is then its number among the rules by example, or by count, of its step.
     by_example: bool = False
+    by_count: bool = False
 
     @property
     def name(self) -> str:
-        return f"k{self.step}-{'e' if self.by_example else 'w'}{self.writer}"
+        return f"k{self.step}-{'e' if self.by_example else 'c' if self.by_count else 'w'}{self.writer}"
 
     @property
     def label(self) -> str | None:
@@ -97,7 +104,8 @@ class Rule:
                 "status": self.status, "tried": self.tried,
                 **({"examples": [{"label": label, "image_id": i} for label, i in self.examples]}
                    if self.examples else {}),
-                **({"by_example": True} if self.by_example else {})}
+                **({"by_example": True} if self.by_example else {}),
+                **({"by_count": True} if self.by_count else {})}
 
 
 def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str) -> tuple[tuple[str, str], ...]:
@@ -127,12 +135,14 @@ def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) 
     """A rule without a writer that shows mistakes of several kinds, each with its true label.
 
     A kind with more mistakes is drawn more often, so that sets differ and the common mistakes are in most.
+    With fewer kinds than a set has room for, as with two labels, each one shows more of its mistakes.
     """
     rng = random.Random(seed)
     left, drawn = list(kinds), []
     while left and len(drawn) < KINDS_IN_A_SET:
         drawn.append(rng.choices(left, [len(kind.mistakes) for kind in left])[0])
         left.remove(drawn[-1])
+    of_each = of_each * KINDS_IN_A_SET // max(1, len(drawn))
     shown = [(kind.true, i) for kind in drawn for i in rng.sample(kind.mistakes, min(of_each, len(kind.mistakes)))]
     rng.shuffle(shown)
     doc = {"summary": "Shows labeled images of several kinds that were misread",
@@ -141,6 +151,30 @@ def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) 
     wrong = [i for _, i in shown]
     return Rule(doc, Kind(SEVERAL, SEVERAL, SEVERAL, tuple(wrong)), step, n, {"wrong_ids": wrong, "right_ids": []},
                 examples=tuple(shown), by_example=True)
+
+
+def by_count(kinds: Sequence[Kind], answers: Mapping[str, tuple[str, float | None]], step: int,
+             truth: Mapping[str, str], known: Collection[str] = ()) -> list[Rule]:
+    """Rules without a writer that say how sure a judge must be before it gives a label.
+
+    ``answers`` holds the label of every image to look at, and how sure the judge was. For each kind of
+    mistake, a rule goes to every number under which more answers would become right than wrong.
+    None that says the same as a rule in ``known``.
+    """
+    out: list[Rule] = []
+    for kind in kinds:
+        for sure in SURE:
+            doubtful = [i for i, (label, conf) in answers.items()
+                        if label == kind.label and conf is not None and round(100 * conf) < sure]
+            wrong = sorted(i for i in doubtful if truth[i] == kind.true)
+            right = sorted(i for i in doubtful if truth[i] == kind.label)
+            text = f"Choose {kind.true} unless you are at least {sure}% sure that the image is {kind.label}."
+            if len(wrong) > len(right) and text not in known:
+                out.append(Rule({"summary": f"Says how sure a judge must be before it answers {kind.label}",
+                                 "title": f"{kind.true} unless at least {sure}% sure", "rule": text,
+                                 "favors": kind.true}, kind, step, len(out) + 1,
+                                {"wrong_ids": wrong[:SHOWN], "right_ids": right[:SHOWN]}, by_count=True))
+    return out
 
 
 def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Iterable[str],
