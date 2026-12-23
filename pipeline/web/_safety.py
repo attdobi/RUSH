@@ -177,6 +177,8 @@ def safe_static_path(
                 entries.extend(resolved.relative_to(allowed_root).parts[:1])
                 if any(entry.startswith(_PRIVATE_RUN_ENTRY_PREFIX) for entry in entries):
                     raise APIError(404, "not_found", "this folder is not served")
+                if any(study_images.is_closed_run(repo, allowed_root / entry) for entry in entries):
+                    raise APIError(404, "not_found", "this pass opens when its final reading is complete")
             return resolved
 
     # Browsers resolve relative assets from /web/ and /web/index.html as /web/*.

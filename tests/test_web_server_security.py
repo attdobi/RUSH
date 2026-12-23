@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import pytest
 
-from pipeline.web import study_images
+from pipeline.web import handlers_dq, study_images
 from pipeline.web.server import create_server
 
 
@@ -172,6 +172,50 @@ def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_
         # The same ID in another dataset is another image, and stays closed.
         opened = ["fin1k_0001.png"] if live and status == "completed" else []
         assert sorted(served()) == sorted([*always, *opened])
+
+
+def test_a_pass_over_final_images_opens_with_its_reading(secure_web_server, tmp_path: Path, monkeypatch) -> None:
+    """Its files name the label of each image, and scoring it on request would publish them too."""
+    monkeypatch.setattr(handlers_dq, "RUNS_ROOT", tmp_path / "data/runs")
+    monkeypatch.setattr(handlers_dq, "_auto_score_run", lambda run_id: pytest.fail("scored"))
+    run = tmp_path / "data/runs/20261222T220842-c41af8cf"
+    (run / "scoring").mkdir(parents=True)
+    for name in ("label_votes.jsonl", "llm_outputs.jsonl", "scoring/misalignment.json", "scoring/decision_quality.json"):
+        (run / name).write_text("{}")
+    (run / "run_manifest.json").write_text(json.dumps(dict(
+        run_id=run.name, area="MNIST_Digits", policy_graph_version="MNIST_Digits.v0.0", sample_ids=["fin1k_0001", "fin1k_0002"])))
+
+    def answers():
+        files = {_request(secure_web_server, method, f"/data/runs/{run.name}/{name}")[0] for method in ("GET", "HEAD")
+                 for name in ("run_manifest.json", "label_votes.jsonl", "scoring/misalignment.json")}
+        listed = json.loads(_request(secure_web_server, "GET", "/api/decision-quality?area=MNIST_Digits")[1])["runs"]
+        runs = json.loads(_request(secure_web_server, "GET", "/api/runs?area=MNIST_Digits")[1])["runs"]
+        return files, len(listed), len(runs)
+
+    assert answers() == ({404}, 0, 0)
+    status, body, _headers = _request(secure_web_server, "GET", f"/api/insights?run_id={run.name}")
+    assert status == 404 and b"opens when its final reading is complete" in body
+    folder = tmp_path / "data/final-readings/final-20261222T000000-abcdef"
+    folder.mkdir(parents=True)
+    (folder / "answers.json").write_text(json.dumps(dict(images=["fin1k_0001", "fin1k_0002"])))
+    for status, expected in (("stopped", ({404}, 0, 0)), ("completed", ({200}, 1, 1))):
+        (folder / "final.json").write_text(json.dumps(dict(area="MNIST_Digits", live=True, status=status)))
+        study_images._images_of.cache_clear()
+        assert answers() == expected
+
+
+def test_a_run_file_leaves_without_the_folders_of_this_host(secure_web_server, tmp_path: Path) -> None:
+    """Judge passes store where their image list was. Scoring needs that path, a reader does not."""
+    run = tmp_path / "data/runs/run-1"
+    run.mkdir()
+    for name in ("run_manifest.json", "llm_outputs.jsonl"):
+        (run / name).write_text(json.dumps(dict(sample_manifest_path=f"{tmp_path}/study/list.jsonl", beside=f"{tmp_path}-ui/list", sign="→")))
+        status, body, headers = _request(secure_web_server, "GET", f"/data/runs/run-1/{name}")
+        found = json.loads(body)
+        # A folder whose name only begins the same is another one.
+        assert (status, found.pop("beside")) == (200, f"{tmp_path}-ui/list")
+        assert found == dict(sample_manifest_path="<repo>/study/list.jsonl", sign="→")
+        assert headers["cache-control"] == "no-store" and int(headers["content-length"]) == len(body)
 
 
 def test_whitelisted_policy_graph_file_served(secure_web_server) -> None:

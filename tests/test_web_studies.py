@@ -217,6 +217,25 @@ def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, m
     assert progress()["id"] == "texp-20261222T211201-bbbbbb"
 
 
+def test_a_growing_step_counts_toward_its_study_before_it_is_done(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(studies, "_running", lambda registry: [{"kind": "study", "study": "baseline"}])
+    block = lambda model, usd: {"schema": 1, "total_usd": usd, "unattributed_usd": 0.0, "rows": [dict(
+        step=3, stage="training", role="judge", model_id=model, calls=4, input_tokens=1, cached_input_tokens=0,
+        output_tokens=1, cost_usd=usd)]}
+    run = tmp_path / "data/experiments/exp-20261222T211300-aaaaaa/experiment.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps(dict(experiment_id=run.parent.name, area="MNIST_Digits", k_max=20, cycles=[{"k": 3}],
+                                   spend=block("model-b", 1.5))))
+    done = dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", cost_usd=0.5, records=[], spend=block("model-a", 0.5))
+    grows = dict(title="Grow a graph", kind="graph", area="MNIST_Digits", status="running", cost_usd=0.0, records=[], run_id=run.parent.name)
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[done, grows], cost_usd_total=0.5, spend=block("model-a", 0.5))
+    [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert (study["cost_usd_total"], study["spend"]["total_usd"], study["spend"]["unattributed_usd"]) == (2.0, 2.0, 0.0)
+    assert {row["model_id"]: row["cost_usd"] for row in study["spend"]["rows"]} == {"model-a": 0.5, "model-b": 1.5}
+    assert study["steps"][1]["cost_usd"] == study["steps"][1]["spend"]["total_usd"] == 1.5
+    assert study["steps"][1]["progress"]["done"] == 3 and "spend" not in study["steps"][1]["progress"]
+
+
 def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
     agreed = studies._agreed()
     monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})

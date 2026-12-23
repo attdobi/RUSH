@@ -142,6 +142,19 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
         block["total_usd"] for block in (here, *elsewhere)))}
 
 
+def _follow(repo_root: Path, state: dict[str, Any]) -> None:
+    """Say how far a growing step is, and add what it has cost. The study counts a step once it is done."""
+    for step in state["steps"]:
+        if step["status"] != "running" or step["kind"] not in _RUN_FOLDERS:
+            continue
+        step["progress"] = _progress(repo_root, step)
+        spend = step["progress"] and step["progress"].pop("spend")
+        if spend and not step.get("cost_usd"):
+            step.update(cost_usd=spend["total_usd"], spend=spend)
+            state["cost_usd_total"] += spend["total_usd"]
+            state["spend"] = _totals(state["spend"], spend, total_usd=state["cost_usd_total"])
+
+
 def _progress(repo_root: Path, step: dict[str, Any]) -> dict[str, Any] | None:
     """How far the growth of a running step is. The study lists the run itself once it is done."""
     folder, prefix = _RUN_FOLDERS[step["kind"]]
@@ -161,7 +174,7 @@ def _far(path: Path, step: dict[str, Any]) -> dict[str, Any] | None:
         return None
     return {"id": run["experiment_id"], "done": max(cycle["k"] for cycle in run["cycles"]),
             "of": run["k_max"], "depth": (run.get("current_tree") or {}).get("max_depth"),
-            "learned": _kept_words(path, path.stat().st_mtime_ns)}
+            "learned": _kept_words(path, path.stat().st_mtime_ns), "spend": run.get("spend")}
 
 
 @lru_cache(maxsize=64)
@@ -209,9 +222,8 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
-    for step in (step for state in found if state["status"] == "running" for step in state["steps"]):
-        if step["status"] == "running" and step["kind"] in ("graph", "tree"):
-            step["progress"] = _progress(Path(repo_root), step)
+        if state["status"] == "running":
+            _follow(Path(repo_root), state)
     return {
         "running": bool(jobs),
         "day": today(repo_root),

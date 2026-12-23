@@ -11,6 +11,7 @@ plumbing per slice; per-feature handlers stay in their own modules.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import traceback
 from pathlib import Path
@@ -65,10 +66,9 @@ def public_text(handler, text: str) -> str:
     ``<repo>`` and the home folder ``~``.
     """
     for folder, stand_in in _host_folders(handler):
-        text = text.replace(folder, stand_in)
-        escaped = json.dumps(folder)[1:-1]
-        if escaped != folder:
-            text = text.replace(escaped, stand_in)
+        # "RUSH" is no part of its neighbor "RUSH-ui", which the home folder's turn covers.
+        for form in {folder, json.dumps(folder)[1:-1]}:
+            text = re.sub(re.escape(form) + r"(?![\w-])", stand_in, text)
     return text
 
 

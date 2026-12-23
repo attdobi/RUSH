@@ -26,6 +26,7 @@ from ._safety import (
     APIError, EXPERIMENT_IMAGES_PER_CALL, apply_study_schedule, experiment_launch_settings, utcnow_iso,
 )
 from .demo_area import DEFAULT_POLICY_AREA, MNIST_POLICY_AREA
+from .study_images import is_closed_run
 
 _ARCHIVE_PREFIX = "_"
 EXPERIMENT_DRIVER = "scripts/run_experiment.py"
@@ -1211,7 +1212,7 @@ class RunRegistry:
                 continue
             facts = _manifest_facts(manifest_path, manifest_path.stat().st_mtime_ns)
             run_id = facts["run_id"]
-            if not isinstance(run_id, str):
+            if not isinstance(run_id, str) or is_closed_run(self.repo_root, run_dir):
                 continue
             runs.append(
                 {

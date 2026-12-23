@@ -11,6 +11,8 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from pipeline.web.study_images import is_closed_pass
+
 RUNS_ROOT = Path("data/runs")
 _MAX_ITEMS = 50
 
@@ -166,7 +168,7 @@ def aggregate_decision_quality(
             continue
         if version:
             discovered_policy_versions.add(str(version))
-        if run_id is not None and rid != run_id:
+        if run_id is not None and rid != run_id or is_closed_pass(root.parents[1], manifest):
             continue
         if policy_version is not None and policy_version not in {str(version), str(manifest_version)}:
             continue
