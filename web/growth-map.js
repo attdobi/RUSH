@@ -150,8 +150,8 @@
   }
 
   // `state` is 'running', 'waiting' before the first iteration of a later step, 'over', or 'loading'
-  // until the run's record is here.
-  function mount(host, { kind, question, steps, done, of, state, title = '' }) {
+  // until the run's record is here. `titled` heads the map that stays below a finished graph or tree.
+  function mount(host, { kind, question, steps, done, of, state, titled = false }) {
     const running = state === 'running';
     const word = kind === 'tree' ? 'question' : 'rule';
     const tried = steps.reduce((n, s) => n + s.drafts.length, 0), kept = steps.flatMap((s) => s.drafts).filter((d) => d.kept);
@@ -159,11 +159,11 @@
     const [worst, best] = [Math.min(...merits), Math.max(...merits)], good = (d) => (d.merit == null || best === worst ? 0.5 : (d.merit - worst) / (best - worst));
     const places = dial(steps.length, of, state === 'over');
     const now = running ? steps.find((s) => s.open)?.k ?? done + 1 : 0;
-    const key = JSON.stringify([kind, question, title, done, of, state, tried, now, kept.length, steps.flatMap((s) => s.drafts).filter((d) => d.checked).length]);
+    const key = JSON.stringify([kind, question, titled, done, of, state, tried, now, kept.length, steps.flatMap((s) => s.drafts).filter((d) => d.checked).length]);
     if (host.dataset.grown === key) return;
     host.dataset.grown = key;
     const about = state === 'loading' ? `Loading the ${word}s` : `${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`;
-    host.innerHTML = `${title ? `<h3 class="gm-title">${esc(title)}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(about)}"></svg></div>
+    host.innerHTML = `${titled ? `<h3 class="gm-title">${state === 'loading' ? `Every ${word} it wrote` : `${plural(tried, word)} written, ${kept.length || 'none'} kept`}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(about)}"></svg></div>
       <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, a bigger dot did better' : 'dropped'}</li></ul>
       <div class="gm-said" aria-live="polite"></div>`;
     const svg = host.querySelector('svg'), stage = host.querySelector('.gm-stage'), said = host.querySelector('.gm-said');

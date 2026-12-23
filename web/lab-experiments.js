@@ -149,7 +149,7 @@
     if (read === key) return;
     read = key;
     const state = { growing: 'running', waiting: 'waiting' }[result(shown, kind)?.state] || 'over', of = step.progress?.of || step.growth?.steps || 20;
-    const draw = (steps, more) => map.mount(growth, { kind, question, steps, title: grown ? `Every ${kind === 'tree' ? 'question' : 'rule'} it tried` : '', of, state,
+    const draw = (steps, more) => map.mount(growth, { kind, question, steps, titled: grown, of, state,
       done: state === 'running' ? step.progress?.done || 0 : steps.length, ...more });
     let run = null;
     if (id) {

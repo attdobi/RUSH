@@ -157,7 +157,7 @@ test('the map of all tries stays on the page below a graph that has been grown',
   assert.equal(growth.hidden, false);
   assert.equal(block.nextElementSibling, growth);
   const [host, given] = mounted.at(-1);
-  assert.deepEqual([host === growth, given.title, given.state, given.steps.length], [true, 'Every rule it tried', 'over', 2]);
+  assert.deepEqual([host === growth, given.titled, given.state, given.steps.length], [true, true, 'over', 2]);
 });
 
 test('two studies of one dataset are told apart by the model that learns', async () => {
