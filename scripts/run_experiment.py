@@ -1871,6 +1871,8 @@ def main(argv: list[str] | None = None) -> int:
             look_ids, check_ids = sorted(look), sorted(set(fixed_batches[0]) - look)
             look_truth = exp.load_truth_labels(manifest, task=task, restrict_ids=look_ids)
         rules: list[rule_pool.Rule] = []
+        # The judges' answers by the label alone, per version, for the images that writers look at.
+        short_answers: dict[str, dict[str, str]] = {}
         sheets_had: Counter[tuple[str, str]] = Counter()
         idle_rounds = 0
         nothing_left = False
@@ -2253,12 +2255,26 @@ def main(argv: list[str] | None = None) -> int:
             def _try_out(some: list[rule_pool.Rule]) -> float:
                 """The judges read each rule on some of the images that writers look at.
 
-                This only ranks the rules, so the judges name the label alone.
+                This only ranks the rules, so the judges name the label alone. They do that once
+                without a new rule, too: a rule is not blamed for what the shorter answer changes.
                 """
                 asked = [(rule, ids) for rule in some
                          if (ids := rule_pool.trial_images(rule, look_requests, lasting, look_truth))]
                 if not asked:
                     return 0.0
+                version = state["current_version"]
+                short = {"judge_prompt": kg_label.LABEL_ONLY} if args.judge_prompt == kg_label.BRIEF else {}
+                cost = 0.0
+                if short and version not in short_answers:
+                    _phase(f"cycle {k}/{args.k_max}: the judges answer without a new rule, by the label alone")
+                    run = _label_pass(
+                        models=models, area=area, sample_ids=look_ids, manifest=manifest,
+                        concurrency=args.concurrency, batch_size=args.batch_size, live=live, policy_version=version,
+                        label=f"k{k} answers without a new rule", step=k, stage="draft_check", **short)
+                    cost = _run_cost(run["run_id"])
+                    _add_cost(cost)
+                    short_answers[version] = _answers(exp.load_votes(_run_dir(run["run_id"])), look_ids)
+                before = [*answers, *([short_answers[version]] if short else [])]
                 _phase(f"cycle {k}/{args.k_max}: trying out {len(asked)} rules on training images")
 
                 def read(rule: rule_pool.Rule, ids: list[str]) -> float:
@@ -2272,19 +2288,18 @@ def main(argv: list[str] | None = None) -> int:
                     run = _label_pass(
                         models=models, area=area, sample_ids=ids, manifest=manifest,
                         concurrency=max(1, args.concurrency // len(asked)),
-                        batch_size=args.batch_size, live=live, policy_version=state["current_version"],
+                        batch_size=args.batch_size, live=live, policy_version=version,
                         policy_dir=folder, policy_label=f"{area}.{experiment_id}.k{k}.{rule.name}",
-                        **({"judge_prompt": kg_label.LABEL_ONLY} if args.judge_prompt == kg_label.BRIEF else {}),
-                        label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check")
+                        label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check", **short)
                     cost = _run_cost(run["run_id"])
                     _add_cost(cost)
                     rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
-                                  **rule_pool.tried_out(rule, answers, _answers(
+                                  **rule_pool.tried_out(rule, before, _answers(
                                       exp.load_votes(_run_dir(run["run_id"])), ids), look_truth)}
-                    rule.under = state["current_version"]
+                    rule.under = version
                     return cost
 
-                cost = sum(_side_by_side([partial(read, *one) for one in asked]))
+                cost += sum(_side_by_side([partial(read, *one) for one in asked]))
                 _note_pool()
                 return cost
 
