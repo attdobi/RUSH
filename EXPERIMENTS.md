@@ -177,6 +177,8 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 | **One, the photo first** | **977** | 96.8% | 1.3% |
 | One, the question first | 979 | 99.6% | 3.8% |
 
+![False alarms against missed AI photos, for the ways to show Haiku a photo](docs/figures/photos-one-at-a-time.svg)
+
 The photo first is right more often on 48 photos and less often on 21 (p 0.011, counted by the requests of ten 0.009), against the second row on 52 and 21 (0.007 and 0.006). The question first has 39 and 3, 42 and 5 (p < 0.001). The gain is fewer false alarms. The photo first pays for it with recall, 96.8% against 98.5% (p 0.03) and 98.3% (p 0.06).
 
 ### A third look where two readings disagree · 23 December 2026
@@ -369,11 +371,14 @@ A third, cheaper reader adds nothing. The best of 35 variants on the same photos
 | **The tree with both readers** | **1,444.0** | **96.8%** (95.3 to 97.8) | 4.3% (3.0 to 6.0) | 356.0 | $4.29 |
 | **Opus, the simple question** | **1,436** | 92.7% (90.6 to 94.3) | **1.2%** (0.6 to 2.3) | 358 | $4.04 |
 
+![False alarms against missed AI photos, for the five ways to read the newer photos](docs/figures/photos-newer-generators.svg)
+
 - **The second reader makes the tree better.** Against Sonnet's own tree 31 of the 1,872 photos are right more often and 12 less often (p 0.006). All of that comes from the five known generators.
 - **But the tree does not beat asking Opus alone.** 38 photos are right more often and 33 less often (p 0.49). On validation, where the tree was chosen, it had led by 38 to 17.
 - **They fail in opposite ways.** The tree misses fewer AI photos, most of all from Z-Image (recall 91% against 82%). It accuses more real ones, 4.3% against 1.2%, for the same money. Who needs few false alarms should ask Opus.
 - **Verdict by the rule set before:** no answer, also against Sonnet's simple question (128 better, 31 worse). The false alarms rise by 3.4 points there, and 3 is the limit.
-- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. Sending these photos to Opus as well is the next idea. It needs photos that nobody has used for choosing.
+- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. What if Opus decided those as well, that is wherever Sonnet says "real"? Arithmetic on the same final photos, so a hint and no test: 1,442 of 1,500 right, recall 94.4%, false alarms 2.1%, and 357.5 of the 372 (96.2% and 4.0%), for $4.58 per 1,000. That halves the false alarms and misses more AI photos. As many are right as with the tree (p 0.78), and the lead on Opus alone could be chance (6 photos, p 0.18). So one more tree of this kind is not worth new photos.
+- **Why the tree did not find this itself:** the half of the training photos that ranks questions had 43 at that place, 35 of them AI. The best question about Opus set 6 right and 4 wrong there, and a check needs a lead of 3.
 - **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
 - Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
 
@@ -421,6 +426,8 @@ With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in
 | --- | --- | ---: | ---: | ---: | ---: |
 | Graph | 2 rules | 15 | 57 | 9,372 to 9,456 | $36.08 |
 | Tree | 6 changes | 54 | 86 | 9,366 to 9,445 | $36.19 |
+
+![Right answers on validation while the third round's graph and tree and the new digit tree grow](docs/figures/growth-digits-round-three.svg)
 
 - **The graph's rules.** Step 1: "Favor 8 when the upper strokes converge at a narrow waist and widen again below into a loop or rounded teardrop, even if the top is open or the lower loop is filled in. Keep 7 when the descending stroke remains a single stem, even with a crossbar or short terminal hook." Step 3: "Trace the apparent tail below the waist. If it returns to the waist around even a tiny dark hole or narrow slit, choose 8, even when the upper loop is angular or partly open. Keep 9 when the upper loop leads to a single free-ended stroke that bends or thickens without enclosing a lower space."
 - **The tree's questions** look for an 8 below the answers 9, 7 and 4 (does the digit narrow in the middle and widen again, is there a closed loop in the lower half) and below 2 and 6 (do two strokes cross in the middle). The first four changes came in the first 18 minutes, the last at 44. The six changes hold eleven questions: three each below 2 and 9, two each below 4 and 6, one below 7. The deepest one is on level 4, with the starting question as level 1. Six levels were allowed.
