@@ -376,3 +376,26 @@ test('unfinished studies and a missing server are said on Results, and leave the
     assert.match(top.innerHTML, words);
   }
 });
+
+test('a study in which a larger model labels stands below, by name, and no headline counts it', async () => {
+  const v = (verdict, right_before, right_after) => ({ verdict, n: 2500, readings: 1, right_before, right_after, p_adjusted: 0.01 });
+  const learner = 'anthropic/claude-sonnet-5-6-low', haiku = 'anthropic/claude-haiku-5-5-low';
+  const aside = { ...grown({ primary_reader: learner, verdicts: { 'graph against simple question': v('better', 2276, 2409) } }), title: 'A larger model learns', learner };
+  const agreed = { ...grown({ primary_reader: haiku, verdicts: { 'graph against simple question': v('no answer', 2200, 2201) } }), study_id: 'study-3', started_at: '2026-12-23T10:00:00Z', learner: haiku };
+  const { line, top, card } = await page([aside, agreed, baseline]);
+  assert.match(line.innerHTML, /No learned rule has beaten the simple question yet\./);
+  assert.doesNotMatch(line.innerHTML + card.innerHTML, /sonnet|2,409/);
+  assert.match(top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>.*The numbers to beat.*<h2>Side tests, outside the agreed experiment<\/h2>\s*<p>In these studies claude-sonnet-5-6-low labels in place of the cheap models\..*Side test, Dec 23, 2026: A larger model learns.*labeled by claude-sonnet-5-6-low<\/div>.*2,276 → 2,409 of 2,500/s);
+  assert.match((await page([aside, baseline])).line.innerHTML, /No graph or tree has been grown from this question yet\./);
+});
+
+test('a graph that could show labeled pictures is not said to beat a tree on equal terms', async () => {
+  const v = (right_before, right_after) => ({ verdict: 'better', n: 5000, readings: 1, right_before, right_after, p_adjusted: 0.001 });
+  const study = grown({ verdicts: { 'graph against simple question': v(4673, 4866), 'graph against tree': v(4804, 4866) } });
+  const graph = (rule) => ({ title: 'Graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', records: [], growth: { steps: 3, kept: 1, learned: [rule] } });
+  const shown = async (rule) => { const { top, card } = await page([{ ...study, steps: [graph(rule), ...study.steps] }, baseline]); return top.innerHTML + card.innerHTML; };
+  const said = /beat the learned tree, which got 4,804\. The graph could also show the judges labeled pictures, which the tree could not\./;
+  assert.match(await shown({ text: 'Compare.', examples: [{ label: '4', src: 'a.png' }] }), said);
+  assert.match(await shown({ text: 'Compare.', examples: [{ label: '4', src: 'a.png' }] }), /which the tree could not\. So this compares more than their shape\./);
+  assert.doesNotMatch(await shown({ text: 'A closed top is a 9.' }), /labeled pictures/);
+});

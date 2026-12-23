@@ -76,7 +76,7 @@
     if (!steps.length) return null;
     const how = window.rushStudyVerdicts, last = { running: 'Still running', stopped: how?.nothingToTest(record) ? 'Nothing grew' : how?.tested(record) ? 'Some models have yet to read it' : 'Stopped early' }[record.status] || '';
     return {
-      id: record.study_id, name: 'Study', started: record.started_at, setup: record.title, result: last, trained: false,
+      id: record.study_id, name: window.rushStudyFormat?.agreed(record) === false ? 'Side test' : 'Study', started: record.started_at, setup: record.title, result: last, trained: false,
       cost: steps.reduce((sum, s) => sum + (s.cost_usd || 0), 0), spend: steps.map((s) => s.spend),
       link: '<a href="#agreedStudies">See its results →</a>', ids: steps.flatMap((s) => [...s.records.map((r) => r.id), ...(s.reads || [])])
     };

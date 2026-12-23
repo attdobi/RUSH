@@ -71,7 +71,9 @@
       // Until the later step is done, the first one stands alone.
       else if (step.final && !(tests[at].final && unfinished(step))) tests[at] = tests[at].final ? { ...tests[at], final: bothOf(tests[at].final, step.final) } : step;
     }
-    return tests;
+    // A graph can hold labeled pictures and a tree cannot, which a comparison of the two has to say.
+    const shows = (test) => steps.some((s) => s.kind === 'graph' && s.area === test.area && (s.group || '') === (test.group || '') && s.growth?.learned?.some((rule) => rule.examples?.length));
+    return tests.map((test) => (test.final && shows(test) ? { ...test, pictures: true } : test));
   }
   const isTable = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   const bothOf = (first, later) => Object.fromEntries(Object.entries({ ...first, ...later }).map(([key, value]) => [key,
@@ -104,9 +106,10 @@
   const trades = (step) => against(step, (v) => v.verdict === 'no answer' && v.right_after > v.right_before && v.fpr?.change > 0 && (v.p_adjusted ?? v.p) <= 0.05);
   // A graph and a tree that were tested together: the one that beat the other, and by how much. A tree
   // that starts from the graph's answers is no rival of it.
-  function duel({ final }) {
+  const UNLIKE = 'The graph could also show the judges labeled pictures, which the tree could not.';
+  function duel({ final, pictures }) {
     const v = armName({ final }, 'tree') === 'tree' && final.verdicts?.['graph against tree'], ahead = { better: 'graph', worse: 'tree' }[v?.verdict];
-    return ahead && { ahead, behind: ahead === 'graph' ? 'tree' : 'graph', other: ahead === 'graph' ? v.right_before : v.right_after };
+    return ahead && { ahead, behind: ahead === 'graph' ? 'tree' : 'graph', other: ahead === 'graph' ? v.right_before : v.right_after, unlike: pictures ? UNLIKE : '' };
   }
   // The judge that did best with the simple question alone, when it still beats what `arm` taught another.
   function ahead({ final }, arm) {
@@ -180,7 +183,7 @@
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
     const doubt = arm ? doubts(step, arm) : [];
-    return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.tested_before?.includes(arm) && 'An earlier study tested this on the same images, and it counts there.', arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
+    return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [name === 'graph against tree' && step.pictures && `${UNLIKE} So this compares more than their shape.`, arm && step.tested_before?.includes(arm) && 'An earlier study tested this on the same images, and it counts there.', arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
   }
 

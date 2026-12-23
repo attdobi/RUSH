@@ -281,6 +281,10 @@ test('two studies of one dataset are told apart by the model that learns', async
   assert.match(host.innerHTML, /luna’s rules · Dec 23 · nothing learned<.*haiku’s rules · Dec 23 · 965 → 978 of 1,000 right</s);
   assert.match(card.innerHTML, /luna, the model that learns, and the best one<.*<b>965<\/b>.*haiku<.*<b>863<\/b>.*See a learned graph: haiku’s rules/s);
   assert.match((await lab([byHaiku, baseline], { studies })).host.innerHTML, /Learned rules · Dec 23/);
+  // A study in which a larger model labels comes last and says what it is. The lab does not open on it.
+  const bySonnet = { ...grew('MNIST_Digits', 'larger', 2), learner: 'anthropic/claude-sonnet-5-6-low' }, larger = [bySonnet, byHaiku, baseline];
+  assert.equal((await lab(larger, { studies })).first.graph, 'exp-digits');
+  assert.match((await lab(larger, { studies, search: '?run=exp-larger' })).host.innerHTML, /Learned rules · .*The simple question alone.*Side test: claude-sonnet-5-6-low’s rules.*<b>Side test, outside the agreed experiment:<\/b> claude-sonnet-5-6-low labels in place of the cheap models\./s);
 });
 
 test('a graph that learned nothing says so in place of a diagram', async () => {

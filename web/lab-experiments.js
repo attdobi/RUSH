@@ -12,7 +12,7 @@
   if (host && lab && window.rushLabExample) example(window.rushLabExample);
   if (!host || !lab || window.rushArchive || !window.rushStudies) return;
   const here = window.rushActiveDemo().policyGraph.area;
-  const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill } = window.rushStudyFormat;
+  const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
@@ -28,11 +28,11 @@
     // The day as the visitor's clock had it, like every other date of the drawings.
     const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
     const from = (id, text, kind) => `<span data-made="${kind}"><b>Example from an earlier run, ${day(id)}:</b> ${esc(text)}</span>`;
-    const { esc, count, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    const { esc, count, soFar: far, refill: write, agreed: ours } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
-      const all = (records || []).filter((r) => step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
+      const all = (records || []).filter((r) => ours(r) && step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
       // A graph or tree that won its final test says so here.
@@ -65,7 +65,7 @@
       const tested = (window.rushStudyVerdicts?.joined(one.steps) || one.steps).find((s) => s.kind === 'final'), open = Boolean(tested?.final) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
-      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request };
+      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request, side: !agreed(record), pictures: tested?.pictures };
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
@@ -104,9 +104,9 @@
   // Two studies of one dataset differ in the model that learns, so its name tells them apart.
   function learnedBy(one) {
     const learner = learnerOf(one);
-    return learner && learners(given, one.area).length > 1 ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s ${learnedOf(one)}` : '';
+    return learner && (one.side || learners(given, one.area).length > 1) ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s ${learnedOf(one)}` : '';
   }
-  const title = (one) => (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
+  const title = (one) => (one.side ? 'Side test: ' : '') + (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
     : one.graph || one.tree ? learnedBy(one) || `Learned ${learnedOf(one)}` : 'The simple question alone');
   function score(one) {
     const [graph, tree] = [one.borrowed ? null : result(one, 'graph'), result(one, 'tree')];
@@ -133,7 +133,7 @@
   }
   function sentence(one) {
     const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});
-    return [said(one, 'graph'), said(one, 'tree'), v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`, one.open && 'Its final test is not finished.'].filter(Boolean).join(' ');
+    return [one.side && `<b>Side test, outside the agreed experiment:</b> ${esc(labelers([one.record]))} labels in place of the cheap models.`, said(one, 'graph'), said(one, 'tree'), one.final && window.rushStudyVerdicts.duel?.(one)?.unlike, v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`, one.open && 'Its final test is not finished.'].filter(Boolean).join(' ');
   }
 
   let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
@@ -282,7 +282,8 @@
   // The studies as the server has them now. The experiment on screen keeps its place.
   function take(data) {
     const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree(), graph = runOf(shown?.graph);
-    all = lend((data?.records || []).flatMap(experimentsOf));
+    // The agreed experiment comes first, so the lab opens on it.
+    all = lend((data?.records || []).flatMap(experimentsOf)).sort((a, b) => a.side - b.side);
     given = data || {};
     planned = given.studies || [];
     ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));

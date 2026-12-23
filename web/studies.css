@@ -68,6 +68,7 @@ main :is(#experiment,#findings) .study-table :is(th,td) {padding:8px 0 8px 18px;
 main :is(#experiment,#findings) .study-table :is(th,td):first-child {min-width:4.5em;padding-left:0;text-align:left;white-space:normal;overflow-wrap:break-word}
 main :is(#experiment,#findings) .study-table thead th {color:var(--muted);font-size:14px}
 main :is(#experiment,#findings) .study-table .is-reader th {padding-top:16px;font-weight:650}
+main :is(#experiment,#findings) .study-table .is-sum :is(th,td) {font-weight:650}
 main :is(#experiment,#findings) .study-table tr:has(+ .is-again) :is(th,td) {border-bottom:0;padding-bottom:2px}
 main :is(#experiment,#findings) .study-table .is-again :is(th,td) {padding-top:2px}
 main :is(#experiment,#findings) .study-table .is-again th {color:var(--muted)}

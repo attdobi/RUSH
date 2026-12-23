@@ -8,7 +8,7 @@
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const POLL_MS = 6000;
-  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill } = window.rushStudyFormat;
+  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill, agreed, labelers } = window.rushStudyFormat;
   const { PAGE } = window.rushStudyReadings;
   const here = window.rushActiveDemo().policyGraph.area;
   const STOPPED = {
@@ -38,7 +38,7 @@
 
   // The one place for spending in total. One limit covers every paid run on this server, the
   // studies included.
-  function dayHtml() {
+  function dayHtml(records) {
     const { spent_usd: spent, limit_usd: limit, spend } = data.day;
     const fold = (key, title, inner) => `<details><summary data-keep="${key}">${title}</summary>${inner}</details>`;
     const split = (block, title) => window.rushSpend.html([block], { title });
@@ -46,9 +46,27 @@
       <p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
       <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span>
       ${spent ? fold('today', 'Today, by agent and model', split(spend, 'Today')) : ''}
-      ${side ? fold('side', `Side tests, ${window.rushSpend.money(side.total_usd, 1)}`, sideHtml()) : ''}
+      ${records.length && !window.rushSideTest ? fold('parts', 'Growing or labeling: what the studies here cost', partsHtml(records)) : ''}
+      ${side ? fold('side', `Preparation tests, ${window.rushSpend.money(side.total_usd, 1)}`, sideHtml()) : ''}
       ${fold('all-time', 'All time, both datasets', allTime?.spend ? split(allTime.spend, 'Every run on record')
     : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</div>`;
+  }
+
+  // What growing cost against labeling, for this dataset's studies. A growth step checks every draft on
+  // images, so part of its cost is labeling too. The rest wrote the drafts.
+  const PARTS = { graph: 'Growing graphs', tree: 'Growing trees', label: 'Labeling with the simple question', final: 'Final tests' };
+  function partsHtml(records) {
+    const partOf = (s) => (s.kind === 'final' || s.kind === 'tree' ? s.kind : s.kind === 'graph' && (s.growth || s.progress) ? 'graph' : 'label');
+    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: partOf(s), side: !agreed(r), usd: run.cost_usd || 0,
+      wrote: (run.spend?.rows || []).filter((row) => row.role === 'drafter').reduce((sum, row) => sum + row.cost_usd, 0) }))));
+    const sum = (list, of) => window.rushSpend.money(list.reduce((all, one) => all + of(one), 0), 1);
+    const row = (name, list, head = false) => `<tr${head ? ' class="is-sum"' : ''}><th scope="row">${name}</th><td>${sum(list, (s) => s.usd - s.wrote)}</td><td>${sum(list, (s) => s.wrote)}</td><td>${sum(list, (s) => s.usd)}</td></tr>`;
+    const block = (title, list) => (list.length ? `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${title}</th></tr>${
+      Object.entries(PARTS).map(([part, name]) => [name, list.filter((s) => s.part === part)]).filter(([, own]) => own.some((s) => s.usd)).map(([name, own]) => row(name, own)).join('')}${row('Together', list, true)}</tbody>` : '');
+    const outside = records.filter((r) => !agreed(r));
+    return `<div class="study-table"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Models reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
+      ${block('The agreed experiment', steps.filter((s) => !s.side))}${block(`Side tests, labeled by ${esc(labelers(outside))}`, steps.filter((s) => s.side))}</table>
+      <p>Every draft is checked on images before it is kept. That reading stands under growing. Preparation tests are not in this table.</p></div>`;
   }
 
   async function addUp() {
@@ -191,12 +209,16 @@
     // The study that ran last comes first, a running one before all others.
     const last = ({ id }) => records.find((r) => r.study === id)?.started_at || '';
     studies.sort((a, b) => last(b).localeCompare(last(a)));
+    const ours = records.filter(agreed), outside = records.filter((r) => !agreed(r));
     const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
         ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
-      ${dayHtml()}
-      ${studies.map(studyHtml).join('')}
+      ${dayHtml(records)}
+      ${studies.filter(agreed).map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
-      ${records.length ? `<h2 class="study-results">Results</h2>${records.map(recordHtml).join('')}` : ''}`;
+      ${ours.length ? `<h2 class="study-results">Results</h2>${ours.map(recordHtml).join('')}` : ''}
+      ${outside.length || studies.some((s) => !agreed(s)) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
+        <p>Here ${esc(labelers([...outside, ...studies.filter((s) => !agreed(s))]))} labels in place of the cheap models. These studies do not count for the question whether a learned graph or tree beats the simple question.</p>
+        ${studies.filter((s) => !agreed(s)).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
     refill(host, markup);
   }
 
