@@ -1,16 +1,16 @@
 # Learn the rule, not the example: priors and fundamental rules in RUSH
 
-**This is the core idea of the project. Read it before you change how RUSH drafts, checks or shows rules.** First written 20 December 2026, updated 22 December with the results so far.
+**This is the core idea of the project. Read it before you change how RUSH drafts, checks or shows rules.** First written 20 December 2026, updated 23 December with the results so far.
 
 A person who burns a hand on a stove does not learn "blue rings cause pain". They already know that fire causes heat and that heat damages cells, so one burn is enough. RUSH asks whether an AI labeler can learn the same way: a few examples, read through strong prior knowledge, giving a rule that holds on images it has never seen.
 
 **What is principle and what is still a bet**
 
-| | Status on 22 December 2026 |
+| | Status on 23 December 2026 |
 | --- | --- |
 | Learn the cause and the mechanism, not the surface cue | The project's guiding principle |
 | Strong priors prevent overfitting, so a few examples are enough | Hypothesis. Consistent with the results, not yet tested on its own |
-| A knowledge graph will beat a decision tree, because it can carry those priors | The project owner's hypothesis. The graph led in round one, but neither has beaten the simple question yet |
+| A knowledge graph will beat a decision tree, because it can carry those priors | The project owner's hypothesis. The graph led in round one. In the growth studies of 23 December both beat the simple question on digits, and neither beats the other |
 | Human labelers, policy teams and Decisions APIs will prefer to move freely through the rules | The project owner's hypothesis. Not tested |
 
 **Contents.** [The stove](#the-stove-example) · [Working by this idea](#working-by-this-idea) · [Three questions](#three-questions-to-answer-first) · [Hypotheses and evidence](#hypotheses-next-to-the-evidence) · [What the results suggest](#what-the-results-suggest) · [Free traversal](#free-traversal) · [Rule levels](#fundamental-rules-versus-surface-cues) · [Why priors prevent overfitting](#why-strong-priors-prevent-overfitting) · [Experiments](#experiments) · [Changes to RUSH](#what-would-change-in-rush) · [Risks](#risks-and-confounds)
@@ -53,11 +53,11 @@ Every comparison starts from the simple question, measured in the same run, on t
 
 | Question | Compare | Answer so far |
 | --- | --- | --- |
-| Does growing a graph help? | The graph a run keeps, against the question it started from | **Not yet.** In 12 runs, 17 drafted rules passed the check on their training batch, most by one image, and none passed validation. Together they fixed 28 panel decisions and broke 50 |
-| Does a tree improve decisions? | A grown tree, against its own model asked the question directly | **No.** Luna: 127 of 200 right with the tree, 164 without. Gemini Decision 2: 100 with, 177 without. Those trees grew from an empty start. GenAI trees now start from the question itself and have no paid result yet |
-| Which is better, the graph or the tree? | Both on the same images with the same reader | **Open.** In round one, with Gemini reading both, the graph got 173 and the tree 158. The simple question got 162 from that same judge and 172 to 174 through the Decisions APIs |
+| Does growing a graph help? | The graph a run keeps, against the question it started from | **Digits: yes.** Two kept rules bring Haiku from 4,695 to 4,746 right of 5,000 fresh digits, and from 4,705 to 4,751 on 5,000 others (each p < 0.001). **AI photos: not proven.** One kept rule, 965 against 962 of 1,000. With one photo per request no rule passed any check |
+| Does a tree improve decisions? | A grown tree, against its own model asked the question directly | **Digits: yes,** 4,740 and 4,744 right on the same two sets (each p < 0.001). **AI photos: not proven,** 963 against 961 of 1,000. Earlier trees that grew from an empty start did worse than the question |
+| Which is better, the graph or the tree? | Both on the same images with the same reader | **A tie in both areas.** Digits: 4,746 to 4,740 (p 0.49) and 4,751 to 4,744 (p 0.47). Photos: 963 each. In round one, with Gemini reading both, the graph got 173 and the tree 158 |
 
-Sources: [results for 20 to 22 December](RESULTS-2026-12-22.md), [tree growth](tree-growth.md), [round-one findings](FINDINGS-round-one.md). The December runs use development images and the round-one scores use an older benchmark that has been read many times, so all of this is exploratory.
+Sources: [the growth studies of 22 and 23 December](../EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026), [results for 20 to 22 December](RESULTS-2026-12-22.md), [tree growth](tree-growth.md), [round-one findings](FINDINGS-round-one.md). The growth studies are read on final images that no model had seen, with Haiku as the learner. The round-one scores use an older benchmark that has been read many times.
 
 ## Hypotheses next to the evidence
 
@@ -65,18 +65,20 @@ H1 to H5 date from 20 December. H6 to H8 are the project owner's, recorded on 22
 
 | | Hypothesis | What the results show so far | What would prove it wrong |
 | --- | --- | --- | --- |
-| **H1** | Rules that name a mechanism hold up when the source, angle or encoding changes. Surface cues do not | One case. Adding "Is the image square?" to the round-one tree raised recall from 7% to 87% and false alarms from 0% to 41%. Within groups of the same shape and source, its separation fell from 0.36 to 0.11. No mechanism rule has been through a shift test | Both kinds of rule lose the same amount under the same shift |
-| **H2** | Priors let a labeler learn from fewer examples | Indirect. The question alone, with no examples, gets about 97% right with three judges. That is the judges' own prior at work, not a learned rule | Learning curves with and without priors have the same shape |
-| **H3** | The graph led in round one because of its priors, not its format | Mixed. A tree compiled from the same graph still lost, 158 to 173, so format explains part of the gap | The graph keeps its lead whether or not either one has priors |
-| **H4** | Rules learned with priors converge on the same few rules | Only the version without priors has run. Five MNIST trees agreed little: 42% of questions recurred, and 1 of 10 pairs of trees shared a first question | Rules recur equally often with and without priors |
-| **H5** | The gate catches a wrong prior | Partly. It refused the square-image rule and all 17 drafts in December. No wrong prior has been planted on purpose | A planted wrong prior passes every check |
-| **H6** | **A knowledge graph will beat a decision tree**, because it can carry the priors: why a cue matters, and when to ignore it | For: the graph led in round one with the same reader, 173 to 158 (paired test, p 0.013), and no tree has beaten the direct question. Against: the graph has not beaten the direct question either, and in round one it helped Gemini and hurt Luna | On the same images and reader, a grown tree matches or beats the grown graph on recall and FPR |
+| **H1** | Rules that name a mechanism hold up when the source, angle or encoding changes. Surface cues do not | One case. Adding "Is the image square?" to the round-one tree raised recall from 7% to 87% and false alarms from 0% to 41%. Within groups of the same shape and source, its separation fell from 0.36 to 0.11. The photo graph's kept rule names a mechanism, matching light reflections in both eyes. It helps the judge that learned it and harms four others. No mechanism rule has been through a shift test | Both kinds of rule lose the same amount under the same shift |
+| **H2** | Priors let a labeler learn from fewer examples | For, but without the comparison that would settle it. The question alone gets most images right, which is the judges' own prior. On top of it, 24 labeled pictures of its own mistakes take Haiku from 9,330 to 9,647 right of 10,000 digits, with [no rule in words](../EXPERIMENTS.md#example-pictures--23-december-2026) | Learning curves with and without priors have the same shape |
+| **H3** | The graph led in round one because of its priors, not its format | Mixed. A tree compiled from the same graph still lost, 158 to 173, so format explains part of the gap. In the growth studies writers with the same priors wrote for both forms, and both end level. That speaks for the priors and against the format | The graph keeps its lead whether or not either one has priors |
+| **H4** | Rules learned with priors converge on the same few rules | Without priors, five MNIST trees agreed little: 42% of questions recurred, and 1 of 10 pairs of trees shared a first question. With the simple question as the start, every digit graph and tree began with the lower half of the 8, and two photo graphs found the same rule about eye reflections | Rules recur equally often with and without priors |
+| **H5** | The gate catches a wrong prior | Partly. It refused the square-image rule and all 17 drafts of 21 and 22 December. In the fourth photo round it refused all 16 rules, most of which did clear harm. No wrong prior has been planted on purpose | A planted wrong prior passes every check |
+| **H6** | **A knowledge graph will beat a decision tree**, because it can carry the priors: why a cue matters, and when to ignore it | **Open, so far a tie.** For: the graph led in round one with the same reader, 173 to 158 (paired test, p 0.013). On digits it is a few ahead twice and lifts a second model, Gemini 3.5 Flash-Lite, where the tree helps only the reader it grew with. Against: grown on the same images with the same writers and reader, the tree matches it in both areas, and the graph harms Luna | On the same images and reader, a grown tree matches or beats the grown graph on recall and FPR |
 | **H7** | **The graph is the more natural form for people and AI** when a prompt is being optimized | Not measured. No study has given a drafter or a person the same mistakes in both forms | Drafters and policy reviewers write, find and fix rules as well or better in tree form |
 | **H8** | **Human labelers, policy teams and Decisions APIs (Jev, OpenAI, Gemini) will prefer free traversal** over one fixed path of questions | Not tested directly. See [free traversal](#free-traversal) for the nearest evidence | With the same rules and reader, the fixed path is as accurate, as fast and as well liked |
 
 ## What the results suggest
 
-**The judge already holds the fundamental rule.** This is our reading, not a result. On AI images and handwritten digits, the simple question is right about 97% of the time with no rules at all. The model has seen countless hands, shadows and digits, as a person has met fire and heat. A rule learned from a few mistakes then has little to add and can get in the way, like telling someone who knows about fire to watch for blue rings.
+**The judge already holds the fundamental rule.** This is our reading, not a result. On AI images and handwritten digits, the simple question is right 94% to 98% of the time with no rules at all. The model has seen countless hands, shadows and digits, as a person has met fire and heat. A rule learned from a few mistakes then has little to add and can get in the way, like telling someone who knows about fire to watch for blue rings.
+
+**Where a rule did help,** on digits, it repaired one firm habit: Haiku reads a quarter of the 8s as something else, mostly as a 9. The rule says what makes an 8. Showing the judge a few of its own mistakes did more than telling it, and on photos the largest gain came from [one photo per request](../EXPERIMENTS.md#one-image-per-request--23-december-2026), without any rule.
 
 Three findings fit that reading:
 
@@ -155,8 +157,9 @@ When there is little data, the prior decides. A rule that comes with a mechanism
 | Run | What it does | What it says about this page |
 | --- | --- | --- |
 | 1. Baseline | Three judges answer the simple question twice, and two tree models once, on 1,000 GenAI and 1,000 MNIST validation images | The score every graph and tree must beat, and how much answers change between readings |
-| 2. GenAI growth | One graph and one tree, 1,920 training and 1,000 validation images | H6, and the first two of the three questions, for AI images |
-| 3. MNIST growth | The same on digits | The same for digits |
+| 2. GenAI growth | One graph and one tree, 5,760 training, 5,000 validation and 1,000 final photos in the third round | H6, and the first two of the three questions, for AI images. Done, nothing proven |
+| 3. MNIST growth | The same on digits, 20,000, 10,000 and 5,000 | The same for digits. Done, graph and tree both help, a tie between them |
+| 4. The fourth round | Both again with one image per request. The digit graph may also show pictures | H2 and H6. Photos: nothing kept. Digits: [HANDOFF.md](../HANDOFF.md) has the state |
 | Hidden-rule test | Digits with a label from a rule the judges are not told | Nothing. [Dropped](graph-vs-tree-rule.md#the-hidden-rule-test) by the owner |
 
 The plan ends with the comparison that bears on H6: three judges and two Decisions APIs each read the simple question, the final graph and the final tree on 1,000 fresh images per dataset, used once. Compare the graph and the tree within one reader, and each with that reader's own answer to the question.
