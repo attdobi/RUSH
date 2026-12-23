@@ -454,7 +454,7 @@ test('what growing and labeling cost stands apart for the agreed experiment and 
     ran('larger', 'anthropic/claude-opus-5-6-low', [step('judges', 9, 0)]),
     ran('agreed', luna, [step('graph', 1, 0), step('graph', 5, 2, { growth: { steps: 3, kept: 1 }, earlier_tries: [{ records: [], ...cost(1, 1) }] }), step('tree', 4, 3), step('final', 2, 0)])] });
   const cells = (name) => `${name}</th>`;
-  for (const [name, ...usd] of [['Growing graphs', '6', '3', '9'], ['Growing trees', '4', '3', '7'], ['Labeling with the simple question', '1', '0', '1'], ['Together', '13', '6', '19'], ['Together', '9', '0', '9']]) {
+  for (const [name, ...usd] of [['Growing graphs', '5', '2', '7'], ['Growing trees', '4', '3', '7'], ['Labeling with the simple question', '1', '0', '1'], ['Tries that broke off', '1', '1', '2'], ['Together', '13', '6', '19'], ['Together', '9', '0', '9']]) {
     assert.match(host.innerHTML, new RegExp(`${cells(name)}${usd.map((n) => `<td>\\$${n}(?:\\.00)?</td>`).join('')}`), `${name} ${usd}`);
   }
   assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*larger/s);

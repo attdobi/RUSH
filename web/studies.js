@@ -54,10 +54,10 @@
 
   // What growing cost against labeling, for this dataset's studies. A growth step checks every draft on
   // images, so part of its cost is labeling too. The rest wrote the drafts.
-  const PARTS = { graph: 'Growing graphs', tree: 'Growing trees', label: 'Labeling with the simple question', final: 'Final tests' };
+  const PARTS = { graph: 'Growing graphs', tree: 'Growing trees', label: 'Labeling with the simple question', final: 'Final tests', again: 'Tries that broke off' };
   function partsHtml(records) {
     const partOf = (s) => (s.kind === 'final' || s.kind === 'tree' ? s.kind : s.kind === 'graph' && (s.growth || s.progress) ? 'graph' : 'label');
-    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: partOf(s), side: !agreed(r), usd: run.cost_usd || 0,
+    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: run === s ? partOf(s) : 'again', side: !agreed(r), usd: run.cost_usd || 0,
       wrote: (run.spend?.rows || []).filter((row) => row.role === 'drafter').reduce((sum, row) => sum + row.cost_usd, 0) }))));
     const sum = (list, of) => window.rushSpend.money(list.reduce((all, one) => all + of(one), 0), 1);
     const row = (name, list, head = false) => `<tr${head ? ' class="is-sum"' : ''}><th scope="row">${name}</th><td>${sum(list, (s) => s.usd - s.wrote)}</td><td>${sum(list, (s) => s.wrote)}</td><td>${sum(list, (s) => s.usd)}</td></tr>`;
@@ -66,7 +66,7 @@
     const outside = records.filter((r) => !agreed(r));
     return `<div class="study-table is-costs"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
       ${block('The agreed experiment', steps.filter((s) => !s.side))}${block(`Side tests, labeled by ${esc(labelers(outside))}`, steps.filter((s) => s.side))}</table>
-      <p>Every draft is checked on images before it is kept. That reading stands under growing. Preparation tests are not in this table.</p></div>`;
+      <p>Every draft is checked on images before it is kept. That reading stands under growing. A step that broke off was run again, and both tries were paid. Preparation tests are not in this table.</p></div>`;
   }
 
   async function addUp() {

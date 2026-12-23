@@ -130,7 +130,7 @@
       // Two models may have read other images, so each result then names its study.
       const study = top && models.length > 1 ? `In “${esc(done.find((one) => one.steps.includes(top.step)).record.title)}”, a` : 'A';
       return top ? `${study} learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${rival(top)}${
-      { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${rival(top) ? ` ${window.rushStudyVerdicts.duel(top.step).unlike}`.trimEnd() : ''}${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
+      { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}${rival(top) ? ` ${window.rushStudyVerdicts.duel(top.step).unlike}`.trimEnd() : ''}`
         : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });
     if (!tests.length && !now) said.push(grown.length ? 'No final test of a learned graph or tree is finished yet.' : 'No graph or tree has been grown from this question yet.');
