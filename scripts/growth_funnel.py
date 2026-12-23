@@ -11,21 +11,22 @@ close they came, and how long and how expensive every step was. This script coun
 ``together`` answers another question about a graph: which rules of one step were good at different mistakes,
 so that they could have been kept side by side. It adds up what each did alone when it was tried out. That is
 an upper limit. Rules read together disturb each other, and only a new run could show by how much.
+
+With ``--both-ways`` the script also opens the stored answers of every trial (``data/runs``) and looks at what the
+score left out. The score counts the answers that a rule turned to its own label. A rule can also turn answers
+away from that label: right ones, which it then breaks, and wrong ones, which it sets right.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-
-FATES = ("kept", "refused at validation", "refused in training", "good score, not checked", "score too low",
-         "wording refused", "not tried out")
-
 
 def minutes(cycle: Mapping[str, Any]) -> float | None:
     if not cycle.get("closed_at"):
@@ -43,12 +44,17 @@ def sort_of(rule: Mapping[str, Any]) -> str:
     return "in words"
 
 
-def fate(rule: Mapping[str, Any], min_net: int) -> str:
-    """At which point a rule of the pool ended."""
+def fate(rule: Mapping[str, Any], min_net: int, checked: Collection[str] = ()) -> str:
+    """At which point a rule of the pool ended. ``checked`` are the rules that failed the training check.
+
+    Runs before 24 December 2026 did not write that down for the rules of their last step.
+    """
     if rule["status"] in ("kept", "refused at validation", "refused in training"):
         return rule["status"]
     if rule["status"] == "invalid":
         return "wording refused"
+    if rule["rule_id"] in checked:
+        return "refused in training"
     if not rule.get("trial"):
         return "not tried out"
     return "good score, not checked" if rule["trial"]["net"] >= min_net else "score too low"
@@ -95,10 +101,58 @@ def together(rules: Iterable[Mapping[str, Any]], *, min_net: int, most: int) -> 
     return out
 
 
-def graph(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
+def answers_of(root: Path, run_id: str) -> dict[str, str]:
+    """The label of every image in one stored reading: the most common one, if the judges are several."""
+    votes: dict[str, list[str]] = {}
+    for line in (root / "data/runs" / run_id / "label_votes.jsonl").read_text(encoding="utf-8").splitlines():
+        vote = json.loads(line)
+        votes.setdefault(str(vote["image_id"]), []).append(str(vote.get("label")))
+    return {i: Counter(labels).most_common(1)[0][0] for i, labels in votes.items()}
+
+
+def both_ways(state: Mapping[str, Any], root: Path) -> dict[str, dict[str, Any]]:
+    """What each rule of a graph did to the answers that its score did not count, from the stored readings.
+
+    The score of a trial counts the answers that the rule turned to its own label. ``away_broke`` are right
+    answers with that label that the rule turned into something else, ``away_fixed`` lasting mistakes with
+    that label that it set right. A trial reads only some of the images, so both are counted for all of them,
+    as the score counts what a rule broke. A rule for mistakes of every kind has no label of its own, and its
+    score counts everything already.
+    """
+    kept = [int(c["k"]) for c in state["cycles"] if c.get("status") == "accepted"]
+    said = {r["run_id"]: r["label"] for r in state.get("judge_requests") or []}
+    out: dict[str, dict[str, Any]] = {}
+    for rule in state.get("pool") or []:
+        trial = rule.get("trial")
+        label = rule["true"] if rule.get("favors") == "several" else rule.get("favors")
+        if not trial or label == "several":
+            continue
+        k = trial["step"]
+        since = max((n for n in kept if n < k), default=0)
+        runs = [p["run_id"] for p in state.get("passes") or [] if since < p["step"] <= k and (
+            p["stage"] == "training" or re.search("answers without a new rule$", said.get(p["run_id"], "")))]
+        records = json.loads((root / "data/runs" / runs[0] / "scoring/misalignment.json").read_text(encoding="utf-8"))
+        truth = {str(r["image_id"]): str(r["sme_truth"]) for r in records["records"]}
+        before = [answers_of(root, name) for name in runs]
+        look = set.intersection(*(set(one) for one in before)) - {e["image_id"] for e in rule.get("examples") or []}
+        after = answers_of(root, trial["run_id"])
+        right = {i for i in look if truth[i] == label and all(one[i] == label for one in before)}
+        wrong = {i for i in look if truth[i] != label and all(one[i] == label for one in before)}
+        broke = [i for i in right & after.keys() if after[i] != label]
+        fixed = [i for i in wrong & after.keys() if after[i] == truth[i]]
+        away_broke = len(broke) * len(right) / max(1, len(right & after.keys()))
+        away_fixed = len(fixed) * len(wrong) / max(1, len(wrong & after.keys()))
+        out[rule["rule_id"]] = {
+            "label": label, "score": trial["net"], "away_fixed": round(away_fixed, 1), "away_broke": round(away_broke, 1),
+            "both_ways": round(trial["fixed"] - trial["broke_in_all"] + away_fixed - away_broke)}
+    return out
+
+
+def graph(state: Mapping[str, Any], *, most: int, answers: Path | None = None) -> dict[str, Any]:
     pool, min_net = state.get("pool") or [], state.get("pool_min_net") or 0
     by_id = {r["rule_id"]: r for r in pool}
     stages = calls_by_stage(state)
+    also = both_ways(state, answers) if answers else {}
     steps, refused = [], []
     for cycle in state["cycles"]:
         k = int(cycle.get("k") or 0)
@@ -110,7 +164,9 @@ def graph(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
             rule = by_id.get(screen.get("rule_id"), {})
             checks.append({"rule": screen.get("rule_id"), "sort": sort_of(rule) if rule else None,
                            "kind": f"{rule.get('true')} read as {rule.get('label')}",
-                           "score": (rule.get("trial") or {}).get("net"), "passed": screen["pass"], **flips_of(screen)})
+                           "score": (rule.get("trial") or {}).get("net"), "passed": screen["pass"], **flips_of(screen),
+                           **{name: [screen.get(f"{name}_before"), screen.get(f"{name}_after")]
+                              for name in ("recall", "fpr")}})
         gate = cycle.get("gate")
         found = {**flips_of(gate["flips"] or {}), "rule": checks[-1]["rule"] if checks else None,
                  "passed": gate["decision"] == "accept"} if gate else None
@@ -127,8 +183,11 @@ def graph(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
             "kinds_with_a_good_score": len({(r["label"], r["true"]) for r in tried if r["trial"]["net"] >= min_net
                                             and r["label"] != "several"}),
             "checks": checks, "validation": found, "requests": stages.get(k, {}),
+            **({"both_ways": [{"rule": r["rule_id"], **also[r["rule_id"]]} for r in tried if r["rule_id"] in also]}
+               if answers else {}),
             "together": together(tried, min_net=max(1, min_net), most=most)})
-    ended = {sort: Counter(fate(r, min_net) for r in pool if sort_of(r) == sort) for sort in
+    failed = {c["rule"] for c in refused if c["check"] == "training"}
+    ended = {sort: Counter(fate(r, min_net, failed) for r in pool if sort_of(r) == sort) for sort in
              dict.fromkeys(map(sort_of, pool))}
     return {
         "arm": "graph", "id": state["experiment_id"], "area": state["area"],
@@ -142,9 +201,21 @@ def graph(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
         "usd": state.get("cost_usd_total")}
 
 
+def end_of(split: Mapping[str, Any]) -> str:
+    """What became of a question at one branch. A refusal keeps the reason the record gives, without its numbers."""
+    if split["status"] == "accepted":
+        return "kept"
+    if split["status"] == "stacked":
+        return "waits for a question below it"
+    if split.get("gate"):
+        return "refused at validation"
+    reason = ((split.get("candidates") or [{}])[0]).get("reject_reason") or "not kept"
+    return "in training: " + re.sub(r"\d[\d.,]*%?", "N", reason)
+
+
 def tree(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
     pool = state.get("pool") or []
-    steps, refused = [], []
+    steps, refused, ends = [], [], Counter()
     for cycle in state["cycles"]:
         k = int(cycle.get("k") or 0)
         if not k:
@@ -160,7 +231,8 @@ def tree(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
                    "why": None if one.get("valid") else one.get("reject_reason"),
                    "validation": flips_of(gate["flips"] or {}) if gate else None}
             checks.append(row)
-            if split["status"] != "accepted":
+            ends[end_of(split)] += 1
+            if split["status"] not in ("accepted", "stacked"):
                 refused.append({"step": k, "check": "validation" if gate else "training", **row})
         steps.append({"step": k, "status": cycle["status"], "minutes": minutes(cycle), "usd": cycle.get("cost_usd"),
                       "writers": len((cycle.get("pool") or {}).get("sheets", [])),
@@ -171,7 +243,7 @@ def tree(state: Mapping[str, Any], *, most: int) -> dict[str, Any]:
         return 1.0 if found.get("p") is None else found["p"]
     return {"arm": "tree", "id": state["experiment_id"], "area": state["area"], "status": state["status"],
             "ended": state.get("growth_stopped"), "questions": len(pool), "fates": dict(Counter(q["status"] for q in pool)),
-            "places_tried": sum(len(q["tried"]) for q in pool), "steps": steps,
+            "places_tried": sum(len(q["tried"]) for q in pool), "checks": dict(ends.most_common()), "steps": steps,
             "refused": sorted(refused, key=closeness)[:most], "requests": calls_by_stage(state),
             "usd": state.get("cost_usd_total")}
 
@@ -192,6 +264,11 @@ def lines(run: Mapping[str, Any]) -> list[str]:
         kept = [s for s in run["steps"] if s["status"] == "accepted"]
         out.append(f"  {run['questions']} questions, {len(run['steps'])} steps, {len(kept)} kept, "
                    f"{sum(s['writers'] > 0 for s in run['steps'])} rounds of writers")
+        out.append(f"  checks at a branch by how they ended: {run['checks']}")
+        out += [f"  step {s['step']}: {s['status']}, {s['minutes']} min, ${s['usd']}, {s['writers']} writers, "
+                f"{len(s['checks'])} branches" for s in run["steps"]]
+        out += [f"  refused in {r['check']}, step {r['step']}, {r['branch']}: {r[r['check']] or r['why']}, {r['question']}"
+                for r in run["refused"]]
         return out
     out += [f"    {sort}: {ended}" for sort, ended in run["by_sort"].items()]
     for s in run["steps"]:
@@ -201,7 +278,7 @@ def lines(run: Mapping[str, Any]) -> list[str]:
         for c in s["checks"]:
             out.append(f"    check {c['rule']} ({c['sort']}, {c['kind']}): score {c['score']}, {c['better']} better, "
                        f"{c['worse']} worse, p {c['p']} (limit {c['limit']}), own label {c.get('own label')}, "
-                       f"{'passed' if c['passed'] else 'refused'}")
+                       f"recall {c['recall']}, FPR {c['fpr']}, {'passed' if c['passed'] else 'refused'}")
         if v := s["validation"]:
             out.append(f"    validation {v['rule']}: {v['better']} better, {v['worse']} worse, p {v['p']}, "
                        f"{'kept' if v['passed'] else 'refused'}")
@@ -209,6 +286,8 @@ def lines(run: Mapping[str, Any]) -> list[str]:
         out += [f"    together {n}: {t['rule']} ({t['sort']}, {t['kind']}) fixed {t['fixed']}, "
                 f"{t['fixed_that_no_other_did']} of them new, broke {t['broke_in_all']}, adds {t['adds']}"
                 for n, t in enumerate(s["together"], start=1)]
+        out += [f"    both ways {b['rule']}: score {b['score']}, away from {b['label']} {b['away_fixed']} set right and "
+                f"{b['away_broke']} broken, in all {b['both_ways']}" for b in s.get("both_ways", [])]
     return out
 
 
@@ -218,11 +297,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--study", help="all growth runs of this study")
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the checkout that holds data/")
     ap.add_argument("--most", type=int, default=12, help="how many rules side by side, or refused questions, to list")
+    ap.add_argument("--both-ways", action="store_true",
+                    help="graphs only: count from the stored answers what the score of a trial left out")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     if not args.ids and not args.study:
         ap.error("name a run or a study")
-    runs = [(tree if state["experiment_id"].startswith("texp-") else graph)(state, most=args.most)
+    runs = [tree(state, most=args.most) if state["experiment_id"].startswith("texp-") else
+            graph(state, most=args.most, answers=args.root if args.both_ways else None)
             for state in records(args.root, args.ids, args.study)]
     print(json.dumps(runs, ensure_ascii=False, indent=1) if args.json else "\n\n".join("\n".join(lines(r)) for r in runs))
     return 0
