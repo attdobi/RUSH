@@ -1,10 +1,17 @@
 # RUSH
 
-**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
+**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Earlier results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
 
 **[MNIST tree growth](docs/standard-growth.md#mnist-tree-growth)** starts with one direct digit question. In **Prompt lab → Tree**, walk all ten answers or inspect a recorded tree. Learned yes/no splits refine individual branches. The preview carries no measured scores.
 
 **[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
+
+**What growing brought, 23 December 2026.** Digits and AI photos are two separate studies.
+
+- **Digits:** a grown graph and a grown tree both beat the simple question, and the graph wins. Claude Haiku 5.5 gets 4,866 of 5,000 test digits right with the graph, 4,804 with the tree and 4,673 with the question alone. The graph holds one rule and 27 labeled digits, mostly Haiku's own mistakes. With rules in words alone, graph and tree tie.
+- **AI photos:** growing helps on photos of newer generators, where Claude Sonnet 5.6 learns: 1,413 of 1,500 right with the graph, 1,427 with the tree, 1,359 with the question alone. On older generators nothing is proven.
+
+[All final tests in one table](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md)
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
 
@@ -16,7 +23,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you never need to test the neighbor's stove, turn your hand or try a campfire. RUSH tests whether an AI labeler can learn the same way: a few examples, strong prior knowledge, and a rule that holds on images it has never seen.
 
-**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. Neither has beaten the simple question yet.
+**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. Since 23 December both beat the simple question on digits and on photos of newer generators. On digits the graph also beats the tree, because it can show examples. Whether priors play a part is still open.
 
 ## Which prompt are the judges using?
 

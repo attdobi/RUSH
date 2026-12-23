@@ -2,6 +2,8 @@
 
 *Started 21 December 2026. One document that ties the tree versus graph tests into one line of argument: each test below says what question it answered, what it ruled out, and why the next test followed. Numbers come from stored run records; the table behind the right-of-200, cost and time figures is [`docs/data/tree-vs-graph.comparison.json`](data/tree-vs-graph.comparison.json), and the paired tests are in [`docs/data/paired-tests.md`](data/paired-tests.md). The gate, noise and drafter counts of chapter 2 come straight from the run records.*
 
+> **Since then (23 December 2026).** On digits a grown graph and a grown tree both beat the simple question, and the graph beats the tree, since its rules may be labeled pictures. [All final tests](../EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026).
+>
 > **Since then (22 December 2026).** This page covers round one, 19 to 21 December. The control of chapter 4 became the rule: every run now starts from the simple question, and each result is compared with it. The two agreed growth studies, AI photos and digits as separate work streams, let a graph and a tree grow from that question under the same settings, on 1,920 training and 1,000 validation images per area: [how the winner is decided](graph-vs-tree-rule.md), [the studies of 20 to 22 December](RESULTS-2026-12-22.md). The standard Gemini judge is now 3.5 Flash-Lite; every Gemini chat row below was read by 3.1 Flash-Lite. The 200 benchmark images used here have been read many times, so take these numbers as exploratory.
 
 ## The question
