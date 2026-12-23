@@ -359,6 +359,35 @@ def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, p
     assert "remarks" not in second and "remarks" not in other
 
 
+def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path):  # noqa: F811
+    # A picture that the site does not show keeps its label and has no address.
+    folder = tmp_path / "data/images/mnist-classification/study-training"
+    folder.mkdir(parents=True)
+    for name in ("trn2k_0001.png", "fin1k_0002.png"):
+        (folder / name).write_bytes(b"")
+    pictures = [{"label": "8", "image_id": "trn2k_0001"}, {"label": "9", "image_id": "fin1k_0002"}]
+    rule = {"rule": "Compare the image with the labeled examples of this rule.", "examples": pictures}
+    run = tmp_path / "data/experiments/exp-20261223T010000-abcdef"
+    run.mkdir(parents=True)
+    (run / "experiment.json").write_text(json.dumps({
+        "experiment_id": run.name, "area": "MNIST_Digits", "status": "completed",
+        "pool": [rule | {"tried": [{"step": 1, "outcome": "refused in training"}, {"step": 2, "outcome": "kept"}]}, {"tried": []}],
+        "cycles": [{"k": 1}, {"k": 2, "learned": [{"title": "8 or 9", "rule": rule["rule"], "accepted": True}]}]}))
+    judged = tmp_path / "data/runs/20261223T000000-abcdef"
+    judged.mkdir(parents=True)
+    (judged / "run_manifest.json").write_text(json.dumps({"batch_size": 1}))
+    _record(tmp_path, 1, steps=[
+        dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", records=[{"kind": "judges", "id": judged.name}]),
+        dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": run.name}], growth={"steps": 2, "kept": 1})])
+    _record(tmp_path, 2)
+    without, record = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert (without["per_request"], record["per_request"]) == (None, 1)
+    shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None}]
+    assert record["steps"][1]["growth"]["learned"] == [{"k": 2, "title": "8 or 9", "text": rule["rule"], "examples": shown}]
+    pool = _request(web_server, "GET", f"/api/experiments/{run.name}")[1]["pool"]
+    assert pool[0]["examples"] == shown and "examples" not in pool[1]
+
+
 def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
     listed, other, earlier = (f"zs-20261222T000000-{c * 6}" for c in "abc")
     _record(tmp_path, 1, status="completed", stop_reason=None, steps=[dict(

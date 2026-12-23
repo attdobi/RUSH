@@ -59,7 +59,7 @@
       const tested = one.steps.find((s) => s.final), open = Boolean(tested) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
-      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel') };
+      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request };
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
@@ -247,14 +247,18 @@
   function scoresHtml() {
     // A growth run reads the same validation images with one judge, so the others' scores come from the
     // study that read them with all.
-    const { simple, scores } = all.find((one) => one.area === here && one.simple) || {};
+    const { simple, scores, at_once } = all.find((one) => one.area === here && one.simple) || {};
     if (!simple) return '';
     const own = learnerOf(shown), first = toBeat(own ? [own] : learners(given, here), scores), beat = first.map(({ row }) => row);
     const rest = scores.filter((r) => !beat.includes(r) && !r.reader.startsWith('decisions/')).sort((a, b) => (a === simple) - (b === simple) || b.right - a.right);
     const rows = [...first, ...rest.map((row) => ({ row, role: '' }))];
     // These come from another study when the one on show did not ask all judges.
     const other = shown && !shown.scores.includes(simple);
-    return `${other ? `<p class="hint">With this question alone, on ${count(simple.n)} validation ${noun}:</p>` : ''}<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
+    // What the model that learns got in this run, before anything was learned.
+    const start = other && ['graph', 'tree'].map((kind) => shown[kind]?.growth?.before?.[own]).find(Boolean), one = shown?.record.per_request === 1 ? ', one at a time' : '';
+    const said = start ? `With this question alone, ${esc(readerName(own))} got <b>${count(start.right)}</b> of ${count(start.n)} validation ${noun} right in this run${one}. An earlier test asked every judge, on ${count(simple.n)} ${noun}${one && at_once > 1 ? ` and ${count(at_once)} at a time` : ''}:`
+      : `With this question alone, on ${count(simple.n)} validation ${noun}:`;
+    return `${other ? `<p class="hint">${said}</p>` : ''}<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }

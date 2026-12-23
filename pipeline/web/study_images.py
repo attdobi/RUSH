@@ -44,6 +44,11 @@ def picture(repo_root: Path | str, area: str | None, image_id: str) -> str | Non
     return None
 
 
+def with_sources(repo_root: Path | str, area: str | None, examples: list[dict[str, str]]) -> list[dict[str, str | None]]:
+    """The labeled pictures of a rule, each with the place where the site serves it."""
+    return [{"label": one["label"], "src": picture(repo_root, area, one["image_id"])} for one in examples]
+
+
 def is_closed_pass(repo_root: Path, manifest: dict[str, Any]) -> bool:
     """A judge pass over final images. Its files name the label of every image, so they open together
     with the images. A reading that stopped halfway leaves them closed."""

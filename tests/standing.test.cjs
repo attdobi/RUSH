@@ -184,6 +184,16 @@ test('a tree that started from a graph shares its gain with that graph', async (
   assert.match((await page([both, alone, baseline])).line.innerHTML, /Learned graphs with a tree below them and trees beat the simple question in 2 of 2 final tests/);
 });
 
+test('one image per request is held against several, for the same model and the question alone', async () => {
+  const start = (id, per_request, right, learner = luna) => ({ study_id: id, study: id, title: id, learner, per_request, status: 'completed', started_at: '2026-12-23T20:00:00Z', results: [],
+    steps: [{ area: 'MNIST_Digits', kind: 'graph', status: 'completed', growth: { steps: 1, kept: 0, before: { [luna]: { right, n: 1000 } } } }] });
+  const said = async (...records) => (await page([...records, { ...baseline, per_request: 10 }])).card.innerHTML;
+  const both = await said(start('new', 1, 983), start('old', 10, 964));
+  assert.match(both, /one image at a time, gpt-6-luna-low gets <b>98\.3%<\/b> \(983 of 1,000\) .* With 10 at a time it was <b>96\.4%<\/b> \(964 of 1,000\)\./);
+  assert.match(both, /With this question alone and 10 images per request, /);
+  assert.doesNotMatch(await said(start('new', 1, 983)) + await said(start('new', 1, 983), start('old', 10, 964, 'another')), /at a time/);
+});
+
 test('a final test on images that an earlier one read says so', async () => {
   const v = { verdict: 'no answer', n: 1000, readings: 5, right_before: 961, right_after: 963, fixed: 9, broken: 7 };
   const said = async (more) => (await page([grown({ verdicts: { 'tree against simple question': v } }, more), baseline])).top.innerHTML;

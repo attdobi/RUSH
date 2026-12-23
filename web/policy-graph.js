@@ -630,8 +630,13 @@
     await Promise.all([...panel.querySelectorAll('[data-rule-words]')].map(async (slot) => {
       const node = payload.nodes.find(item => item.id === slot.dataset.ruleWords);
       try {
-        if (typeof node.markdown !== 'string') node.markdown = await (await fetchNoStore(markdownPath(node.id, payload.version))).text();
+        if (typeof node.markdown !== 'string') {
+          const response = await fetchNoStore(markdownPath(node.id, payload.version));
+          if (!response.ok) throw new Error('No file');
+          node.markdown = await response.text();
+        }
         slot.textContent = stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' ');
+        slot.insertAdjacentHTML?.('afterend', picturesOf(node.markdown));
       } catch (error) { slot.remove(); }
     }));
   }
@@ -714,12 +719,15 @@
       <p class="policy-node-file">Source: <a href="${esc(sourceHref(node))}" target="_blank" rel="noopener"><code>${esc(node.id)}.md</code></a></p>`;
   }
 
+  // The labeled example pictures that a rule can come with.
+  const picturesOf = markdown => window.rushStudyFormat?.picturesHtml(window.rushStudyFormat.picturesIn(markdown)) || '';
+
   function renderGuideline(node) {
     // Some files repeat the title already displayed above the metadata.
     const body = stripFrontmatter(node.markdown);
     const heading = /^#\s+(.+)$/m.exec(body);
     return renderMarkdown(heading?.index === 0 && heading[1].trim() === node.title
-      ? body.slice(heading[0].length) : body);
+      ? body.slice(heading[0].length) : body) + picturesOf(node.markdown);
   }
 
   async function openPanel(node) {

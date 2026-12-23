@@ -352,7 +352,7 @@
         <h4 id="tvTrailTitle"><span class="ui-sr">Every question it tried</span>${flag}</h4>
         <p>${tried
           ? `${experiment.pool?.length ? `${plural(tried, 'check')} in ${plural(cycles, 'iteration')}, ${plural(kept, 'question')} kept` : `${plural(tried, 'try', 'tries')} in ${plural(cycles, 'iteration')}, ${kept} kept`}.${spend}${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every question the drafter suggested there and why each was kept or refused.`
-          : `Nothing was tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
+          : `${experiment.pool?.length ? `${plural(experiment.pool.length, 'question')} written and tried out in ${plural(cycles, 'iteration')}, none good enough for the full check` : `Nothing was tried in ${plural(cycles, 'iteration')}`}.${spend} Open an iteration for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;
   }

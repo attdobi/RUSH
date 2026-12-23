@@ -188,6 +188,8 @@ html[data-theme] main #experiment #labPromptVersion {min-width:112px}
 }
 #lab-prompt .lab-prompt-stats:empty {display:none}
 #lab-prompt .lab-prompt-ask {padding:0 24px 4px}
+#labPromptPictures {padding:0 24px 16px}
+#labPromptPictures:empty {display:none}
 #lab-prompt .lab-prompt-ask[hidden] {display:none}
 #lab-prompt .lab-prompt-ask blockquote {margin:0;padding:2px 0 2px 16px;border-left:3px solid var(--nav-ink);font-size:18px;font-weight:600;line-height:1.35;color:var(--text)}
 #lab-prompt .lab-prompt-ask p {margin:8px 0 0;color:var(--muted)}

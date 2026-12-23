@@ -9,11 +9,17 @@
   // The question in everything a judge reads: it stands under "Question", before any learned rules.
   const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
   const questions = new Map();
+  // A rule can come with labeled training pictures. The judges see them before the image to judge.
+  // Its file lists them in the header, each as the correct label and the path of the picture.
+  const picturesIn = (markdown) => [...new Map([...String(markdown || '').matchAll(/^canonical_examples:\r?\n((?:  - .+(?:\r?\n|$))+)/gm)]
+    .flatMap(([, listed]) => listed.trim().split(/\r?\n/)).map((line) => /^\s*- (\S+) (.+?)\s*$/.exec(line)).filter(Boolean).map(([, label, src]) => [src, { label, src }])).values()];
+  const picturesHtml = (examples) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer</figcaption><ul>${
+    examples.map(({ label, src }) => `<li>${src ? `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, questionIn,
+    esc, count, questionIn, picturesIn, picturesHtml,
     // The simple question of a dataset in the exact words the judges get. Learned rules come after it
     // and never change it.
     simpleQuestion(area) {

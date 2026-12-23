@@ -18,7 +18,7 @@ from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
 from pipeline.scoring.tasks import task_for_area
 
-from . import run_registry, study as standard
+from . import run_registry, study as standard, study_images
 from ._safety import APIError
 from .run_spend import run_spend
 
@@ -253,8 +253,17 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     run = _json(path)
     if "current_tree" in run:
         return _questions(path.parent, run["current_tree"])
-    return [{"k": cycle["k"], "title": item.get("title"), "text": item["rule"]} for cycle in run.get("cycles") or []
-            for item in cycle.get("learned") or [] if item.get("accepted") and item.get("rule")]
+    # A rule can come with labeled pictures. The run keeps them with its drafts, one kept in a step.
+    shown = {tried["step"]: rule["examples"] for rule in run.get("pool") or [] if rule.get("examples")
+             for tried in rule["tried"] if tried["outcome"] == "kept"}
+    out = []
+    for cycle in run.get("cycles") or []:
+        for item in cycle.get("learned") or []:
+            if item.get("accepted") and item.get("rule"):
+                pictures = shown.get(cycle["k"])
+                out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
+                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {})})
+    return out
 
 
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
@@ -272,6 +281,18 @@ def _final_facts(path: Path, _mtime_ns: int) -> tuple[int | None, list[str]]:
     """How often the model that learns was to read each policy, and the tree runs that the reading made."""
     state = _json(path)
     return state.get("primary_readings"), [run for part in state.get("runs", []) if part["kind"] == "tree" for run in part["ids"]]
+
+
+@lru_cache(maxsize=256)
+def _batch_size(manifest: Path) -> int | None:
+    return _json(manifest).get("batch_size")
+
+
+def _images_per_request(repo_root: Path, state: dict[str, Any]) -> int | None:
+    """How many images the judges got at once, by the first pass this study has on record."""
+    runs = (repo_root / "data/runs" / item["id"] / "run_manifest.json"
+            for step in state["steps"] for item in step["records"] if item["kind"] == "judges")
+    return next((_batch_size(path) for path in runs if path.is_file()), None)
 
 
 def _mark_read_before(found: list[dict[str, Any]]) -> None:
@@ -314,6 +335,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
         state["learner"] = _who_learned(state)
+        state["per_request"] = _images_per_request(Path(repo_root), state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)

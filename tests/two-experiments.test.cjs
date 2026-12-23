@@ -36,6 +36,25 @@ async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', 
   return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened, change: (detail) => events['rush-studies-changed']({ detail }), pick: (id) => events['rush-run-changed']({ detail: { run: { id } } }) };
 }
 
+test('a run that began better than the earlier test of all judges says so first', async () => {
+  const run = { ...grew('MNIST_Digits', 'round', 0), learner: haiku, per_request: 1 };
+  run.steps[0].growth.before = { [haiku]: { right: 1960, n: 2000 } };
+  const { card } = await lab([run, { ...baseline, per_request: 10 }], { studies: learners });
+  assert.match(card.innerHTML, /haiku got <b>1,960<\/b> of 2,000 validation digits right in this run, one at a time\. An earlier test asked every judge, on 1,000 digits and 10 at a time:.*<b>863<\/b> of 1,000/s);
+});
+
+test('example pictures are read from the header of a rule and shown with their labels', () => {
+  const window = {};
+  runInNewContext(source('study-format.js'), { window, Intl });
+  const { picturesIn, picturesHtml } = window.rushStudyFormat;
+  const file = '---\ntitle: A\ncanonical_examples:\n  - 8 data/a.png\n  - gen_ai data/b c.jpg\n---\n# A\n  - 9 no/picture.png\n';
+  const found = picturesIn(`${file}${file}---\ncanonical_examples: []\n---\n`);
+  assert.equal(JSON.stringify(found), '[{"label":"8","src":"data/a.png"},{"label":"gen_ai","src":"data/b c.jpg"}]', 'an image of two rules is shown once');
+  assert.match(picturesHtml(found), /2 example pictures.*path=data%2Fa\.png".*<b>8<\/b>.*path=data%2Fb%20c\.jpg".*<b>AI<\/b>/);
+  assert.match(picturesHtml([{ label: '<3', src: null }]), /An example picture.*<li><i><\/i><b>&lt;3<\/b>/);
+  assert.equal(picturesHtml(picturesIn('# no header')) + picturesHtml(undefined), '');
+});
+
 test('only the archive and the side test leave the current experiments', () => {
   const at = (search) => { const { rushArchive, rushSideTest } = scoped(search); return [!!rushArchive, !!rushSideTest]; };
   assert.deepEqual(at(''), [false, false]);

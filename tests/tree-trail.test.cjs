@@ -66,6 +66,10 @@ test('a run with a pool counts the questions that its tree gained, not its check
   assert.match(html, /3 checks in 2 iterations, 3 questions kept\./);
 });
 
+test('a pool whose questions never got the full check is not said to have tried nothing', () => {
+  assert.match(trail([{ k: 0 }, { k: 1, status: 'skipped' }, { k: 2, status: 'skipped' }], undefined, 0, { pool: [{}, {}, {}] }).html, /3 questions written and tried out in 2 iterations, none good enough for the full check\./);
+});
+
 test('a question added to several branches is one try, with the counts of the other branches', () => {
   const also = [{ leaf_id: 'r.0', n_yes: 11, n_no: 176 }, { leaf_id: 'r.2', n_yes: 14, n_no: 164 }];
   const { html, open } = trail([{ k: 0 }, { k: 1, status: 'accepted', splits: [{ status: 'accepted', leaf_id: 'r.7.n', leaf_label: '7', n_samples: 193, class_counts: { 7: 161, 8: 12 }, new_version: 't1',

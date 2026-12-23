@@ -257,6 +257,7 @@
           </div>
         </div>
         <pre id="labPromptText" tabindex="0" aria-label="Compiled policy text" hidden><code></code></pre>
+        <div id="labPromptPictures"></div>
         <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
         <div class="ui-empty lab-prompt-empty" id="labPromptEmpty" hidden></div>
       </div>`;
@@ -305,7 +306,7 @@
     empty.innerHTML = `${ICONS.doc}<strong>${esc(title)}</strong><p>${esc(body)}</p>`;
     empty.hidden = false;
     byId('labPromptText').hidden = true;
-    byId('labPromptStats').innerHTML = '';
+    byId('labPromptStats').innerHTML = byId('labPromptPictures').innerHTML = '';
     byId('labPromptAsk').hidden = true;
     byId('labPromptNote').textContent = '';
     byId('labPromptCopy').disabled = true;
@@ -376,6 +377,8 @@
     byId('labPromptStats').innerHTML = forms.map(form => row(FORMS[form].name, texts[form],
       form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
       + `<div class="lab-prompt-stat"><dt>Files</dt><dd><strong>${count(full.files)}</strong><span>the question and ${count(full.files - 1)} rule${full.files === 2 ? '' : 's'}</span></dd></div>`;
+    // The judges also see the pictures of its rules, in this order, right before the image to judge.
+    byId('labPromptPictures').innerHTML = window.rushStudyFormat.picturesHtml(window.rushStudyFormat.picturesIn(full.body)).replace('with this rule', 'before the image to judge');
     // The question comes first. The instructions around it are the same for every run.
     const asks = render === 'judge' ? window.rushStudyFormat.questionIn(shown.body) : '';
     byId('labPromptAsk').hidden = !asks;

@@ -14,6 +14,7 @@
   };
   const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+  const pictures = (draft) => window.rushStudyFormat?.picturesHtml(draft.examples) || '';
   const words = (text) => { const said = text ? window.rushAudit?.ruleWords?.(text) || text : ''; return /[.!?]$/.test(said) || !said ? said : `${said}.`; };
 
   // What came of a draft in a pool. A question that is kept at one branch can be refused at another.
@@ -51,7 +52,7 @@
               : d.status === 'invalid' ? 'It could not be used.'
                 : out.short ? 'It broke about as many answers as it fixed, or more, so it got no full check.' : 'Other drafts did better when they were tried out, so it has had no full check.';
         const { from, words: made } = origin(d, kept, (key) => byId.get(key) && { ...byId.get(key), named: named(byId.get(key)) });
-        return { id: id(d), ...(from && { from }), ...(made && { made }), title: title(d), text: text(d), kept: Boolean(kept), passed: Boolean(kept || unsure), checked, merit: out.merit, tryout: out.tryout, why };
+        return { id: id(d), ...(d.examples && { examples: d.examples }), ...(from && { from }), ...(made && { made }), title: title(d), text: text(d), kept: Boolean(kept), passed: Boolean(kept || unsure), checked, merit: out.merit, tryout: out.tryout, why };
       });
       const again = run.pool.filter((d) => d.step < c.k && (d.tried || []).some((t) => t.step === c.k));
       const note = drafts.length ? '' : again.length ? again.map((d) => `The run checked ${named(d)} from iteration ${d.step}: ${d.tried.find((t) => t.step === c.k).outcome.replace(/^waits$/, 'it waits for a question below it')}.`).join(' ')
@@ -121,7 +122,7 @@
     if (!step.drafts.length) return step.note ? `<p class="gm-none">${esc(step.note)}</p>` : '';
     const word = kind === 'tree' ? 'question' : 'draft';
     return `<details class="gm-list"><summary>${step.drafts.length === 1 ? `The ${word}` : `All ${step.drafts.length} ${word}s`} written here, best first</summary><ol>${[...step.drafts].sort((a, b) => rank(b) - rank(a)).map((d) =>
-      `<li${d.kept ? ' class="is-kept"' : ''}><small>${fateOf(d, true)}</small>${d.title ? `<b>${esc(d.title)}</b>` : ''}<p>${esc(d.text || 'Its text was not recorded.')}</p>${d.made || d.tryout || d.why ? `<p class="gm-why">${esc([d.made, d.tryout, d.why].filter(Boolean).join(' '))}</p>` : ''}</li>`).join('')}</ol></details>`;
+      `<li${d.kept ? ' class="is-kept"' : ''}><small>${fateOf(d, true)}</small>${d.title ? `<b>${esc(d.title)}</b>` : ''}<p>${esc(d.text || 'Its text was not recorded.')}</p>${pictures(d)}${d.made || d.tryout || d.why ? `<p class="gm-why">${esc([d.made, d.tryout, d.why].filter(Boolean).join(' '))}</p>` : ''}</li>`).join('')}</ol></details>`;
   }
 
   // How many iterations the circle has room for. A run may go on much longer than most do, and with a
@@ -210,7 +211,7 @@
       }
       const fate = fateOf(dot, pooled);
       said.innerHTML = `<p class="ui-kicker">Iteration ${step.k} · ${pooled ? '' : `${word} ${dot.j + 1} of ${step.drafts.length} · `}${fate}</p>
-        ${dot.title ? `<h4>${esc(dot.title)}</h4>` : ''}<p class="gm-rule">${esc(dot.text || 'Its text was not recorded.')}</p>${dot.made || dot.tryout ? `<p class="gm-why">${esc([dot.made, dot.tryout].filter(Boolean).join(' '))}</p>` : ''}${dot.why ? `<p class="gm-why">${dot.kept ? '' : '<b>Why:</b> '}${esc(dot.why)}</p>` : ''}`;
+        ${dot.title ? `<h4>${esc(dot.title)}</h4>` : ''}<p class="gm-rule">${esc(dot.text || 'Its text was not recorded.')}</p>${pictures(dot)}${dot.made || dot.tryout ? `<p class="gm-why">${esc([dot.made, dot.tryout].filter(Boolean).join(' '))}</p>` : ''}${dot.why ? `<p class="gm-why">${dot.kept ? '' : '<b>Why:</b> '}${esc(dot.why)}</p>` : ''}`;
     }
 
     function draw() {

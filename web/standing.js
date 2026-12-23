@@ -7,7 +7,7 @@
   const demo = window.rushActiveDemo?.();
   if (!demo || !['genai', 'mnist'].includes(demo.id) || !window.rushStudies) return;
   const here = demo.policyGraph.area;
-  const { esc, count, day, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill } = window.rushStudyFormat;
+  const { esc, count, day, pct, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill } = window.rushStudyFormat;
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
 
   // The newest study that read validation images with the simple question alone. A growth study can
@@ -40,6 +40,19 @@
   // A tree can start from the answers of a graph that an earlier study grew.
   const startOf = (record) => (record.steps.some((s) => s.policy) ? 'the answers of a learned graph' : 'this question');
   const nowHtml = ({ record, steps, learner }) => steps.map((s) => (s.progress ? `${learner ? `${esc(readerName(learner))} is growing a ${s.kind}` : `A ${s.kind} is growing`} from ${startOf(record)} now: ${soFar(s)}.` : `Running now: ${esc(s.title)}.`)).join(' ');
+  // How many images the judges got at once can matter more than any rule. This says it when the same
+  // model began two studies differently, each with the simple question alone.
+  function togetherHtml(records, area) {
+    const starts = records.flatMap((r) => {
+      const v = r.per_request && r.steps.map((s) => s.area === area && s.growth?.before?.[r.learner]).find(Boolean);
+      return v ? [{ ...v, reader: r.learner, at_once: r.per_request }] : [];
+    });
+    const single = starts.find((s) => s.at_once === 1), more = single && starts.find((s) => s.at_once > 1 && s.reader === single.reader);
+    if (!more) return '';
+    const share = ({ right, n }) => `<b>${pct(right / n)}</b> (${count(right)} of ${count(n)})`;
+    return `<p>Asked about one image at a time, ${esc(readerName(single.reader))} gets ${share(single)} of the validation images right with the question alone. With ${count(more.at_once)} at a time it was ${share(more)}.</p>`;
+  }
+  const alone = (record) => (record.per_request === 1 ? ', one image per request' : '');
   const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : 'stopped early'}`);
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
@@ -114,13 +127,13 @@
     if (!tests.length && !now) said.push(grown.length ? 'No final test of a learned graph or tree is finished yet.' : 'No graph or tree has been grown from this question yet.');
     return `<article class="standing-experiment"><h3>${esc(areaName(area))}</h3>
       ${question ? `<p>The judges get one question:</p><blockquote>${esc(question)}</blockquote>` : ''}
-      ${base ? scoreHtml(base) : ''}
+      ${base ? scoreHtml(base) : ''}${togetherHtml(data.records, area)}
       ${said.map((text) => `<p>${text}</p>`).join('')}${now ? `<p>${nowHtml(now)}</p>` : ''}
       <p><a href="?${window.rushAreaQuery(area)}#lab">Open in Prompt lab <span aria-hidden="true">→</span></a></p></article>`;
   }
   function scoreHtml({ numbers, record }) {
     return `<div class="standing-scores">${numbers.map(({ row, role }) => `<p class="standing-score"><b>${count(row.right)}</b> of ${count(row.n)} right<small>${esc(readerName(row.reader))}, ${role}</small></p>`).join('')}</div>
-      <p class="standing-asked">With this question alone, ${esc(day(record.started_at))}.</p>`;
+      <p class="standing-asked">With this question alone${record.per_request > 1 ? ` and ${count(record.per_request)} images per request` : ''}, ${esc(day(record.started_at))}.</p>`;
   }
   // The largest gain over the simple question in these final readings.
   function best(steps) {
@@ -135,7 +148,7 @@
       : trade ? `${trade}, but with more false alarms` : 'No learned rule beat the simple question';
     const learnedHtml = (step) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
-    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}</div>
+    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}</div>
         <h2>${esc(title)}</h2></header>
       ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
@@ -150,7 +163,7 @@
 
   function growingHtml(now) {
     const [step] = now.steps.filter((s) => s.progress);
-    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(now.record.started_at))}, running</div>
+    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(now.record.started_at))}, running${alone(now.record)}</div>
         <h2>${step ? `A ${step.kind} is growing now` : 'A study is running now'}</h2></header>
       ${now.steps.map((s) => `<p>${esc(s.title)}${s.progress ? `: ${soFar(s)}` : ''}.</p>${window.rushStudyVerdicts.words(s)}`).join('')}
       ${now.record.steps.filter((s) => s.area === here && s.growth).map((s) => `<h3>The ${s.kind} is finished</h3>${window.rushStudyVerdicts.growth(s)}`).join('')}
