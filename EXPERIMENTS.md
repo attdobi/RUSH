@@ -314,6 +314,21 @@ The first try of the new digit tree, `mnist-tree-4`, kept two questions in its f
 - **Why photos differ from digits:** with a reason Haiku invents hardly anything here. On digits the short form cut the false yes to less than a third.
 - **So `genai-tree-4` goes on as it is.** The next photo tree should use the short form, for speed and cost. Cost $3.79.
 
+### The tree below the graph
+
+The digits' graph and tree help in different places ([what is left to win](#the-third-round-digits--23-december-2026)). So the first four questions of `mnist-tree-5` were also asked below the answers that Haiku gives with the graph's two rules, on the 10,000 training digits no writer saw. One reading each, 23 December, 07:44 UTC:
+
+| | Right of 10,000 | Mistakes on the 1,000 eights |
+| --- | ---: | ---: |
+| Simple question | 9,373 | 277 |
+| Tree alone, four questions | 9,469 | 174 |
+| Graph alone, two rules | 9,491 | 129 |
+| **Tree below the graph** | **9,514** | **91** |
+
+- **Better than each alone.** Against the graph 38 digits are better and 15 worse (p 0.001 by request), against the tree 157 and 112 (p 0.004).
+- **A little flattering.** Rules and questions had passed their check on these same digits.
+- **One known harm:** the graph calls 14 twos an 8, and with the four questions it is 33. They were written for the mistakes of the simple question. A tree that grows below the graph can work on that, and `mnist-graph-tree` tries it. Cost $0.52.
+
 **A step back, and our own doing.** The first round asked branch by branch. Its images were too few for that: some branches had four requests, and the chance test counts by request. We then moved every question into the mixed requests, and did not measure what that did to the answers. With 10,000 validation digits a branch has enough requests of its own.
 
 ## What 22 December cost, tests included
@@ -349,7 +364,7 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 | Unread photos, asked again | Haiku $0.06 | $0.06 |
 | Label alone against full answers | Haiku $1.46 | $1.46 |
 
-Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27, the second look on photos $0.78, and yes or no alone $0.53 on digits and $3.79 on photos, all Haiku.
+Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27, the second look on photos $0.78, yes or no alone $0.53 on digits and $3.79 on photos, and the tree below the graph $0.52, all Haiku.
 
 ## Question format check · 22 December 2026
 
