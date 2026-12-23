@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 from pipeline.experiment.verdict import flip_p
-from pipeline.scoring._common import labeler_id_for, optional_confidence
+from pipeline.scoring._common import ABSTAIN, labeler_id_for, optional_confidence
 from pipeline.tree import growth, pool
 from pipeline.tree.growth import Sample
 from pipeline.tree.model import NO, UNKNOWN, YES, DecisionTree, question_id
@@ -79,6 +79,14 @@ def panel(*readers: Readings) -> dict[str, Reading]:
 
 
 DIFFER = "(the readers differ)"
+
+
+def answered(reader: Readings | None) -> dict[str, Reading] | None:
+    """A reader's real answers. The worker writes ``abstain`` for a request that
+    failed or came back without a label: that image has not been read."""
+    if reader is None:
+        return None
+    return {image_id: found for image_id, found in reader.items() if found.label != ABSTAIN}
 
 
 def agreed(*readers: Readings) -> dict[str, Reading]:
@@ -234,12 +242,14 @@ def learn(
     ``lookers`` maps a name to that reader's answers. They need not cover every
     training image: a leaf can go to a looker only if the looker read at least
     ``min_coverage`` of the leaf's training images, and gets ``min_gain`` more
-    of them right than the first reader. Where a looker has no answer the first
-    reader's answer stands. The looker that leaves the fewest training mistakes
-    wins. One named earlier wins in its place if it leaves at most ``within``
-    more, and a tie goes to the one named first, so name the cheaper ones first.
+    of them right than the first reader. Where a looker has no answer, or only
+    the worker's ``abstain``, the first reader's answer stands. The looker that
+    leaves the fewest training mistakes wins. One named earlier wins in its
+    place if it leaves at most ``within`` more, and a tie goes to the one named
+    first, so name the cheaper ones first.
     """
     samples = _samples(truth, first)
+    lookers = {name: answered(reader) for name, reader in lookers.items()}
     texts, answers = stored_answers(first, second, levels=levels, second_levels=second_levels,
                                     answer_labels=answer_labels)
     start = DecisionTree.stump(area=area, classes=CLASSES, label=TRUST)
@@ -319,8 +329,10 @@ def decide(policy: Policy, first: Readings, second: Readings | None = None,
 
     ``source`` is ``trust`` (the first reader's answer stands), ``look again``
     (the looker's answer) or ``not read`` (the policy wanted a second look and
-    the looker has no answer, so the first reader's answer stands).
+    the looker has no answer or only an ``abstain``, so the first reader's
+    answer stands).
     """
+    looker = answered(looker)
     leaves = _leaf_of(policy, first, second)
     out: dict[str, dict[str, Any]] = {}
     for image_id, reading in first.items():
@@ -460,6 +472,7 @@ __all__ = [
     "STORED",
     "TRUST",
     "agreed",
+    "answered",
     "cross_validate",
     "decide",
     "doubtful",

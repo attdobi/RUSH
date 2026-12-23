@@ -32,6 +32,8 @@ the file holds several readers. ``+`` between readings makes a panel that
 answers with its majority. ``&`` between readings makes one reader that answers
 only where all of them give the same answer: as ``--second`` it lets the policy
 trust the first reader only when every other cheap reading agrees with it.
+``|`` between runs joins several runs of one reader, for a reading that was cut
+off and finished later: an image takes the first run that answered it.
 ``--sample N`` learns on N of the plan's images, drawn by ``--sample-seed``,
 when the stronger readers can read only a part of a large training set.
 ``doubt --table 0.5:0.95:0.05`` prints what each level of doubt would take.
@@ -62,7 +64,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import judge_pass  # noqa: E402
-from pipeline.scoring._common import load_label_votes  # noqa: E402
+from pipeline.scoring._common import ABSTAIN, load_label_votes  # noqa: E402
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
 from pipeline.tree import second_look as sl  # noqa: E402
 
@@ -81,12 +83,24 @@ def _one_reading(spec: str) -> dict[str, sl.Reading]:
     return found
 
 
+def _runs(spec: str) -> dict[str, sl.Reading]:
+    """One reader's answers from one run, or from several joined by ``|``: an
+    image takes the first run that answered it, and a request that failed in
+    one run (``abstain``) is no answer."""
+    joined: dict[str, sl.Reading] = {}
+    for one in spec.split("|"):
+        for image_id, found in _one_reading(one).items():
+            if image_id not in joined or joined[image_id].label == ABSTAIN:
+                joined[image_id] = found
+    return joined
+
+
 def reading(spec: str) -> dict[str, sl.Reading]:
     """One reader's answers. ``+`` joins several into their majority, and ``&``
     into one reader that answers only where all of them agree."""
     parts = []
     for part in spec.split("+"):
-        same = [_one_reading(one) for one in part.split("&")]
+        same = [_runs(one) for one in part.split("&")]
         parts.append(same[0] if len(same) == 1 else sl.agreed(*same))
     return parts[0] if len(parts) == 1 else sl.panel(*parts)
 

@@ -10,7 +10,7 @@ import pytest
 from scripts import second_look as script
 
 
-def _votes(path: Path, model: str, labels: dict[str, tuple[str, float]]) -> str:
+def _votes(path: Path, model: str, labels: dict[str, tuple[str, float | None]]) -> str:
     path.write_text("".join(
         json.dumps({"image_id": image_id, "model_id": model, "label": label, "confidence": score})
         + "\n" for image_id, (label, score) in labels.items()), encoding="utf-8")
@@ -35,6 +35,18 @@ def test_readings_joined_by_an_ampersand_answer_only_where_they_agree(tmp_path: 
     assert both["y"].label == script.sl.DIFFER
     # A panel may hold such a reader: on x two of its three say 1.
     assert mixed["x"].label == "1" and mixed["y"].label == "4"
+
+
+def test_runs_joined_by_a_bar_fill_what_an_earlier_run_did_not_answer(tmp_path: Path) -> None:
+    # The first run was cut off: y came back as the worker's abstain, z not at all.
+    cut = _votes(tmp_path / "cut.jsonl", "a/strong", {"x": ("1", 0.9), "y": ("abstain", None)})
+    rest = _votes(tmp_path / "rest.jsonl", "a/strong",
+                  {"x": ("7", 0.9), "y": ("2", 0.8), "z": ("3", 0.7)})
+
+    joined = script.reading(f"{cut}|{rest}")
+
+    assert {i: r.label for i, r in joined.items()} == {"x": "1", "y": "2", "z": "3"}
+    assert script.reading(cut)["y"].label == "abstain"
 
 
 def test_a_sample_of_the_plan_is_drawn_by_its_seed(tmp_path: Path) -> None:

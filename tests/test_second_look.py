@@ -135,6 +135,30 @@ def test_an_image_the_looker_has_no_answer_for_keeps_the_first_answer() -> None:
     assert result["not_read"] == result["looked"] > 0
 
 
+def test_a_request_that_failed_for_the_looker_is_not_an_answer() -> None:
+    truth, first, second, looker = _case(7)
+    policy = sl.learn(truth, first, second, {"strong": looker}, min_leaf=20)
+    failed = sorted(looker)[::3]
+    cut = {i: Reading("abstain") if i in set(failed) else r for i, r in looker.items()}
+
+    decided = sl.decide(policy, first, second, cut)
+
+    # A failed request is the worker's abstain: the image has not been read, so
+    # the first reader's answer stands there, as for an image with no vote.
+    without = sl.decide(policy, first, second, {i: r for i, r in looker.items()
+                                                if i not in set(failed)})
+    assert decided == without
+    assert all(decided[i]["source"] != LOOK for i in failed)
+    assert not any(row["label"] == "abstain" for row in decided.values())
+    # Learning does not count them against the looker either.
+    same = sl.learn(truth, first, second, {"strong": without_abstain(cut)}, min_leaf=20)
+    assert sl.learn(truth, first, second, {"strong": cut}, min_leaf=20).to_dict() == same.to_dict()
+
+
+def without_abstain(reader: dict[str, Reading]) -> dict[str, Reading]:
+    return {i: r for i, r in reader.items() if r.label != "abstain"}
+
+
 def test_cross_validation_scores_every_image_once() -> None:
     truth, first, second, looker = _case(8)
     requests = [sorted(truth)[k:k + 10] for k in range(0, len(truth), 10)]
