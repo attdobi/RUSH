@@ -69,10 +69,10 @@ from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import (  # noqa: E402
-    focused_training, judge_pass, rule_writer,
+    focused_training, judge_pass, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
-from pipeline.experiment.spend import graph_spend  # noqa: E402
+from pipeline.experiment.spend import UsageLog, graph_spend, own_rows  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -92,9 +92,10 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers import kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label, retries  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
+from pipeline.tree import question_pool  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
     DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
 )
@@ -120,6 +121,7 @@ def _forward_signal(signum: int, _frame: object) -> None:  # pragma: no cover - 
     """Stop the in-flight children and let the loop finalize state as 'stopped'."""
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
+    retries.stopping.set()
     children = [child for child in list(_CHILDREN) if child.poll() is None]
     for child in children:
         child.terminate()
@@ -236,6 +238,8 @@ def _raise_if_billing(exc: BaseException, label: str) -> None:
     from pipeline.providers.base import is_billing_refusal
 
     if is_billing_refusal(exc):
+        if _STOP_REQUESTED:  # Its wait for credit ended because the run was stopped.
+            raise ExperimentStopped(label) from exc
         raise BillingRefused(label, f"{type(exc).__name__}: {exc}"[:300]) from exc
 
 
@@ -896,6 +900,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --sum-readings and --screen-scope seen: draft from this cycle's "
                          "training images (batch, the default) or from every training image so far, "
                          "as the tree worker does.")
+    ap.add_argument("--writers", type=int, default=0, metavar="N",
+                    help="With --screen-alpha and a start from the question alone: N drafters work side "
+                         "by side, each on one kind of mistake and with right answers next to it. The "
+                         "judges try every rule out on the requests that hold those mistakes, in the "
+                         "half of the training images that the writers may look at. The best ones go "
+                         "through the training check on the other half, up to --draft-attempts a cycle, "
+                         "and the first that passes goes to validation. A rule is tested on the answers "
+                         "that change to or from the label it speaks for. All training images are there "
+                         "from the first cycle. The tree worker has the same option (default 0, off).")
+    ap.add_argument("--pool-min-net", type=int, default=3, metavar="N",
+                    help="With --writers: a rule is worth a training check when it sets at least N more "
+                         "answers right than wrong when it is tried out, and new rules are written when "
+                         "none is (default %(default)s).")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1124,6 +1141,13 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --screen-alpha and --draft-scope seen need --sum-readings and "
               "--screen-scope seen", file=sys.stderr)
         return 2
+    if args.writers < 0 or args.pool_min_net < 1 or (args.writers and not (
+            args.screen_alpha < 1 and args.draft_scope == "seen" and args.policy_version == "v0.0"
+            and args.focused_training is None and not args.redraft_images)):
+        print("[experiment] --writers needs --screen-alpha below 1, --draft-scope seen and the start "
+              "from the question alone, without --redraft-images or --focused-training, and "
+              "--pool-min-net must be at least 1", file=sys.stderr)
+        return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
         # equal-or-worse candidates — including dry-run no-op edits.
@@ -1332,7 +1356,12 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] focused training requires a frozen development plan", file=sys.stderr)
         return 2
     fixed_batches = None
-    if split_plan and split_plan.get("development_only"):
+    if args.writers:
+        if not (split_plan and split_plan.get("development_only")):
+            print("[experiment] --writers needs a development plan", file=sys.stderr)
+            return 2
+        fixed_batches = [sorted(split_plan["fit_ids"])]
+    elif split_plan and split_plan.get("development_only"):
         from pipeline.experiment.split_plan import development_batches
         try:
             fixed_batches = [] if args.k_max == 0 else development_batches(
@@ -1444,6 +1473,7 @@ def main(argv: list[str] | None = None) -> int:
         "sum_readings": args.sum_readings,
         "screen_alpha": args.screen_alpha, "draft_scope": args.draft_scope,
         "first_batch_n": args.first_batch_n,
+        "writers": args.writers, "pool_min_net": args.pool_min_net if args.writers else None,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
@@ -1485,6 +1515,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
+        **anthropic_files.on_record(),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
@@ -1614,7 +1645,7 @@ def main(argv: list[str] | None = None) -> int:
         if live:
             exp_store.try_ingest_run(ROOT, run_id)
 
-    usage_drafter: list[dict[str, Any]] = []
+    usage_drafter = UsageLog()
     usage_gate: list[dict[str, Any]] = []
     if live:
         from pipeline.providers.registry import get_chat_callable
@@ -1827,9 +1858,30 @@ def main(argv: list[str] | None = None) -> int:
         stack: list[dict[str, Any]] = []
         stack_anchors: list[dict[str, Any]] = []
         work_dir: Path | None = None
+        # --writers: the halves of the training images to look at and to check on,
+        # every rule written so far, how many sheets each pair of labels has had,
+        # and the rounds of writers since the last kept rule.
+        look_ids: list[str] = []
+        check_ids: list[str] = []
+        if args.writers:
+            look = question_pool.half_to_look_at(fixed_batches[0])
+            look_ids, check_ids = sorted(look), sorted(set(fixed_batches[0]) - look)
+            look_truth = exp.load_truth_labels(manifest, task=task, restrict_ids=look_ids)
+        rules: list[rule_pool.Rule] = []
+        sheets_had: Counter[tuple[str, str]] = Counter()
+        idle_rounds = 0
+        nothing_left = False
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
+            if args.writers and (nothing_left or idle_rounds >= rule_pool.MAX_IDLE_ROUNDS and not
+                                 rule_pool.worth_a_check(rules, under=state["current_version"],
+                                                         min_net=args.pool_min_net)):
+                why = ("no kind of mistake was left with two lasting mistakes" if nothing_left else
+                       f"{idle_rounds} rounds of {args.writers} writers in a row gave no rule that was kept")
+                state["growth_stopped"] = f"Growth ended after iteration {k - 1}: {why}."
+                _phase(state["growth_stopped"])
+                break
             cycle: dict[str, Any] = {
                 "k": k,
                 "cycle_seed": exp.cycle_seed(seed, k),
@@ -1875,69 +1927,83 @@ def main(argv: list[str] | None = None) -> int:
             def _summed_gate(before: list[list[dict[str, Any]]], after: list[list[dict[str, Any]]],
                              changed: list[str]) -> dict[str, Any]:
                 return exp.summed_comparison(
-                    before, after, changed, gate_truth, task=task, requests=gate_requests,
+                    before, after, changed, gate_truth, task=task, requests=gate_requests, about=about,
                     standing=standing, system_exclude=gate_exclude, basis=gate_basis)
 
+            # The label that the rule under test speaks for (--writers).
+            about: str | None = None
+
             # 1. seeded train mini-batch under the current policy
-            train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
-                train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
-            )
+            if args.writers:
+                # Every image is there from the start. A kept rule calls for new answers.
+                train_ids = [i for i in fixed_batches[0] if i not in seen_votes]
+            else:
+                train_ids = fixed_batches[k - 1] if fixed_batches else exp.sample_train_batch(
+                    train_pool, used_train_ids, seed=seed, k=k, batch_n=args.batch_n
+                )
             if focused:
                 cycle["focused_training"] = {name: focused[k - 1][name] for name in ("targets", "controls")}
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
-            screen_ids = sorted(used_train_ids) if args.screen_scope == "seen" else train_ids
-            _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
-                   f"under {under}")
-            train_run = _label_pass(
-                models=models, area=area, sample_ids=train_ids, manifest=manifest,
-                concurrency=args.concurrency, batch_size=args.batch_size, live=live,
-                policy_version=state["current_version"], label=f"k{k} train batch",
-                step=k, stage="training",
-                on_progress=_progress_phase(
-                    f"cycle {k}/{args.k_max}: labeling train batch under {under}"
-                ),
-                **({"policy_dir": draft_base,
-                    "policy_label": f"{area}.{experiment_id}.k{k}.stack"}
-                   if draft_base != base_dir else {}),
-            )
-            last_run_id = cycle["train_run_id"] = train_run["run_id"]
-            train_cost = _run_cost(train_run["run_id"])
-            _add_cost(train_cost)
-            _ingest(train_run["run_id"])
-            if train_run.get("errored_calls"):
-                cycle["train_errored_calls"] = train_run["errored_calls"]
-            # The current policy's own votes on every training image read so far.
-            seen_votes.update(_votes_by_image(train_run["run_id"], train_ids))
-            cycle["metrics"]["train"] = _dev_panel_metrics(
-                _run_dir(train_run["run_id"]), train_ids, _sys_excl()
-            )
+            screen_ids = (check_ids if args.writers else
+                          sorted(used_train_ids) if args.screen_scope == "seen" else train_ids)
+            if train_ids:
+                _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
+                       f"under {under}")
+                train_run = _label_pass(
+                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                    policy_version=state["current_version"], label=f"k{k} train batch",
+                    step=k, stage="training",
+                    on_progress=_progress_phase(
+                        f"cycle {k}/{args.k_max}: labeling train batch under {under}"
+                    ),
+                    **({"policy_dir": draft_base,
+                        "policy_label": f"{area}.{experiment_id}.k{k}.stack"}
+                       if draft_base != base_dir else {}),
+                )
+                last_run_id = cycle["train_run_id"] = train_run["run_id"]
+                train_cost = _run_cost(train_run["run_id"])
+                _add_cost(train_cost)
+                _ingest(train_run["run_id"])
+                if train_run.get("errored_calls"):
+                    cycle["train_errored_calls"] = train_run["errored_calls"]
+                # The current policy's own votes on every training image read so far.
+                seen_votes.update(_votes_by_image(train_run["run_id"], train_ids))
+                cycle["metrics"]["train"] = _dev_panel_metrics(
+                    _run_dir(train_run["run_id"]), train_ids, _sys_excl()
+                )
 
-            # 2. S1: random misalignment anchors. A missing misalignment
-            # artifact means the child's auto-scoring failed — that is a
-            # skipped cycle with an error, NOT "panel fully aligned".
-            mis_path = _run_dir(train_run["run_id"]) / "scoring" / "misalignment.json"
-            if not mis_path.exists():
-                cycle["status"] = "skipped"
-                cycle["error"] = "train run scoring failed (no misalignment artifact)"
-                cycle["metrics"]["test"] = current_test_metrics
-                cycle["generator_after"] = cycle["generator_before"]
-                cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: train scoring failed — cycle skipped")
-                _sync()
-                continue
-            # Protocol A: overlay the run's planted flips (sme_truth +
-            # re-derived misalignment_type) on the drafter/blame/health view.
-            # The on-disk artifact — what the store ingests and the SME queue
-            # rebuilds from — stays clean-truth.
-            mis_records = exp.corrupt_misalignment_records(
-                _load_misalignment(train_run["run_id"]), corrupt_overrides
-            )
+                # 2. S1: random misalignment anchors. A missing misalignment
+                # artifact means the child's auto-scoring failed — that is a
+                # skipped cycle with an error, NOT "panel fully aligned".
+                mis_path = _run_dir(train_run["run_id"]) / "scoring" / "misalignment.json"
+                if not mis_path.exists():
+                    cycle["status"] = "skipped"
+                    cycle["error"] = "train run scoring failed (no misalignment artifact)"
+                    cycle["metrics"]["test"] = current_test_metrics
+                    cycle["generator_after"] = cycle["generator_before"]
+                    cycle["closed_at"] = exp.utcnow_iso()
+                    _phase(f"cycle {k}/{args.k_max}: train scoring failed — cycle skipped")
+                    _sync()
+                    continue
+                # Protocol A: overlay the run's planted flips (sme_truth +
+                # re-derived misalignment_type) on the drafter/blame/health view.
+                # The on-disk artifact — what the store ingests and the SME queue
+                # rebuilds from — stays clean-truth.
+                mis_records = exp.corrupt_misalignment_records(
+                    _load_misalignment(train_run["run_id"]), corrupt_overrides
+                )
+            else:
+                # No rule was kept since the last reading, so its answers still stand.
+                train_cost, mis_records = 0.0, []
+                cycle["train_run_id"] = train_run["run_id"]
+                cycle["metrics"]["train"] = state["cycles"][-2]["metrics"]["train"]
             draft_ids = train_ids
             if args.draft_scope == "seen":
-                draft_ids = screen_ids
+                draft_ids = look_ids if args.writers else screen_ids
                 seen_records.update((str(r["image_id"]), r) for r in mis_records)
-                mis_records = [seen_records[i] for i in screen_ids if i in seen_records]
+                mis_records = [seen_records[i] for i in draft_ids if i in seen_records]
             # Per-node citation stats: which nodes votes cited, wrong vs
             # right, with wrong_share + an advisory edit-type hint (split /
             # remove / clarify). The FULL table (every cited node, incl.
@@ -1978,7 +2044,7 @@ def main(argv: list[str] | None = None) -> int:
                 again = _side_by_side([
                     partial(_read_again, todo, "current", n, what=f"{len(todo)} training images",
                             label="train batch", stage="training", passes=args.gate_reask)
-                    for n in range(2, readings + 1)])
+                    for n in range(2, readings + 1)]) if todo else []
                 for votes, run in zip(seen_again, again):
                     votes.update(_votes_by_image(run["run_id"], todo))
                 n_first = sum(bool(exp.wrong_votes(r, task.abstain)) for r in opt_records)
@@ -2017,95 +2083,13 @@ def main(argv: list[str] | None = None) -> int:
                     growth_target["fp_cost"] = args.fp_cost
                     focus_nodes = frozenset({growth_target["node"]})
                 cycle["growth_target"] = growth_target
-            max_anchors = args.max_anchors
-            if args.screen_alpha < 1:
-                max_anchors = min(max_anchors, exp.mistakes_to_show(
-                    cycle["repeated_mistakes"]["wrong_every_time"]))
-            anchors = exp.select_anchors(
-                opt_records, seed=seed, k=k, max_anchors=max_anchors,
-                train_ids=draft_ids, strategy=args.strategy,
-                blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
-                preferred_errors=focused[k - 1]["targets"] if focused else (),
-            )
-            # Include correct calls alongside errors so the drafter can
-            # preserve cases the policy already handles.
-            if focus_nodes:
-                # --strategy impurity_focus: the growth target's correct calls
-                # first (the other side of its boundary), whatever the
-                # aligned mode.
-                aligned_anchors = exp.select_aligned_anchors(
-                    opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                    train_ids=draft_ids, focus_nodes=focus_nodes,
-                )
-            elif args.aligned_mode == "contrast":
-                aligned_anchors = exp.select_contrast_aligned_anchors(
-                    opt_records, anchors, seed=seed, k=k,
-                    max_aligned=args.max_aligned_anchors, train_ids=draft_ids,
-                    preferred_controls=focused[k - 1]["controls"] if focused else (),
-                )
-            else:
-                aligned_anchors = exp.select_aligned_anchors(
-                    opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
-                    train_ids=draft_ids,
-                )
-            if args.aligned_mode == "contrast":
-                aligned_anchors = exp.diverse_controls(aligned_anchors, opt_records, train_ids=draft_ids)
-            eligible = [
-                r for r in opt_records
-                if r.get("misalignment_type") != "all_agree"
-                and str(r.get("image_id")) in set(draft_ids)
-            ]
-            cycle["n_misaligned"] = len(eligible)
-            cycle["anchor_ids"] = [str(a.get("image_id")) for a in anchors]
-            cycle["aligned_anchor_ids"] = [str(a.get("image_id")) for a in aligned_anchors]
-
-            # Compact anchor records so the ledger can show WHICH images drove
-            # the edit (thumbnail path, truth, each judge's wrong/right vote).
-            def _compact(anchor: dict[str, Any]) -> dict[str, Any]:
-                return {
-                    "image_id": anchor.get("image_id"),
-                    "repo_rel_path": anchor.get("repo_rel_path"),
-                    "sme_truth": anchor.get("sme_truth"),
-                    "misalignment_type": anchor.get("misalignment_type"),
-                    "severity": anchor.get("severity"),
-                    "votes": [
-                        {
-                            "model": v.get("labeler_id") or v.get("model_id"),
-                            "label": v.get("label"),
-                            "confidence": v.get("confidence"),
-                        }
-                        for v in (anchor.get("votes") or [])
-                    ],
-                }
-            cycle["anchors"] = [_compact(a) for a in anchors]
-            cycle["aligned_anchors"] = [_compact(a) for a in aligned_anchors]
-            # With a stack open, a batch the working candidate reads without a
-            # mistake is the moment to judge the stack: it goes to the gate
-            # now instead of waiting for a draft that has nothing to fix.
-            gate_stack_now = not anchors and bool(stack)
-            if not anchors and not stack:
-                cycle["status"] = "no_misalignments" if opt_records else "skipped"
-                if not opt_records:
-                    cycle["error"] = "No eligible training votes after exclusions"
-                cycle["metrics"]["test"] = current_test_metrics
-                cycle["generator_after"] = cycle["generator_before"]
-                cycle["closed_at"] = exp.utcnow_iso()
-                _phase(f"cycle {k}/{args.k_max}: no eligible errors on this batch — no edit")
-                _sync()
-                continue
-
-            # 3. drafter: one clipped edit from the anchors
-            if not gate_stack_now:
-                _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
-                       f"+ {len(aligned_anchors)} aligned anchors "
-                       f"(max {args.max_changes} changes)")
             from pipeline.policy_iterator import load_policy_markdown
 
-            # Drafter feedback (docs/drafter-acceptance-review.md): the gate
-            # rule and the current gate rates, this run's earlier edits and
-            # what the gate measured, and the error mix by class.
-            feedback: dict[str, Any] = {}
-            if args.drafter_feedback == "on":
+            def _feedback(anchors: list[dict[str, Any]]) -> dict[str, Any]:
+                """What a drafter is told about the gate, this run's edits and these errors
+                (docs/drafter-acceptance-review.md)."""
+                if args.drafter_feedback != "on":
+                    return {}
                 decided = [c for c in state["cycles"]
                            if int(c.get("k") or 0) > 0
                            and c.get("status") in ("accepted", "skipped", "stacked")]
@@ -2121,7 +2105,9 @@ def main(argv: list[str] | None = None) -> int:
                     "validation_images": len(test_ids),
                     **starting_rates,
                 }
-                if args.screen_alpha < 1:
+                if args.writers:
+                    gate_context["training_check"] = rule_pool.HOW_RULES_ARE_CHOSEN
+                elif args.screen_alpha < 1:
                     gate_context["training_check"] = (
                         "Before validation, the policy with your rule is read on every training "
                         "image so far. It must fix more images than it breaks, by more than chance "
@@ -2146,78 +2132,87 @@ def main(argv: list[str] | None = None) -> int:
                         "fpr_after" if kept else "fpr_before")
                 history = (focused_training.contrastive_history(decided)
                            if args.contrastive_drafter else exp.drafter_edit_history(decided))
-                feedback = {
+                return {
                     "gate_context": gate_context,
                     "edit_history": history or None,
                     "error_mix": exp.drafter_error_mix(anchors, opt_records,
                                                        train_ids=draft_ids),
                 }
-                cycle["drafter_feedback"] = {
-                    "edit_history_rows": len(feedback["edit_history"] or []),
-                    "error_mix": feedback["error_mix"],
-                    "current_recall": gate_context.get("current_recall"),
-                    "current_fpr": gate_context.get("current_fpr"),
-                }
-            cycle["aligned_mode"] = args.aligned_mode
-            with_images = args.drafter_context == "text_and_images" and not gate_stack_now
-            focus = None
-            image_anchors, image_controls = anchors, aligned_anchors
-            if live and with_images and args.drafter_images != "all":
-                from pipeline.drafter_evidence import select_focused_images
 
-                focus = select_focused_images(
-                    anchors, aligned_anchors, train_ids=train_ids,
-                    train_votes=exp.load_votes(_run_dir(train_run["run_id"])),
-                    selection=args.drafter_images,
-                )
-                image_anchors = [anchors[i] for i in focus.misaligned_image_positions]
-                image_controls = [aligned_anchors[i] for i in focus.aligned_image_positions]
-            anchor_images = (
-                _load_anchor_images(image_anchors, train_ids=draft_ids, root=ROOT) if live and with_images else []
-            )
-            aligned_images = (
-                _load_anchor_images(image_controls, train_ids=draft_ids, root=ROOT) if live and with_images else []
-            )
-            drafter_provider = ("anthropic" if args.drafter_model.startswith("anthropic/")
-                                else "openai")
             bundle = load_policy_markdown(draft_base)
             body_edits = "\nnode_type:" in bundle
-            cycle["draft_format"] = ("single_rule" if args.single_rule else
-                                     "markdown_body" if body_edits else "full_file")
-            messages = exp.build_drafter_messages(
-                policy_markdown=bundle, body_edits=body_edits, single_rule=args.single_rule,
-                base_version=state["current_version"],
-                area=area,
-                anchors=anchors,
-                aligned_anchors=aligned_anchors,
-                max_changes=args.max_changes,
-                k=k,
-                anchor_images=anchor_images or None,
-                aligned_images=aligned_images or None,
-                provider=drafter_provider,
-                policy_blame=blame or None,
-                judge_health=cycle["judge_health"] or None,
-                **feedback,
-                growth_target=growth_target,
-                contrastive_group=cycle["focused_training"] if args.contrastive_drafter else None,
-                label_only=label_only,
-                brief_evidence=brief_evidence,
-            )
-            if cold_start:
-                # Keep shared image, vote and feedback assembly, replacing the
-                # old graph's domain examples and Markdown editing contract.
-                messages[0]["content"] = writer.system
-            if live and not gate_stack_now:
-                from pipeline.drafter_evidence import validate_packet
+            drafter_provider = ("anthropic" if args.drafter_model.startswith("anthropic/")
+                                else "openai")
 
-                cycle["drafter_evidence"] = validate_packet(
-                    messages, require_images=with_images, train_ids=draft_ids, focus=focus,
+            def _packet(anchors: list[dict[str, Any]], aligned_anchors: list[dict[str, Any]],
+                        feedback: dict[str, Any], *, with_images: bool
+                        ) -> tuple[list[dict[str, Any]], Callable[..., str], dict[str, Any] | None]:
+                """The drafter's request about these examples, how to send it, and what it holds."""
+                focus = None
+                image_anchors, image_controls = anchors, aligned_anchors
+                if live and with_images and args.drafter_images != "all":
+                    from pipeline.drafter_evidence import select_focused_images
+
+                    focus = select_focused_images(
+                        anchors, aligned_anchors, train_ids=train_ids,
+                        train_votes=exp.load_votes(_run_dir(train_run["run_id"])),
+                        selection=args.drafter_images,
+                    )
+                    image_anchors = [anchors[i] for i in focus.misaligned_image_positions]
+                    image_controls = [aligned_anchors[i] for i in focus.aligned_image_positions]
+                anchor_images, aligned_images = (
+                    _load_anchor_images(rows, train_ids=draft_ids, root=ROOT) if live and with_images else []
+                    for rows in (image_anchors, image_controls))
+                messages = exp.build_drafter_messages(
+                    policy_markdown=bundle, body_edits=body_edits, single_rule=args.single_rule,
+                    base_version=state["current_version"],
+                    area=area,
+                    anchors=anchors,
+                    aligned_anchors=aligned_anchors,
+                    max_changes=args.max_changes,
+                    k=k,
+                    anchor_images=anchor_images or None,
+                    aligned_images=aligned_images or None,
+                    provider=drafter_provider,
+                    policy_blame=blame or None,
+                    judge_health=cycle["judge_health"] or None,
+                    **feedback,
+                    growth_target=growth_target,
+                    contrastive_group=cycle["focused_training"] if args.contrastive_drafter else None,
+                    label_only=label_only,
+                    brief_evidence=brief_evidence,
                 )
-            chat = drafter_chat or exp.fake_drafter_callable(draft_base)
-            if focus is not None or (live and (args.contrastive_drafter or cold_start)):
-                from pipeline.drafter_evidence import guard_drafter_retries
+                if cold_start:
+                    # Keep shared image, vote and feedback assembly, replacing the
+                    # old graph's domain examples and Markdown editing contract.
+                    messages[0]["content"] = writer.system
+                evidence = None
+                if live and not gate_stack_now:
+                    from pipeline.drafter_evidence import validate_packet
 
-                chat = guard_drafter_retries(chat, messages, train_ids=screen_ids)
+                    evidence = validate_packet(
+                        messages, require_images=with_images, train_ids=draft_ids, focus=focus,
+                    )
+                chat = drafter_chat or exp.fake_drafter_callable(draft_base)
+                if focus is not None or (live and (args.contrastive_drafter or cold_start)):
+                    from pipeline.drafter_evidence import guard_drafter_retries
+
+                    chat = guard_drafter_retries(chat, messages, train_ids=sorted({*draft_ids, *screen_ids}))
+                return messages, chat, evidence
+
+            drafter_request: dict[str, Any] = {
+                "model_id": args.drafter_model,
+                "reasoning_effort": "high", "timeout_s": 300.0, "retries": DRAFT_RETRIES,
+                "backoff_s": 2.0,
+                **({"reasoning_effort_override": args.drafter_effort}
+                   if args.drafter_effort else {}),
+                # OpenAI cache routing: the drafter prefix (system + policy
+                # bundle) repeats across cycles while the policy is unchanged.
+                "prompt_cache_key": (
+                    f"rush:drafter:{args.area}:{state['current_version']}"
+                    if args.drafter_model.startswith("openai/") else None
+                ),
+            }
             n_drafter_calls = len(usage_drafter)
 
             def _close_drafter_cost(cycle: dict[str, Any], n_before: int) -> float:
@@ -2247,6 +2242,245 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 return cost
 
+            gate_stack_now = False
+
+            def _note_pool() -> None:
+                state["pool"] = [rule.record() for rule in rules]
+
+            def _try_out(some: list[rule_pool.Rule]) -> float:
+                """The judges read each rule on some of the images that writers look at."""
+                asked = [(rule, ids) for rule in some
+                         if (ids := rule_pool.trial_images(rule, look_requests, lasting, look_truth))]
+                if not asked:
+                    return 0.0
+                _phase(f"cycle {k}/{args.k_max}: trying out {len(asked)} rules on training images")
+
+                def read(rule: rule_pool.Rule, ids: list[str]) -> float:
+                    files, removed, _ = writer.place(rule.doc, base_dir=draft_base, reserved=look_truth)
+                    if validate_candidate(base_dir=draft_base, files=files, removed=removed):
+                        rule.outcome(k, "invalid")
+                        return 0.0
+                    folder = exp.materialize_candidate(
+                        base_dir=draft_base, out_dir=exp_dir / "candidates" / f"k{k}-{rule.name}",
+                        files=files, removed=removed)
+                    run = _label_pass(
+                        models=models, area=area, sample_ids=ids, manifest=manifest,
+                        concurrency=max(1, args.concurrency // len(asked)),
+                        batch_size=args.batch_size, live=live, policy_version=state["current_version"],
+                        policy_dir=folder, policy_label=f"{area}.{experiment_id}.k{k}.{rule.name}",
+                        label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check")
+                    cost = _run_cost(run["run_id"])
+                    _add_cost(cost)
+                    rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
+                                  **rule_pool.tried_out(rule, answers, _answers(
+                                      exp.load_votes(_run_dir(run["run_id"])), ids), look_truth)}
+                    rule.under = state["current_version"]
+                    return cost
+
+                cost = sum(_side_by_side([partial(read, *one) for one in asked]))
+                _note_pool()
+                return cost
+
+            def _write_rules() -> list[rule_pool.Rule]:
+                """One round of writers side by side. Each one gets its own kind of mistake."""
+                wrong, right = rule_pool.sorted_answers(answers[0], answers[0], lasting, look_truth)
+                labels = {label: label for label in task.classes}
+                sheets = [question_pool.sheet(kind, right, labels, seed=f"{seed}:sheet:{k}:{n}")
+                          for n, kind in enumerate(question_pool.share_out(
+                              question_pool.kinds_of_mistakes(wrong, labels, look_truth),
+                              args.writers, sheets_had), start=1)]
+                cycle["pool"] = {"sheets": [], "n_rules": 0}
+                if not sheets:
+                    return []
+                _phase(f"cycle {k}/{args.k_max}: {len(sheets)} writers draft rules side by side")
+
+                def write(n: int, one: question_pool.Sheet) -> tuple[dict[str, Any], rule_pool.Rule | None]:
+                    shown = {"wrong_ids": list(one.wrong), "right_ids": list(one.right_here),
+                             "right_elsewhere_ids": list(one.right_elsewhere)}
+                    row = {"writer": n, "label": one.kind.label, "true": one.kind.true,
+                           "n_mistakes": len(one.kind.mistakes), **shown}
+                    anchors = [look_records[i] for i in one.wrong]
+                    feedback = _feedback(anchors)
+                    if earlier := rule_pool.earlier(rules, one.kind):
+                        feedback["gate_context"]["earlier_rules_for_these_mistakes"] = earlier
+                    messages, chat, _ = _packet(
+                        anchors, [look_records[i] for i in (*one.right_here, *one.right_elsewhere)],
+                        feedback, with_images=args.drafter_context == "text_and_images")
+                    refused: list[str] = []
+
+                    def read(text: str) -> dict[str, str]:
+                        try:
+                            return writer.read(text, reserved=look_truth)
+                        except ValueError as exc:
+                            refused.append(str(exc))
+                            raise
+
+                    n_before = len(usage_drafter)
+                    try:
+                        raw, doc, messages = call_and_parse_with_reask(
+                            chat, messages, parse=read, parse_attempts=DRAFT_REPLIES, **drafter_request)
+                    except Exception as exc:  # noqa: BLE001 - the other writers go on
+                        _raise_if_billing(exc, f"k{k} writer {n}")
+                        return {**row, "refused": refused, "error": f"{type(exc).__name__}: {exc}"[:400]}, None
+                    _persist_agent_exchange(exp_dir, k=k, role=f"writer{n}", messages=messages, raw=raw)
+                    rule = rule_pool.Rule(doc, one.kind, k, n, shown)
+                    return {**row, "rule_id": rule.name, "refused": refused, "error": None, "cost_usd": round(
+                        _text_call_cost(args.drafter_model, own_rows(usage_drafter, n_before)), 6)}, rule
+
+                written = _side_by_side([partial(write, n, one) for n, one in enumerate(sheets, start=1)])
+                found = [rule for _, rule in written if rule is not None]
+                cycle["pool"] = {"sheets": [row for row, _ in written], "n_rules": len(found)}
+                if not found:
+                    raise ExperimentStopped(f"all {len(sheets)} writers of cycle {k} failed, the first "
+                                            f"with {written[0][0]['error']}")
+                return found
+
+            to_check: list[rule_pool.Rule] = []
+            trial_cost = 0.0
+            if args.writers:
+                version = state["current_version"]
+                look_records = {str(r["image_id"]): r for r in opt_records}
+                look_requests = judge_pass.requests_of(look_ids)
+
+                def _answers(votes: list[dict[str, Any]], ids: Sequence[str]) -> dict[str, str]:
+                    wanted = {i: look_truth[i] for i in ids}
+                    return {i: label for i, label in exp.system_decisions(
+                        votes, wanted, task=task, system_exclude=gate_exclude).items() if label in task.classes}
+
+                answers = [_answers([v for i in look_ids for v in votes.get(i, [])], look_ids)
+                           for votes in (seen_votes, *seen_again)]
+                lasting = {i for i in look_ids if i in look_records
+                           and all(one.get(i) not in (None, look_truth[i]) for one in answers)}
+                cycle["repeated_mistakes"]["to_look_at"] = len(lasting)
+                try:
+                    trial_cost = _try_out(rule_pool.to_read_again(rules, under=version, most=args.writers))
+                    to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
+                    if not to_check and idle_rounds < rule_pool.MAX_IDLE_ROUNDS:
+                        idle_rounds += 1
+                        written = _write_rules()
+                        nothing_left = not written
+                        rules += written
+                        trial_cost += _try_out(written)
+                        to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
+                except BaseException:
+                    _close_drafter_cost(cycle, n_drafter_calls)
+                    raise
+                _note_pool()
+
+            if args.writers:
+                def _examples(sheet: dict[str, list[str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                    """What the writer of a rule saw. A mistake that no longer lasts has no record any more."""
+                    def rows(*names: str) -> list[dict[str, Any]]:
+                        return [look_records.get(i) or {"image_id": i} for name in names for i in sheet.get(name, ())]
+                    return rows("wrong_ids"), rows("right_ids", "right_elsewhere_ids")
+
+                # The rule that is checked first. None, if no rule is worth it.
+                anchors, aligned_anchors = _examples(to_check[0].sheet if to_check else {})
+            else:
+                max_anchors = args.max_anchors
+                if args.screen_alpha < 1:
+                    max_anchors = min(max_anchors, exp.mistakes_to_show(
+                        cycle["repeated_mistakes"]["wrong_every_time"]))
+                anchors = exp.select_anchors(
+                    opt_records, seed=seed, k=k, max_anchors=max_anchors,
+                    train_ids=draft_ids, strategy=args.strategy,
+                    blamed_nodes=blamed_node_ids or None, focus_nodes=focus_nodes,
+                    preferred_errors=focused[k - 1]["targets"] if focused else (),
+                )
+                # Include correct calls alongside errors so the drafter can
+                # preserve cases the policy already handles.
+                if focus_nodes:
+                    # --strategy impurity_focus: the growth target's correct calls
+                    # first (the other side of its boundary), whatever the
+                    # aligned mode.
+                    aligned_anchors = exp.select_aligned_anchors(
+                        opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
+                        train_ids=draft_ids, focus_nodes=focus_nodes,
+                    )
+                elif args.aligned_mode == "contrast":
+                    aligned_anchors = exp.select_contrast_aligned_anchors(
+                        opt_records, anchors, seed=seed, k=k,
+                        max_aligned=args.max_aligned_anchors, train_ids=draft_ids,
+                        preferred_controls=focused[k - 1]["controls"] if focused else (),
+                    )
+                else:
+                    aligned_anchors = exp.select_aligned_anchors(
+                        opt_records, seed=seed, k=k, max_aligned=args.max_aligned_anchors,
+                        train_ids=draft_ids,
+                    )
+                if args.aligned_mode == "contrast":
+                    aligned_anchors = exp.diverse_controls(aligned_anchors, opt_records, train_ids=draft_ids)
+            eligible = [
+                r for r in opt_records
+                if r.get("misalignment_type") != "all_agree"
+                and str(r.get("image_id")) in set(draft_ids)
+            ]
+            cycle["n_misaligned"] = len(eligible)
+            # Compact anchor records so the ledger can show WHICH images drove
+            # the edit (thumbnail path, truth, each judge's wrong/right vote).
+            def _compact(anchor: dict[str, Any]) -> dict[str, Any]:
+                return {
+                    "image_id": anchor.get("image_id"),
+                    "repo_rel_path": anchor.get("repo_rel_path"),
+                    "sme_truth": anchor.get("sme_truth"),
+                    "misalignment_type": anchor.get("misalignment_type"),
+                    "severity": anchor.get("severity"),
+                    "votes": [
+                        {
+                            "model": v.get("labeler_id") or v.get("model_id"),
+                            "label": v.get("label"),
+                            "confidence": v.get("confidence"),
+                        }
+                        for v in (anchor.get("votes") or [])
+                    ],
+                }
+
+            def _note_examples(anchors: list[dict[str, Any]], aligned_anchors: list[dict[str, Any]]) -> None:
+                cycle["anchor_ids"] = [str(a.get("image_id")) for a in anchors]
+                cycle["aligned_anchor_ids"] = [str(a.get("image_id")) for a in aligned_anchors]
+                cycle["anchors"] = [_compact(a) for a in anchors]
+                cycle["aligned_anchors"] = [_compact(a) for a in aligned_anchors]
+
+            _note_examples(anchors, aligned_anchors)
+            # With a stack open, a batch the working candidate reads without a
+            # mistake is the moment to judge the stack: it goes to the gate
+            # now instead of waiting for a draft that has nothing to fix.
+            gate_stack_now = not anchors and bool(stack)
+            if not anchors and not stack and not args.writers:
+                cycle["status"] = "no_misalignments" if opt_records else "skipped"
+                if not opt_records:
+                    cycle["error"] = "No eligible training votes after exclusions"
+                cycle["metrics"]["test"] = current_test_metrics
+                cycle["generator_after"] = cycle["generator_before"]
+                cycle["closed_at"] = exp.utcnow_iso()
+                _phase(f"cycle {k}/{args.k_max}: no eligible errors on this batch — no edit")
+                _sync()
+                continue
+
+            # 3. drafter: one clipped edit from the anchors
+            cycle["aligned_mode"] = args.aligned_mode
+            cycle["draft_format"] = ("single_rule" if args.single_rule else
+                                     "markdown_body" if body_edits else "full_file")
+            messages: list[dict[str, Any]] = []
+            if not args.writers:
+                if not gate_stack_now:
+                    _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
+                           f"+ {len(aligned_anchors)} aligned anchors "
+                           f"(max {args.max_changes} changes)")
+                feedback = _feedback(anchors)
+                if feedback:
+                    cycle["drafter_feedback"] = {
+                        "edit_history_rows": len(feedback["edit_history"] or []),
+                        "error_mix": feedback["error_mix"],
+                        "current_recall": feedback["gate_context"].get("current_recall"),
+                        "current_fpr": feedback["gate_context"].get("current_fpr"),
+                    }
+                messages, chat, evidence = _packet(
+                    anchors, aligned_anchors, feedback,
+                    with_images=args.drafter_context == "text_and_images" and not gate_stack_now)
+                if evidence is not None:
+                    cycle["drafter_evidence"] = evidence
+
             # 3b. draft screen (docs/drafter-acceptance-review.md, fix C): the
             # judges read this cycle's training batch under each draft; a draft
             # that does not fix more of its own images than it breaks goes back
@@ -2254,7 +2488,7 @@ def main(argv: list[str] | None = None) -> int:
             screen_on = args.draft_screen == "on"
             draft_attempts = max(1, int(args.draft_attempts)) if screen_on else 1
             screens: list[dict[str, Any]] = []
-            screen_cost = 0.0
+            screen_cost = trial_cost
             train_truth = _corrupted(
                 exp.load_truth_labels(manifest, task=task, restrict_ids=screen_ids)
             ) if screen_on else {}
@@ -2293,7 +2527,7 @@ def main(argv: list[str] | None = None) -> int:
                 # written from anyway, so only the others say whether it works.
                 chance = args.screen_alpha < 1
                 asked = dict(requests=judge_pass.requests_of(screen_ids),
-                             shown=_shown_so_far()) if chance else {}
+                             shown=_shown_so_far(), about=about) if chance else {}
                 votes_before = [vote for i in screen_ids for vote in seen_votes.get(i, [])]
                 votes_after = exp.load_votes(_run_dir(run["run_id"]))
                 comparison = _compare(votes_before, votes_after)
@@ -2365,37 +2599,40 @@ def main(argv: list[str] | None = None) -> int:
                 return files, removed
 
             try:
+                if args.writers:
+                    draft_attempts = min(draft_attempts, len(to_check))
                 for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
                     _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
                     refused = []
-                    try:
-                        # Other single-rule drafts use only the configured draft attempts.
-                        # Legacy syntax retries stay unchanged.
-                        raw, (proposed_files, removed), messages = call_and_parse_with_reask(
-                            chat, messages, parse=_parse_draft,
-                            parse_attempts=1 if args.single_rule and not cold_start else DRAFT_REPLIES,
-                            on_parse_retry=lambda attempt, exc: _phase(
-                                f"cycle {k}/{args.k_max}: drafter reply unparseable "
-                                f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
-                            ),
-                            model_id=args.drafter_model,
-                            reasoning_effort="high", timeout_s=300.0, retries=DRAFT_RETRIES,
-                            backoff_s=2.0,
-                            **({"reasoning_effort_override": args.drafter_effort}
-                               if args.drafter_effort else {}),
-                            # OpenAI cache routing: the drafter prefix (system + policy
-                            # bundle) repeats across cycles while the policy is unchanged.
-                            prompt_cache_key=(
-                                f"rush:drafter:{args.area}:{state['current_version']}"
-                                if args.drafter_model.startswith("openai/") else None
-                            ),
-                        )
-                    except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
-                        _raise_if_billing(exc, f"k{k} drafter")
-                        draft_exc = exc
-                        break
+                    if args.writers:
+                        # The rule was written before. Its writer's exchange goes on record here.
+                        rule = to_check[attempt - 1]
+                        about = rule.label
+                        proposed_files, removed, cycle["rule_focus"] = writer.place(
+                            rule.doc, base_dir=draft_base, reserved=look_truth)
+                        written = json.loads((exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json")
+                                             .read_text(encoding="utf-8"))
+                        messages, raw = written["messages"], written["raw_response"]
+                        _note_examples(*_examples(rule.sheet))
+                    else:
+                        try:
+                            # Other single-rule drafts use only the configured draft attempts.
+                            # Legacy syntax retries stay unchanged.
+                            raw, (proposed_files, removed), messages = call_and_parse_with_reask(
+                                chat, messages, parse=_parse_draft,
+                                parse_attempts=1 if args.single_rule and not cold_start else DRAFT_REPLIES,
+                                on_parse_retry=lambda attempt, exc: _phase(
+                                    f"cycle {k}/{args.k_max}: drafter reply unparseable "
+                                    f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
+                                ),
+                                **drafter_request,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - a bad draft skips the cycle
+                            _raise_if_billing(exc, f"k{k} drafter")
+                            draft_exc = exc
+                            break
                     _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
                                             raw=raw)
                     clip = exp.clip_changes(
@@ -2435,12 +2672,18 @@ def main(argv: list[str] | None = None) -> int:
                     if args.contrastive_drafter:
                         screen["rule_summary"] = cycle["rule_focus"]["summary"]
                         screen["contrasts"] = focused_training.screen_contrasts(screen, cycle)
+                    if args.writers:
+                        screen["rule_id"] = rule.name
+                        if not screen["pass"]:
+                            rule.outcome(k, "refused in training")
                     screen_cost += screen["cost_usd"]
                     screens.append(screen)
                     _phase(f"cycle {k}/{args.k_max}: draft {attempt} screen "
                            f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
                     if screen["pass"] or attempt == draft_attempts:
                         break
+                    if args.writers:
+                        continue
                     broken = _broken_records(screen, attempt)
                     feedback_text = exp.rule_redraft_message(
                         screen, k=k, attempt=attempt, attempts=draft_attempts,
@@ -2477,6 +2720,9 @@ def main(argv: list[str] | None = None) -> int:
             elif draft_exc is not None:
                 own_error = (f"drafter_error: {type(draft_exc).__name__}: "
                              f"{draft_exc}")[:400]
+            elif args.writers and not to_check:
+                own_error = (f"no rule set {args.pool_min_net} more answers right than wrong when it "
+                             "was tried out")
             else:
                 assert clip is not None
                 cycle["n_changes_proposed"] = clip["n_proposed"]
@@ -3004,6 +3250,16 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["learned"] = exp.learned_from_edit(
                     clip, accepted=outcome["decision"] == "accept"
                 )
+            if args.writers:
+                kept = outcome["decision"] == "accept"
+                rule.outcome(k, "kept" if kept else "refused at validation")
+                _note_pool()
+                if kept:
+                    idle_rounds = 0
+                    # The check read the other half under the new policy already.
+                    for image_id in look_ids:
+                        seen_votes.pop(image_id, None)
+                        seen_records.pop(image_id, None)
             if stack_ks:
                 exp.resolve_stack(
                     state["cycles"], stack_ks,
@@ -3022,6 +3278,8 @@ def main(argv: list[str] | None = None) -> int:
             cycle["closed_at"] = exp.utcnow_iso()
             _sync()
 
+        if args.writers:
+            state.setdefault("growth_stopped", f"All {args.k_max} iterations ran.")
         if stack:
             # A stack the gate never judged (the last cycle stopped before its
             # draft: scoring failed or nothing was misaligned).

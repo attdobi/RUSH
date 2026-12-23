@@ -1,15 +1,21 @@
-"""Billing and access refusals stop a paid run at once instead of being retried
-or stored as ordinary abstentions (Attila, 20 December 2026: tell him straight
-away if a provider's billing fails). No live calls."""
+"""Billing and access refusals stop a paid run instead of being retried or stored
+as ordinary abstentions (Attila, 20 December 2026: tell him straight away if a
+provider's billing fails). An account that is only out of prepaid credit gets time
+to top itself up first. No live calls."""
 from __future__ import annotations
 
 import json
+import threading
 
 import httpx
 import pytest
 
 from pipeline.experiment import judge_pass
-from pipeline.providers.base import BILLING_REFUSAL_MARK, is_billing_refusal, provider_error_text
+from pipeline.policy_diff import _call_chat_with_retries
+from pipeline.providers import retries
+from pipeline.providers.base import (
+    BILLING_REFUSAL_MARK, is_billing_refusal, is_out_of_credit, provider_error_text,
+)
 from pipeline.providers.gemini_client import GeminiClient
 from pipeline.providers.openai_client import OpenAIClient, OpenAIClientConfig
 
@@ -33,6 +39,9 @@ def _openai_error(status: int, code: str, message: str):
 @pytest.mark.parametrize("exc", [
     _openai_error(429, "insufficient_quota",
                   "You exceeded your current quota, please check your plan and billing details."),
+    # OpenAI's wording on 23 December 2026.
+    _openai_error(429, "credit_balance_exhausted", "You have no credits remaining. Add credits to "
+                  "continue using the API at https://platform.openai.com/settings/organization/billing/."),
     _openai_error(401, "invalid_api_key", "Incorrect API key provided."),
     _err("403 PERMISSION_DENIED. Billing is disabled for this project.", code=403,
          status="PERMISSION_DENIED"),
@@ -69,6 +78,62 @@ def test_out_of_credit_is_not_retried_but_a_rate_limit_is():
     gemini_billing = _err("403 PERMISSION_DENIED billing", code=403, status="PERMISSION_DENIED")
     assert not GeminiClient._is_retryable(gemini_billing)  # noqa: SLF001
     assert GeminiClient._is_retryable(_err("429", code=429, status="RESOURCE_EXHAUSTED"))  # noqa: SLF001
+
+
+NO_CREDIT = _openai_error(429, "credit_balance_exhausted", "You have no credits remaining.")
+
+
+def _account(refusals: int, exc: Exception = NO_CREDIT):
+    """A call that is refused this often before it answers."""
+    asked = []
+
+    def call(*_, **__):
+        asked.append(1)
+        if len(asked) <= refusals:
+            raise exc
+        return "answer"
+    return call, asked
+
+
+def test_a_request_waits_while_the_account_is_topped_up(monkeypatch):
+    monkeypatch.setattr(retries, "CREDIT_WAIT_S", 1800)
+    pauses: list[float] = []
+    call, asked = _account(12)
+    one_try = retries.RetryPolicy(max_attempts=1)
+    assert retries.retry_call(call, is_retryable=lambda _: False, policy=one_try, sleep=pauses.append) == "answer"
+    assert len(asked) == 13 and pauses == [retries.CREDIT_PAUSE_S] * 12
+    # After half an hour the owner has to act, and the run stops as before.
+    call, asked = _account(10_000)
+    pauses.clear()
+    with pytest.raises(type(NO_CREDIT)) as caught:
+        retries.retry_call(call, is_retryable=lambda _: False, sleep=pauses.append)
+    assert is_billing_refusal(caught.value) and sum(pauses) == 1800
+
+
+def test_only_missing_credit_is_waited_for(monkeypatch):
+    monkeypatch.setattr(retries, "CREDIT_WAIT_S", 1800)
+    for exc in (_openai_error(401, "invalid_api_key", "Incorrect API key provided."),
+                _err("Billing hard limit has been reached", code="billing_hard_limit_reached")):
+        call, asked = _account(1, exc)
+        assert is_billing_refusal(exc) and not is_out_of_credit(exc)
+        with pytest.raises(type(exc)):
+            retries.wait_for_credit(call, sleep=lambda _: pytest.fail("waited"))
+        assert len(asked) == 1
+
+
+def test_a_writer_waits_as_well_until_its_run_is_stopped(monkeypatch):
+    monkeypatch.setattr(retries, "CREDIT_WAIT_S", 1800)
+    monkeypatch.setattr(retries, "CREDIT_PAUSE_S", .001)
+    ask = dict(messages=[], model_id="openai/gpt-6.3-astra-medium", reasoning_effort="high", retries=0)
+    call, asked = _account(5)
+    assert _call_chat_with_retries(call, **ask) == "answer" and len(asked) == 6
+
+    call, asked = _account(10_000)
+    monkeypatch.setattr(retries, "stopping", threading.Event())
+    retries.stopping.set()
+    with pytest.raises(type(NO_CREDIT)):
+        _call_chat_with_retries(call, **ask)
+    assert len(asked) == 1
 
 
 def test_billing_refusals_are_found_in_the_stored_votes(tmp_path):

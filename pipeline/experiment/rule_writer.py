@@ -73,9 +73,8 @@ class RuleWriter:
             return "mixed"
         return "positive" if favors == self.task.positive_class else "negative"
 
-    def parse(self, raw: str, *, base_dir: Path, reserved: Iterable[str] = ()
-              ) -> tuple[dict[str, str], list[str], dict]:
-        """Validate one addition in memory. No writer-supplied filename or frontmatter."""
+    def read(self, raw: str, *, reserved: Iterable[str] = ()) -> dict[str, str]:
+        """The four fields of a reply, or a ``ValueError`` in words its writer can act on."""
         try:
             doc = json.loads(raw, object_pairs_hook=rule_focus._object)
         except (TypeError, ValueError, RecursionError):
@@ -90,7 +89,18 @@ class RuleWriter:
             problem = "the title must start with a letter or a digit"
         if problem:
             raise ValueError(f"{problem}. {REPAIR}")
-        summary, title, rule, favors = (doc[key].strip() for key in LIMITS)
+        return {key: doc[key].strip() for key in LIMITS}
+
+    def place(self, doc: dict[str, str], *, base_dir: Path, reserved: Iterable[str] = ()
+              ) -> tuple[dict[str, str], list[str], dict]:
+        """The rule as the next node of the policy in ``base_dir``."""
         return start_empty.add_rule(
-            base_dir=base_dir, prefix=self.prefix, area=self.area, summary=summary, title=title,
-            rule=rule, polarity=self._polarity(favors), reserved=ids)
+            base_dir=base_dir, prefix=self.prefix, area=self.area, summary=doc["summary"],
+            title=doc["title"], rule=doc["rule"], polarity=self._polarity(doc["favors"]),
+            reserved={i for i in reserved if isinstance(i, str) and i})
+
+    def parse(self, raw: str, *, base_dir: Path, reserved: Iterable[str] = ()
+              ) -> tuple[dict[str, str], list[str], dict]:
+        """Validate one addition in memory. No writer-supplied filename or frontmatter."""
+        reserved = list(reserved)
+        return self.place(self.read(raw, reserved=reserved), base_dir=base_dir, reserved=reserved)

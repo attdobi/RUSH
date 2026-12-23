@@ -172,7 +172,7 @@ for (const [demo, sizes, count] of [['genai',[16,20,40],80],['mnist',[40,20],200
 test('the audit words follow how the run counted, also when no draft reached the gate', () => {
   const audit = readFileSync(join(__dirname, '..', 'web/audit.js'), 'utf8');
   const view = {window: {}, RushRateAxes: {digits: () => 1}, plural: (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`};
-  runInNewContext(audit.slice(audit.indexOf('  const closed = '), audit.indexOf('  // ---- prompt length per version')) + ';this.trainingWords = trainingWords', view);
+  runInNewContext(audit.slice(audit.indexOf('  const closed = '), audit.indexOf('  // ---- prompt length per version')) + ';this.trainingWords = trainingWords; this.ruleWords = ruleWords', view);
   const settings = {gate_objective: 'recall_fpr', gate_recall_tol: .03, gate_fpr_tol: .03, gate_min_items: 1,
     gate_flip_alpha: .05, gate_mode: 'metric_only', gate_reask: 2, cycles: [{k: 1, status: 'skipped'}]};
   assert.match(view.gateRule({...settings, sum_readings: true}).sentence,
@@ -182,7 +182,9 @@ test('the audit words follow how the run counted, also when no draft reached the
   const draft = {flips_good: 12, flips_bad: 5, gain: 9, readings: 3, first_reading: {good: 14, bad: 8}};
   assert.equal(view.trainingWords(draft), '12 training images right more often, 5 less often, 9 right answers gained over 3 readings. The first reading alone showed 14 and 8.');
   assert.equal(view.trainingWords({flips_good: 1, flips_bad: 0}), '1 training image turned right, 0 turned wrong.');
-  assert.equal(view.trainingWords({flips_good: 0, flips_bad: 0, first_reading: {good: 0, bad: 0}}), 'No answer on a training image changed.');
+  assert.equal(view.trainingWords({flips_good: 0, flips_bad: 0, first_reading: {good: 0, bad: 0}}), 'No answer on any training image changed.');
+  assert.equal(view.ruleWords('7 training image(s) were right more often and 6 less often, +2 right answers over 3 readings, could be chance on the images its writer was not shown (p 0.409, limit 0.050)'),
+    '7 training images right more often, 6 less often, 2 right answers gained over 3 readings. On the images its writer was not shown, the gain could be chance (p 0.409, limit 0.05).');
 
   const gate = {objective: 'recall_fpr', flip_alpha: .05, rule: {flip_checked: true, flip_ok: true},
     comparison: {rates_basis: 'positive class gen_ai'},
@@ -206,4 +208,9 @@ test('the audit words follow how the run counted, also when no draft reached the
     'Neither rate moved past its tolerance, and at least one improved. 12 images right more often, 3 less often, 17 right answers gained over 3 readings (p 0.012).');
   assert.match(view.ruleWords('could be chance: 5 image(s) were right more often and 4 less often, +2 right answers over 3 readings (p 0.344 > 0.05)'),
     /^Could be chance: 5 images right more often.*\(p 0.344, more than the 0.05 allowed\)\.$/);
+  assert.equal(view.ruleWords('of those that changed to or from gen_ai, 27 and 13, +43 (p 0.002)'),
+    'Of the images whose answer changed to or from “AI”, 27 got better and 13 worse, +43 right answers (p 0.002).');
+  assert.match(view.ruleWords('of those that changed to or from 3, 24 and 11, +39, more than chance on the images its writer was not shown (p 0.013, limit 0.050)'),
+    /from “3”, 24 got better and 11 worse, \+39 right answers\. On the images its writer was not shown, the gain is more than chance \(p 0.013, limit 0.05\)\.$/);
+  assert.equal(view.ruleWords('no rule set 3 more answers right than wrong when it was tried out'), 'No rule fixed at least 3 more answers than it broke when it was tried out.');
 });

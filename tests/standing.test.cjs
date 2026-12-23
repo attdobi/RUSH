@@ -123,8 +123,8 @@ test('two studies of one dataset with different learners stand side by side', as
   const haiku = 'anthropic/claude-haiku-5-5-low', step = { area: 'MNIST_Digits', kind: 'final' };
   const studies = [{ id: 'by-haiku', learner: haiku, steps: [step] }, { id: 'by-luna', learner: luna, steps: [step] }];
   const gain = { verdict: 'better', n: 1000, readings: 5, right_before: 865, right_after: 905 };
-  const byHaiku = { ...grown({ primary_reader: haiku, verdicts: { 'graph against simple question': gain }, best_start: luna, against_best_start: { graph: { right_before: 965, right_after: 905, n: 1000 } } }), study: 'by-haiku' };
-  const byLuna = (extra) => ({ study_id: 'study-5', study: 'by-luna', title: 'Digits, Luna', started_at: '2026-12-24T20:00:00Z', results: [], ...extra });
+  const byHaiku = { ...grown({ primary_reader: haiku, verdicts: { 'graph against simple question': gain }, best_start: luna, against_best_start: { graph: { right_before: 965, right_after: 905, n: 1000 } } }), study: 'by-haiku', learner: haiku };
+  const byLuna = (extra) => ({ study_id: 'study-5', study: 'by-luna', learner: luna, title: 'Digits, Luna', started_at: '2026-12-24T20:00:00Z', results: [], ...extra });
   const running = byLuna({ status: 'running', steps: [{ title: 'Grow a graph', kind: 'graph', area: 'MNIST_Digits', status: 'running', records: [], progress: { id: 'exp-1', done: 3, of: 20, learned: [] } }, { title: 'Grow a tree', kind: 'tree', area: 'MNIST_Digits', status: 'waiting', records: [] }] });
   const { top, card, change } = await page([running, byHaiku, baseline], studies);
   assert.match(card.innerHTML, /claude-haiku-5-5-low, a model that learns<.*gpt-6-luna-low, the best model, which learns too</s);

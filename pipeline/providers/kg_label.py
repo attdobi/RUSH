@@ -42,6 +42,17 @@ def task_with_rules(question: str, rules: list[str]) -> str:
     return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
 
 
+def around_photos(text: str, area: str) -> tuple[str, str]:
+    """What comes before the pictures and what comes after them, when the pictures are kept in a cache.
+
+    A graph's question is always the same and its rules are not. A tree's question changes each time.
+    """
+    if area == "Tree_Question":
+        return "", text
+    question, rules, learned = text.partition("\n\nRules\n")
+    return question, "Rules\n" + learned if rules else ""
+
+
 def learned_rules(policy: str, area: str) -> list[str]:
     """The decision text of every rule in a graph grown from ``v0.0``, in reading order."""
     if area == "MNIST_Digits":

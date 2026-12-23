@@ -47,12 +47,12 @@ def test_photos_are_balanced_new_and_unmarked(photos):
     assert again == rows
 
 
-def test_only_training_images_may_fill_a_gap_from_other_sources(photos):
+def test_only_added_images_may_fill_a_gap_from_other_sources(photos):
     root, source = photos
     for i in range(2, 8):
         (source / f"wfir/ai_generated/p{i}.png").unlink()
     where = {"root": root, "images_dir": root / "out", "n": 18, "workers": 2}
-    with pytest.raises(ValueError, match="Only 2 of 3 unused validation images for wfir/ai_generated"):
+    with pytest.raises(ValueError, match="Only 2 of 6 unused images for wfir/ai_generated"):
         build.draw_photos(source, [], **where)
     rows, _ = build.draw_photos(source, [], sets=build.MORE_TRAINING, **where)
     count = Counter((r["dataset"], r["label"]) for r in rows)
@@ -62,6 +62,22 @@ def test_only_training_images_may_fill_a_gap_from_other_sources(photos):
     assert len({r["source_repo_rel_path"] for r in rows}) == 18
     with pytest.raises(ValueError, match="too few"):
         build.draw_photos(source, [], sets=build.MORE_TRAINING, **{**where, "n": 60})
+
+
+def test_training_and_validation_share_a_scarce_source(photos):
+    root, source = photos
+    folders = {"training": root / "t", "validation": root / "v"}
+    for i in range(4, 8):
+        (source / f"wfir/ai_generated/p{i}.png").unlink()
+    rows, _ = build.draw_photos(source, [], sets=build.MORE, root=root, workers=2, images_dir=folders,
+                                n={"training": 18, "validation": 18})
+    count = Counter((r["policy_use"], r["dataset"], r["label"]) for r in rows)
+    assert count["training_only", "wfir", "ai_generated"] == count["validation_only", "wfir", "ai_generated"] == 2
+    assert {(use, label): sum(n for (u, _, l), n in count.items() if (u, l) == (use, label))
+            for use in ("training_only", "validation_only") for label in build.LABELS} == {
+        (use, label): 9 for use in ("training_only", "validation_only") for label in build.LABELS}
+    assert {r["repo_rel_path"][0] for r in rows if r["policy_use"] == "training_only"} == {"t"}
+    assert all((root / r["repo_rel_path"]).is_file() for r in rows)
 
 
 def test_missing_known_image_stops_the_draw(photos):
@@ -147,3 +163,55 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         assert after["leak_checks"]["widened"] == before["fingerprint"] != after["fingerprint"]
     with pytest.raises(SystemExit, match="already exists"):
         run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "150")
+    with pytest.raises(SystemExit, match="belongs to another set"):
+        run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "160")
+    with pytest.raises(SystemExit, match="which needs it"):
+        run("--base-plan", str(plans / "MNIST-200.validation.json"), "--more-validation", "100")
+
+    # A second round goes on from the first one. Only the final images stay as they are.
+    assert run("--base-plan", str(plans / "MNIST-200.validation.json"),
+               "--more-training", "100", "--more-validation", "50") == 0
+    records = load_records(plans / "MNIST-300.manifest.jsonl")
+    assert len({r.sha256 for r in records}) == len(records) == 120 + 400 + 150 + 150
+    before, after = ({use: json.loads((plans / f"MNIST-{n}.{use}.json").read_text()) for use in build.SETS}
+                     for n in (200, 300))
+    for use in build.SETS:
+        validate_split_plan(after[use], records)
+        assert set(after[use]["fit_ids"]) - set(before[use]["fit_ids"]) == {
+            f"trn2k_{n:04d}" for n in range(151, 251)}
+    assert set(after["validation"]["gate_ids"]) - set(before["validation"]["gate_ids"]) == {
+        f"val1k_{n:04d}" for n in range(201, 251)}
+    assert after["final"]["gate_ids"] == before["final"]["gate_ids"]
+    assert after["validation"]["fit_ids"] == after["final"]["fit_ids"]
+
+
+def test_photos_of_earlier_development_are_drawn_again_only_when_asked(photos, monkeypatch):
+    root, source = photos
+    july = [{"repo_rel_path": path.relative_to(root).as_posix(), "dataset": "wfir", "split": split,
+             "sha256": build.hashlib.sha256(path.read_bytes()).hexdigest()}
+            for label in build.LABELS for i, split in ((0, "dev_golden"), (1, "holdout"))
+            for path in [source / f"wfir/{label}/p{i}.png"]]
+    (root / "july.jsonl").write_text("".join(json.dumps(r) + "\n" for r in july))
+    (root / "now.jsonl").write_text("")
+    plan = {"schema": "rush-split-plan/1", "area": "Generative_AI", "manifest": "now.jsonl",
+            "development_only": True, "fit_ids": [], "gate_ids": [], "leak_checks": {}, "fingerprint": "f",
+            "gate_role": "validation", "counts": {}}
+    monkeypatch.setattr(build, "load_split_plan", lambda path, *_: {
+        **plan, "gate_role": path.name.split(".")[1]})
+    monkeypatch.setattr(build, "validate_split_plan", lambda *a: None)
+    saved = {}
+    monkeypatch.setattr(build, "save_split_plan", lambda plan, path: saved.update({path.name: plan}))
+    seen = []
+    draw = build.draw_photos
+    monkeypatch.setattr(build, "draw_photos", lambda source, known, **k: seen.append(known) or draw(source, known, **k))
+    run = ["--area", "Generative_AI", "--more-training", "24", "--more-validation", "18", "--root", str(root),
+           "--base-plan", str(root / "GenAI-1.validation.json"), "--known-manifest", str(root / "july.jsonl"),
+           "--out-dir", str(root / "plans")]
+    assert build.main([*run, "--again", "wfir"]) == 0
+    assert [r["split"] for r in seen[0]] == ["holdout"] * 2            # only the locked photos stay out
+    checks = saved["GenAI-24.validation.json"]["leak_checks"]
+    assert sum(checks["development_images_drawn_again"].values()) == 2
+    assert len(saved["GenAI-24.validation.json"]["fit_ids"]) == 24
+    assert len(saved["GenAI-24.validation.json"]["gate_ids"]) == 18 and not saved["GenAI-24.final.json"]["gate_ids"]
+    with pytest.raises(SystemExit, match="--again adds photos"):
+        build.main(["--area", "Generative_AI", "--base-plan", "x", "--out-dir", "y", "--again", "wfir"])

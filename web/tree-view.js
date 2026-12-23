@@ -29,7 +29,7 @@
   const DIGITS = [...'0123456789'];
   const MIN_DX = 50;
   const MAX_DX = 84;
-  const DY = 86;
+  const LEVEL = 86;
   const ROW = 56;
   const PAD = 30;
   const NODE_FONT = '650 14px "Geist Variable", system-ui, sans-serif';
@@ -1365,12 +1365,20 @@
     const widest = Math.max(...widths.values());
     const minGap = Math.max(MIN_DX, widest + 14);
     const pad = Math.max(PAD, widest / 2 + 8);
-    // Growth keeps one direction from the first frame to the last.
-    const most = isStacked() ? Math.max(ends, ...state.versions.map(v => v.tree.leaves)) : ends;
-    const vertical = (most - 1) * minGap + pad * 2 <= width;
+    // A tree that leans to one side is far narrower than all its ends side by side, so ask its real
+    // width. Growth keeps one direction from the first frame to the last.
+    const spread = (top) => {
+      let min = Infinity;
+      let max = -Infinity;
+      d3.tree().nodeSize([minGap, 1]).separation(() => 1)(top).each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
+      return max - min;
+    };
+    const frames = isStacked() ? state.versions.map(v => d3.hierarchy(v.tree.root, node => node.children)) : [];
+    const vertical = Math.max(spread(root.copy()), ...frames.map(spread)) + pad * 2 <= width;
+    const DY = width < 480 ? 66 : LEVEL;
     let size;
     if (vertical) {
-      const dx = Math.max(minGap, Math.min(MAX_DX, (width - pad * 2) / Math.max(1, ends - 1)));
+      const dx = Math.max(minGap, Math.min(MAX_DX, (width - pad * 2) / Math.max(1, spread(root.copy()) / minGap)));
       d3.tree().nodeSize([dx, DY]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
@@ -1557,6 +1565,7 @@
 
     state.lastPos = new Map(geometry.nodes.map(item => [item.id, { x: item.x, y: item.y }]));
     paint();
+    window.rushGraphGlow?.grown(els.canvas, els.svg, geometry, { moving });
   }
 
   function nodeAria(node) {

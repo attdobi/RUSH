@@ -1,0 +1,247 @@
+"""Many writers per step in the graph arm: rules are tried out, checked on unseen images, and kept one by one."""
+from __future__ import annotations
+
+import itertools
+import json
+import threading
+
+import pytest
+
+from pipeline import experiment as exp
+from pipeline.experiment import judge_pass, rule_pool
+from pipeline.manifest import load_policy_markdown
+from pipeline.providers import anthropic_files
+from pipeline.scoring.tasks import MNIST_MULTICLASS
+from pipeline.tree import question_pool
+from scripts import run_experiment as graph_cli
+from tests.test_deeper_growth import DEEPER
+from tests.test_equal_arms import grow  # noqa: F401 - fixture
+from tests.test_hidden_rule import AREA, reply, sets  # noqa: F401 - fixture
+
+# ---- the chance test on a rule's own label ------------------------------------------------------
+
+
+def _digits(*labels):
+    return [dict(image_id=str(i), model_id="a", label=label) for i, label in enumerate(labels)]
+
+
+def test_a_rule_about_one_label_is_tested_on_the_answers_that_involve_it():
+    # Six 8s were read as 9 and are right now. Five other digits changed by chance, for the worse.
+    truth = {str(i): label for i, label in enumerate("8" * 6 + "1" * 5 + "9" * 3)}
+    before = _digits(*"9" * 6, *"1" * 5, *"9" * 3)
+    after = _digits(*"8" * 6, *"7" * 5, *"9" * 3)
+    changed = [str(i) for i in range(11)]
+    one = [[before], [after], changed, truth]
+    every = exp.summed_comparison(*one, task=MNIST_MULTICLASS)["flips"]
+    own = exp.summed_comparison(*one, task=MNIST_MULTICLASS, about="8")["flips"]
+    assert every["sign_p"] == .5 and "about" not in every
+    assert own["sign_p"] == pytest.approx(1 / 2**6, abs=1e-6) and own["gain"] == every["gain"] == 1
+    assert own["about"] == {"label": "8", "good": 6, "bad": 0, "gain": 6}
+    # An answer that leaves the label counts as well: here every 9 goes, three of them wrongly.
+    away = exp.summed_comparison([before], [_digits(*"8" * 6, *"1" * 5, *"8" * 3)],
+                                 [str(i) for i in (*range(6), 11, 12, 13)], truth,
+                                 task=MNIST_MULTICLASS, about="9")["flips"]
+    assert (away["about"]["good"], away["about"]["bad"]) == (6, 3)
+    check = exp.screen_draft_rule(exp.summed_comparison(*one, task=MNIST_MULTICLASS, about="8"),
+                                  chance_level=.05)
+    assert check["pass"] and check["about"]["label"] == "8"
+    assert "of those that changed to or from 8, 6 and 0, +6" in check["reason"]
+
+
+# ---- which rule comes next ----------------------------------------------------------------------
+
+
+def _rule(n, *, favors="8", under="v1", net=3, **more):
+    kind = question_pool.Kind("9", "9", "8", ("a", "b"))
+    return rule_pool.Rule(dict(summary="s", title="t", rule=f"rule {n}", favors=favors), kind, 1, n, {},
+                          under=under, trial=dict(fixed=net + 1, broke=1, net=net), **more)
+
+
+def test_a_rule_is_tried_out_on_its_mistakes_and_on_a_third_of_the_images():
+    truth = {f"i{n:03d}": "9" for n in range(120)}
+    requests = judge_pass.requests_of(truth)
+    lasting = {requests[7][0], requests[9][0]}
+    truth.update(dict.fromkeys(lasting, "8"))
+    mine = [*requests[7], *requests[9], *requests[0], *requests[1]]
+    assert rule_pool.trial_images(_rule(1), requests, lasting, truth) == mine
+    # A rule about several labels goes by the true label of the mistakes its writer saw.
+    assert rule_pool.trial_images(_rule(1, favors="several"), requests, lasting, truth) == mine
+    assert rule_pool.trial_images(_rule(1, favors="1"), requests, lasting, truth) == []
+    # Every request with such a mistake is read, also when that is more than a third.
+    many = {group[0] for group in requests[:6]}
+    truth.update(dict.fromkeys(many, "8"))
+    assert len(rule_pool.trial_images(_rule(1), requests, many, truth)) == 60
+
+
+def test_only_lasting_mistakes_and_safe_answers_count_when_a_rule_is_tried_out():
+    truth = dict(a="8", b="8", c="9", d="9", e="1", f="9", g="9", h="9")
+    before = [{**truth, "a": "9", "b": "9"}, {**truth, "a": "9", "d": "8"}]
+    after = dict(a="8", b="8", c="8", d="8", e="7")
+    trial = rule_pool.tried_out(_rule(1), before, after, truth)
+    # b was right once, d was wrong once, and e did not move to the rule's label.
+    assert (trial["fixed_ids"], trial["broke_ids"], trial["n_images"]) == (["a"], ["c"], 5)
+    # Two of the five safe answers (c, e, f, g, h) were in the trial, and one of the two broke.
+    assert (trial["broke_in_all"], trial["net"]) == (2.5, round(1 - 2.5))
+
+
+def test_the_best_rules_come_first_and_old_ones_are_tried_again():
+    rules = [_rule(1, net=2), _rule(2, net=5), _rule(3, net=4), _rule(4, net=9, status="kept"),
+             _rule(5, net=6, under="v0"), _rule(6, net=0, under="v0")]
+    assert [r.writer for r in rule_pool.worth_a_check(rules, under="v1", min_net=3)] == [2, 3]
+    assert [r.writer for r in rule_pool.to_read_again(rules, under="v1", most=5)] == [5]
+    told = rule_pool.earlier(rules, rules[0].kind, most=2)
+    assert [(row["rule"], row["outcome"]) for row in told] == [("rule 4", "kept"), ("rule 5", "not checked yet")]
+
+
+# ---- a run --------------------------------------------------------------------------------------
+
+WIDE = DEEPER[:DEEPER.index("--first-batch-n")]
+
+
+@pytest.fixture
+def wide(grow, tmp_path, monkeypatch):  # noqa: F811
+    """The judges flag nothing at first. What they flag then depends on the rules in their prompt."""
+    truth = grow["truth"]
+    flagged = sorted(i for i in truth if truth[i] == "flag")
+    one, two = set(flagged[::2]), set(flagged[1::2])
+    # Mistakes that a second reading does not make.
+    shaky: set[str] = set()
+    reads: dict[str, list[str]] = {}
+
+    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, **_):
+        reads[label] = list(sample_ids)
+        rules = load_policy_markdown(policy_dir or tmp_path / "policy-graph" / AREA / policy_version)
+        caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
+        caught |= shaky if label.endswith("current r2") else set()
+        folder = tmp_path / "data/runs" / run_id
+        (folder / "scoring").mkdir(parents=True)
+        records = [dict(image_id=i, sme_truth=truth[i], votes=[
+            dict(image_id=i, model_id=m, label="flag" if i in caught else "no_flag") for m in models])
+            for i in sample_ids]
+        for r in records:
+            r["misalignment_type"] = ("all_agree" if all(v["label"] == r["sme_truth"] for v in r["votes"])
+                                      else "all_wrong")
+        (folder / "label_votes.jsonl").write_text("".join(
+            json.dumps(v) + "\n" for r in records for v in r["votes"]))
+        (folder / "scoring/misalignment.json").write_text(json.dumps({"records": records}))
+        return dict(run_id=folder.name, errored_calls=0)
+
+    monkeypatch.setattr(graph_cli, "_run_child", judge)
+
+    def go(*titles, options=()):
+        reads.clear()
+        lock, turn, told = threading.Lock(), itertools.cycle(titles), []
+
+        def chat(messages, **_):
+            with lock:
+                told.append(json.loads(messages[-1]["content"]))
+                return reply(title=next(turn))
+
+        monkeypatch.setattr(graph_cli.exp, "fake_drafter_callable", lambda _: chat)
+        code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", *grow["files"], "--seed", "42",
+                               "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE, "--k-max", "9",
+                               "--draft-attempts", "3", "--writers", "3", *options])
+        assert code == 0
+        (path,) = (tmp_path / "data/experiments").glob("*/experiment.json")
+        state = json.loads(path.read_text())
+        return state, [c for c in state["cycles"] if c["k"]], told
+
+    return dict(go=go, reads=reads, truth=truth, two=two, shaky=shaky, out=tmp_path / "data/experiments")
+
+
+def test_rules_are_kept_one_a_step_and_the_pool_needs_no_new_writer(wide):
+    state, steps, told = wide["go"]("Half one", "Half two", "Nothing")
+    assert [c["status"] for c in steps] == ["accepted", "accepted", "skipped"]
+    assert ["pool" in c for c in steps] == [True, False, True] and len(told) == 3
+    first = steps[0]["pool"]
+    assert first["n_rules"] == 3 and [row["rule_id"] for row in first["sheets"]] == ["k1-w1", "k1-w2", "k1-w3"]
+    assert {row["title"]: row["status"] for row in state["pool"]} == {
+        "Half one": "kept", "Half two": "kept", "Nothing": "ranked"}
+    # The second rule was tried out again under the policy with the first one.
+    second = next(r for r in state["pool"] if r["rule_id"] == steps[1]["draft_screen"]["screens"][0]["rule_id"])
+    assert second["trial"]["step"] == 2 and second["step"] == 1
+    # All mistakes are gone, so growth ends and says so.
+    assert state["growth_stopped"] == (
+        "Growth ended after iteration 3: no kind of mistake was left with two lasting mistakes.")
+    assert state["status"] == "completed" and steps[1]["metrics"]["test"]["system"]["accuracy"] == 1
+
+
+def test_a_rule_from_the_pool_can_be_checked_when_the_mistakes_it_was_written_for_come_and_go(wide, monkeypatch):
+    real = rule_pool.sorted_answers
+
+    def sorted_answers(images, *rest):
+        # The writers have their sheets now. From the next step on, some of these mistakes do not last.
+        wide["shaky"].update(sorted(wide["two"] & set(images))[4:])
+        return real(images, *rest)
+
+    monkeypatch.setattr(rule_pool, "sorted_answers", sorted_answers)
+    monkeypatch.setenv(anthropic_files.FILES_VAR, "unused")
+    state, steps, _ = wide["go"]("Half one", "Half two", "Nothing", options=["--k-max", "2"])
+    second = next(r for r in state["pool"] if r["title"] == "Half two")
+    assert [c["status"] for c in steps] == ["accepted", "accepted"] and "pool" not in steps[1]
+    shown = steps[1]["anchor_ids"]
+    gone = wide["shaky"] & set(shown)
+    # The step still shows every image its writer saw, with votes only where a mistake is left.
+    assert gone and {a["image_id"] for a in steps[1]["anchors"] if not a["votes"]} == gone
+    assert second["status"] == "kept" and second["trial"]["fixed"] == 4
+    # How photos went to Claude is on the record of the run.
+    assert state["claude_photos"] == anthropic_files.BY_FILE_ID
+
+
+def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
+    state, steps, told = wide["go"]("Half one", "Nothing", "Half two", options=["--k-max", "2"])
+    every = steps[0]["train_ids"]
+    look = question_pool.half_to_look_at(every)
+    shown = {i for row in steps[0]["pool"]["sheets"] for name in ("wrong_ids", "right_ids", "right_elsewhere_ids")
+             for i in row[name]}
+    reads = wide["reads"]
+    assert shown and shown <= look and set(reads["k1 rule k1-w1 tried out"]) <= look
+    assert set(reads["k1 draft screen 1"]) == set(every) - look
+    assert reads["k1 train batch"] == every == sorted(every)
+    assert state["growth_stopped"] == "All 2 iterations ran."
+    # Only the half without an answer under the new policy is read again.
+    assert set(reads["k2 train batch"]) == look == set(steps[1]["train_ids"])
+    assert steps[1]["metrics"]["train"] and set(reads["k1 train batch current r2"]) == look
+    # The step shows the examples of the rule that it checked, and the exchange that wrote it.
+    assert set(steps[0]["anchor_ids"]) <= shown and steps[0]["anchors"][0]["votes"]
+    packet = told[0]
+    assert "training images that no writer has seen" in packet["gate_context"]["training_check"]
+    assert len(packet["misaligned_samples"]) == len(packet["aligned_samples"]) == 8
+    (folder,) = wide["out"].iterdir()
+    drafter = json.loads((folder / "agents/k2-drafter.json").read_text())
+    rule = next(r for r in state["pool"] if r["rule_id"] == steps[1]["draft_screen"]["screens"][0]["rule_id"])
+    assert json.loads(drafter["raw_response"])["title"] == rule["title"]
+
+
+def test_growth_ends_after_three_rounds_without_a_kept_rule(wide):
+    state, steps, told = wide["go"]("Nothing")
+    assert len(steps) == 3 and len(told) == 9 and {c["status"] for c in steps} == {"skipped"}
+    assert state["growth_stopped"] == (
+        "Growth ended after iteration 3: 3 rounds of 3 writers in a row gave no rule that was kept.")
+    assert "no rule set 3 more answers right" in steps[0]["error"]
+    # Nothing changed, so the training images are read once, and later writers learn what was tried.
+    assert [len(c["train_ids"]) > 0 for c in steps] == [True, False, False]
+    assert "earlier_rules_for_these_mistakes" not in told[0]["gate_context"]
+    assert told[-1]["gate_context"]["earlier_rules_for_these_mistakes"][0]["set_right"] == 0
+
+
+def test_a_round_in_which_every_writer_fails_stops_the_run(wide, monkeypatch):
+    def broken(messages, **_):
+        raise RuntimeError("no connection")
+
+    monkeypatch.setattr(graph_cli.exp, "fake_drafter_callable", lambda _: broken)
+    monkeypatch.setattr(graph_cli, "DRAFT_RETRIES", 0)
+    with monkeypatch.context() as patched:
+        patched.setattr(graph_cli.exp, "fake_drafter_callable", lambda _: broken)
+        code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
+                               "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE,
+                               "--writers", "2", *wide.get("files", [])])
+    assert code != 0
+
+
+@pytest.mark.parametrize("options", [["--writers", "3"], ["--writers", "-1"],
+                                     ["--writers", "3", *DEEPER, "--redraft-images", "2"]])
+def test_settings_that_do_not_fit_together_are_refused(capsys, options):
+    code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
+                           "--policy-version", "v0.0", "--screen-scope", "seen", *options])
+    assert code == 2 and "--writers needs" in capsys.readouterr().err

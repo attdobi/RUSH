@@ -1,0 +1,227 @@
+// A graph or tree while it grows, drawn from its first minute. The question is in the middle, and
+// each iteration has its own direction, clockwise. A dot is a rule or question the run tried. It is
+// faint when dropped and solid, with a line to the question, when kept. Selecting a dot says why.
+// Since the second round, a run has many writers per iteration and keeps their drafts in a pool.
+// Nothing here is learned unless the record says so. Used by lab-experiments.js.
+(() => {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const make = (name, attrs = {}, parent = null) => {
+    const el = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    parent?.append(el);
+    return el;
+  };
+  const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const words = (text) => { const said = window.rushAudit?.ruleWords?.(text) || text || ''; return /[.!?]$/.test(said) || !said ? said : `${said}.`; };
+
+  // What came of a draft in a pool. A question that is kept at one branch can be refused at another.
+  const cameTo = (draft, end) => (draft.tried || []).find((t) => t.outcome === end) || (draft.status === end ? {} : null);
+  // One that waits is in the tree already, and counts once a question below it is accepted.
+  const isOpen = (c) => ['open', 'running'].includes(c.status);
+  function fromPool(run, { text, title, trial, reason, dry, learned }) {
+    const cycles = (run.cycles || []).filter((c) => c.k > 0);
+    const settled = Math.max(0, ...cycles.filter((c) => c.status === 'accepted').map((c) => c.k));
+    const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (!learned || learned.some((q) => q.text === text(d))) ? t : null; };
+    const keptAt = (d) => cameTo(d, 'kept') || waited(d);
+    const named = (draft) => `“${title(draft) || text(draft)}”`;
+    return cycles.map((c) => {
+      // A draft stands at the iteration that wrote it, or at the one that kept it.
+      const drafts = run.pool.filter((d) => (keptAt(d)?.step ?? d.step) === c.k).map((d) => {
+        const kept = keptAt(d), unsure = cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training');
+        const checked = Boolean(kept || unsure || refused), out = trial(d);
+        const why = kept ? (d.step < c.k ? `Written in iteration ${d.step}.` : '')
+          : d.status === 'waits' ? 'It waits until a question below it changes an answer.'
+          : unsure ? words(reason(d, unsure.step)) || 'It did not pass the check on validation images.'
+            : refused ? words(reason(d, refused.step)) || 'It did not pass the check on training images.'
+              : d.status === 'invalid' ? 'It could not be used.'
+                : out.short ? 'It broke about as many answers as it fixed, or more, so it got no full check.' : 'Other drafts did better when they were tried out, so it has had no full check.';
+        return { title: title(d), text: text(d), kept: Boolean(kept), passed: Boolean(kept || unsure), checked, merit: out.merit, tryout: out.tryout, why };
+      });
+      const again = run.pool.filter((d) => d.step < c.k && (d.tried || []).some((t) => t.step === c.k));
+      const note = drafts.length ? '' : again.length ? again.map((d) => `The run checked ${named(d)} from iteration ${d.step}: ${d.tried.find((t) => t.step === c.k).outcome.replace(/^waits$/, 'it waits for a question below it')}.`).join(' ')
+        : isOpen(c) ? 'This iteration is running now.' : words(c.error || c.note) || dry;
+      return { k: c.k, drafts, note, ...(isOpen(c) && { open: true }) };
+    });
+  }
+
+  // What a graph's run tried in each iteration, from its record.
+  function graphSteps(run) {
+    if (run?.pool?.length) {
+      const cycle = (k) => run.cycles.find((c) => c.k === k);
+      return fromPool(run, { text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
+        // All mistakes were read again, but only a sample of the right answers, so the loss is counted up to all of them.
+        trial: ({ trial: t }) => (t ? { merit: t.net, short: t.net < (run.pool_min_net || 1), tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed and ${t.broke ? `about ${plural(Math.round(t.broke_in_all ?? t.broke), 'right answer')}` : 'no right answer'} lost.` } : {}),
+        reason: (d, k) => (cameTo(d, 'refused at validation') ? cycle(k)?.gate?.rule?.reason : (cycle(k)?.draft_screen?.screens || []).find((s) => s.rule_id === d.rule_id)?.reason) });
+    }
+    return (run?.cycles || []).filter((c) => c.k > 0).map((c) => {
+      const kept = c.status === 'accepted', screens = c.draft_screen?.screens || [];
+      const drafts = screens.map((s, i) => {
+        const [rule = {}] = s.learned || [], last = s.pass && i === screens.length - 1;
+        return { title: rule.title, text: rule.rule, kept: kept && last, passed: Boolean(s.pass),
+          why: kept && last ? '' : s.pass ? words(c.gate?.rule?.reason || c.error) || 'It did not pass the check on validation images.' : words(s.reason) };
+      });
+      if (!drafts.length && c.learned?.length) drafts.push({ title: c.learned[0].title, text: c.learned[0].rule, kept, passed: true, why: kept ? '' : words(c.gate?.rule?.reason || c.error) });
+      return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : 'No usable draft was written.', ...(isOpen(c) && { open: true }) };
+    });
+  }
+  // The same for a tree. A question can be tried at several branches of one iteration.
+  // `learned` is what the tree in force asks, when the page knows it.
+  function treeSteps(run, learned = null) {
+    if (run?.pool?.length) {
+      const split = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.from_pool?.question_id === d.question_id);
+      return fromPool(run, { learned, text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
+        // A question can sort the images well before it changes an answer, so its gain says how good it is.
+        trial: (d) => (d.gain == null ? {} : { merit: d.gain, tryout: `Tried out on training images: ${d.net > 0 ? `${Math.round(d.net)} more answers right than before` : 'on its own it changed no answer for the better'}.` }),
+        reason: (d, k) => { const s = split(d, k); return s?.gate?.rule?.reason || s?.candidates?.find((q) => q.question === d.question)?.extra?.training_check?.reason || s?.reason; } });
+    }
+    return (run?.cycles || []).filter((c) => c.k > 0).map((c) => {
+      const drafts = (c.splits || []).flatMap((s) => (s.candidates || []).map((q) => {
+        const chosen = s.chosen?.question === q.question, kept = chosen && ['accepted', 'stacked'].includes(s.status);
+        return { title: '', text: q.question, kept, passed: chosen,
+          why: kept ? '' : words((chosen && (c.gate?.rule?.reason || s.reason)) || q.extra?.training_check?.reason || q.reject_reason || s.reason) };
+      }));
+      return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : words(c.note) || 'No usable question was written.', ...(isOpen(c) && { open: true }) };
+    });
+  }
+
+  // Where each dot goes. Every iteration has a slice, and its dots fill the slice from the inside out.
+  // The drafts of a pool are placed by what came of them, the best ones next to the question.
+  function layout(steps, of, width, height) {
+    const cx = width / 2, cy = height / 2, far = Math.min(width, height) / 2 - 26, near = Math.min(74, far * 0.44);
+    const slice = (2 * Math.PI) / Math.max(of, steps.length, 1), most = Math.max(3, ...steps.map((s) => s.drafts.length));
+    const angle = (k, shift = 0) => -Math.PI / 2 + (k - 0.5 + shift) * slice;
+    const at = (k, r, shift = 0) => [cx + r * Math.cos(angle(k, shift)), cy + r * Math.sin(angle(k, shift))];
+    // The rows of a slice get wider towards the rim. Take the widest gap at which all dots find a place.
+    let gap = 45, rows = [];
+    do {
+      gap -= 1;
+      rows = Array.from({ length: Math.floor((far - near) / gap + 0.5) }, (_, m) => near + gap * (m + 0.35))
+        .map((r) => ({ r, room: Math.max(1, Math.floor((r * slice * 0.86) / Math.min(13, gap))) }));
+    } while (gap > 6 && rows.reduce((n, row) => n + row.room, 0) < most);
+    const places = rows.flatMap(({ r, room }) => Array.from({ length: room }, (_, c) => ({ r, room, c })));
+    const size = Math.max(2.2, Math.min(6.5, gap * 0.3, near * slice * 0.4));
+    const rank = (d) => (d.kept ? 4e5 : d.passed ? 3e5 : d.checked ? 2e5 : 0) + (d.merit || 0);
+    const dots = steps.flatMap((step, i) => {
+      const order = step.drafts.map((draft, j) => ({ draft, j }));
+      if (step.drafts.some((d) => d.merit != null)) order.sort((a, b) => rank(b.draft) - rank(a.draft) || a.j - b.j);
+      return order.map(({ draft, j }, n) => {
+        const { r, room, c } = places[Math.min(n, places.length - 1)], left = Math.min(room, order.length - (n - c));
+        const [x, y] = at(step.k, r, ((c + 0.5) / left - 0.5) * 0.86 * (left / room));
+        return { ...draft, x, y, i, j, k: step.k };
+      }).sort((a, b) => a.j - b.j);
+    });
+    return { cx, cy, far, near, slice, dots, at, size };
+  }
+
+  // `state` is 'running', 'waiting' before the first iteration of a later step, or 'over'.
+  function mount(host, { kind, question, steps, done, of, state }) {
+    const running = state === 'running';
+    const word = kind === 'tree' ? 'question' : 'rule';
+    const tried = steps.reduce((n, s) => n + s.drafts.length, 0), kept = steps.flatMap((s) => s.drafts).filter((d) => d.kept);
+    const merits = steps.flatMap((s) => s.drafts.map((d) => d.merit)).filter((m) => m != null), pooled = merits.length > 0;
+    const [worst, best] = [Math.min(...merits), Math.max(...merits)], good = (d) => (d.merit == null || best === worst ? 0.5 : (d.merit - worst) / (best - worst));
+    const now = running ? steps.find((s) => s.open)?.k ?? done + 1 : 0;
+    const key = JSON.stringify([kind, question, done, of, state, tried, now, kept.length, steps.flatMap((s) => s.drafts).filter((d) => d.checked).length]);
+    if (host.dataset.grown === key) return;
+    host.dataset.grown = key;
+    host.innerHTML = `<div class="gm-stage"><svg role="group" aria-label="${esc(`${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`)}"></svg></div>
+      <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, a bigger dot did better' : 'dropped'}</li></ul>
+      <div class="gm-said" aria-live="polite"></div>`;
+    const svg = host.querySelector('svg'), stage = host.querySelector('.gm-stage'), said = host.querySelector('.gm-said');
+    let placed = null, picked = null;
+
+    const nothing = running ? `The first ${word}s appear here when the first iteration is done.`
+      : state === 'waiting' ? `It starts from this question when the step before it is done.` : `It wrote no ${word} that could be tried in ${plural(done, 'iteration')}.`;
+    // `dot` is one draft, `bare` an iteration that wrote none.
+    function say(dot, bare = -1) {
+      picked = dot;
+      const step = dot && steps[dot.i];
+      svg.querySelectorAll('.gm-dot').forEach((el) => el.classList.toggle('is-picked', Boolean(dot) && +el.dataset.i === dot.i && +el.dataset.j === dot.j));
+      svg.querySelectorAll('.gm-slice').forEach((el) => el.classList.toggle('is-picked', +el.dataset.i === (dot ? dot.i : bare)));
+      if (bare >= 0) {
+        said.innerHTML = `<p class="ui-kicker">Iteration ${steps[bare].k} · no ${word} tried</p><p>${esc(steps[bare].note)}</p>`;
+        return;
+      }
+      if (!dot) {
+        said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}</p>`;
+        return;
+      }
+      const fate = dot.kept ? 'Kept' : dot.why?.startsWith('It waits') ? 'Waits' : dot.passed ? 'Not confirmed' : pooled && !dot.checked ? 'Only tried out' : 'Dropped';
+      said.innerHTML = `<p class="ui-kicker">Iteration ${step.k} · ${pooled ? '' : `${word} ${dot.j + 1} of ${step.drafts.length} · `}${fate}</p>
+        ${dot.title ? `<h4>${esc(dot.title)}</h4>` : ''}<p class="gm-rule">${esc(dot.text || 'Its text was not recorded.')}</p>${dot.tryout ? `<p class="gm-why">${esc(dot.tryout)}</p>` : ''}${dot.why ? `<p class="gm-why">${dot.kept ? '' : '<b>Why:</b> '}${esc(dot.why)}</p>` : ''}`;
+    }
+
+    function draw() {
+      const { width, height } = stage.getBoundingClientRect();
+      if (!width || !height) return;
+      placed = layout(steps, of, width, height);
+      const { cx, cy, far, near, slice, dots, at, size } = placed;
+      svg.replaceChildren();
+      make('defs', {}, svg).innerHTML = '<radialGradient id="gmGlow"><stop offset=".25" stop-color="#36dfb2" stop-opacity=".75"/><stop offset="1" stop-color="#36dfb2" stop-opacity="0"/></radialGradient>';
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      make('circle', { class: 'gm-ring', cx, cy, r: near }, svg);
+      make('circle', { class: 'gm-ring', cx, cy, r: far }, svg);
+      // One mark per iteration: how far the run has come, like a clock.
+      for (let k = 1; k <= of; k += 1) {
+        const [x1, y1] = at(k, far + 5), [x2, y2] = at(k, far + 11);
+        make('line', { class: `gm-tick${k === now ? ' is-now' : k <= done ? ' is-done' : ''}`, x1, y1, x2, y2 }, svg);
+        if (k === 1 || k % 5 === 0) {
+          const [x, y] = at(k, far + 19);
+          make('text', { class: 'gm-count', x, y, 'text-anchor': 'middle', dy: '.35em' }, svg).textContent = k;
+        }
+      }
+      steps.forEach((step, i) => {
+        const a = -Math.PI / 2 + (step.k - 1) * slice, b = a + slice, [r, R] = [near - 6, far + 3];
+        const p = (radius, angle) => `${cx + radius * Math.cos(angle)} ${cy + radius * Math.sin(angle)}`;
+        make('path', { class: 'gm-slice', 'data-i': i, d: `M${p(r, a)}L${p(R, a)}A${R} ${R} 0 0 1 ${p(R, b)}L${p(r, b)}A${r} ${r} 0 0 0 ${p(r, a)}Z` }, svg);
+      });
+      dots.filter((d) => d.passed).forEach((d) => make('line', { class: `gm-link${d.kept ? ' is-kept' : ''}`, x1: cx, y1: cy, x2: d.x, y2: d.y }, svg));
+      dots.filter((d) => d.kept).forEach((d) => {
+        make('line', { class: 'gm-spark', x1: cx, y1: cy, x2: d.x, y2: d.y }, svg);
+        make('circle', { class: 'gm-halo', cx: d.x, cy: d.y, r: 24 }, svg).style.fill = 'url(#gmGlow)';
+      });
+      make('circle', { class: 'gm-root-glow', cx, cy, r: near * 0.62 }, svg);
+      make('circle', { class: 'gm-root', cx, cy, r: Math.min(25, near * 0.42) }, svg);
+      make('text', { class: 'gm-root-id', x: cx, y: cy, 'text-anchor': 'middle', dy: '.36em' }, svg).textContent = 'Q';
+      dots.forEach((d, n) => {
+        const el = make('circle', { class: `gm-dot${d.kept ? ' is-kept' : d.passed ? ' is-passed' : ''}`, 'data-i': d.i, 'data-j': d.j, cx: d.x, cy: d.y,
+          r: (d.kept ? Math.max(9, size * 1.6) : d.merit != null && !d.passed ? size * (0.5 + 0.8 * good(d) ** 2) : size).toFixed(1), tabindex: n ? -1 : 0, role: 'button',
+          'aria-label': `Iteration ${d.k}, ${word} ${d.j + 1}, ${d.kept ? 'kept' : 'dropped'}: ${d.title || d.text || ''}` }, svg);
+        el.style.setProperty('--gm-delay', `${Math.min(n * 18, 900)}ms`);
+      });
+      if (picked) say(dots.find((d) => d.i === picked.i && d.j === picked.j) || null);
+    }
+    // The dots can be small, so a tap takes the nearest one.
+    svg.addEventListener('click', (event) => {
+      if (!placed) return;
+      const box = svg.getBoundingClientRect(), [x, y] = [event.clientX - box.left, event.clientY - box.top];
+      const near = placed.dots.map((d) => [Math.hypot(d.x - x, d.y - y), d]).sort((a, b) => a[0] - b[0])[0];
+      if (near && near[0] < 30) { say(near[1]); return; }
+      const [dx, dy] = [x - placed.cx, y - placed.cy], turn = (Math.atan2(dy, dx) + 2.5 * Math.PI) % (2 * Math.PI);
+      const k = Math.floor(turn / placed.slice) + 1, bare = Math.hypot(dx, dy) < placed.near * 0.6 ? -1 : steps.findIndex((s) => s.k === k && !s.drafts.length);
+      say(null, bare);
+    });
+    svg.addEventListener('keydown', (event) => {
+      const now = placed?.dots.findIndex((d) => +event.target.dataset.i === d.i && +event.target.dataset.j === d.j) ?? -1;
+      if (now < 0) return;
+      const next = { ArrowRight: now + 1, ArrowDown: now + 1, ArrowLeft: now - 1, ArrowUp: now - 1, Home: 0, End: placed.dots.length - 1 }[event.key];
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); say(placed.dots[now]); return; }
+      const el = svg.querySelectorAll('.gm-dot')[next];
+      if (!el) return;
+      event.preventDefault();
+      event.target.setAttribute('tabindex', -1);
+      el.setAttribute('tabindex', 0);
+      el.focus();
+      say(placed.dots[next]);
+    });
+    host.growthWatch?.disconnect();
+    if (typeof ResizeObserver === 'function') { host.growthWatch = new ResizeObserver(draw); host.growthWatch.observe(stage); }
+    draw();
+    // A kept rule is the news, so the newest one is open at first.
+    say(placed?.dots.filter((d) => d.kept).pop() || null);
+  }
+
+  window.rushGrowthMap = { mount, graphSteps, treeSteps, layout };
+})();

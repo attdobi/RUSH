@@ -21,6 +21,20 @@
   let reading = null;
   // Everything on record, added up when the reader asks: {spend} or {error}.
   let allTime = null;
+  // Small paid tests that prepared a study and ran outside the site: side-tests.json, or null.
+  let side = null;
+  const src = document.currentScript?.src;
+  if (src) fetch(new URL('side-tests.json' + new URL(src).search, src), { mode: 'same-origin' }).then((r) => (r.ok ? r.json() : null))
+    .then((found) => { side = found; if (data) render(); }).catch(() => {});
+
+  const AGENTS = { judge: 'judge', drafter: 'drafter', decider: 'decider' };
+  function sideHtml() {
+    const cost = (c) => `${c.model ? readerName(c.model) : `${{ google: 'Google', openai: 'OpenAI' }[c.provider] || c.provider} models`} as ${AGENTS[c.agent] || esc(c.agent)} ${window.rushSpend.money(c.usd, 1)}`;
+    const of = (area) => ({ Generative_AI: 'Photos', MNIST_Digits: 'Digits' }[area] || 'Photos and digits, separately');
+    return `<p class="spend-note">These tests prepared the second growth round. They ran outside the site, so the day’s count above leaves them out.</p>
+      <ul class="study-side">${side.tests.map((t) => `<li><b>${esc(t.purpose)}</b> <span>${window.rushSpend.money(t.costs.reduce((sum, c) => sum + c.usd, 0), 1)}</span>
+        <small>${esc(of(t.area))} · ${esc(clock(t.from_utc))} · ${t.costs.map((c) => esc(cost(c))).join(', ')}</small></li>`).join('')}</ul>`;
+  }
 
   // The one place for spending in total. One limit covers every paid run on this server, the
   // studies included.
@@ -32,6 +46,7 @@
       <p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
       <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span>
       ${spent ? fold('today', 'Today, by agent and model', split(spend, 'Today')) : ''}
+      ${side ? fold('side', `Side tests, ${window.rushSpend.money(side.total_usd, 1)}`, sideHtml()) : ''}
       ${fold('all-time', 'All time, both datasets', allTime?.spend ? split(allTime.spend, 'Every run on record')
     : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</div>`;
   }
