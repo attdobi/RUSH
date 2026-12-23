@@ -929,6 +929,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --example-pictures: N more drafts per round that need no writer and say nothing. "
                          "Half of them show both labels of one kind of mistake, the others mistakes of several "
                          "kinds (default %(default)s).")
+    ap.add_argument("--rules-by-count", action=argparse.BooleanOptionalAction, default=False,
+                    help="With --writers, one judge and a yes/no question: also try rules that say how sure "
+                         "the judge must be before it gives a label. The program counts on the training "
+                         "images which numbers would help, so these rules need no writer.")
+    ap.add_argument("--idle-rounds", type=int, default=question_pool.MAX_IDLE_ROUNDS, metavar="N",
+                    help="With --writers: growth ends after N rounds of writers in a row that gave no kept rule "
+                         "(default %(default)s).")
     ap.add_argument("--trial-part", type=int, default=rule_pool.TRIAL_PART, metavar="N",
                     help="With --writers: a rule is tried out on one in N of the training images that writers "
                          "look at, and on all that it should set right (default %(default)s).")
@@ -1167,14 +1174,18 @@ def main(argv: list[str] | None = None) -> int:
               "from the question alone, without --redraft-images or --focused-training, and "
               "--pool-min-net must be at least 1", file=sys.stderr)
         return 2
-    if args.trial_part < 1:
-        print("[experiment] --trial-part must be at least 1", file=sys.stderr)
+    if min(args.trial_part, args.idle_rounds) < 1:
+        print("[experiment] --trial-part and --idle-rounds must be at least 1", file=sys.stderr)
         return 2
     if min(args.example_pictures, args.rules_by_example) < 0 or (args.example_pictures and not (
             args.writers and args.judge_prompt == kg_label.BRIEF)) or (
             args.rules_by_example and not args.example_pictures):
         print("[experiment] --example-pictures needs --writers and the brief judge prompt, and "
               "--rules-by-example needs --example-pictures", file=sys.stderr)
+        return 2
+    if args.rules_by_count and not (args.writers and task_for_area(args.area).positive_class
+                                    and len(args.models.split(",")) == 1):
+        print("[experiment] --rules-by-count needs --writers, one judge and a yes/no question", file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
@@ -1503,6 +1514,7 @@ def main(argv: list[str] | None = None) -> int:
         "first_batch_n": args.first_batch_n,
         "writers": args.writers, "pool_min_net": args.pool_min_net if args.writers else None,
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
+        "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if args.writers else None,
         "short_trials": args.short_trials, "trial_part": args.trial_part if args.writers else None,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
@@ -1908,11 +1920,12 @@ def main(argv: list[str] | None = None) -> int:
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
-            if args.writers and (nothing_left or idle_rounds >= question_pool.MAX_IDLE_ROUNDS and not
+            if args.writers and (nothing_left or idle_rounds >= args.idle_rounds and not
                                  rule_pool.worth_a_check(rules, under=state["current_version"],
                                                          min_net=args.pool_min_net)):
                 why = ("no kind of mistake was left with two lasting mistakes" if nothing_left else
-                       f"{idle_rounds} rounds of {args.writers} writers in a row gave no rule that was kept")
+                       f"{idle_rounds} round{'s' * (idle_rounds != 1)} of {args.writers} writers in a row gave no "
+                       "rule that was kept")
                 state["growth_stopped"] = f"Growth ended after iteration {k - 1}: {why}."
                 _phase(state["growth_stopped"])
                 break
@@ -2413,6 +2426,11 @@ def main(argv: list[str] | None = None) -> int:
                     for n, (kind, _) in enumerate(question_pool.share_out(kinds, pairs, examples_had), start=1)]
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
                           for n in range(pairs + 1, args.rules_by_example + 1)]
+                if args.rules_by_count:
+                    found += rule_pool.by_count(
+                        kinds, {i: (v["label"], v.get("confidence")) for i in look_ids
+                                for v in seen_votes.get(i, []) if v.get("label") in task.classes},
+                        k, look_truth, known={r.doc["rule"] for r in rules if r.under == state["current_version"]})
                 cycle["pool"]["n_rules"] = len(found)
                 return found
 
@@ -2436,7 +2454,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     trial_cost = _try_out(rule_pool.to_read_again(rules, under=version, most=args.writers))
                     to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
-                    if not to_check and idle_rounds < question_pool.MAX_IDLE_ROUNDS:
+                    if not to_check and idle_rounds < args.idle_rounds:
                         idle_rounds += 1
                         written = _write_rules()
                         nothing_left = not written
@@ -2692,7 +2710,8 @@ def main(argv: list[str] | None = None) -> int:
                         rule = to_check[attempt - 1]
                         about = rule.label
                         proposed_files, removed, cycle["rule_focus"] = _placed(rule)
-                        written = {"messages": [], "raw_response": ""} if rule.by_example else json.loads(
+                        written = {"messages": [], "raw_response": ""} if (
+                            rule.by_example or rule.by_count) else json.loads(
                             (exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json").read_text(
                                 encoding="utf-8"))
                         messages, raw = written["messages"], written["raw_response"]

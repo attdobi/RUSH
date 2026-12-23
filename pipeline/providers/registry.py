@@ -410,6 +410,21 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=1,
         params={"max_tokens": 5000, "thinking_effort": "medium"},
     ),
+    # Judges for images that Haiku cannot read well. Thinking stays on, so the cap has room for it.
+    "anthropic/claude-sonnet-5-6-low": ModelSpec(
+        model_id="anthropic/claude-sonnet-5-6-low",
+        provider="anthropic",
+        provider_model_name="claude-sonnet-5-6",
+        phase=1,
+        params={"max_tokens": 3000, "thinking_effort": "low", "request_timeout_s": 60.0},
+    ),
+    "anthropic/claude-opus-5-6-low": ModelSpec(
+        model_id="anthropic/claude-opus-5-6-low",
+        provider="anthropic",
+        provider_model_name="claude-opus-5-6",
+        phase=1,
+        params={"max_tokens": 3000, "thinking_effort": "low", "request_timeout_s": 60.0},
+    ),
     "google/gemini-3.5-flash-lite": ModelSpec(
         model_id="google/gemini-3.5-flash-lite",
         provider="gemini",

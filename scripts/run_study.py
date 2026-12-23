@@ -215,7 +215,7 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
                  policy: str | None = None) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
-            "--concurrency", str(_at_once(step)),
+            "--concurrency", str(_at_once(step)), "--per-request", str(_per_request(step)),
             "--max-cost-usd", f"{budget:.4f}"]
     for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
         for path in paths:

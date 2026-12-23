@@ -17,6 +17,7 @@ from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
 from pipeline.experiment.verdict import rate_range
 from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
 from pipeline.scoring.thresholds import pick_recall_fpr_cut
+from pipeline.tree import first_answer
 from pipeline.tree.model import DecisionTree
 from scripts import run_final_reading as cli
 from scripts.run_tree_experiment import simple_binary_tree, simple_mnist_tree
@@ -428,6 +429,22 @@ def test_each_arm_has_a_control_that_only_the_primary_reader_reads(world):
     assert {name: row["verdict"] for name, row in state["controls_against_simple"].items()} == {
         final.TUNED: "no answer", final.TWICE: "no answer", final.NEUTRAL: "better",
         final.ASKED_AGAIN: "better"}
+
+
+def test_the_control_keeps_a_split_on_how_sure_the_first_answer_was(tmp_path):
+    # It asks nobody. Below it the grown tree asks something on one of the two sides.
+    sure = first_answer.QUESTIONS[2]
+    tree = DecisionTree.stump(area=AREA, classes=("flag", "no_flag"), label="flag").split_leaf(
+        "r", question="Is it red?", yes_label="flag", no_label="no_flag").split_leaf(
+        "r.n", question=sure, yes_label="no_flag", no_label="flag").split_leaf(
+        "r.n.n", question="Is it round?", yes_label="flag", no_label="no_flag")
+    tree.save(tmp_path / "tree.json")
+    reading = SimpleNamespace(area=AREA, task=FLAG_BINARY, folder=tmp_path, state={"written": {}})
+    control = DecisionTree.load(cli.Reading._asked_again(reading, {"path": tmp_path / "tree.json"})["path"])
+    assert {node_id: node.question for node_id, node in control.nodes.items() if not node.is_leaf} == {
+        "r": "Is it red?", "r.n": sure, "r.n.n": "Look at the image once more. Is it red?"}
+    assert {leaf.node_id: leaf.label for leaf in control.leaves()} == {
+        "r.y": "flag", "r.n.y": "no_flag", "r.n.n.y": "flag", "r.n.n.n": "no_flag"}
 
 
 def test_an_arm_that_did_not_grow_needs_no_control(world):

@@ -77,11 +77,12 @@ from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
 from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
+from pipeline.tree import first_answer  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     BY_BRANCH, QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
 )
 from pipeline.tree.judge_votes import read_votes  # noqa: E402
-from pipeline.tree.model import ROOT_ID, DecisionTree, child_id  # noqa: E402
+from pipeline.tree.model import BRANCHES, ROOT_ID, DecisionTree, child_id  # noqa: E402
 from pipeline.tree.trace import load_traces  # noqa: E402
 from pipeline.web.demo_area import FLAG_POLICY_AREA  # noqa: E402
 from pipeline.web.study import LUNA, PANEL  # noqa: E402
@@ -423,17 +424,27 @@ class Reading:
         return {"name": name, "kind": "graph", "version": version, "folder": folder}
 
     def _asked_again(self, grown: dict) -> dict:
-        """The start of the grown tree. On each branch it has split, the question comes once more."""
+        """The start of the grown tree. On each branch it has split, the question comes once more.
+
+        A split on how sure the first answer was asks nobody, so the control has it too.
+        """
         tree = DecisionTree.load(grown["path"])
         root, positive = tree.node(ROOT_ID), self.task.positive_class
         (negative,) = (c for c in self.task.classes if c != positive)
         question = f"Look at the image once more. {root.question}"
         control = DecisionTree.stump(area=self.area, classes=self.task.classes, label=positive).split_leaf(
             ROOT_ID, question=root.question, yes_label=positive, no_label=negative)
-        for leaf in [leaf.node_id for leaf in control.leaves()]:
-            if not tree.node(leaf).is_leaf:
-                control = control.split_leaf(leaf, question=question, yes_label=positive,
-                                             no_label=negative)
+        places = [leaf.node_id for leaf in control.leaves()]
+        while places:
+            node = tree.node(places.pop())
+            if node.is_leaf:
+                continue
+            asked, labels = question, (positive, negative)
+            if first_answer.is_settled(str(node.question_id)):
+                below = [tree.node(child_id(node.node_id, branch)) for branch in BRANCHES]
+                asked, labels = str(node.question), tuple(str(child.label) for child in below)
+                places += [child.node_id for child in below]
+            control = control.split_leaf(node.node_id, question=asked, yes_label=labels[0], no_label=labels[1])
         path = self.folder / "asked-again.json"
         control.save(path)
         self.state["written"][final.ASKED_AGAIN] = question

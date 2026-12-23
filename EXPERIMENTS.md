@@ -210,6 +210,81 @@ Haiku reads a photo twice, once with the photo first and once with the question 
 
 **Per 1,000 photos** Haiku costs $0.20 with the photo first and $0.19 with the question first, and Opus $0.17. The test itself cost $3.76, and five more readings of the final photos with the question first $3.37.
 
+### Photos of newer generators, a trial · 23 December 2026
+
+On the photos so far little is left to learn. Their AI pictures come from Midjourney, Stable Diffusion 1.4 and the WFIR portraits. So Haiku read 1,000 pictures out of [DailyBench](https://huggingface.co/datasets/WhiteJiangzz/DailyBench), a public collection in which newer generators remade real pictures from their description. 100 pairs of a real and an AI picture for each of five generators, one picture per request, one reading. [How pairs were chosen](docs/graph-vs-tree-rule.md#photos-of-newer-generators).
+
+**Haiku gets 87% right there, against 98% on our photos.** So there is something to learn, and [one more study](docs/graph-vs-tree-rule.md#photos-of-newer-generators) grows a graph and a tree on such photos.
+
+| Right, recall, false alarms | The photo first | The question first |
+| --- | ---: | ---: |
+| **All 1,000** | **86.7%**, 79.6%, 6.2% | **87.9%**, 89.6%, 13.8% |
+| Stable Diffusion 3.5 Large | 86.0%, 82%, 10% | 86.5%, 91%, 18% |
+| FLUX.1 | 93.5%, 90%, 3% | 95.0%, 96%, 6% |
+| FLUX.2 | 83.5%, 75%, 8% | 85.0%, 87%, 17% |
+| Qwen-Image | 86.0%, 74%, 2% | 86.0%, 86%, 14% |
+| Z-Image | 84.5%, 77%, 8% | 87.0%, 88%, 14% |
+
+- **The two orders make the same opposite mistakes as before.** The photo first misses AI photos, the question first accuses real ones.
+- **Two traps in this collection.** All real pictures are already cut to 512 x 512, and the AI pictures have many shapes. In a sample the shape alone told 96.5% of them apart. And more than a third of the real pictures are paintings, drawings or renderings, not photographs. We use only pairs with a square AI picture, scaled as a whole, and only pairs in which GPT-6 Luna calls both a photograph.
+- **Nothing simple is left to go by:** the size of the files alone gets 53.1% right.
+- **GPT-6 Luna finds these photos harder still:** 74.2% right with the photo first, 74.6% recall and 26.2% false alarms.
+
+**Labeled pictures of its own mistakes do not help here,** other than [on digits](#example-pictures--23-december-2026). They come from half of the 500 pairs, and Haiku reads the 500 photos of the other half, one reading each:
+
+| In front of the photo | Right of 500 | Recall | False alarms | Better / worse |
+| --- | ---: | ---: | ---: | ---: |
+| Nothing | 431 | 78.8% | 6.4% | |
+| Nothing, read again | 431 | 79.2% | 6.8% | 1 / 1 |
+| 8 misread photos, first draw | 429 | 82.8% | 11.2% | 19 / 21 |
+| 8 misread photos, second draw | 406 | 86.4% | 24.0% | 26 / 51 |
+| 8 misread photos, third draw | 422 | 89.2% | 20.4% | 30 / 39 |
+| 12 misread photos | 431 | 82.8% | 10.4% | 18 / 18 |
+| 8 photos that Haiku reads right | 434 | 82.0% | 8.4% | 20 / 17 |
+| *For comparison:* nothing, the question first | 439 | 90.8% | 15.2% | 30 / 22 |
+
+They make Haiku say "AI" more often. Recall and false alarms rise together, so they move its threshold and add no knowledge.
+
+**Written rules do not help Haiku either.** GPT-6.3 Astra wrote 36 rules from mistakes and right answers of the first half. Haiku read the other half with each of them.
+
+| The rules, and the order in a request | Rules with a gain | Better / worse, all twelve together |
+| --- | ---: | ---: |
+| 12 rules: photo, question, rule | 0 of 12 | 126 / 414 |
+| The same 12: rule, photo, question | 0 of 12 | 144 / 316 |
+| 12 others: question, rule, photo | 6 of 12 | 138 / 170 |
+| 12 short ones: photo, question, rule | 0 of 12 | 161 / 590 |
+
+The best one goes from 439 to 447 of 500 (17 better, 9 worse, p 0.17) and on the first half from 440 to 448. Haiku reads a rule as a list of faults that an AI photo has to show, and calls a photo real when it finds none.
+
+**Nor do 150 small questions, weighed together.** A [paper of March 2026](https://arxiv.org/html/2603.28508) gets its gain on AI images from a tree that weighs several weak detectors. So Haiku answered 150 yes/no questions about all 1,000 photos, written for the photo trees so far. Cross-checked by pair, boosted trees over all answers get 882 right, and the question first alone 879. The questions are too narrow. Half of them get a yes on fewer than 2 photos in 100.
+
+**Larger models see more.** One reading each of the 1,000 photos, the photo first, at low effort:
+
+| Reader | Right | Recall | False alarms | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: |
+| Claude Haiku 5.5 | 867 | 79.6% | 6.2% | $0.14 |
+| Claude Sonnet 5.6 | 912 | 84.0% | 1.6% | $2.20 |
+| Claude Opus 5.6 | 959 | 93.0% | 1.2% | $4.04 |
+| GPT-6.1 Terra | 828 | 84.4% | 18.8% | $0.90 |
+| GPT-6 Luna | 742 | 74.6% | 26.2% | |
+
+**Sonnet sees the evidence and draws the line in the wrong place.** It misses 80 AI photos and accuses 8 real ones, and it is unsure about most of those it misses. Counting an answer as "AI" unless Sonnet is about 70% sure that the photo is real gets 960 of 1,000 right (recall 96.0%, false alarms 4.0%, cross-checked). The same trick gains nothing for Haiku or Opus.
+
+**So Sonnet can learn from words.** The other half again, 500 photos, the rule after the question:
+
+| Rule | Right of 500 | Recall | False alarms | Better / worse |
+| --- | ---: | ---: | ---: | ---: |
+| None | 454 | 82.8% | 1.2% | |
+| "Choose gen_ai unless you are at least 70% sure that the image is not_gen_ai." | 469 | 89.6% | 2.0% | 18 / 3, p 0.001 |
+| The same with 80% | 474 | 92.4% | 2.8% | 25 / 5, p < 0.001 |
+| The best of 12 written rules | 468 | 88.8% | 1.6% | 16 / 2, p 0.001 |
+| The 80% rule and that one | **480** | 94.4% | 2.4% | 8 / 2 against the 80% rule alone, p 0.11 |
+| *For comparison:* no rule, a cutoff learned on the first half | 476 | 92.8% | 2.4% | |
+
+All six rules by today's writers help (74 better, 21 worse together). With a changed instruction for the writers three of six did (43 and 44), so the instruction stays. The written rule was picked as the best of twelve on these same photos, so expect less of it on others.
+
+**What we take from this.** A rule helps where the reader sees the evidence and weighs it wrongly, as with Sonnet here and with Haiku on the digit 8. It does not help where the reader does not see enough. There is a cheap test for it before any growth: does a cross-checked cutoff on the reader's own confidence gain anything? The new study follows from it. Sonnet learns, and the program itself tries rules about how sure the reader must be ([how](docs/graph-vs-tree-rule.md#photos-of-newer-generators)). All tests of this section cost about $45.
+
 ### The third round, digits · 23 December 2026
 
 `mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59 so far.

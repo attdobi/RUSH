@@ -8,7 +8,7 @@ import pytest
 
 from pipeline.experiment import judge_pass
 from pipeline.experiment.spend import UsageLog, own_usage
-from pipeline.tree import question_pool
+from pipeline.tree import first_answer, question_pool
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.growth import Sample
 from tests.test_deeper_growth import AI, GROWN, REAL, _depth
@@ -230,8 +230,11 @@ SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candida
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=(), **settings):
-    """``other_half`` holds other answers to some questions, for the images that no writer sees."""
+def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=(), sure=None, **settings):
+    """``other_half`` holds other answers to some questions, for the images that no writer sees.
+
+    ``sure`` gives the chance of yes for the simple question, from the answer and whether it is an AI image.
+    """
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
     def cue(image_id, which):
@@ -246,9 +249,11 @@ def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=()
         i = image.image_id
         if question.text in CUES:
             return cue(i, question.text)
-        return (truth[i] == AI and int(i[-3:]) % 3 != 0) or cue(i, SCREEN)
+        assert not first_answer.is_settled(question.question_id), "nobody has to be asked this"
+        yes = (truth[i] == AI and int(i[-3:]) % 3 != 0) or cue(i, SCREEN)
+        return sure(yes, truth[i] == AI) if sure and question.text not in offered else yes
 
-    seen = []
+    seen, offered = [], set()
 
     def drafter(messages, **_):
         payload = _payload(messages)
@@ -256,8 +261,9 @@ def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=()
         if usage is not None:
             usage.append({"model_id": "openai/gpt-6.3-astra-medium", "input_tokens": 1000, "output_tokens": 100})
         wrong = "gen_ai" if payload["leaf"]["current_label"] != "gen_ai" else "not_gen_ai"
-        return json.dumps({"candidates": [{"question": q, "rationale": "why"}
-                                          for q in offers(payload if by_sheet else wrong)]})
+        questions = offers(payload if by_sheet else wrong)
+        offered.update(questions)
+        return json.dumps({"candidates": [{"question": q, "rationale": "why"} for q in questions]})
 
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=says)], init_tree=cli.starting_tree(_args())[0],
@@ -456,6 +462,27 @@ def test_growth_ends_after_five_rounds_without_a_kept_question(tmp_path):
     assert "previous_attempts" not in seen[0] and seen[-1]["previous_attempts"][0]["net"] == 0
 
 
+@pytest.mark.parametrize("together", [1, 10])
+def test_how_sure_the_first_answer_was_splits_a_branch_without_a_call(tmp_path, together):
+    # Every missed AI image was a guess. The judge was sure of all other answers.
+    crank, state, seen = _run(
+        tmp_path, lambda wrong: [NOTHING], sure=lambda yes, ai: .95 if yes else .35 if ai else .05,
+        split_on_confidence=True, idle_rounds=1, question_shape="alone", short_answers=True,
+        root_per_request=together)
+    (kept,) = [split for c in state["cycles"][1:] for split in c.get("splits", ()) if split["status"] == "accepted"]
+    assert (kept["leaf_id"], kept["chosen"]["question"]) == ("r.n", first_answer.QUESTIONS[1])
+    assert [crank.tree.node(f"r.n.{branch}").label for branch in "yn"] == [REAL, AI]
+    # The program tries every number before it calls a writer. 60% would change nothing.
+    assert [(row["question"], row["net"] > 0) for row in state["pool"][:4]] == list(
+        zip(first_answer.QUESTIONS, (False, True, True, True)))
+    assert ["pool" in c for c in state["cycles"][1:]] == [False, True] and len(seen) == 3
+    # Images that shared the request of their first answer count once.
+    flips = kept["gate"]["flips"]
+    assert flips["good"] == 45 and (flips["requests"] == 45) is (together == 1)
+    assert state["growth_stopped"] == ("Growth ended in iteration 2: 1 round of 3 writers in a row gave no "
+                                       "question that was kept.")
+
+
 def test_what_the_writers_cost_is_on_record(tmp_path):
     from pipeline.providers.pricing import compute_call_cost
 
@@ -478,6 +505,7 @@ def test_a_round_in_which_every_writer_fails_stops_the_run(tmp_path):
 @pytest.mark.parametrize("settings, message", [
     (dict(screen_alpha=1.0, min_mistakes=1, waiting_questions=False), "writers"),
     (dict(every_branch=True), "writers"), (dict(redraft_images=2), "writers"),
+    (dict(split_on_confidence=True, writers=0), "writers"), (dict(idle_rounds=0), "idle_rounds"),
 ])
 def test_settings_that_do_not_fit_the_pool_are_refused(tmp_path, settings, message):
     with pytest.raises(ValueError, match=message):

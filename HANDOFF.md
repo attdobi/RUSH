@@ -24,9 +24,9 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study in `scripts/studies.json` | `genai-round-4`, the fourth round | `mnist-round-4`, the fourth round |
+| Study in `scripts/studies.json` | `genai-round-4`, the fourth round, then `genai-pairs` on [photos of newer generators](docs/graph-vs-tree-rule.md#photos-of-newer-generators) | `mnist-round-4`, the fourth round |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Who learns | Claude Haiku 5.5, one photo per request, 98.3% right with the question alone | Claude Haiku 5.5, one digit per request at [280 x 280 pixels](docs/image-size.md), about 93.3% |
+| Who learns | Claude Haiku 5.5, one photo per request, 98.3% right with the question alone. On the newer photos Claude Sonnet 5.6, about 91% | Claude Haiku 5.5, one digit per request at [280 x 280 pixels](docs/image-size.md), about 93.3% |
 | Also compared with | Nobody, Haiku is the best model here | Gemini 3.5 Flash-Lite with the question alone, the best of five models at 280 pixels |
 | Images | 5,760 training, 2,500 validation, 3,500 final (`GenAI-5760.shared.*`) | 20,000 training, 10,000 validation, 5,000 final (`MNIST-20000.fourth.*`) |
 | Third round, final images | [Graph 965, simple question 962 of 1,000](EXPERIMENTS.md#the-third-round-ai-photos--23-december-2026), nothing proven | [Graph 4,746, tree 4,740, simple question 4,695 of 5,000](EXPERIMENTS.md#the-third-round-digits--23-december-2026), both gains proven, [and again on 5,000 others](EXPERIMENTS.md#the-new-digit-tree--23-december-2026) |
@@ -701,3 +701,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Three faults found after `mnist-round-4` had started, all before it kept anything.** Pictures of an improved rule carried one label for all four (`a062048`). Example pictures were uploaded at 1,024 pixels while a digit request asks for 280, so they would have been sent again with every request (`3bde919`). And nearly every request opened a new connection, because the SDKs keep only 100. The study machine's line dropped out five times between 09:43 and 09:57, and the live site uses the same line (`598ec10`). Growth runs since 09:59 from `598ec10`, with 64 requests at a time for each arm in place of 128.
 - **After the fourth round's final readings,** Haiku reads the same final images in the plain forms that the rule page names: photos with the question first, digits ten per request and with random examples. A policy that does not beat them is reported like that.
 - **Left.** Growth and final reading of both studies, the open Gemini parts, the report as a Google Doc, the hypothesis table in the [design document](docs/DESIGN-priors-and-fundamental-rules.md), the site's side of example pictures (thread "Check and polish RUSH website"), then PR 48 to `main`.
+
+### 23 December 2026 · Photos of newer generators, and one more photo study
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48). Times are UTC.
+
+- **Why.** On the photos so far Haiku gets 98% right with one photo per request, and nothing grew from there. On [1,000 photos of five newer generators](EXPERIMENTS.md#photos-of-newer-generators-a-trial--23-december-2026) it gets 87% right.
+- **Haiku cannot learn there, Claude Sonnet 5.6 can.** Labeled pictures, 36 written rules and 150 small questions gave Haiku no proven gain, because it does not see enough. Sonnet gets 912 of 1,000 right and is too careful with "AI". One rule about how sure it must be lifts it from 454 to 474 of 500, and with a written rule it gets 480.
+- **The study** is `genai-pairs`, with Sonnet as the learner. [Its rules](docs/graph-vs-tree-rule.md#photos-of-newer-generators). New in the code: rules that the program counts (`--rules-by-count`), the same line as a tree question that costs no call (`--split-on-confidence`, `pipeline/tree/first_answer.py`), `--idle-rounds`, and the judges `anthropic/claude-sonnet-5-6-low` and `anthropic/claude-opus-5-6-low` with their prices. [`web/run-trigger.js`](web/run-trigger.js) got the two prices from `python -m scripts.sync_model_prices`.
+- **The sets** come from pairs of a real and an AI picture ([`build_photo_pairs.py`](scripts/build_photo_pairs.py)): 1,200 to learn from, 1,500 for validation, 1,500 final and 372 of two generators that nobody learns from. The downloaded collection and the filter's answers stay on the study machine, in a folder that git ignores.
+- **Fixed on the way.** A set of example pictures shows twelve mistakes also in an area with two labels (before, it would have shown four). And an example picture may have any file name: a file called `dev_golden_…` made the check of a new graph refuse the rule, because a rule's words may not name images.
+- **The third look.** Haiku reads a photo twice, before and after the question, and Claude Opus 5.6 decides where the answers differ: [3,476 of 3,500 final photos right](EXPERIMENTS.md#a-third-look-where-two-readings-disagree--23-december-2026), the best result on the older photos so far. It is not part of the product.
+- **Left.** Follow `genai-pairs`. After its verdict, Opus reads the simple question once on its final photos. All points of the entry before this one that are still open.

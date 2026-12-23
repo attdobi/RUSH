@@ -232,7 +232,8 @@ def test_a_final_reading_goes_on_from_its_first_try(runner):
 
 
 def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
-    """The simple question, the graph and the final reading use one number. A tree has a shape of its own."""
+    """The simple question, the graph and the final reading use one number. A tree's questions have a shape of
+    their own, and the tree is told the number for what the first answers settle."""
     listed = {"growth_options": {"graph": [], "tree": []}, "studies": [
         {"id": name, **extra, "steps": [{"kind": kind, "area": AREA, "plan": "p.json"}
                                         for kind in ("judges", "graph", "tree", "final")]}
@@ -245,7 +246,8 @@ def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
         assert argv.count("--batch-size") == 1 and argv[argv.index("--batch-size") + 1] == n
         argv = run_study.final_command(last, *files, key="k", policies={}, tune=[], **common)
         assert argv[argv.index("--per-request") + 1] == n
-        assert n not in run_study.tree_command(tree, *files, key="k", evidence=[], start=[], **common)
+        argv = run_study.tree_command(tree, *files, key="k", evidence=[], start=[], **common)
+        assert argv[argv.index("--per-request") + 1] == n and "--question-shape" not in argv
         assert run_study._per_request(judges) == int(n)
 
 
@@ -897,12 +899,13 @@ def test_every_listed_study_is_runnable():
                     step, *files, key="final-1", policies={}, tune=[], **common)[3:])
                 # The model that learned gets the verdict. If another judge did best on the simple
                 # question, it is named before any fresh image is read.
-                assert args.readings == 5 and [args.primary] == earlier["tree"]["models"]
-                assert args.reading_id == "final-1"
+                assert [args.primary] == earlier["tree"]["models"] and args.reading_id == "final-1"
                 gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
-                assert (args.primary, args.best_start) == {
-                    "Generative_AI": (haiku, None), "MNIST_Digits": (haiku, gemini)}[step["area"]]
-                assert run_study.learner(study) == haiku
+                newer = study["id"] == "genai-pairs"
+                assert (args.readings, args.primary, args.best_start) == (
+                    (2, "anthropic/claude-sonnet-5-6-low", None) if newer else
+                    (5, haiku, gemini if step["area"] == "MNIST_Digits" else None))
+                assert run_study.learner(study) == args.primary
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
                 if "graph" in here:
@@ -953,13 +956,13 @@ def test_round_four_differs_from_round_three_only_in_what_a_request_shows():
     files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
     for before, after, graph_change, tree_change in ((
             "genai-growth-3", "genai-round-4", {"batch_size": 1, "gate_reask_original_groups": False},
-            {"question_shape": "branch", "short_answers": True}), (
+            {"root_per_request": 1, "question_shape": "branch", "short_answers": True}), (
             # The graph draws example pictures. They need fewer writers and a trial on more digits.
             # Fewer requests at a time change the pace, not the answers.
             "mnist-growth-3", "mnist-round-4", {
                 "concurrency": 64, "batch_size": 1, "gate_reask_original_groups": False, "writers": 6, "example_pictures": 2,
                 "rules_by_example": 12, "short_trials": False, "trial_part": 5, "pool_min_net": 10},
-            {"concurrency": 64, "question_shape": "alone", "short_answers": True})):
+            {"concurrency": 64, "root_per_request": 1, "question_shape": "alone", "short_answers": True})):
         old, new = studies[before], studies[after]
         assert [run_study._per_request(old[name]) for name in old] == [10] * 4
         assert {run_study._per_request(new[name]) for name in ("start", "graph", "final")} == {
@@ -974,16 +977,28 @@ def test_round_four_differs_from_round_three_only_in_what_a_request_shows():
         assert new["graph"]["plan"] == new["tree"]["plan"] == new["start"]["plan"] and new["tree"]["side_by_side"]
 
 
-def test_newer_photos_are_read_as_in_round_four():
-    """Only the photos and the pace differ."""
+def test_on_newer_photos_sonnet_learns_and_the_program_tries_its_confidence():
+    """The images, the learner and its price differ from round four. The checks and limits do not."""
+    from scripts import run_experiment, run_final_reading, run_tree_experiment
     studies = {study["id"]: study for study in _listed()}
     old, new = studies["genai-round-4"], studies["genai-pairs"]
-    assert (old["at_once"], new["at_once"]) == (96, 64) and old["per_request"] == new["per_request"] == 1
-    before, after = ([{key: value for key, value in step.items() if key not in ("plan", "title", "at_once")}
-                      for step in study["steps"]] for study in (old, new))
-    assert before == after[:4]
+    sonnet = "anthropic/claude-sonnet-5-6-low"
+    assert run_study.learner(new) == sonnet and {tuple(s["models"]) for s in new["steps"] if "models" in s} == {(sonnet,)}
+    assert [run_study._per_request(step) for step in new["steps"]] == [1] * 5 and "order" not in new
+    files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
+    fewer = {"concurrency": 64, "models": sonnet, "writers": 6, "idle_rounds": 3}
+    graphs, trees = ([vars(worker.parse_args(command(study["steps"][place], **files)[3:])) for study in (old, new)]
+                     for worker, place, command in (
+        (run_experiment, 1, lambda step, **on: run_study.graph_command(step, archives=[], **on)),
+        (run_tree_experiment, 2, lambda step, **on: run_study.tree_command(step, evidence=[], start=[Path("s")], **on))))
+    for (before, after), change in ((graphs, {"rules_by_count": True}),
+                                    (trees, {"split_on_confidence": True, "question_shape": "alone"})):
+        assert {key: after[key] for key in after if after[key] != before[key]} == {**fewer, **change}
     # Once the final photos are read, the same policies read photos of generators that nobody learned from.
-    assert after[4] == after[3] and len(after) == 5
+    last = [run_final_reading.parse_args(run_study.final_command(step, policies={}, tune=[], **files)[3:])
+            for step in new["steps"][3:]]
+    assert vars(last[0]) == vars(last[1]) and last[0].primary == sonnet and not last[0].apis
+    assert last[0].judges.split(",") == [sonnet, "anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low"]
     assert [step["plan"].removeprefix("GenAI-pairs.") for step in new["steps"]] == [
         *["validation.json"] * 3, "final.json", "unseen.final.json"]
 
