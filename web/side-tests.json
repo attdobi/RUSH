@@ -3,7 +3,7 @@
  "day": "2026-12-22",
  "day_is": "Pacific",
  "note": "Tests on training images that prepared the growth rounds. They ran outside the site's data folder, so the day's counter does not include them. Haiku reads, Astra writes or checks. The only validation images are named in their row.",
- "total_usd": 48.11,
+ "total_usd": 75.18,
  "tests": [
   {
    "from_utc": "2026-12-23T01:17Z",
@@ -327,6 +327,99 @@
      "model": "anthropic/claude-haiku-5-5-low",
      "agent": "decider",
      "usd": 3.79
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T07:44Z",
+   "to_utc": "2026-12-23T07:46Z",
+   "purpose": "The new tree's questions below the graph's answers, 10,000 training digits",
+   "area": "MNIST_Digits",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "judge",
+     "usd": 0.41
+    },
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "decider",
+     "usd": 0.11
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T08:06Z",
+   "to_utc": "2026-12-23T08:16Z",
+   "purpose": "One image per request, and what comes first in it, 2,880 training photos and 10,000 training digits",
+   "area": "both, separately",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "judge",
+     "usd": 3.89
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T08:13Z",
+   "to_utc": "2026-12-23T08:42Z",
+   "purpose": "Labeled example pictures in front of the image, training digits and photos",
+   "area": "both, separately",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "judge",
+     "usd": 3.09
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T08:22Z",
+   "to_utc": "2026-12-23T08:36Z",
+   "purpose": "26 tree questions asked with one image per request, training digits and photos",
+   "area": "both, separately",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "decider",
+     "usd": 6.5
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T08:27Z",
+   "to_utc": "2026-12-23T09:18Z",
+   "purpose": "One digit per request with example pictures, written rules and tree questions, 10,000 training digits",
+   "area": "MNIST_Digits",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "judge",
+     "usd": 7.26
+    }
+   ]
+  },
+  {
+   "from_utc": "2026-12-23T08:35Z",
+   "to_utc": "2026-12-23T08:43Z",
+   "purpose": "One photo per request, the photo or the question first, 5,000 validation photos and 1,000 training photos",
+   "area": "Generative_AI",
+   "costs": [
+    {
+     "model": "anthropic/claude-haiku-5-5-low",
+     "agent": "judge",
+     "usd": 5.49
+    },
+    {
+     "model": "openai/gpt-6-luna-low",
+     "agent": "judge",
+     "usd": 0.31
+    },
+    {
+     "model": "google/gemini-3.5-flash-lite",
+     "agent": "judge",
+     "usd": 0.01
     }
    ]
   }
