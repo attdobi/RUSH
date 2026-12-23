@@ -188,7 +188,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
-    script = {"dropped": 0, "canceled_at": None}
+    script = {"dropped": 0, "dropped_for_good": 0, "canceled_at": None, "exits": []}
+    monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
     def arg(argv, name):
         return argv[argv.index(name) + 1] if name in argv else None
@@ -210,6 +211,7 @@ def world(tmp_path, monkeypatch):
                     for m in models for i in wanted]
             if script["dropped"] and len(wanted) == N:
                 rows = rows[script["dropped"]:]
+            rows = [r for r in rows if r["image_id"] not in ids["final"][:script["dropped_for_good"]]]
             (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
                 per_model={m: dict(physical_requests=4, total_cost_usd=.1) for m in models}))))
@@ -233,7 +235,7 @@ def world(tmp_path, monkeypatch):
                     pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
         if len(calls) == script["canceled_at"]:
             raise cli.Stopped("canceled")
-        return 0
+        return script["exits"].pop(0) if "--apis" in argv and script["exits"] else 0
 
     monkeypatch.setattr(cli.Reading, "_call", call)
     tune = tmp_path / "tune/label_votes.jsonl"
@@ -308,6 +310,16 @@ def test_the_primary_reader_reads_again_and_starts_each_walk_afresh(world):
     walks = [c[c.index("--root-answers") + 1] for c in world["calls"] if "--root-answers" in c]
     seconds = [run["ids"][0] for run in state["runs"] if run["policy"] == final.SIMPLE_AGAIN]
     assert [Path(path).parent.name for path in walks] == seconds and len(set(seconds)) == 3
+
+
+@pytest.mark.parametrize("options, three, alone, apis", [
+    ([], "8", "24", "16"), (["--concurrency", "3"], "3", "3", "3")])
+def test_each_model_gets_as_many_open_requests_as_its_provider_can_take(world, options, three, alone, apis):
+    assert world["go"]("--max-cost-usd", "50", "--readings", "2", *options)[0] == 0
+    asked = {(argv[argv.index("--models") + 1], argv[argv.index("--concurrency") + 1])
+             for argv in world["calls"] if "--models" in argv}
+    # The three judges read side by side, the one that learned also alone.
+    assert asked == {(",".join(cli.PANEL), three), (LUNA, alone), (",".join(cli.DECISIONS), apis)}
 
 
 def test_the_true_rule_is_read_like_a_learned_rule_and_only_by_the_primary_reader(world):
@@ -451,3 +463,29 @@ def test_refuses_a_plan_or_a_run_that_has_seen_the_images(world):
     assert world["go"]("--max-cost-usd", "5")[0] == 2
     assert world["go"]()[0] == 2  # live without a cap
     assert not world["calls"]
+
+
+def test_a_lost_call_of_a_decisions_model_does_not_end_a_reading_that_was_paid_for(world):
+    world["script"]["exits"] = [cli.DIRECT_LOST_CALL]
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 0 and state["status"] == "completed"
+    # The first try is paid for and on the record. Its answers are not used.
+    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4 + .2)
+    lost, again = [run for run in state["runs"] if run["kind"] == "direct"][:2]
+    assert lost["broke_off"] and "broke_off" not in again and not set(lost["ids"]) & set(again["ids"])
+    assert all(r["readings"] == 1 for r in state["results"] if r["reader"] in cli.DECISIONS)
+
+
+@pytest.mark.parametrize("exits", [[cli.DIRECT_LOST_CALL] * 3, [4]])    # 4 is a refusal for money.
+def test_a_decisions_model_that_stays_away_ends_the_reading(world, exits):
+    world["script"]["exits"] = list(exits)
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code != 0 and state["status"] != "completed" and world["script"]["exits"] == []
+
+
+def test_a_judge_without_enough_answers_ends_the_reading(world):
+    """Its lost answers would count as wrong."""
+    world["script"]["dropped_for_good"] = 4
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code != 0 and state["stop_reason"] == "a judge left out too many images"
+    assert "verdicts" not in state or not state["verdicts"]

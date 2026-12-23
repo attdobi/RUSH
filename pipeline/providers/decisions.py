@@ -58,7 +58,7 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
     },
 }
 TIMEOUT_S = 120.0
-RETRIES = 2  # retries after the first attempt, as the OpenAI SDK's default
+RETRIES = 6  # After the first attempt. They bridge about 20 seconds without a connection.
 INPUT_TEXT = "Look at the image and answer the question."
 YES, NO = "yes", "no"
 

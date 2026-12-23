@@ -131,7 +131,8 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
     """The site's standard graph settings. The step's own options come last and win."""
     argv = [*_worker("run_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
-            "--experiment-id", key, "--concurrency", "8", "--max-cost-usd", f"{budget:.4f}"]
+            "--experiment-id", key, "--concurrency", str(judge_pass.at_once(_readers(step))),
+            "--max-cost-usd", f"{budget:.4f}"]
     for name, value in standard.worker_options(20).items():
         argv.append("--" + name.replace("_", "-"))
         if value is not True:
@@ -145,6 +146,7 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
                  evidence: list[Path], start: list[Path], again: list[list[Path]] = ()) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
+            "--concurrency", str(judge_pass.at_once(_readers(step))),
             "--max-cost-usd", f"{budget:.4f}"]
     for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
         for path in paths:
@@ -467,14 +469,16 @@ class Runner:
                 judge_pass.ask(lambda argv: self._call([sys.executable, "-u", *argv]), ROOT,
                                area=step["area"], task=task_for_area(step["area"]),
                                models=_readers(step), ids=ids, manifest=manifest,
-                               stage="training", paid=_paid(self.live), into=got)
+                               concurrency=judge_pass.at_once(_readers(step)),
+                               stage="training", paid=_paid(self.live), into=got,
+                               stopped=lambda: self.stopping)
             finally:
                 record["records"] += [{"kind": "judges", "id": run_id,
                                        **({"reading": reading} if further else {})}
                                       for run_id in got.run_ids]
                 spend.merge(got.spend.block())
                 record["cost_usd"], record["spend"] = round(spend.split_usd, 6), spend.block()
-            if any(len(left) == len(ids) for left in got.missing.values()):
+            if judge_pass.too_many(got.missing, ids):
                 return 1
         return 0
 

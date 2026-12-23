@@ -37,12 +37,12 @@ def grow(sets, tmp_path, monkeypatch):  # noqa: F811
 
     says = [plain]
 
-    def judge(*, sample_ids, label, models, **_):
+    def judge(*, sample_ids, label, models, run_id, **_):
         def answer(i):
             return says[-1](label, i)
 
         runs.append(label)
-        folder = tmp_path / "data/runs" / f"pass{len(runs)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         records = [dict(image_id=i, sme_truth=truth[i], votes=[
             dict(image_id=i, model_id=m, label=answer(i)) for m in models]) for i in sample_ids]
@@ -57,7 +57,7 @@ def grow(sets, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(graph_cli.signal, "signal", lambda *_: None)
     monkeypatch.setattr(graph_cli, "_run_cost", lambda _: 0.0)
 
-    def go(*replies, options=()):
+    def go(*replies, options=(), ends_with=0):
         script = iter(replies)
         asked.append(dict(replies=replies, messages=[], settings=[]))
 
@@ -70,7 +70,7 @@ def grow(sets, tmp_path, monkeypatch):  # noqa: F811
         code = graph_cli.main(["--area", AREA, "--models", LUNA, "--k-max", "1", *files, "--seed", "42",
                                "--policy-version", "v0.0", "--screen-scope", "seen", *options])
         (path,) = (tmp_path / "data/experiments").glob("*/experiment.json")
-        assert code == 0
+        assert code == ends_with
         return json.loads(path.read_text()), asked[-1]["messages"], asked[-1]["settings"]
 
     return dict(go=go, files=files, truth=truth, out=tmp_path / "trees", runs=runs,

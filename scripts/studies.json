@@ -15,7 +15,7 @@
              "--drafter-effort", "high", "--training-screen", "on", "--screen-alpha", "0.05",
              "--sum-readings", "--gate-flip-alpha", "0.05", "--question-shape", "judge",
              "--max-depth", "6", "--max-leaves", "320", "--min-leaf", "5", "--min-gain", "0.0005",
-             "--min-mistakes", "8", "--waiting-questions", "--every-branch", "--concurrency", "24"]
+             "--min-mistakes", "8", "--waiting-questions", "--every-branch"]
   },
   "studies": [
     {

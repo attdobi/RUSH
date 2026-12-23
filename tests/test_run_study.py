@@ -533,6 +533,7 @@ def test_both_areas_grow_with_the_same_settings():
         t = run_tree_experiment.parse_args(run_study.tree_command(
             tree, key="k", evidence=[], start=[Path("s")], **files)[3:])
         assert g.k_max == t.k_max == 20 and t.max_depth == 6
+        assert g.concurrency == t.concurrency == 24
         assert t.question_shape == "judge" and g.batch_size == judge_pass.PER_REQUEST == 10
         assert (g.first_batch_n, g.batch_n, g.seed) == (t.first_batch_n, t.batch_n, t.seed) == (1730, 10, 42)
         assert g.max_anchors == g.max_aligned_anchors == t.contrast_pairs == 8

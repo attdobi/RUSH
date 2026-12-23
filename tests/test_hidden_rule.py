@@ -135,9 +135,9 @@ def test_the_graph_run_keeps_a_rule_that_explains_the_flags(sets, tmp_path, monk
     shutil.copytree(SEED, graphs / "v0.0")
     names = []
 
-    def read(*, sample_ids, label, models, **kwargs):
+    def read(*, sample_ids, label, models, run_id, **kwargs):
         names.append(label)
-        folder = tmp_path / "data/runs" / f"pass{len(names)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         knows = "screen" in label or "candidate" in label
         records = [dict(image_id=i, sme_truth=truth[i], votes=[

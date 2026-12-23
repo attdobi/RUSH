@@ -82,8 +82,8 @@ TAG = "[final]"
 DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
 # What one judge may cost per 1,000 images before a reading has shown it.
 FIRST_PASS_USD = 0.5
-# Exit code of a direct reading that finished but left some images unanswered.
-DIRECT_UNANSWERED = 6
+# Exit codes of a direct reading: it left some images unanswered, or it ended because a call was lost.
+DIRECT_UNANSWERED, DIRECT_LOST_CALL = 6, 5
 
 
 class Stopped(RuntimeError):
@@ -214,6 +214,9 @@ class Reading:
             raise Stopped("cost_cap")
         return left
 
+    def _at_once(self, readers: list[str]) -> int:
+        return self.args.concurrency or judge_pass.at_once(readers)
+
     def _paid(self, *flags: str) -> list[str]:
         return ["--live", "--allow-spend", *flags] if self.live else []
 
@@ -227,31 +230,34 @@ class Reading:
             raise
 
     def _done(self, policy: str, kind: str, ids: list[str], spend: Spend,
-              answers: dict[str, dict[str, str]], readers: list[str]) -> None:
+              answers: dict[str, dict[str, str]] | None, readers: list[str]) -> None:
+        """Without ``answers`` the reading broke off. It stays on the record with its cost."""
         self.spend.merge(spend.block())
         self.state["runs"].append({"policy": policy, "kind": kind, "readers": readers, "ids": ids,
-                                   "cost_usd": round(spend.split_usd, 6)})
-        self.readings += [(policy, reader, answers.get(reader, {})) for reader in readers]
+                                   "cost_usd": round(spend.split_usd, 6),
+                                   **({"broke_off": True} if answers is None else {})})
+        if answers is not None:
+            self.readings += [(policy, reader, answers.get(reader, {})) for reader in readers]
         self.write()
 
     # ---- one method per kind of reading ------------------------------------
 
     def judges_read(self, policy: str, readers: list[str], version: str,
                     folder: Path | None = None) -> list[Path]:
-        """These judges on all images, then once more on what a judge left out."""
+        """These judges on all images, then again on what a judge left out."""
         guess = FIRST_PASS_USD * len(self.ids) / 1000
         self._left(need=len(readers) * (guess if self.judge_usd is None else self.judge_usd))
         got = judge_pass.JudgePass()
         with self._counting(lambda: got.spend):
             judge_pass.ask(self._call, ROOT, area=self.area, task=self.task, models=readers,
                            ids=self.ids, manifest=self.args.manifest, version=version,
-                           folder=folder, concurrency=self.args.concurrency, stage="final",
-                           paid=self._paid(), into=got)
+                           folder=folder, concurrency=self._at_once(readers), stage="final",
+                           paid=self._paid(), into=got, stopped=lambda: self.stopping)
         self.judge_usd = max(self.judge_usd or 0.0, got.spend.split_usd / len(readers))
         self._done(policy, "judges", got.run_ids, got.spend,
                    final.judge_answers(got.votes, self.task), readers)
-        if any(len(left) == len(self.ids) for left in got.missing.values()):
-            raise Stopped("a judge answered nothing")
+        if judge_pass.too_many(got.missing, self.ids):
+            raise Stopped("a judge left out too many images")
         return judge_pass.vote_files(ROOT, got.run_ids)
 
     def walk_tree(self, policy: dict, readers: list[str], first_answers: list[Path]) -> None:
@@ -260,7 +266,7 @@ class Reading:
                 "--models", ",".join(readers), "--split-plan", str(self.args.split_plan),
                 "--manifest", str(self.args.manifest), "--init-tree", str(policy["path"]),
                 "--k-max", "0", "--experiment-id", key, "--question-shape", policy["question_shape"],
-                "--concurrency", str(self.args.concurrency)]
+                "--concurrency", str(self._at_once(readers))]
         for path in first_answers:
             argv += ["--root-answers", str(path)]
         folder = tree_experiments_root(ROOT) / key
@@ -327,6 +333,22 @@ class Reading:
         return out
 
     def apis_read(self, policy: str, folder: Path | None) -> None:
+        """The Decisions models. One lost call ends their reading, so it starts again after a pause."""
+        for pause in (*judge_pass.PAUSES_S, None):
+            code, folders = self._apis_answer(folder)
+            ids, spend = [p.name for p in folders], direct_spend(folders, stage="final")
+            if code != DIRECT_LOST_CALL or pause is None:
+                break
+            self._done(policy, "direct", ids, spend, None, self.apis)
+            print(f"{TAG} a Decisions model lost a call. Asking again in {pause} seconds.", flush=True)
+            judge_pass.wait(pause, stopped=lambda: self.stopping)
+        calls = [json.loads(line) for p in folders
+                 for line in (p / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
+        self._done(policy, "direct", ids, spend, final.direct_answers(calls, self.task), self.apis)
+        if code not in (0, DIRECT_UNANSWERED):
+            raise Stopped("step_failed")
+
+    def _apis_answer(self, folder: Path | None) -> tuple[int, list[Path]]:
         out = ROOT / "data" / "zero-shot"
         before = {p.name for p in out.glob("zs-*")}
         argv = [str(Path(__file__).with_name("run_zero_shot_baseline.py")), "--area", self.area,
@@ -341,13 +363,7 @@ class Reading:
         with self._counting(lambda: direct_spend(written(), stage="final")):
             code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
                                       or ["--dry-run"]))
-        folders = written()
-        calls = [json.loads(line) for p in folders
-                 for line in (p / "calls.jsonl").read_text(encoding="utf-8").splitlines()]
-        self._done(policy, "direct", [p.name for p in folders], direct_spend(folders, stage="final"),
-                   final.direct_answers(calls, self.task), self.apis)
-        if code not in (0, DIRECT_UNANSWERED):
-            raise Stopped("step_failed")
+        return code, written()
 
     # ---- the record --------------------------------------------------------
 
@@ -476,7 +492,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "images. The graph and the tree are also compared with its simple question.")
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
-    ap.add_argument("--concurrency", type=int, default=8)
+    ap.add_argument("--concurrency", type=int,
+                    help="Open requests per model. By default the number each provider can take.")
     ap.add_argument("--out-dir", type=Path, default=ROOT / "data" / "final-readings")
     ap.add_argument("--max-cost-usd", type=float, default=None)
     ap.add_argument("--live", action="store_true")

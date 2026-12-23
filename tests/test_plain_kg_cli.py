@@ -136,10 +136,10 @@ def test_first_reading_is_distinct_from_rechecked_gate(monkeypatch, tmp_path):
                         repo_rel_path=f"s{i}.jpg")) + "\n" for i in range(32)))
     requests = []
 
-    def read(*, sample_ids, label, models, live, policy_version, judge_prompt, **kwargs):
+    def read(*, sample_ids, label, models, live, policy_version, judge_prompt, run_id, **kwargs):
         assert not live and policy_version == "v0.0" and judge_prompt == kg_label.BRIEF
         requests.append(label)
-        folder = tmp_path / "data/runs" / f"pass{len(requests)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         # The draft looks perfect initially. Repeated readings reverse that result.
         correct = len(requests) in (3, 4)
@@ -183,9 +183,9 @@ def scored_start(monkeypatch, tmp_path):
                         repo_rel_path=f"s{i}.jpg")) + "\n" for i in range(20)))
     passes = []
 
-    def read(*, sample_ids, models, label, bypass_label_cache=False, **kwargs):
+    def read(*, sample_ids, models, label, run_id, bypass_label_cache=False, **kwargs):
         passes.append(dict(label=label, ids=list(sample_ids), fresh=bypass_label_cache))
-        folder = tmp_path / "data/runs" / f"pass{len(passes)}"
+        folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         votes, records = [], []
         for i in sample_ids:
