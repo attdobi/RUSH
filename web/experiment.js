@@ -1031,6 +1031,12 @@
     // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
     if (askedRun !== null) {
       if (state.list.some((e) => e.experiment_id === askedRun)) {
+        // Nothing opened or stepped to in the run before it carries over.
+        if (select.value !== askedRun) {
+          Object.assign(state, { kgManual: false, kgCycleK: null, followedVersion: null, renderSigs: {} });
+          state.expandedCycles.clear();
+          state.ledgerPanes.clear();
+        }
         select.value = askedRun;
         state.followRun = true;
       }
@@ -1070,8 +1076,13 @@
     }
   }
 
-  // The run of a study's graph begins after the page has opened. The lab names it, and every page moves to it.
-  window.rushFollowRun = (id) => { askedRun = id; return loadList(); };
+  // The run of a study's graph begins after the page has opened. The lab names it, and every page moves
+  // to it. The answer says whether the run is listed yet.
+  window.rushFollowRun = async (id) => {
+    askedRun = id;
+    await loadList();
+    return state.list.some((e) => e.experiment_id === id);
+  };
 
   // While another run loads, the panels keep the previous render, dimmed.
   function setRunBusy(busy) {

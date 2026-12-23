@@ -215,6 +215,13 @@
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }
 
+  // The visitor can pick a run that no experiment shows, such as a first try. The pages then stay on it.
+  let strayed = false, awaited = null;
+  async function follow(run) {
+    awaited = null;
+    if (await window.rushFollowRun?.(run) === false) awaited = run; // Not listed yet. The next answer of the server asks again.
+  }
+
   // The studies as the server has them now. The experiment on screen keeps its place.
   function take(data) {
     const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree(), graph = runOf(shown?.graph);
@@ -225,7 +232,8 @@
     shown = all.find((one) => one.id === id) || null;
     // Graph and tree start later than the study, each as a run of its own, and start again when a stopped
     // study goes on. From then on the graph's run follows itself.
-    if (shown && runOf(shown.graph) && runOf(shown.graph) !== graph) window.rushFollowRun?.(runOf(shown.graph));
+    const now = shown && runOf(shown.graph);
+    if (now && !strayed && (now !== graph || now === awaited)) follow(now);
     if (shown && tree() !== had) window.rushTreeView?.open(runOf(shown.tree), true);
   }
   window.addEventListener('rush-studies-changed', ({ detail }) => {
@@ -237,6 +245,7 @@
   // The graph, the traces and the judge's prompt follow the graph's run; the tree has a run of its own.
   function show(one) {
     shown = one;
+    strayed = false;
     render();
     const run = runOf(one.graph) || runOf(one.steps.find((s) => s.kind === 'graph'));
     if (run && runs.value !== run && [...runs.options].some((o) => o.value === run)) {
@@ -272,8 +281,9 @@
     const id = event.detail?.run?.id, before = heard;
     if (!id || id === before) return;
     heard = id;
+    const one = all.find((entry) => entry.area === here && runOf(entry.graph) === id);
+    strayed = !one && Boolean(before || new URLSearchParams(window.location.search).get('run') === id);
     if (!before) return;
-    const one = id && all.find((entry) => entry.area === here && runOf(entry.graph) === id);
     if (one && one !== shown) { shown = one; render(); window.rushTreeView?.open(runOf(one.tree)); }
   });
 
