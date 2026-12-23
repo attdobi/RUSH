@@ -141,7 +141,7 @@ def learn(args: argparse.Namespace) -> dict[str, Any]:
     options = dict(levels=_levels(args.levels), second_levels=_levels(args.second_levels),
                    answer_labels=_task(args).classes if args.answer_questions else (),
                    min_leaf=args.min_leaf, max_depth=args.max_depth,
-                   min_coverage=args.min_coverage, min_gain=args.min_gain)
+                   min_coverage=args.min_coverage, min_gain=args.min_gain, within=args.within)
     policy = sl.learn(truth, first, second, lookers, area=args.area, **options)
     requests = judge_pass.requests_of(ids)
     checked = sl.cross_validate(truth, first, second, lookers, requests=requests,
@@ -264,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--max-depth", type=int, default=3)
             p.add_argument("--min-coverage", type=float, default=0.98)
             p.add_argument("--min-gain", type=int, default=1)
+            p.add_argument("--within", type=int, default=0,
+                           help="a looker named earlier wins if it is at most this many "
+                                "training images behind the best: name the cheaper ones first")
             p.add_argument("--folds", type=int, default=5)
             p.add_argument("--seed", default="0")
     args = parser.parse_args(argv)

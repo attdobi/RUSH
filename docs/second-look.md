@@ -11,7 +11,7 @@ The same five steps for any area. Every reader gets the simple question and noth
 1. **Two cheap readers read all training images.** The better one is the first reader, the other the second.
 2. **Pick the doubtful images, without a true label** (`doubt`): every training image whose first reader scored its answer 0.86 or lower, or whose second reader gave another answer, and 100 controls drawn by seed from the rest. The controls show whether a stronger reader spoils answers that stood.
 3. **The candidate stronger readers read the doubtful images and the controls,** once each.
-4. **Learn the policy** (`learn`). A trust tree is compiled on the two labels "the first reader was right" and "it was wrong", so every training image counts, the many right ones as much as the few mistakes. Its questions are answered from the stored readings: did the first reader score its answer above a level, does the second reader agree. A leaf goes to a stronger reader only if that reader gets at least two more of the leaf's training images right than the first reader did. The reader, or majority of readers, that leaves the fewest training mistakes is taken, the cheaper one on a tie. Cross-validation by request gives the honest training figure.
+4. **Learn the policy** (`learn`). A trust tree is compiled on the two labels "the first reader was right" and "it was wrong", so every training image counts, the many right ones as much as the few mistakes. Its questions are answered from the stored readings: did the first reader score its answer above a level, does the second reader agree. A leaf goes to a stronger reader only if that reader gets at least two more of the leaf's training images right than the first reader did. The reader, or majority of readers, that leaves the fewest training mistakes is taken. A cheaper one is taken in its place if it leaves at most two more (`--within 2`), so the readers are named from the cheapest to the dearest. Cross-validation by request gives the honest training figure.
 5. **Test once on validation images** (`pick`, then `score`). The policy is written down first. The stronger reader reads only the images the policy sends it. Several stored readings of the validation images are summed into one test, counted by request, at 0.05. A yes or no area also gets recall and false positive rate, before and after.
 
 ```sh
@@ -20,7 +20,7 @@ python scripts/second_look.py doubt --plan <plan.json> --role fit \
 python scripts/second_look.py learn --area MNIST_Digits --manifest <manifest.jsonl> \
     --plan <plan.json> --first <run>:<model> --second <run>:<model> \
     --looker sol=<run>:<model> --looker "panel=<run_a>:<model_a>+<run_b>:<model_b>" \
-    --levels 0.5:0.86:0.01 --max-depth 4 --min-gain 2 --out <folder>
+    --levels 0.5:0.86:0.01 --max-depth 4 --min-gain 2 --within 2 --out <folder>
 python scripts/second_look.py pick --policy <folder>/policy.json --plan <plan.json> \
     --role gate --first <run>:<model> --second <run>:<model>
 python scripts/second_look.py score --area MNIST_Digits --policy <folder>/policy.json \
@@ -57,6 +57,7 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 - **The readings.** The two cheap readers read all 10,000 digits once at 280 pixels. The stronger reader reads only the digits the policy sends it.
 - **The figure of the line** is the number right with the second look. The first reader alone is reported beside it, with the test by request.
 - **One score.** No other policy is scored on these digits.
+- **What stays closed.** The answers to single test digits are kept in the run records, for the audit. They stay out of everything that learns or designs rules, now and later, and every write-up says that this line has seen the benchmark once.
 
 ## What did not help
 

@@ -37,6 +37,7 @@ Written down on 23 December 2026 at 05:08 UTC, before any network was scored on 
 - **They have seen the studies' validation and final digits,** which are official training digits. So they are scored on the official test digits and on nothing else, and no answer of theirs is written. `score` refuses any other use of such a folder.
 - **One score:** the three networks together, once. The count of each network alone is printed beside it and is not the line's figure.
 - The networks trained without the studies' digits, by the protocol above, are scored on validation digits only and never on the official test digits.
+- A network that has seen every official training digit is never a reader or a second look in a study, and every write-up says that this line has seen the benchmark once.
 
 ```sh
 python scripts/train_digit_network.py train --out <folder> --all-official-training

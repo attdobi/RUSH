@@ -204,6 +204,7 @@ def learn(
     max_depth: int = 3,
     min_coverage: float = 0.98,
     min_gain: int = 1,
+    within: int = 0,
     area: str = "",
 ) -> Policy:
     """The trust tree for ``first``, and the best of ``lookers`` for its unsure leaves.
@@ -213,7 +214,8 @@ def learn(
     ``min_coverage`` of the leaf's training images, and gets ``min_gain`` more
     of them right than the first reader. Where a looker has no answer the first
     reader's answer stands. The looker that leaves the fewest training mistakes
-    wins, and a tie goes to the one named first, so name the cheaper one first.
+    wins. One named earlier wins in its place if it leaves at most ``within``
+    more, and a tie goes to the one named first, so name the cheaper ones first.
     """
     samples = _samples(truth, first)
     texts, answers = stored_answers(first, second, levels=levels, second_levels=second_levels,
@@ -243,9 +245,9 @@ def learn(
         plans[name] = plan
     totals = {name: sum(row["gain"] for row in plan.values() if row["look"])
               for name, plan in plans.items()}
-    looker = max(totals, key=lambda name: totals[name]) if totals else None
-    if looker is not None and totals[looker] <= 0:
-        looker = None
+    best = max(totals.values(), default=0)
+    looker = next((name for name, gain in totals.items()
+                   if gain > 0 and gain >= best - within), None)
 
     chosen = plans.get(looker, {}) if looker else {}
     labelled = tree.copy()
@@ -268,7 +270,7 @@ def learn(
         training={"n": n, "first_right": was, "right": was + (totals[looker] if looker else 0),
                   "looked": sum(row["n"] for row in merged if row["action"] == LOOK),
                   "gain_by_looker": totals, "min_leaf": min_leaf, "max_depth": max_depth,
-                  "min_coverage": min_coverage, "min_gain": min_gain})
+                  "min_coverage": min_coverage, "min_gain": min_gain, "within": within})
 
 
 def _merge_rows(rows: Sequence[Mapping[str, Any]], kept: set[str]) -> list[dict[str, Any]]:

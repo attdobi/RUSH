@@ -62,6 +62,27 @@ def test_the_right_answers_teach_where_to_trust_the_first_reader() -> None:
     assert result["right_of_looked"] > result["first_right_of_looked"]
 
 
+def test_a_cheaper_looker_wins_when_it_is_only_a_little_behind() -> None:
+    truth, first, second, looker = _case(1)
+    options = dict(min_leaf=20, max_depth=3)
+    alone = sl.learn(truth, first, second, {"cheap": looker}, **options)
+    sent = sorted(i for i, row in sl.decide(alone, first, second, looker).items()
+                  if row["source"] == LOOK)
+    wrong = [i for i in sent if looker[i].label != truth[i]]
+    right = [i for i in sent if looker[i].label == truth[i] and first[i].label != truth[i]]
+    dear = {**looker, **{i: Reading(truth[i]) for i in wrong[:2]}}
+    worse = {**looker, **{i: Reading(first[i].label) for i in right[:40]}}
+
+    best = sl.learn(truth, first, second, {"cheap": looker, "dear": dear}, **options)
+    near = sl.learn(truth, first, second, {"cheap": looker, "dear": dear}, within=2, **options)
+    far = sl.learn(truth, first, second, {"cheap": worse, "dear": dear}, within=2, **options)
+
+    gains = best.training["gain_by_looker"]
+    assert gains["dear"] - gains["cheap"] == 2
+    assert (best.looker, near.looker, far.looker) == ("dear", "cheap", "dear")
+    assert near.training["right"] == near.training["first_right"] + gains["cheap"]
+
+
 def test_a_looker_that_reads_no_better_is_not_used() -> None:
     truth, first, second, _ = _case(3)
     rng = random.Random(4)
