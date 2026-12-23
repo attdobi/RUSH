@@ -210,7 +210,9 @@
     const own = learnerOf(shown), first = toBeat(own ? [own] : learners(given, here), scores), beat = first.map(({ row }) => row);
     const rest = scores.filter((r) => !beat.includes(r) && !r.reader.startsWith('decisions/')).sort((a, b) => (a === simple) - (b === simple) || b.right - a.right);
     const rows = [...first, ...rest.map((row) => ({ row, role: '' }))];
-    return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
+    // These come from another study when the one on show read other images.
+    const other = shown && !shown.scores.includes(simple);
+    return `${other ? `<p class="hint">With this question alone, on ${count(simple.n)} other validation ${noun}:</p>` : ''}<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }

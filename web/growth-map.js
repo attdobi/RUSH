@@ -14,7 +14,7 @@
   };
   const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
-  const words = (text) => { const said = window.rushAudit?.ruleWords?.(text) || text || ''; return /[.!?]$/.test(said) || !said ? said : `${said}.`; };
+  const words = (text) => { const said = text ? window.rushAudit?.ruleWords?.(text) || text : ''; return /[.!?]$/.test(said) || !said ? said : `${said}.`; };
 
   // What came of a draft in a pool. A question that is kept at one branch can be refused at another.
   const cameTo = (draft, end) => (draft.tried || []).find((t) => t.outcome === end) || (draft.status === end ? {} : null);
@@ -23,9 +23,14 @@
   function fromPool(run, { id, text, title, trial, reason, origin, dry, learned, written }) {
     const cycles = (run.cycles || []).filter((c) => c.k > 0);
     const settled = Math.max(0, ...cycles.filter((c) => c.status === 'accepted').map((c) => c.k));
-    const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (!learned || learned.some((q) => q.text === text(d))) ? t : null; };
+    // Without that list, it counts when a question went in below it while no other one stood in its place.
+    const accepted = cycles.flatMap((c) => (c.splits || []).filter((s) => s.status === 'accepted').map((s) => ({ k: c.k, at: s.leaf_id })));
+    const stands = (leaf, k) => run.pool.flatMap((d) => (d.tried || []).filter((t) => t.leaf_id === leaf && t.step <= k && ['waits', 'kept'].includes(t.outcome)).map((t) => ({ d, k: t.step }))).sort((a, b) => b.k - a.k)[0]?.d;
+    const carries = (d, t) => accepted.some(({ k, at }) => k >= t.step && at?.startsWith(`${t.leaf_id}.`) && stands(t.leaf_id, k) === d);
+    const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (learned ? learned.some((q) => q.text === text(d)) : carries(d, t)) ? t : null; };
     const keptAt = (d) => cameTo(d, 'kept') || waited(d);
     const named = (draft) => `“${title(draft) || text(draft)}”`;
+    const ended = Boolean(run.status) && run.status !== 'running';
     const byId = new Map(run.pool.map((d) => [id(d), d]));
     return cycles.map((c) => {
       // A draft stands at the iteration that kept it, or else at the one that wrote it. In a list all stand where they were written.
@@ -43,8 +48,9 @@
       });
       const again = run.pool.filter((d) => d.step < c.k && (d.tried || []).some((t) => t.step === c.k));
       const note = drafts.length ? '' : again.length ? again.map((d) => `The run checked ${named(d)} from iteration ${d.step}: ${d.tried.find((t) => t.step === c.k).outcome.replace(/^waits$/, 'it waits for a question below it')}.`).join(' ')
-        : isOpen(c) ? 'This iteration is running now.' : words(c.error || c.note) || dry;
-      return { k: c.k, drafts, note, ...(isOpen(c) && { open: true }) };
+        : isOpen(c) && !ended ? 'This iteration is running now.'
+          : words(c.error || c.note) || (c.pool?.sheets?.length && (isOpen(c) || c.status === 'stopped') ? 'The run ended before what was written here was tried out.' : dry);
+      return { k: c.k, drafts, note, ...(isOpen(c) && !ended && { open: true }) };
     });
   }
 
@@ -74,7 +80,7 @@
   function treeSteps(run, learned = null, { written } = {}) {
     if (run?.pool?.length) {
       const split = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.from_pool?.question_id === d.question_id);
-      const first = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.from_pool?.question_id === d.question_id && s.from_pool.after)?.from_pool.after;
+      const first = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.status === 'accepted' && s.from_pool?.question_id === d.question_id && s.from_pool.after)?.from_pool.after;
       return fromPool(run, { learned, written, id: (d) => d.question_id, text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
         // Two questions can be checked as one change, when the first alone changes no answer.
         origin: (d, kept, find) => {
@@ -113,7 +119,7 @@
   // How many iterations the circle has room for. A run may go on much longer than most do, and with a
   // place for each iteration it could make, its dots would crowd into a thin line. So the circle starts
   // with 20 and grows with the run. When the run is over, its iterations fill the circle.
-  const dial = (done, of, over) => (over ? Math.max(6, done) : Math.min(of, Math.max(20, 10 * Math.ceil((done + 2) * 0.13))));
+  const dial = (done, of, over) => (over ? Math.max(3, done) : Math.min(of, Math.max(20, 10 * Math.ceil((done + 2) * 0.13))));
 
   // Where each dot goes. Every iteration has a slice, and its dots fill the slice from the inside out.
   // The drafts of a pool are placed by what came of them, the best ones next to the question.

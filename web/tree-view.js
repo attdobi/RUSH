@@ -763,7 +763,8 @@
     images.reset(null);
     let ok = false;
     const item = state.published.find(r=>r.id===runId);
-    els.archive.open=false;
+    // A growing tree is read again after each question it keeps. What the visitor has open stays open.
+    if (!runId || runId !== state.runId) els.archive.open=false;
     if (item) {
       useStudy(item);
       renderAll();
@@ -2029,6 +2030,7 @@
   function convergenceSentence(experiment) {
     const { quiet, total } = trailingQuietCycles(experiment);
     if (!total) return 'No learning iteration has finished yet.';
+    if (experiment.status === 'running') return 'The tree is still growing.';
     if (experiment.status !== 'completed') return 'The run did not complete, so this record stops early.';
     if (experiment.growth_stopped) return String(experiment.growth_stopped);
     if (quiet === total) return `No split passed the gate in any of the ${plural(total, 'iteration')}.`;

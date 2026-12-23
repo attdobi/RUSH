@@ -2449,6 +2449,8 @@
       if (/^drafter_error:/.test(String(c.error || ''))) return 'drafter_error';
       const screen = c.draft_screen || {};
       if (screen.screens?.length && !screen.passed) return 'failed_screen';
+      // Many writers' drafts are tried out first. Here none did well enough to be checked further.
+      if (c.pool?.n_rules) return 'failed_screen';
       // Every draft broke a rule of the format or the wording, so none was tried on an image.
       return c.draft_validation?.length ? 'drafter_error' : 'no_edit';
     }

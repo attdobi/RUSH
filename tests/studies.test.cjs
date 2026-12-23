@@ -95,6 +95,15 @@ test('spending is split by agent and model for today, and for all time when aske
   assert.match(host.innerHTML, /<h4>Every run on record <span>\$90\.25<\/span>/);
 });
 
+test('calls whose cost was not recorded are named beside the total', () => {
+  const window = {};
+  runInNewContext(source('spend.js'), { window, Intl });
+  const row = (model_id, more) => ({ step: 1, role: 'drafter', model_id, calls: 12, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cost_usd: 0, ...more });
+  const html = (...rows) => window.rushSpend.html({ total_usd: 2, unattributed_usd: 0, rows: [row('judge', { role: 'judge', cost_usd: 2, input_tokens: 9 }), ...rows] });
+  assert.match(html(row('writer'), row('writer', { step: 2 })), /Not in this total: 24 calls to writer\. The run did not record what they cost\./);
+  assert.doesNotMatch(html(row('own-machine', { input_tokens: 500 })), /Not in this total/, 'a model that is free of charge has tokens');
+});
+
 test('closing the password dialog spends nothing', async () => {
   const { posts, click } = await page({ running: false, studies: [study], records: [] }, { code: '' });
   await click('[data-start-study]', { startStudy: 'one' });

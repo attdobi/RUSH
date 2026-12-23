@@ -73,6 +73,19 @@ test('a question that waits counts once a question below it is accepted and the 
   assert.deepEqual(kept(treeSteps(run('open'))), [[[false, true]], [], []]);
   assert.deepEqual(kept(treeSteps(run('accepted'), [{ text: 'Q?' }])), [[], [[true, true]], []]);
   assert.deepEqual(kept(treeSteps(run('accepted'), [])), [[[false, true]], [], []]);
+  // Without the list of what the tree asks, the record says whether a question went in below it.
+  const below = (at, more = []) => ({ pool: [{ question_id: 'q', question: 'Q?', step: 1, net: 0, gain: 9, status: 'waits', tried: [{ step: 1, leaf_id: 'r.9', outcome: 'waits' }] }, ...more],
+    cycles: [{ k: 1, status: 'stacked' }, { k: 2, status: 'stacked' }, { k: 3, status: 'accepted', splits: [{ leaf_id: at, status: 'accepted' }] }] });
+  assert.equal(kept(treeSteps(below('r.9.y')))[0][0][0], true);
+  assert.equal(kept(treeSteps(below('r.4')))[0][0][0], false);
+  const later = { question_id: 'p', question: 'P?', step: 1, net: 0, gain: 9, status: 'waits', tried: [{ step: 2, leaf_id: 'r.9', outcome: 'waits' }] };
+  assert.deepEqual(plain(treeSteps(below('r.9.y', [later]))).flatMap((s) => s.drafts).map((d) => [d.text, d.kept]), [['Q?', false], ['P?', true]]);
+});
+
+test('an ended run has no iteration that runs, and says what it left untried', () => {
+  const run = (status) => ({ status, pool: [pooled('a', 1, 'ranked', [])], cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'open', pool: { sheets: [{}, {}] } }] });
+  assert.equal(plain(graphSteps(run('running')))[1].note, 'This iteration is running now.');
+  assert.deepEqual(plain(graphSteps(run('stopped')))[1], { k: 2, drafts: [], note: 'The run ended before what was written here was tried out.' });
 });
 
 test('a rewrite names the draft it came from, and a question the one above it', () => {
@@ -82,7 +95,8 @@ test('a rewrite names the draft it came from, and a question the one above it', 
 
   const asked = (id, step, status, more) => ({ question_id: id, question: `${id}?`, step, net: 1, gain: 2, status, tried: status === 'kept' ? [{ step: 2, outcome: 'kept' }] : [], ...more });
   const pool = [asked('q', 1, 'kept'), asked('under', 2, 'ranked', { below: { question_id: 'q', answer: 'yes' } }), asked('pair', 1, 'kept'), asked('lost', 2, 'ranked', { below: { question_id: 'gone', answer: 'no' } })];
-  const splits = [{ from_pool: { question_id: 'pair', after: { question_id: 'q', leaf_id: 'r', question: 'q?', answer: 'no' } } }];
+  const splits = [{ status: 'refused', from_pool: { question_id: 'pair', after: { question_id: 'under', leaf_id: 'r', question: 'under?', answer: 'yes' } } },
+    { status: 'accepted', from_pool: { question_id: 'pair', after: { question_id: 'q', leaf_id: 'r', question: 'q?', answer: 'no' } } }];
   const drafts = plain(treeSteps({ pool, cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'accepted', splits }] })).flatMap((s) => s.drafts);
   const made = (id) => drafts.find((d) => d.id === id).made;
   assert.equal(made('under'), 'Written to follow “q?” when the answer is yes.');
@@ -95,7 +109,7 @@ test('the circle has room for a long run, and an ended one fills it', () => {
   assert.deepEqual([0, 12, 20, 45, 59].map((done) => dial(done, 60, false)), [20, 20, 30, 60, 60]);
   for (let done = 0; done < 60; done += 1) assert.ok(dial(done, 60, false) > done, `iteration ${done + 1} has its place`);
   assert.equal(dial(3, 20, false), 20);
-  assert.deepEqual([dial(17, 60, true), dial(2, 60, true)], [17, 6]);
+  assert.deepEqual([dial(17, 60, true), dial(2, 60, true)], [17, 3]);
 });
 
 test('the list of an iteration has every draft it wrote, best first, wherever it was kept', () => {
