@@ -126,6 +126,28 @@ It helps the digits a little and harms the photos, a lot once rules are there. S
 
 **Rules after the photos.** In the second round the rules come after the ten photos of a request ([why](docs/TECHNICAL-REFERENCE.md#studies)), and the question stays in front. The three photo rules above were read together in that order. Read one by one, they stood in front of the photos, so a part of their gain together could come from the order. An older rule did about the same both ways: 1,857 right in front, 1,852 and 1,845 after the photos.
 
+## What 22 December cost, tests included
+
+The site's counter reads the records in `data/`. The tests that prepared the second round ran outside it, so they are listed here. The day is a Pacific day and had cost $71.72 when the second round was ready to start.
+
+| | On the site's counter | Tests before the second round | Question format check | Sum |
+| --- | ---: | ---: | ---: | ---: |
+| Anthropic | $6.45 | $16.22 | | $22.67 |
+| OpenAI | $27.07 | $11.07 | $0.43 | $38.57 |
+| Google | $8.91 | $1.57 | | $10.48 |
+| Sum | $42.43 | $28.86 | $0.43 | $71.72 |
+
+| Test, on training images unless named | Models that read or wrote | Cost |
+| --- | --- | ---: |
+| Small digits got the answer of the picture before | Haiku $0.69, Luna $0.25 | $0.94 |
+| Can stronger models read the photos Luna keeps getting wrong? | Astra $1.97, Luna $0.12, Haiku $0.05 | $2.14 |
+| Picture size for digits, for judges and Decisions models | Google $1.57, Luna $0.50, Haiku $0.28 | $2.36 |
+| Haiku as the photo judge, and which of its mistakes can be read | Astra $1.34, Haiku $0.82, Luna $0.03 | $2.19 |
+| Uploaded photos: speed, and the order of photos and rules | Haiku $1.51 | $1.51 |
+| Two tree questions in mixed requests, on the first round's 1,000 validation digits | Haiku $0.13 | $0.13 |
+| 48 rules, one by one and the best together | Haiku $10.67 as judge, Astra $6.86 as writer | $17.53 |
+| Reason before the label, and second readings of the best rules | Haiku $2.07 | $2.07 |
+
 ## Question format check · 22 December 2026
 
 **A judge needs the same request for a tree's question as for a policy.** With one digit per request and a bare question, Luna said yes to 8 of 100 digits where the answer was no. With ten digits per request and the judges' instructions it said yes to none of them. On photos, two made-up questions about visible faults were answered yes on 8% and 10% of real photos, so a photo question needs care. Trees read by a judge now send ten images per request (`--question-shape judge`, [`question_shape_check.py`](scripts/question_shape_check.py)). Cost $0.43. These were training images.
