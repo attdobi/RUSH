@@ -56,7 +56,7 @@
     return `<p>Asked about one image at a time, ${esc(readerName(single.reader))} gets ${share(single)} of the validation images right with the question alone. With ${count(more.at_once)} at a time it was ${share(more)}.</p>`;
   }
   const alone = (record) => (record.per_request === 1 ? ', one image per request' : '');
-  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : 'stopped early'}`);
+  const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : window.rushStudyVerdicts.tested(record) ? 'some models have yet to read it' : 'stopped early'}`);
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
   function learned(steps, pick, did) {

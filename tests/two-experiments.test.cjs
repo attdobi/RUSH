@@ -111,8 +111,14 @@ test('the example says in one line what the run learned and leads to the newest 
   // One that learned nothing has no drawing to open.
   const over = (id, kept) => ({ ...grew('Generative_AI', id, 0), steps: ['graph', 'tree'].map((kind) => ({ area: 'Generative_AI', kind, status: 'completed', growth: { steps: 5, kept } })) });
   const nothing = { ...over('study-5', 0), steps: over('study-5', 0).steps.slice(1), status: 'stopped' };
-  events['rush-studies-changed']({ detail: { records: [nothing, over('study-4', 2)] } });
+  const learned = over('study-4', 2);
+  events['rush-studies-changed']({ detail: { records: [nothing, learned] } });
   assert.match(host.innerHTML, /#lab">Newest run <.*#policy-tree">Newest run that learned something </);
+  // The link names a win that the final test proved.
+  learned.steps.push({ area: 'Generative_AI', kind: 'final', status: 'completed', final: { verdicts: {
+    'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 }, 'tree against simple question': { verdict: 'better, not proven', right_before: 4673, right_after: 4700, n: 5000 } } } });
+  events['rush-studies-changed']({ detail: { records: [learned] } });
+  assert.match(host.innerHTML, /#lab">Newest run: 4,673 → 4,866 of 5,000 right <.*#policy-tree">Newest run </);
 });
 
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {

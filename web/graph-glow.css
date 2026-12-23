@@ -75,6 +75,16 @@ html[data-theme="dark"] #policy-tree {--tv-question:#978fff}
 #policyGraphSvgWrap .policy-legend-item.is-learned i {flex:none;width:13px;height:13px;margin:0 2px;border-radius:50%;border:2px solid #8f74ff}
 #policyGraphSvgWrap .policy-legend-item.is-learned-added i {background:#8f74ff;box-shadow:0 0 0 3px color-mix(in srgb,#8f74ff 30%,transparent)}
 
+/* The labeled pictures that the judges see with a rule stand around it, each with its right answer. */
+#policyGraphSvg .policy-picture rect {fill:none;stroke:#b9a8ff;stroke-width:1.6}
+#policyGraphSvg .policy-picture line {stroke:#8f74ff;stroke-width:1;opacity:.55}
+#policyGraphSvg .policy-node .policy-picture text {font:700 13px/1 var(--font-sans);fill:#e9e4ff;paint-order:stroke;stroke:rgba(10,8,34,.7);stroke-width:3px}
+#policyGraphSvg .policy-node:is(.selected,.is-lit) .policy-picture rect {stroke:#fff}
+@media (prefers-reduced-motion:no-preference) {
+  #policyGraphSvg .policy-picture {animation:picture-in .5s var(--pg-picture,0ms) both}
+}
+@keyframes picture-in {from {opacity:0}}
+
 @media (max-width:600px) {
   #policyGraphSvgWrap #policyGraphSvg:not(.has-hover,.has-path) .policy-link:not(.trace,.ancestor-edge,.descendant-edge,.is-new,.is-filtered,.is-faded,.dimmed) {opacity:.7}
 }

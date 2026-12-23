@@ -150,7 +150,8 @@
     // Steps that don't need each other can run at once.
     const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
     const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
-      : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew' : STOPPED[record.stop_reason] || 'Stopped';
+      : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew'
+        : window.rushStudyVerdicts.tested(record) ? 'Finished, some models have yet to read it' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>

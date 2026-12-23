@@ -242,7 +242,10 @@ test('a final test that stopped part of the way proves nothing', async () => {
   // It counts once the model that learns has done all its readings, also when other readers are missing.
   const due = (readings) => { const one = structuredClone(open); Object.assign(one.steps[0].final, { readings_due: 5 }).verdicts['graph against simple question'].readings = readings; return one; };
   assert.match((await page([due(4), baseline])).line.innerHTML, /No final test of a learned rule is finished yet/);
-  assert.match((await page([due(5), baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);
+  const { line: counted, top: meta } = await page([due(5), baseline]);
+  assert.match(counted.innerHTML, /A learned graph beat the simple question in the newest test/);
+  assert.match(meta.innerHTML, /some models have yet to read it<.*<h2>A learned graph beat the simple question/s);
+  assert.match(top.innerHTML, /stopped early</);
   // A finished test beside it counts, and counts alone.
   const done = { ...grown({ verdicts: { 'graph against simple question': { ...v, n: 1000, right_before: 865, right_after: 870 } } }), study: 'b' };
   assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);

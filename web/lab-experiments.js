@@ -26,14 +26,17 @@
     // The day as the visitor's clock had it, like every other date of the drawings.
     const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
     const from = (id, text, kind) => `<span data-made="${kind}"><b>Example from an earlier run, ${day(id)}:</b> ${esc(text)}</span>`;
-    const { esc, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    const { esc, count, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
       const all = (records || []).filter((r) => step(r, 'tree') && step(r, kind)), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
-      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${record === all[0] ? '' : ' that learned something'}${state} <span aria-hidden="true">→</span></a>`;
+      // A graph or tree that won its final test says so here.
+      const won = record.steps.find((s) => s.area === area && s.kind === 'final')?.final?.verdicts?.[`${kind} against simple question`];
+      const score = won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : '';
+      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${record === all[0] ? '' : ' that learned something'}${state || score} <span aria-hidden="true">→</span></a>`;
     };
     function show(data) {
       write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${newest(data?.records, 'graph')}${newest(data?.records, 'tree')}</p>`);

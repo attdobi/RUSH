@@ -1287,7 +1287,7 @@
     const height = x.canvas.clientHeight;
     const svgNode = exploring ? x.svgNode : v.svgNode;
     const t = d3.zoomTransform(svgNode);
-    const dots = exploring ? state.nodes.map(d => ({ id: d.id, x: d.x, y: d.y, r: d.reach })) : g.model.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, r: n.r }));
+    const dots = exploring ? state.nodes.map(d => ({ id: d.id, x: d.x, y: d.y, r: d.reach })) : g.model.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, r: n.halo }));
     let html = '';
     let kind = '';
     let anchor = null;

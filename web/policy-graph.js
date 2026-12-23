@@ -5,6 +5,8 @@
   const DEFAULT_HEIGHT = 540;
   // Below this canvas width the nodes carry the picker's short keys instead of titles.
   const COMPACT_BELOW = 560;
+  // How much of the ring around a rule its example pictures fill.
+  const PICTURE_ARC = 0.88;
   // New nodes and links are marked against the nearest earlier version that this page has
   // already loaded. Set this to true to also request the preceding version's graph (one more
   // GET of /api/policy/graph) so that the marks are there on first load.
@@ -846,7 +848,9 @@
         parent: item.parent || null,
         kind: nodeKind(item),
         key: keys.get(item.id),
-        digit: isDigitNode(item)
+        digit: isDigitNode(item),
+        // The labeled training images that the judges see with this rule stand around it.
+        pictures: (Array.isArray(item.examples) ? item.examples : []).filter(picture => picture?.src)
       });
     });
 
@@ -1028,6 +1032,14 @@
       else if (compact) node.r = 16;
       else if (node.digit) node.r = 17;
       else node.r = hasChildren.has(node.id) ? 11 : 9;
+      node.halo = node.r;
+      node.pictureSize = 0;
+      if (node.pictures.length) {
+        const [size, slot, apart] = width < COMPACT_BELOW ? [20, 24, 14] : [32, 40, 26];
+        node.pictureSize = size;
+        node.pictureRing = Math.max(node.r + size / 2 + apart, node.pictures.length * slot / (Math.PI * 2 * PICTURE_ARC));
+        node.halo = node.pictureRing + size / 2 + 18;
+      }
       node.labelWidth = node.lines.length ? Math.max(...node.lines.map(line => textWidth(line, LABEL_FONT))) * 1.05 + 2 : 0;
       node.labelHeight = node.lines.length * 15;
     });
@@ -1046,7 +1058,7 @@
           x: cx + Math.cos(p.angle) * p.reach * rx,
           y: cy + Math.sin(p.angle) * p.reach * ry,
           angle: p.angle,
-          r: node.r
+          r: node.halo
         });
       });
       satellites.forEach((ids, parent) => {
@@ -1088,7 +1100,7 @@
         const w = node.labelWidth + (node.plate ? 14 : 0);
         const h = node.labelHeight + (node.plate ? 8 : 0);
         // A node with a ring around it keeps its label outside the ring.
-        const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6) + (node.grown || node.learned === 'edited' ? 4 : 0);
+        const reach = node.halo * (node.kind === 'boundary' ? 1.3 : 1) + (node.plate ? 8 : 6) + (node.grown || node.learned === 'edited' ? 4 : 0);
         // Beside the node: level with it, or raised or lowered so only one corner meets it.
         const side = (dir, drop = 0) => ({
           anchor: dir > 0 ? 'start' : 'end',
@@ -1554,7 +1566,31 @@
   function nodeAria(node, model) {
     const fresh = node.grown === 'edited' ? `, edited in iteration ${model.growth?.k}`
       : node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
-    return `${node.title} (${node.id}), ${kindLabel(node.kind)}${fresh}`;
+    const shows = node.pictures.length ? `, with ${node.pictures.length} labeled pictures` : '';
+    return `${node.title} (${node.id}), ${kindLabel(node.kind)}${shows}${fresh}`;
+  }
+
+  // The pictures of a rule stand around it, open towards the middle where its link comes in. Each has
+  // its right answer outside.
+  function drawPictures(group, node) {
+    const { pictures, pictureSize: size, pictureRing: ring } = node;
+    const step = Math.min(0.85, Math.PI * 2 * PICTURE_ARC / Math.max(1, pictures.length));
+    const picture = group.selectAll('g.policy-picture').data(pictures, d => d.src);
+    picture.exit().remove();
+    const enter = picture.enter().append('g').attr('class', 'policy-picture').style('--pg-picture', (d, index) => `${index * 45}ms`);
+    enter.append('line');
+    enter.append('image').attr('href', d => `/api/thumbnail?path=${encodeURIComponent(d.src)}`);
+    enter.append('rect').attr('rx', 4);
+    enter.append('text').attr('text-anchor', 'middle').attr('dy', '.36em').text(d => window.rushStudyFormat?.label?.(d.label) || d.label);
+    enter.merge(picture).each(function(d, index) {
+      const angle = (node.at.angle ?? -Math.PI / 2) + (index - (pictures.length - 1) / 2) * step;
+      const at = far => [Math.cos(angle) * far, Math.sin(angle) * far].map(value => Math.round(value * 10) / 10);
+      const [x, y] = at(ring), from = at(node.r + 2), to = at(ring - size / 2), out = at(ring + size / 2 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) + 9);
+      const item = d3.select(this);
+      item.select('line').attr('x1', from[0]).attr('y1', from[1]).attr('x2', to[0]).attr('y2', to[1]);
+      item.selectAll('image,rect').attr('x', x - size / 2).attr('y', y - size / 2).attr('width', size).attr('height', size);
+      item.select('text').attr('x', out[0]).attr('y', out[1]);
+    });
   }
 
   function draw({ animate = false } = {}) {
@@ -1629,6 +1665,7 @@
     bodyEnter.append('circle').attr('class', 'policy-node-core');
     bodyEnter.append('text').attr('class', 'policy-map-id').attr('text-anchor', 'middle').attr('dy', '.36em');
     bodyEnter.append('circle').attr('class', 'policy-node-new');
+    nodeEnter.append('g').attr('class', 'policy-node-pictures');
     const labelEnter = nodeEnter.append('g').attr('class', 'policy-node-label');
     labelEnter.append('rect').attr('class', 'policy-label-plate').attr('rx', 7);
     labelEnter.append('text').attr('class', 'policy-map-title');
@@ -1686,6 +1723,7 @@
       group.select('.policy-node-core').attr('r', d.kind === 'root' && !d.inside ? 5 : 0);
       group.select('.policy-map-id').text(d.inside);
       group.select('.policy-node-new').attr('r', d.isNew ? 4.5 : 0).attr('cx', reach * 0.74).attr('cy', -reach * 0.74);
+      drawPictures(group.select('.policy-node-pictures'), d);
       const label = group.select('.policy-node-label');
       const text = label.select('text');
       const place = d.at.label;
@@ -1850,7 +1888,7 @@
     let y0 = Infinity;
     let y1 = -Infinity;
     points.forEach(node => {
-      const reach = node.r * 1.3 + 8;
+      const reach = Math.max(node.r * 1.3, node.halo) + 8;
       const box = node.at?.label?.box;
       x0 = Math.min(x0, node.x - reach, box ? node.x + box.x : Infinity);
       x1 = Math.max(x1, node.x + reach, box ? node.x + box.x + box.w : -Infinity);
@@ -1938,7 +1976,7 @@
     const idWidth = textWidth(node.id, CALLOUT_ID_FONT) * 1.05;
     const w = Math.max(titleWidth, idWidth) + 22;
     const h = lines.length * 17 + 32;
-    const reach = node.r * (node.kind === 'boundary' ? 1.3 : 1) + 10;
+    const reach = Math.max(node.r * (node.kind === 'boundary' ? 1.3 : 1), node.halo) + 10;
     // Try above, below and both sides; take the spot that hides the fewest nodes,
     // counting the linked ones (the ones the reader is looking for) three times.
     const linked = v.model.neighbors.get(node.id) || new Set();

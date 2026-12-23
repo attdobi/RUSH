@@ -50,6 +50,8 @@
     const read = Object.values(final.verdicts || {}).map((v) => v.readings).filter(Boolean);
     return !final.readings_due || !read.length || read.some((n) => n < final.readings_due);
   }
+  // The model that learns has read every final image as often as agreed. Other models still have to.
+  const tested = ({ status, steps }) => { const last = steps.filter((s) => s.kind === 'final'); return status === 'stopped' && last.some((s) => s.status === 'stopped') && last.every((s) => s.final && !unfinished(s)); };
   // Nothing of what a study grew was kept, so it ended before a final test: there was nothing to test.
   function nothingToTest({ stop_reason: how, steps }) {
     const grew = steps.filter((s) => s.kind === 'graph' || s.kind === 'tree');
@@ -251,6 +253,8 @@
       const test = sets.filter(([where, kind]) => where === area && kind === images).length > 1 && steps[at]?.title;
       // A policy that nobody has read yet has no score.
       const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
+      // Nor has a model that answered nothing. Its rows would look like a score of 0.
+      const silent = [...new Set(mine.map((r) => r.reader))].filter((reader) => !found.some((r) => r.reader === reader));
       if (!found.length) return '';
       const policies = [...new Set(found.map((r) => r.policy))];
       const several = policies.length > 1;
@@ -269,9 +273,10 @@
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
         ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
         found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${
-        unread.length ? `<p>Not read on these images: ${unread.map(esc).join(', ')}.</p>` : ''}</div>`;
+        unread.length ? `<p>Not read on these images: ${unread.map(esc).join(', ')}.</p>` : ''}${
+        silent.length ? `<p>Has not read these images yet: ${silent.map((reader) => esc(readerName(reader))).join(', ')}.</p>` : ''}</div>`;
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, nothingToTest, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, tested, nothingToTest, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();
