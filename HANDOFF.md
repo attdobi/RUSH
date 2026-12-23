@@ -32,7 +32,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
 | [1](https://github.com/attdobi/RUSH/pull/1) | `codex/labeling-workspace` to `main` | An earlier labeling workspace, a draft since November, not reviewed |
-| the next one | `claude/project-thread-l1blvu` to `main` | The images behind each kept change, for the next release of the site ([last entry](#23-december-2026--the-images-behind-each-kept-change)). Its state of release `8e09be0` is on `main` |
+| [57](https://github.com/attdobi/RUSH/pull/57) | `claude/project-thread-l1blvu` to `main` | The images behind each kept change, for the next release of the site ([last entry](#23-december-2026--the-images-behind-each-kept-change)). Its state of release `8e09be0` is on `main` |
 
 **Checking without spending.** The scripts that label, grow, read or run a study call no model unless they get `--live --allow-spend`. `python -m pytest -q tests` and `node --test tests/*.test.cjs` call no provider. [All commands](docs/TECHNICAL-REFERENCE.md#11-run-and-verify).
 
@@ -1027,7 +1027,7 @@ Claude thread "Continue policy learning experiments", text files only, straight 
 
 ### 23 December 2026 · The images behind each kept change
 
-Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, from `main` at `835e0af`. **Built, not live.** The owner (21:41 UTC): "How it learned, step by step" should be open from the start, "I'd like to see exactly which anchor points - images - drove the improvements", and images beside the tree and the graph for the AI photos as for the digits, "Only if it's practical".
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, from `main` at `835e0af`, [pull request 57](https://github.com/attdobi/RUSH/pull/57). **Built, not live:** release `0b94cbf`. The owner (21:41 UTC): "How it learned, step by step" should be open from the start, "I'd like to see exactly which anchor points - images - drove the improvements", and images beside the tree and the graph for the AI photos as for the digits, "Only if it's practical".
 
 - **Step by step.** The view is open from the start, on the last change that the run kept (`renderKgCycles` in `web/experiment.js`). Below its cards, under the graph as well as in Traces, stands every kept change with two groups of images (`web/change-images.js`): the training images it was written from, and the validation images whose answer it turned right or wrong. They are kept apart, because no record says which image of the first group led to which of the second. The gallery behind the download login moved below it, unchanged.
 - **Graph.** The card of a rule shows the images its last change was written from, and validation images for whose answer a judge named it as the reason. Without a selection each rule that the run added or reworded has a few.
