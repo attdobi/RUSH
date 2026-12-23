@@ -189,10 +189,10 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
 def test_a_record_says_who_learned_whatever_its_study_says_now():
     row = dict(role="judge", model_id="openai/gpt-6-luna-low")
     step = lambda *rows: dict(kind="judges", area="Generative_AI", spend=dict(rows=list(rows)) if rows else None)
-    record = lambda **more: {"study": "genai-growth", "steps": [step(row)], **more}
+    record = lambda **more: {"study": "genai-growth-2", "steps": [step(row)], **more}
     assert studies._who_learned(record()) == "openai/gpt-6-luna-low"
     assert studies._who_learned(record(learner="anthropic/claude-haiku-5-5-low")) == "anthropic/claude-haiku-5-5-low"
-    planned = next(studies._learner(s) for s in studies.definitions() if s["id"] == "genai-growth")
+    planned = next(studies._learner(s) for s in studies.definitions() if s["id"] == "genai-growth-2")
     assert studies._who_learned(record(steps=[step()])) == planned
     assert studies._who_learned(record(study="gone", steps=[step()])) is None
 
