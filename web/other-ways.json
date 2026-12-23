@@ -16,10 +16,12 @@
         { "way": "Trained network", "name": "From many more labeled digits", "learned_from": 49400, "right": 3979, "how": "The same three networks, under 15 minutes of training." }
       ],
       "published": {
-        "note": "Published networks, on the 10,000 official test digits. The lines above were measured on other digits, so the figures can’t be compared one to one.",
+        "note": "Trained networks on the 10,000 official test digits. The lines above were measured on other digits, so the figures can’t be compared one to one.",
         "lines": [
           { "name": "LeCun et al., 1998", "share": 99.2 },
-          { "name": "An et al., 2020", "share": 99.91, "url": "https://arxiv.org/abs/2008.10400" }
+          { "name": "Cireşan et al., 2012, 35 networks together", "share": 99.77, "url": "https://arxiv.org/abs/1202.2745" },
+          { "name": "An et al., 2020, the best of many runs", "share": 99.91, "url": "https://arxiv.org/abs/2008.10400" },
+          { "name": "Our three networks, trained again on all 60,000 official training digits and scored once, Dec 23, 2026", "share": 99.69 }
         ]
       }
     }

@@ -136,6 +136,18 @@ test('the lab opens on the newest experiment that grew something, and lists only
   assert.deepEqual(opened, [[null]]);
 });
 
+test('the picker says whose number it shows when a graph and a tree were grown', async () => {
+  const picked = async (right) => {
+    const both = grew('MNIST_Digits', 'both', 1);
+    both.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-both' }],
+      growth: { steps: 9, kept: 1, before: { luna: { right: 965, n: 1000 } }, after: { luna: { right, n: 1000 } } } });
+    return (await lab([both, baseline])).host.innerHTML;
+  };
+  assert.match(await picked(985), /965 → 985 of 1,000 right with the tree</);
+  assert.match(await picked(970), /965 → 978 of 1,000 right with the graph</);
+  assert.match(await picked(978), /965 → 978 of 1,000 right</);
+});
+
 test('a study that grows only a tree is told apart, and its Graph tab leads to a learned graph', async () => {
   const digits = grew('MNIST_Digits', 'digits', 2);
   digits.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-digits' }], growth: { steps: 9, kept: 0 } });

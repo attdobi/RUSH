@@ -1463,13 +1463,16 @@
     if (detail.toLowerCase().startsWith(`${status.toLowerCase()}:`)) detail = detail.slice(status.length + 1);
     else if (detail === status) detail = '';
     if (status === 'completed') detail = '';
+    // A growth that was ended by hand, so that its study could go on, is a full run and no broken one.
+    const ended = status === 'stopped' && exp.growth_stopped;
+    if (ended) detail = String(ended);
     if (status === 'unfinished') {
       const last = lastUpdate(exp);
       detail = last ? `stopped without finishing; last update ${longDate(last)}, ${last.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'stopped without finishing';
     }
     detail = detail.trim().replace(/\s*->\s*/g, ' \u2192 ');
-    statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[status] || ''}">`
-      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(STATUS_WORD[status] || status || 'unknown')}</span>`
+    statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[ended ? 'completed' : status] || ''}">`
+      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(ended ? 'finished' : STATUS_WORD[status] || status || 'unknown')}</span>`
       + (detail ? ` <span class="hx-status-detail">${esc(detail)}</span>` : '');
   }
 
@@ -1523,7 +1526,7 @@
     const ran = {
       completed: 'finished',
       running: `is running, ${plural(tried.length, 'iteration')} of ${exp.k_max ?? '?'} done`,
-      stopped: `stopped after ${plural(tried.length, 'iteration')}`,
+      stopped: `${exp.growth_stopped ? 'finished: growth was ended by hand' : 'stopped'} after ${plural(tried.length, 'iteration')}`,
       failed: cycles.length ? `failed after ${plural(tried.length, 'iteration')}` : 'stopped before it had a score',
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
         ? `during iteration ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'iteration')}`} of ${exp.k_max ?? '?'}`

@@ -104,7 +104,7 @@
     const [graph, tree] = [one.borrowed ? null : result(one, 'graph'), result(one, 'tree')];
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
     const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
-    if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
+    if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right${graph?.n && tree?.n && graph.after !== tree.after ? ` with the ${best === graph ? 'graph' : 'tree'}` : ''}`;
     if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : one.borrowed ? 'the tree learned nothing' : 'nothing learned';
     // The learner's own score, as in the experiments that grew something.
     const { right, n } = toBeat(learners(given, one.area), one.scores)[0]?.row || one.simple;
