@@ -215,3 +215,19 @@ def test_several_readings_are_summed_into_one_test() -> None:
     alone = sl.score(policy, truth, one, None, looker, requests=requests)
     assert (alone["better"], alone["p"]) == (4, 0.5)
     assert summed["p"] == 0.5
+
+
+def test_the_doubtful_images_are_picked_without_a_true_label() -> None:
+    first = {f"img-{k:02d}": Reading("1", 0.9 if k >= 10 else 0.6) for k in range(40)}
+    first["img-39"] = Reading("1", None)
+    second = {i: Reading("7" if i in ("img-20", "img-21") else "1") for i in first}
+    del second["img-22"]
+
+    chosen = sl.doubtful(first, second, level=0.86, controls=5, seed=1)
+
+    assert chosen["doubtful"] == [*(f"img-{k:02d}" for k in range(10)),
+                                  "img-20", "img-21", "img-22", "img-39"]
+    assert len(chosen["controls"]) == 5 and not set(chosen["controls"]) & set(chosen["doubtful"])
+    assert chosen == sl.doubtful(first, second, level=0.86, controls=5, seed=1)
+    assert chosen["controls"] != sl.doubtful(first, second, controls=5, seed=2)["controls"]
+    assert len(sl.doubtful(first, None, controls=100)["controls"]) == 29

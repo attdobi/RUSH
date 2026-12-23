@@ -1,0 +1,56 @@
+# The second look: a cheap reader, and a stronger one where it is unsure
+
+A cheap reader gets most images right. Its right answers have something in common: it scored them high, and a second cheap reader gave the same answer. The second look learns that from labelled training images, lets the cheap reader's answer stand where it can be trusted, and sends only the rest to a stronger reader. Code: `pipeline/tree/second_look.py`, `scripts/second_look.py`. Nothing in it calls a model: it works on readings that are already stored.
+
+It is the cascade of `scripts/run_cascade.py` with one change. There the rule for "the cheap tier could not resolve this" is written by hand. Here it is a small tree learned from data, and the stronger reader is chosen by what it gains on training images.
+
+## The standard procedure
+
+The same five steps for any area. Every reader gets the simple question and nothing else.
+
+1. **Two cheap readers read all training images.** The better one is the first reader, the other the second.
+2. **Pick the doubtful images, without a true label** (`doubt`): every training image whose first reader scored its answer 0.86 or lower, or whose second reader gave another answer, and 100 controls drawn by seed from the rest. The controls show whether a stronger reader spoils answers that stood.
+3. **The candidate stronger readers read the doubtful images and the controls,** once each.
+4. **Learn the policy** (`learn`). A trust tree is compiled on the two labels "the first reader was right" and "it was wrong", so every training image counts, the many right ones as much as the few mistakes. Its questions are answered from the stored readings: did the first reader score its answer above a level, does the second reader agree. A leaf goes to a stronger reader only if that reader gets at least two more of the leaf's training images right than the first reader did. The reader, or majority of readers, that leaves the fewest training mistakes is taken, the cheaper one on a tie. Cross-validation by request gives the honest training figure.
+5. **Test once on validation images** (`pick`, then `score`). The policy is written down first. The stronger reader reads only the images the policy sends it. Several stored readings of the validation images are summed into one test, counted by request, at 0.05. A yes or no area also gets recall and false positive rate, before and after.
+
+```sh
+python scripts/second_look.py doubt --plan <plan.json> --role fit \
+    --first <run>:<cheap model> --second <run>:<other cheap model> --out <folder>
+python scripts/second_look.py learn --area MNIST_Digits --manifest <manifest.jsonl> \
+    --plan <plan.json> --first <run>:<model> --second <run>:<model> \
+    --looker sol=<run>:<model> --looker "panel=<run_a>:<model_a>+<run_b>:<model_b>" \
+    --levels 0.5:0.86:0.01 --max-depth 4 --min-gain 2 --out <folder>
+python scripts/second_look.py pick --policy <folder>/policy.json --plan <plan.json> \
+    --role gate --first <run>:<model> --second <run>:<model>
+python scripts/second_look.py score --area MNIST_Digits --policy <folder>/policy.json \
+    --manifest <manifest.jsonl> --plan <plan.json> --role gate \
+    --first <run>:<model> --second <run>:<model> --looker <run>:<model>
+```
+
+Benchmark images are refused unless `--allow-benchmark` is given.
+
+## What was measured on digits
+
+All figures are for MNIST digits with the simple question, ten digits a request. The picture size is named with every figure, because it moves the readers.
+
+**Digits at their original 28 pixels (Haiku at 224), 23 December 2026.** Luna first, Haiku second. The learned policy: Luna's answer stands when it scored the answer above 0.75 and Haiku gave the same digit. The other 10% go to the majority of GPT-6.3 Astra, Gemini Helium, Gemini 3.8 Flash and Luna.
+
+| | Luna alone | with the second look |
+| --- | --- | --- |
+| training digits | 1,867 of 1,920 (97.2%) | 1,898 (98.9%) |
+| training digits left out while learning | | 1,892 (98.5%) |
+| validation digits, two stored readings summed | 1,935 of 2,000 (96.75%) | 1,970 (98.50%), 28 better, 4 worse, p 0.0001 |
+
+The validation test was written down before a stronger reader saw a validation digit. The stronger readers read 133 digits, $0.70.
+
+**Which stronger reader.** On training digits every good one ends in the same place, about 1,894 of 1,920 on digits left out: a panel of four, the three Claude models, or GPT-6.2 Sol alone at a twelfth of the panel's price. What is left cannot be read: on 10 of the 395 doubtful digits all five strong readers are wrong, and on 7 of those they all give the same other digit, so those labels are wrong or undecidable. Six more mistakes sit where Luna is sure and Haiku agrees.
+
+**Standard size.** The project has since fixed one size for digits, 280 pixels for every model. The figures above are for 28 pixels and stay labelled so. The standard score at 280 pixels is measured next and goes here.
+
+## What did not help
+
+- Larger pictures for Luna as a judge: 1,867 right of 1,920 at 28 pixels, 1,852 at 56, 1,832 at 112.
+- A question about which digit the first reader answered (`--answer-questions`): 1,890 in place of 1,892 on digits left out.
+- One picture per request for Astra: 372 of the 395 doubtful digits, against 370 with ten.
+- Cheap readers as the second look for photos: Haiku alone 1,851 of 1,920 training photos, 1,844 with Luna or a second Haiku reading looking again, on photos left out.

@@ -122,6 +122,31 @@ def stored_answers(first: Readings, second: Readings | None = None, *,
     return texts, answers
 
 
+def doubtful(first: Readings, second: Readings | None = None, *, level: float = 0.86,
+             controls: int = 100, seed: int | str = 0) -> dict[str, Any]:
+    """The images that stronger readers have to read before a policy can be learned.
+
+    Doubtful is every image whose first reader scored its answer at ``level``
+    or lower, or gave no score, and every image whose second reader gave
+    another answer or none. ``controls`` more are drawn from the rest by
+    ``seed``: they show whether a stronger reader spoils answers that stood.
+    No true label is used, so the same rule picks the images in any area.
+    Levels of a later :func:`learn` above ``level`` would ask about images
+    that only the controls cover.
+    """
+    def unsure(image_id: str) -> bool:
+        reading = first[image_id]
+        if reading.confidence is None or reading.confidence <= level:
+            return True
+        return second is not None and (image_id not in second
+                                       or second[image_id].label != reading.label)
+
+    doubted = sorted(i for i in first if unsure(i))
+    rest = sorted(i for i in first if i not in set(doubted))
+    drawn = sorted(random.Random(f"{seed}:controls").sample(rest, min(controls, len(rest))))
+    return {"level": level, "n": len(first), "doubtful": doubted, "controls": drawn}
+
+
 @dataclass
 class Policy:
     """A trust tree and the reader that looks again at its ``look again`` leaves."""
@@ -411,6 +436,7 @@ __all__ = [
     "TRUST",
     "cross_validate",
     "decide",
+    "doubtful",
     "learn",
     "panel",
     "rates",

@@ -5,6 +5,10 @@ A cheap reader labels every image. A trust tree, learned from that reader's
 right and wrong answers on training images, says where its answer stands and
 where a stronger reader looks again (:mod:`pipeline.tree.second_look`).
 
+    # 0. which training images the stronger readers have to read first
+    python scripts/second_look.py doubt --plan <plan.json> --role fit \\
+        --first <run>:<model> --second <run>:<model> --out <folder>
+
     # 1. learn on training images: who looks again, and where
     python scripts/second_look.py learn --area MNIST_Digits \\
         --manifest <manifest.jsonl> --plan <plan.json> --role fit \\
@@ -97,6 +101,32 @@ def _levels(text: str) -> list[float]:
 
 def _share(right: int, n: int) -> str:
     return f"{right} of {n} ({100 * right / n:.2f}%)" if n else "0 of 0"
+
+
+def doubt(args: argparse.Namespace) -> dict[str, Any]:
+    ids = _ids(args)
+    first = reading(args.first[0])
+    first = {i: first[i] for i in ids if i in first}
+    second = reading(args.second[0]) if args.second else None
+    chosen = sl.doubtful(first, second, level=args.level, controls=args.controls,
+                         seed=args.seed)
+    report = {"schema": "rush-second-look-doubt/1", "role": args.role, "images": len(ids),
+              "read_by_first": len(first), **chosen}
+    line = (f"{len(chosen['doubtful'])} of {len(first)} images are doubtful (score "
+            f"{args.level:.2f} or lower, or the second reader differs), "
+            f"{len(chosen['controls'])} controls drawn from the rest")
+    if args.manifest:
+        truth = _truth(args, ids)
+        wrong = {i for i in first if first[i].label != str(truth[i])}
+        report["first_wrong"] = len(wrong)
+        report["first_wrong_among_doubtful"] = len(wrong & set(chosen["doubtful"]))
+        line += (f"; they hold {report['first_wrong_among_doubtful']} of the first reader's "
+                 f"{len(wrong)} mistakes")
+    print(line)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "doubt.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
 
 
 def learn(args: argparse.Namespace) -> dict[str, Any]:
@@ -205,23 +235,28 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, run in (("learn", learn), ("pick", pick), ("score", score)):
+    for name, run in (("doubt", doubt), ("learn", learn), ("pick", pick), ("score", score)):
         p = sub.add_parser(name)
         p.set_defaults(run=run)
         p.add_argument("--plan", required=True)
         p.add_argument("--role", choices=sorted(ROLES),
-                       default="fit" if name == "learn" else "gate")
+                       default="fit" if name in ("doubt", "learn") else "gate")
         p.add_argument("--allow-benchmark", action="store_true")
         p.add_argument("--first", action="append", required=True)
         p.add_argument("--second", action="append", default=[])
         if name != "pick":
             p.add_argument("--area", default="MNIST_Digits")
-            p.add_argument("--manifest", required=True)
+            p.add_argument("--manifest", required=name != "doubt")
+            p.add_argument("--out", required=name in ("doubt", "learn"))
+        if name in ("learn", "score"):
             p.add_argument("--looker", action="append", default=[])
-            p.add_argument("--out", required=name == "learn")
-        if name != "learn":
+        if name in ("pick", "score"):
             p.add_argument("--policy", required=True)
-        else:
+        if name == "doubt":
+            p.add_argument("--level", type=float, default=0.86)
+            p.add_argument("--controls", type=int, default=100)
+            p.add_argument("--seed", default="0")
+        if name == "learn":
             p.add_argument("--levels", default="0.5:0.95:0.05")
             p.add_argument("--second-levels", default="")
             p.add_argument("--answer-questions", action="store_true")
