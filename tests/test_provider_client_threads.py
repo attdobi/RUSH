@@ -8,6 +8,7 @@ import time
 import httpx
 import pytest
 
+from pipeline.providers import connections
 from pipeline.providers.gemini_client import GeminiClient, GeminiClientConfig
 
 
@@ -48,6 +49,7 @@ def test_sdk_client_gets_the_request_timeout_in_milliseconds(monkeypatch):
     client = _client(monkeypatch, built)
     client._ensure_client()  # noqa: SLF001
     assert built[0]["http_options"].timeout == int(client.config.request_timeout_s * 1000)
+    assert built[0]["http_options"].client_args["limits"].max_keepalive_connections == connections.KEPT_OPEN
 
 
 @pytest.mark.parametrize("exc", [
@@ -100,3 +102,4 @@ def test_hosted_clients_build_once_without_sdk_retries(monkeypatch, module_name,
         t.join()
     assert len(built) == 1
     assert built[0]["max_retries"] == 0
+    assert built[0]["http_client"]._transport._pool._max_keepalive_connections == connections.KEPT_OPEN  # noqa: SLF001

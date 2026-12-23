@@ -27,7 +27,7 @@ from pipeline.labeling.image_prep import (
     prepare_example,
     prepare_image_for_labeling,
 )
-from pipeline.providers import auth
+from pipeline.providers import auth, connections
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS, resolve_temperature
 from pipeline.providers._prompts import (
     LABELING_RESPONSE_SCHEMA,
@@ -137,9 +137,8 @@ class GeminiClient(LabelClient):
             # connection could hang a run (OpenAI and Anthropic already pass
             # request_timeout_s).
             timeout_ms = int(float(self.config.request_timeout_s) * 1000)
-            self._client = genai.Client(
-                api_key=api_key, http_options=types.HttpOptions(timeout=timeout_ms)
-            )
+            self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
+                timeout=timeout_ms, client_args={"limits": connections.limits()}))
             return self._client
 
     def _build_contents(

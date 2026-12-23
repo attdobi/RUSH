@@ -26,7 +26,7 @@ from pipeline.labeling.image_prep import (
     prepare_example,
     prepare_image_for_labeling,
 )
-from pipeline.providers import anthropic_files, auth
+from pipeline.providers import anthropic_files, auth, connections
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS, resolve_temperature
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
@@ -155,13 +155,13 @@ class AnthropicClient(LabelClient):
 
     def _build_client(self) -> Any:
         try:
-            from anthropic import Anthropic  # type: ignore[import-not-found]
+            from anthropic import Anthropic, DefaultHttpxClient  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover
             raise ProviderError("anthropic SDK not installed") from exc
         api_key = auth.get_secret(self.config.api_key_env_var)
         # RUSH's retry loop is the only one (see the OpenAI client).
-        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s,
-                                 max_retries=0)
+        self._client = Anthropic(api_key=api_key, timeout=self.config.request_timeout_s, max_retries=0,
+                                 http_client=DefaultHttpxClient(limits=connections.limits()))
         return self._client
 
     @staticmethod

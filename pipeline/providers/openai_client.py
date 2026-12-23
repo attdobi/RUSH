@@ -30,7 +30,7 @@ from pipeline.labeling.image_prep import (
     prepare_example,
     prepare_image_for_labeling,
 )
-from pipeline.providers import auth
+from pipeline.providers import auth, connections
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
@@ -125,7 +125,7 @@ class OpenAIClient(LabelClient):
 
     def _build_client(self) -> Any:
         try:
-            from openai import OpenAI  # type: ignore[import-not-found]
+            from openai import DefaultHttpxClient, OpenAI  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - env-dependent
             raise ProviderError("openai SDK not installed") from exc
         if self.config.base_url is not None:
@@ -154,8 +154,8 @@ class OpenAIClient(LabelClient):
         # RUSH's retry loop (retry_call) is the only one: with the SDK's two
         # silent retries under it, a call that kept timing out held a worker
         # for 18 requests of 120 s (about 36 minutes).
-        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s,
-                              max_retries=0)
+        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s, max_retries=0,
+                              http_client=DefaultHttpxClient(limits=connections.limits()))
         return self._client
 
     def _build_messages(
