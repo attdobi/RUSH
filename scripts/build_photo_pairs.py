@@ -28,6 +28,13 @@ calls a model. Outputs are private::
 
     python -m scripts.build_photo_pairs --pairs PAIRS --base-plan DIR/GenAI-5760.validation.json \\
         --name GenAI-2026 --training 4600 --validation 4900 --final 3500 --out-dir DIR
+
+A final set can be read by the policies that were ready before it. A later one needs photos that
+nothing has read. ``--second-final N`` makes one more final plan with N of them for the same training
+photos, NAME.second.final.json, and leaves the other plans as they are::
+
+    python -m scripts.build_photo_pairs --pairs PAIRS --base-plan DIR/GenAI-2026.validation.json \\
+        --name GenAI-2026 --second-final 2500 --out-dir DIR
 """
 from __future__ import annotations
 
@@ -177,7 +184,9 @@ def main(argv: list[str] | None = None) -> int:
                         help="Also exclude every image in this manifest. Repeatable.")
     parser.add_argument("--name", required=True, help="Name of the new plans, such as GenAI-2026.")
     for use in MORE:
-        parser.add_argument(f"--{use}", required=True, type=int, metavar="N", help=f"Number of {use} photos.")
+        parser.add_argument(f"--{use}", type=int, metavar="N", help=f"Number of {use} photos.")
+    parser.add_argument("--second-final", type=int, metavar="N",
+                        help="In place of these three: only one more final plan with N new photos.")
     parser.add_argument("--unseen", action="append", default=[], metavar="GENERATOR",
                         help="All pairs of this generator form a second final set. Repeatable.")
     parser.add_argument("--only-training", type=Path, metavar="FILE",
@@ -187,7 +196,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=REPO_ROOT,
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
+    second = args.second_final is not None
     sizes = {use: getattr(args, use) for use in MORE}
+    if (None in sizes.values()) != second or second and (any(sizes.values()) or args.unseen or args.only_training):
+        raise SystemExit("--training, --validation and --final go together. --second-final comes alone.")
+    if second:
+        sizes = {"final": args.second_final}
     if any(n < 2 or n % 2 for n in sizes.values()):
         raise SystemExit("Every set holds whole pairs, so its size is an even number.")
     root, source = args.root.resolve(), args.pairs.resolve()
@@ -198,8 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     base = load_split_plan(args.base_plan, load_records(earlier))
     if base["area"] != AREA or base.get("development_only") is not True:
         raise SystemExit(f"The base plan must be a development-only plan for {AREA}.")
-    manifest = args.out_dir / f"{args.name}.manifest.jsonl"
-    plans = {"validation": f"{args.name}.validation.json", "final": f"{args.name}.final.json"}
+    name = f"{args.name}.second" if second else args.name
+    manifest = args.out_dir / f"{name}.manifest.jsonl"
+    plans = {use: f"{name}.{use}.json" for use in sizes if use != "training"}
     if args.unseen:
         plans[UNSEEN] = f"{args.name}.{UNSEEN}.final.json"
     if any(path.exists() for path in (manifest, *(args.out_dir / name for name in plans.values()))):
@@ -223,7 +238,8 @@ def main(argv: list[str] | None = None) -> int:
               "shape_tolerance": SHAPE_TOLERANCE, **{f"skipped_{key}": n for key, n in sorted(skipped.items())}}
     summary = {"manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(), **checks}
     for use, name in plans.items():
-        plan = new_plan(base, sorted(ids["training"]), ids[use], "final" if use == UNSEEN else use,
+        plan = new_plan(base, base["fit_ids"] if second else sorted(ids["training"]), ids[use],
+                        "final" if use == UNSEEN else use,
                         manifest=manifest.name, checks=checks)
         validate_split_plan(plan, records)
         save_split_plan(plan, args.out_dir / name)

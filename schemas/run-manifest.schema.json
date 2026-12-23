@@ -133,6 +133,16 @@
       "additionalProperties": false,
       "description": "Character sizes of both policy renders used in this run."
     },
+    "stored_answers": {
+      "type": "object",
+      "required": ["runs", "used"],
+      "properties": {
+        "runs": {"type": "array", "items": {"type": "string"}},
+        "used": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": false,
+      "description": "Earlier runs whose answers to the same question this run could take over at no cost, and how many it took (pipeline/stored_answers.py)."
+    },
     "label_cache": {
       "type": "object",
       "properties": {

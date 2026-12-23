@@ -148,3 +148,23 @@ def test_plans_and_the_generator_nobody_trained_on(pairs, tmp_path, capsys):
     assert sorted(i for i in ids if i.startswith("fin1k")) == [f"fin1k_{n:04d}" for n in range(6, 20)]
     with pytest.raises(SystemExit, match="already exists"):
         build.main(argv)
+    # One more final set for the same training photos, from pairs that are in none of the others.
+    capsys.readouterr()
+    more = ["--pairs", str(source), "--base-plan", str(plans / "GenAI-new.validation.json"), "--name", "GenAI-new",
+            "--second-final", "12", "--root", str(root), "--out-dir", str(plans)]
+    assert build.main(more) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["final"]["generators"] == {"alpha": 2, "beta": 2, "gamma": 2} and "training" not in summary
+    manifest = plans / "GenAI-new.second.manifest.jsonl"
+    later = load_split_plan(plans / "GenAI-new.second.final.json", load_records(manifest))
+    assert later["gate_role"] == "final" and later["fit_ids"] == loaded["final"]["fit_ids"]
+    assert later["validation_ids"] == base["validation_ids"] and not set(later["gate_ids"]) & set(ids)
+    together = {r["sample_id"]: r for r in build.read_rows(manifest)}
+    assert rows.items() <= together.items() and together.keys() - rows.keys() == set(later["gate_ids"])
+    fresh = Counter(together[i]["pair"] for i in later["gate_ids"])
+    assert set(fresh.values()) == {2} and not fresh.keys() & {row.get("pair") for row in rows.values()}
+    assert not (plans / "GenAI-new.second.validation.json").exists()
+    for wrong in ([*more, "--final", "6"], argv[:-2] + ["--second-final", "6", "--out-dir", str(plans)],
+                  [a for a in argv if a not in ("--final", "6")]):
+        with pytest.raises(SystemExit, match="--second-final comes alone"):
+            build.main(wrong)

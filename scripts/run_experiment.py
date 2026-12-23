@@ -55,7 +55,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -393,6 +393,7 @@ def _run_child(
     bypass_label_cache: bool = False,
     batch_order: str | None = None,
     judge_prompt: str = DEFAULT_PROMPT_VERSION,
+    stored_answers: Sequence[Path] = (),
     label: str,
     on_progress: Callable[[int, int, float], None] | None = None,
     run_id: str | None = None,
@@ -425,6 +426,8 @@ def _run_child(
             "--policy-dir", str(policy_dir),
             "--policy-graph-version-label", str(policy_label),
         ]
+    for path in stored_answers:
+        argv += ["--stored-answers", str(path)]
     if live:
         argv += ["--live", "--allow-spend"]
     if allow_holdout:
@@ -624,6 +627,19 @@ def _persist_agent_exchange(
     )
 
 
+def _partners(records: Iterable[SampleRecord], ids: Iterable[str]) -> dict[str, str]:
+    """For images that come in pairs, the other one of each, if both are among these."""
+    wanted, first, other = set(ids), {}, {}
+    for record in records:
+        if record.pair and record.sample_id in wanted:
+            if record.pair in first:
+                one, two = first.pop(record.pair), record.sample_id
+                other |= {one: two, two: one}
+            else:
+                first[record.pair] = record.sample_id
+    return other
+
+
 def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
     """Reject incomplete or mismatched judge batches before they change a rule.
 
@@ -767,6 +783,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--start-readings", type=int, default=1,
                     help="Times the starting policy reads the validation images (default 1). "
                          "Later readings measure how many answers change by themselves.")
+    ap.add_argument("--start-answers", type=Path, action="append", nargs="+", default=[], metavar="FILE",
+                    help="With one image per request: the label_votes.jsonl of one earlier reading of the "
+                         "starting question, given once for each reading. The run then starts from these "
+                         "answers and asks only for the images they leave out.")
     ap.add_argument("--max-cost-usd", type=float,
                     help="Stop before the next judge pass or draft once the run has spent this much.")
     ap.add_argument("--test-n", type=int, default=100,
@@ -912,7 +932,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "through the training check on the other half, up to --draft-attempts a cycle, "
                          "and the first that passes goes to validation. A rule is tested on the answers "
                          "that change to or from the label it speaks for. All training images are there "
-                         "from the first cycle. The tree worker has the same option (default 0, off).")
+                         "from the first cycle. The tree worker has the same option (default 0, off). "
+                         "With --rules-by-example, a graph can also grow without any writer.")
     ap.add_argument("--pool-min-net", type=int, default=3, metavar="N",
                     help="With --writers: a rule is worth a training check when it sets at least N more "
                          "answers right than wrong when it is tried out, and new rules are written when "
@@ -923,12 +944,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "score and the reason. Compare both forms for a new area first: digits take half "
                          "the time, but with photos and a rule Haiku thinks before a short answer.")
     ap.add_argument("--example-pictures", type=int, default=0, metavar="N",
-                    help="With --writers: the judges see each new rule together with labeled training images, "
-                         "N mistakes and N right answers from its writer's sheet (default %(default)s).")
+                    help="With --writers or --rules-by-example: the judges see each new rule together with "
+                         "labeled training images, N mistakes and N right answers from its writer's sheet "
+                         "(default %(default)s).")
     ap.add_argument("--rules-by-example", type=int, default=0, metavar="N",
                     help="With --example-pictures: N more drafts per round that need no writer and say nothing. "
                          "Half of them show both labels of one kind of mistake, the others mistakes of several "
-                         "kinds (default %(default)s).")
+                         "kinds. Images that come in pairs are shown as pairs if the judges read one image per "
+                         "request (default %(default)s).")
     ap.add_argument("--rules-by-count", action=argparse.BooleanOptionalAction, default=False,
                     help="With --writers, one judge and a yes/no question: also try rules that say how sure "
                          "the judge must be before it gives a label. The program counts on the training "
@@ -1167,25 +1190,32 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --screen-alpha and --draft-scope seen need --sum-readings and "
               "--screen-scope seen", file=sys.stderr)
         return 2
-    if args.writers < 0 or args.pool_min_net < 1 or (args.writers and not (
+    # Growth from a pool of drafts: by many writers, or by example and by count alone.
+    pooled = args.writers > 0 or args.rules_by_example > 0
+    if args.writers < 0 or args.pool_min_net < 1 or (pooled and not (
             args.screen_alpha < 1 and args.draft_scope == "seen" and args.policy_version == "v0.0"
             and args.focused_training is None and not args.redraft_images)):
-        print("[experiment] --writers needs --screen-alpha below 1, --draft-scope seen and the start "
-              "from the question alone, without --redraft-images or --focused-training, and "
+        print("[experiment] --writers and --rules-by-example need --screen-alpha below 1, --draft-scope seen and "
+              "the start from the question alone, without --redraft-images or --focused-training, and "
               "--pool-min-net must be at least 1", file=sys.stderr)
         return 2
     if min(args.trial_part, args.idle_rounds) < 1:
         print("[experiment] --trial-part and --idle-rounds must be at least 1", file=sys.stderr)
         return 2
     if min(args.example_pictures, args.rules_by_example) < 0 or (args.example_pictures and not (
-            args.writers and args.judge_prompt == kg_label.BRIEF)) or (
+            pooled and args.judge_prompt == kg_label.BRIEF)) or (
             args.rules_by_example and not args.example_pictures):
-        print("[experiment] --example-pictures needs --writers and the brief judge prompt, and "
+        print("[experiment] --example-pictures needs --writers or --rules-by-example and the brief judge prompt, and "
               "--rules-by-example needs --example-pictures", file=sys.stderr)
         return 2
-    if args.rules_by_count and not (args.writers and task_for_area(args.area).positive_class
+    if args.rules_by_count and not (pooled and task_for_area(args.area).positive_class
                                     and len(args.models.split(",")) == 1):
-        print("[experiment] --rules-by-count needs --writers, one judge and a yes/no question", file=sys.stderr)
+        print("[experiment] --rules-by-count needs --writers or --rules-by-example, one judge and a yes/no "
+              "question", file=sys.stderr)
+        return 2
+    if args.start_answers and (args.batch_size != 1 or args.policy_version != "v0.0"):
+        print("[experiment] --start-answers needs one image per request and the start from the question alone",
+              file=sys.stderr)
         return 2
     if not math.isfinite(args.epsilon) or args.epsilon < 0:
         # Same contract as the web validator: a negative epsilon would accept
@@ -1395,9 +1425,9 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] focused training requires a frozen development plan", file=sys.stderr)
         return 2
     fixed_batches = None
-    if args.writers:
+    if pooled:
         if not (split_plan and split_plan.get("development_only")):
-            print("[experiment] --writers needs a development plan", file=sys.stderr)
+            print("[experiment] --writers and --rules-by-example need a development plan", file=sys.stderr)
             return 2
         fixed_batches = [sorted(split_plan["fit_ids"])]
     elif split_plan and split_plan.get("development_only"):
@@ -1512,11 +1542,12 @@ def main(argv: list[str] | None = None) -> int:
         "sum_readings": args.sum_readings,
         "screen_alpha": args.screen_alpha, "draft_scope": args.draft_scope,
         "first_batch_n": args.first_batch_n,
-        "writers": args.writers, "pool_min_net": args.pool_min_net if args.writers else None,
+        "writers": args.writers, "pool_min_net": args.pool_min_net if pooled else None,
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
-        "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if args.writers else None,
-        "short_trials": args.short_trials, "trial_part": args.trial_part if args.writers else None,
+        "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if pooled else None,
+        "short_trials": args.short_trials, "trial_part": args.trial_part if pooled else None,
         "start_readings": args.start_readings,
+        "start_answers": [sorted({path.parent.name for path in files}) for files in args.start_answers],
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
         "batch_size_for": batch_size_for,
@@ -1640,7 +1671,8 @@ def main(argv: list[str] | None = None) -> int:
         return with_further_tries(partial(_one_pass, **asked), note=_phase,
                                   pauses=judge_pass.PAUSES_S if live else ())
 
-    def _one_pass(*, step: int, stage: str, **kwargs) -> dict:
+    def _one_pass(*, step: int, stage: str, start_reading: int | None = None, **kwargs) -> dict:
+        """``start_reading`` numbers the readings that may take over what ``--start-answers`` holds."""
         _check_cap(kwargs["label"])
         # Noted before the first paid call, so a pass that dies midway still
         # shows up in the run's spend.
@@ -1649,6 +1681,8 @@ def main(argv: list[str] | None = None) -> int:
             state.setdefault("passes", []).append(launched)
             _write_state()
         kwargs["run_id"] = launched["run_id"]
+        if start_reading and kwargs["policy_version"] == base_version and "policy_dir" not in kwargs:
+            kwargs["stored_answers"] = (args.start_answers[start_reading - 1:] or [()])[0]
         # A recheck must use the same instructions as both original readings.
         kwargs.setdefault("judge_prompt", args.judge_prompt)
         if args.gate_reask_original_groups:
@@ -1771,7 +1805,7 @@ def main(argv: list[str] | None = None) -> int:
             models=models, area=area, sample_ids=test_ids, manifest=manifest,
             concurrency=args.concurrency, batch_size=args.batch_size, live=live,
             policy_version=base_version, label="baseline validation (gate) eval",
-            step=0, stage="start",
+            step=0, stage="start", start_reading=1,
             on_progress=_progress_phase(
                 f"cycle 0/{args.k_max}: baseline eval of {base_version} on the validation (gate) set"
             ),
@@ -1862,7 +1896,7 @@ def main(argv: list[str] | None = None) -> int:
                 concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                 bypass_label_cache=True,
                 policy_version=base_version, label=f"baseline reading {reading}",
-                step=0, stage="start", on_progress=_progress_phase(note),
+                step=0, stage="start", start_reading=reading, on_progress=_progress_phase(note),
             )
             run_cost = _run_cost(run["run_id"])
             _add_cost(run_cost)
@@ -1900,13 +1934,14 @@ def main(argv: list[str] | None = None) -> int:
         stack: list[dict[str, Any]] = []
         stack_anchors: list[dict[str, Any]] = []
         work_dir: Path | None = None
-        # --writers: the halves of the training images to look at and to check on,
+        # A pool of rules: the halves of the training images to look at and to check on,
         # every rule written so far, how many sheets each pair of labels has had,
-        # and the rounds of writers since the last kept rule.
+        # and the rounds of new rules since the last kept one.
         look_ids: list[str] = []
         check_ids: list[str] = []
-        if args.writers:
-            look = question_pool.half_to_look_at(fixed_batches[0])
+        if pooled:
+            partner = _partners(records, fixed_batches[0]) if args.batch_size == 1 else {}
+            look = question_pool.half_to_look_at(fixed_batches[0], partner)
             look_ids, check_ids = sorted(look), sorted(set(fixed_batches[0]) - look)
             look_truth = exp.load_truth_labels(manifest, task=task, restrict_ids=look_ids)
             files_to_look_at = {r.sample_id: r.repo_rel_path for r in records if r.sample_id in look}
@@ -1920,11 +1955,12 @@ def main(argv: list[str] | None = None) -> int:
         for k in range(1, args.k_max + 1):
             if _STOP_REQUESTED:
                 raise ExperimentStopped(f"before cycle {k}")
-            if args.writers and (nothing_left or idle_rounds >= args.idle_rounds and not
-                                 rule_pool.worth_a_check(rules, under=state["current_version"],
-                                                         min_net=args.pool_min_net)):
+            if pooled and (nothing_left or idle_rounds >= args.idle_rounds and not
+                           rule_pool.worth_a_check(rules, under=state["current_version"],
+                                                   min_net=args.pool_min_net)):
+                drafts = f"{args.writers} writers" if args.writers else "drafts by example"
                 why = ("no kind of mistake was left with two lasting mistakes" if nothing_left else
-                       f"{idle_rounds} round{'s' * (idle_rounds != 1)} of {args.writers} writers in a row gave no "
+                       f"{idle_rounds} round{'s' * (idle_rounds != 1)} of {drafts} in a row gave no "
                        "rule that was kept")
                 state["growth_stopped"] = f"Growth ended after iteration {k - 1}: {why}."
                 _phase(state["growth_stopped"])
@@ -1977,11 +2013,11 @@ def main(argv: list[str] | None = None) -> int:
                     before, after, changed, gate_truth, task=task, requests=gate_requests, about=about,
                     standing=standing, system_exclude=gate_exclude, basis=gate_basis)
 
-            # The label that the rule under test speaks for (--writers).
+            # The label that the rule under test speaks for, if it comes from the pool.
             about: str | None = None
 
             # 1. seeded train mini-batch under the current policy
-            if args.writers:
+            if pooled:
                 # Every image is there from the start. A kept rule calls for new answers.
                 train_ids = [i for i in fixed_batches[0] if i not in seen_votes]
             else:
@@ -1992,7 +2028,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["focused_training"] = {name: focused[k - 1][name] for name in ("targets", "controls")}
             used_train_ids.update(train_ids)
             cycle["train_ids"] = train_ids
-            screen_ids = (check_ids if args.writers else
+            screen_ids = (check_ids if pooled else
                           sorted(used_train_ids) if args.screen_scope == "seen" else train_ids)
             if train_ids:
                 _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
@@ -2001,7 +2037,7 @@ def main(argv: list[str] | None = None) -> int:
                     models=models, area=area, sample_ids=train_ids, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], label=f"k{k} train batch",
-                    step=k, stage="training",
+                    step=k, stage="training", start_reading=1,
                     on_progress=_progress_phase(
                         f"cycle {k}/{args.k_max}: labeling train batch under {under}"
                     ),
@@ -2048,7 +2084,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["metrics"]["train"] = state["cycles"][-2]["metrics"]["train"]
             draft_ids = train_ids
             if args.draft_scope == "seen":
-                draft_ids = look_ids if args.writers else screen_ids
+                draft_ids = look_ids if pooled else screen_ids
                 seen_records.update((str(r["image_id"]), r) for r in mis_records)
                 mis_records = [seen_records[i] for i in draft_ids if i in seen_records]
             # Per-node citation stats: which nodes votes cited, wrong vs
@@ -2090,7 +2126,7 @@ def main(argv: list[str] | None = None) -> int:
                 todo = [i for i in draft_ids if any(i not in votes for votes in seen_again)]
                 again = _side_by_side([
                     partial(_read_again, todo, "current", n, what=f"{len(todo)} training images",
-                            label="train batch", stage="training", passes=args.gate_reask)
+                            label="train batch", stage="training", passes=args.gate_reask, start_reading=n)
                     for n in range(2, readings + 1)]) if todo else []
                 for votes, run in zip(seen_again, again):
                     votes.update(_votes_by_image(run["run_id"], todo))
@@ -2152,7 +2188,7 @@ def main(argv: list[str] | None = None) -> int:
                     "validation_images": len(test_ids),
                     **starting_rates,
                 }
-                if args.writers:
+                if pooled:
                     gate_context["training_check"] = rule_pool.HOW_RULES_ARE_CHOSEN + (
                         rule_pool.SHOWN_WITH_A_RULE.format(n=2 * args.example_pictures)
                         if args.example_pictures else "")
@@ -2358,7 +2394,7 @@ def main(argv: list[str] | None = None) -> int:
                 return cost
 
             def _write_rules() -> list[rule_pool.Rule]:
-                """One round of writers side by side. Each one gets its own kind of mistake."""
+                """One round of new rules. The writers work side by side, each on its own kind of mistake."""
                 wrong, right = rule_pool.sorted_answers(answers[0], answers[0], lasting, look_truth)
                 labels = {label: label for label in task.classes}
                 kinds = question_pool.kinds_of_mistakes(wrong, labels, look_truth)
@@ -2370,9 +2406,8 @@ def main(argv: list[str] | None = None) -> int:
                     sheets.append(question_pool.sheet(kind, right, labels, seed=f"{seed}:sheet:{k}:{n}", **(
                         {"wrong": found[1], "right_here": found[2]} if found else {})))
                 cycle["pool"] = {"sheets": [], "n_rules": 0}
-                if not sheets:
+                if not kinds:
                     return []
-                _phase(f"cycle {k}/{args.k_max}: {len(sheets)} writers draft rules side by side")
 
                 def write(n: int, one: question_pool.Sheet, found: tuple[rule_pool.Rule, list[str], list[str]] | None
                           ) -> tuple[dict[str, Any], rule_pool.Rule | None]:
@@ -2412,20 +2447,25 @@ def main(argv: list[str] | None = None) -> int:
                     return {**row, "rule_id": rule.name, "refused": refused, "error": None,
                             "cost_usd": round(_text_call_cost(args.drafter_model, used()), 6)}, rule
 
-                written = _side_by_side([partial(write, n, *one) for n, one in
-                                         enumerate(zip(sheets, to_improve), start=1)])
-                found = [rule for _, rule in written if rule is not None]
-                cycle["pool"] = {"sheets": [row for row, _ in written], "n_rules": len(found)}
-                if not found:
-                    raise ExperimentStopped(f"all {len(sheets)} writers of cycle {k} failed, the first "
-                                            f"with {written[0][0]['error']}")
-                pairs = (args.rules_by_example + 1) // 2
+                found: list[rule_pool.Rule] = []
+                if sheets:
+                    _phase(f"cycle {k}/{args.k_max}: {len(sheets)} writers draft rules side by side")
+                    written = _side_by_side([partial(write, n, *one) for n, one in
+                                             enumerate(zip(sheets, to_improve), start=1)])
+                    found = [rule for _, rule in written if rule is not None]
+                    cycle["pool"]["sheets"] = [row for row, _ in written]
+                    if not found:
+                        raise ExperimentStopped(f"all {len(sheets)} writers of cycle {k} failed, the first "
+                                                f"with {written[0][0]['error']}")
+                of_one_kind = (args.rules_by_example + 1) // 2
+                known = {i for ids in right.values() for i in ids}
+                beside = {i: other for i, other in partner.items() if other in known}
                 found += [rule_pool.by_example(
                     question_pool.sheet(kind, right, labels, seed=f"{seed}:example:{k}:{n}"),
-                    k, n, args.example_pictures, look_truth, seed=f"{seed}:example:{k}:{n}")
-                    for n, (kind, _) in enumerate(question_pool.share_out(kinds, pairs, examples_had), start=1)]
+                    k, n, args.example_pictures, look_truth, seed=f"{seed}:example:{k}:{n}", beside=beside)
+                    for n, (kind, _) in enumerate(question_pool.share_out(kinds, of_one_kind, examples_had), start=1)]
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
-                          for n in range(pairs + 1, args.rules_by_example + 1)]
+                          for n in range(of_one_kind + 1, args.rules_by_example + 1)]
                 if args.rules_by_count:
                     found += rule_pool.by_count(
                         kinds, {i: (v["label"], v.get("confidence")) for i in look_ids
@@ -2436,7 +2476,7 @@ def main(argv: list[str] | None = None) -> int:
 
             to_check: list[rule_pool.Rule] = []
             trial_cost = 0.0
-            if args.writers:
+            if pooled:
                 version = state["current_version"]
                 look_records = {str(r["image_id"]): r for r in opt_records}
                 look_requests = judge_pass.requests_of(look_ids, args.batch_size)
@@ -2452,7 +2492,8 @@ def main(argv: list[str] | None = None) -> int:
                            and all(one.get(i) not in (None, look_truth[i]) for one in answers)}
                 cycle["repeated_mistakes"]["to_look_at"] = len(lasting)
                 try:
-                    trial_cost = _try_out(rule_pool.to_read_again(rules, under=version, most=args.writers))
+                    trial_cost = _try_out(rule_pool.to_read_again(
+                        rules, under=version, most=args.writers or args.rules_by_example))
                     to_check = rule_pool.worth_a_check(rules, under=version, min_net=args.pool_min_net)
                     if not to_check and idle_rounds < args.idle_rounds:
                         idle_rounds += 1
@@ -2466,7 +2507,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise
                 _note_pool()
 
-            if args.writers:
+            if pooled:
                 def _examples(sheet: dict[str, list[str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                     """What the writer of a rule saw. A mistake that no longer lasts has no record any more."""
                     def rows(*names: str) -> list[dict[str, Any]]:
@@ -2545,7 +2586,7 @@ def main(argv: list[str] | None = None) -> int:
             # mistake is the moment to judge the stack: it goes to the gate
             # now instead of waiting for a draft that has nothing to fix.
             gate_stack_now = not anchors and bool(stack)
-            if not anchors and not stack and not args.writers:
+            if not anchors and not stack and not pooled:
                 cycle["status"] = "no_misalignments" if opt_records else "skipped"
                 if not opt_records:
                     cycle["error"] = "No eligible training votes after exclusions"
@@ -2561,7 +2602,7 @@ def main(argv: list[str] | None = None) -> int:
             cycle["draft_format"] = ("single_rule" if args.single_rule else
                                      "markdown_body" if body_edits else "full_file")
             messages: list[dict[str, Any]] = []
-            if not args.writers:
+            if not pooled:
                 if not gate_stack_now:
                     _phase(f"cycle {k}/{args.k_max}: drafting edit from {len(anchors)} misaligned "
                            f"+ {len(aligned_anchors)} aligned anchors "
@@ -2698,14 +2739,14 @@ def main(argv: list[str] | None = None) -> int:
                 return files, removed
 
             try:
-                if args.writers:
+                if pooled:
                     draft_attempts = min(draft_attempts, len(to_check))
                 for attempt in range(1, (0 if gate_stack_now else draft_attempts) + 1):
                     _check_cap(f"k{k} draft {attempt}")
                     cycle.pop("rule_focus", None)
                     draft_errors = []
                     refused = []
-                    if args.writers:
+                    if pooled:
                         # The rule was written before. Its writer's exchange goes on record here.
                         rule = to_check[attempt - 1]
                         about = rule.label
@@ -2772,7 +2813,7 @@ def main(argv: list[str] | None = None) -> int:
                     if args.contrastive_drafter:
                         screen["rule_summary"] = cycle["rule_focus"]["summary"]
                         screen["contrasts"] = focused_training.screen_contrasts(screen, cycle)
-                    if args.writers:
+                    if pooled:
                         screen["rule_id"] = rule.name
                         if not screen["pass"]:
                             rule.outcome(k, "refused in training")
@@ -2782,7 +2823,7 @@ def main(argv: list[str] | None = None) -> int:
                            f"{'passed' if screen['pass'] else 'failed'} ({screen['reason']})")
                     if screen["pass"] or attempt == draft_attempts:
                         break
-                    if args.writers:
+                    if pooled:
                         continue
                     broken = _broken_records(screen, attempt)
                     feedback_text = exp.rule_redraft_message(
@@ -2820,7 +2861,7 @@ def main(argv: list[str] | None = None) -> int:
             elif draft_exc is not None:
                 own_error = (f"drafter_error: {type(draft_exc).__name__}: "
                              f"{draft_exc}")[:400]
-            elif args.writers and not to_check:
+            elif pooled and not to_check:
                 own_error = (f"no rule set {args.pool_min_net} more answers right than wrong when it "
                              "was tried out")
             else:
@@ -3350,7 +3391,7 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["learned"] = exp.learned_from_edit(
                     clip, accepted=outcome["decision"] == "accept"
                 )
-            if args.writers:
+            if pooled:
                 kept = outcome["decision"] == "accept"
                 rule.outcome(k, "kept" if kept else "refused at validation")
                 _note_pool()
@@ -3378,7 +3419,7 @@ def main(argv: list[str] | None = None) -> int:
             cycle["closed_at"] = exp.utcnow_iso()
             _sync()
 
-        if args.writers:
+        if pooled:
             state.setdefault("growth_stopped", f"All {args.k_max} iterations ran.")
         if stack:
             # A stack the gate never judged (the last cycle stopped before its

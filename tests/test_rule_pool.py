@@ -1,6 +1,8 @@
 """Many writers per step in the graph arm: rules are tried out, checked on unseen images, and kept one by one."""
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import replace
 import itertools
 import json
 import re
@@ -163,14 +165,16 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     sure: dict[str, float] = {}
     reads: dict[str, list[str]] = {}
     prompts: dict[str, str] = {}
+    given: dict[str, list] = {}
     sizes: set[int] = set()
 
     def shows(rules):
         """Pictures alone teach the judges the half that no words describe."""
         return two if BY_EXAMPLE in rules and example_pictures(rules) else set()
 
-    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, batch_size=None, **_):
-        reads[label], prompts[label] = list(sample_ids), judge_prompt
+    def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, batch_size=None,
+              stored_answers=(), **_):
+        reads[label], prompts[label], given[label] = list(sample_ids), judge_prompt, stored_answers
         sizes.add(batch_size)
         rules = load_policy_markdown(policy_dir or tmp_path / "policy-graph" / AREA / policy_version)
         caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
@@ -214,7 +218,7 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
-    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, sure=sure, prompts=prompts, sizes=sizes,
+    return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, sure=sure, prompts=prompts, sizes=sizes, given=given,
                 out=tmp_path / "data/experiments")
 
 
@@ -367,6 +371,60 @@ def test_after_a_kept_rule_new_examples_are_drawn_from_the_mistakes_that_are_lef
     assert first <= wide["one"] | wide["two"] and second <= wide["one"]
 
 
+def test_a_mistake_is_shown_next_to_the_other_one_of_its_pair():
+    kind = question_pool.Kind("no", "no", "yes", ("a", "b", "c", "d"))
+    truth = dict.fromkeys("abcd", "yes") | dict.fromkeys("klmnop", "no")
+    sheet = question_pool.Sheet(kind, ("a", "b", "c", "d"), ("m", "n", "o", "p"), ())
+    # The judges got the partners of a, b and c right. The one of d they did not, so another one stands in.
+    beside = dict(a="k", b="l", c="m", k="a", l="b", m="c")
+    for seed in range(20):
+        shown = dict((i, label) for label, i in rule_pool.pictures(sheet, 3, truth, seed=str(seed), beside=beside))
+        wrong = [i for i in shown if truth[i] == "yes"]
+        assert len(wrong) == 3 == len(shown) - 3 and all(truth[i] == label for i, label in shown.items())
+        partners = {beside[i] for i in wrong if i in beside}
+        assert partners <= shown.keys() and len(shown.keys() - {*wrong, *partners}) == ("d" in wrong)
+        # Without pairs the draw is the one it always was.
+        alone = rule_pool.pictures(sheet, 3, truth, seed=str(seed))
+        assert alone == rule_pool.pictures(sheet, 3, truth, seed=str(seed), beside={}) and len(alone) == 6
+
+
+def test_a_graph_can_grow_from_examples_alone(wide, monkeypatch):
+    real, truth = graph_cli.load_records, wide["truth"]
+    flags, others = ([i for i in sorted(truth) if truth[i] == label] for label in ("flag", "no_flag"))
+    pair = {i: f"pair {n}" for ids in (flags, others) for n, i in enumerate(ids)}
+    monkeypatch.setattr(graph_cli, "load_records", lambda *a: [replace(r, pair=pair[r.sample_id]) for r in real(*a)])
+    wide["sure"].update({i: .65 if i in wide["one"] else .95 for i in truth})
+    state, steps, told = wide["go"]("Never asked", options=[
+        "--writers", "0", "--example-pictures", "2", "--rules-by-example", "2", "--rules-by-count",
+        "--batch-size", "1", "--idle-rounds", "2"])
+    assert told == [] and state["writers"] == 0 and state["status"] == "completed"
+    pool = {row["rule_id"]: row for row in state["pool"]}
+    assert [name for name in pool if name.startswith("k1")] == ["k1-e1", "k1-e2", "k1-c1", "k1-c2", "k1-c3"]
+    # One set of pictures and one line about how sure to be. Together they set everything right.
+    assert [c["status"] for c in steps] == ["accepted", "accepted", "skipped"]
+    assert Counter((row.get("by_example", False), row.get("by_count", False)) for row in pool.values()
+                   if row["status"] == "kept") == {(True, False): 1, (False, True): 1}
+    assert steps[1]["metrics"]["test"]["system"]["accuracy"] == 1
+    assert state["growth_stopped"].endswith("no kind of mistake was left with two lasting mistakes.")
+    assert steps[0]["pool"] == {"sheets": [], "n_rules": 5}
+    # Pairs stay in one half, and each mistake is shown next to the other one of its pair.
+    look = {i for name, ids in wide["reads"].items() if name.endswith("tried out") for i in ids}
+    check = set(wide["reads"]["k1 draft screen 1"])
+    assert not {pair[i] for i in look} & {pair[i] for i in check}
+    shown = [e["image_id"] for e in pool["k1-e1"]["examples"]]
+    assert len(shown) == 4 and Counter(pair[i] for i in shown) == dict.fromkeys({pair[i] for i in shown}, 2)
+
+
+def test_growth_without_writers_ends_after_idle_rounds(wide, monkeypatch):
+    monkeypatch.setattr(rule_pool, "worth_a_check", lambda *_, **__: [])
+    state, steps, told = wide["go"]("Never asked", options=[
+        "--writers", "0", "--example-pictures", "2", "--rules-by-example", "2", "--idle-rounds", "2"])
+    assert len(steps) == 2 and told == [] and {row["rule_id"] for row in state["pool"]} == {
+        "k1-e1", "k1-e2", "k2-e1", "k2-e2"}
+    assert state["growth_stopped"] == (
+        "Growth ended after iteration 2: 2 rounds of drafts by example in a row gave no rule that was kept.")
+
+
 def test_with_one_image_per_request_every_image_counts_by_itself(wide):
     _, steps, _ = wide["go"]("Half one", options=["--batch-size", "1", "--k-max", "1"])
     flips = steps[0]["gate"]["flips"]
@@ -374,9 +432,9 @@ def test_with_one_image_per_request_every_image_counts_by_itself(wide):
 
 
 @pytest.mark.parametrize("options", [
-    ["--example-pictures", "2"], ["--writers", "3", "--rules-by-example", "2"],
+    ["--example-pictures", "2"], ["--writers", "3", "--rules-by-example", "2"], ["--rules-by-example", "2"],
     ["--writers", "3", "--example-pictures", "-1"]])
-def test_example_pictures_need_writers_and_the_brief_prompt(capsys, options):
+def test_example_pictures_need_a_pool_of_rules_and_the_brief_prompt(capsys, options):
     code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
                            "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE, *options])
     assert code == 2 and "--example-pictures needs --writers" in capsys.readouterr().err
@@ -408,12 +466,27 @@ def test_a_round_in_which_every_writer_fails_stops_the_run(wide, monkeypatch):
     assert code != 0
 
 
-@pytest.mark.parametrize("options", [["--writers", "3"], ["--writers", "-1"],
-                                     ["--writers", "3", *DEEPER, "--redraft-images", "2"]])
-def test_settings_that_do_not_fit_together_are_refused(capsys, options):
+@pytest.mark.parametrize("options, needs", [
+    (["--writers", "3"], "--writers and --rules-by-example need"),
+    (["--writers", "-1"], "--writers and --rules-by-example need"),
+    (["--writers", "3", *DEEPER, "--redraft-images", "2"], "--writers and --rules-by-example need"),
+    (["--start-answers", "votes.jsonl"], "--start-answers needs one image per request")])
+def test_settings_that_do_not_fit_together_are_refused(capsys, options, needs):
     code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
                            "--policy-version", "v0.0", "--screen-scope", "seen", *options])
-    assert code == 2 and "--writers needs" in capsys.readouterr().err
+    assert code == 2 and needs in capsys.readouterr().err
+
+
+def test_the_first_readings_take_over_what_was_answered_before(wide):
+    state, steps, _ = wide["go"]("Half one", "Nothing", "Nothing 2", options=[
+        "--batch-size", "1", "--k-max", "2", "--start-readings", "3",
+        "--start-answers", "one/votes", "two/votes", "--start-answers", "three/votes"])
+    assert state["start_answers"] == [["one", "two"], ["three"]] and steps[0]["status"] == "accepted"
+    given = {label: [path.parent.name for path in paths] for label, paths in wide["given"].items() if paths}
+    # Only readings of the starting question. A third one has nothing to take over.
+    assert given == {"baseline validation (gate) eval": ["one", "two"], "baseline reading 2": ["three"],
+                     "k1 train batch": ["one", "two"], "k1 train batch current r2": ["three"]}
+    assert {"baseline reading 3", "k2 train batch"} <= wide["given"].keys()
 
 
 def test_a_rule_can_move_the_line_between_the_two_labels_without_a_writer(wide):

@@ -166,6 +166,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "database is unavailable."
         ),
     )
+    parser.add_argument("--stored-answers", type=Path, action="append", default=[], metavar="FILE",
+                        help="A label_votes.jsonl of an earlier run with the same policy, prompt and one image "
+                             "per request. Its answers are taken over at no cost, and only the other images "
+                             "are asked. Can be given more than once (pipeline/stored_answers.py).")
     parser.add_argument("--allow-holdout", action="store_true",
                         help="Required to dispatch against a locked benchmark (test) split (holdout or validation).")
     parser.add_argument("--live", action="store_true",
@@ -462,6 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         reasoning_effort=args.reasoning_effort,
         compressed_models=parse_compressed_models(args.compressed_models),
         label_cache=args.label_cache,
+        stored_answers=args.stored_answers,
     )
 
     completed_with_errors = summary.errored_calls > 0 and run_completed_with_results(summary)
