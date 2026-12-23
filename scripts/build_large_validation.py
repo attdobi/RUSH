@@ -30,6 +30,13 @@ nothing has read them. The new pair is named after its number of training images
     python -m scripts.build_large_validation --area Generative_AI --more-training 1520 \\
         --base-plan DIR/GenAI-1000.validation.json --known-manifest FULL_MANIFEST --out-dir DIR
 
+``--second-final N`` makes one more final plan for the same training images, with N
+images that nothing has read. It is for a policy that grows after the first final
+images were read::
+
+    python -m scripts.build_large_validation --area MNIST_Digits --second-final 5000 \\
+        --base-plan DIR/MNIST-20000.validation.json --out-dir DIR
+
 ``--again SOURCE`` also draws that source's photos on which earlier runs were only
 developed. A run that starts from an empty policy has learned nothing from them.
 The plans say how many there are.
@@ -273,20 +280,26 @@ def main(argv: list[str] | None = None) -> int:
                         help="With --more-training: add N new validation images as well.")
     parser.add_argument("--more-final", type=int, default=0, metavar="N",
                         help="With --more-training: add N new final images as well.")
+    parser.add_argument("--second-final", type=int, default=0, metavar="N",
+                        help="Only a second final plan with N new images, for the training images of the "
+                             "plans next to --base-plan.")
     parser.add_argument("--again", choices=SOURCES,
                         help="Photos of this source that a known manifest lists only as "
                              "development images may be drawn again.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT,
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
-    photos = args.area == "Generative_AI"
-    more = args.more_training
-    adding = {"training": more, "validation": args.more_validation, "final": args.more_final}
+    photos, second = args.area == "Generative_AI", args.second_final
+    more = args.more_training or second
+    adding = {"training": args.more_training, "validation": args.more_validation,
+              "final": args.more_final or second}
+    if second and (args.more_training or args.more_validation or args.more_final):
+        raise SystemExit("--second-final comes alone. The other plans stay as they are.")
     if min(adding.values()) < 0 or (any(adding.values()) and not more) or (
             not photos and any(n % 10 for n in adding.values())):
         raise SystemExit("--more-training must be positive, and for digits a multiple of ten. "
                          "The same goes for --more-validation and --more-final, which need it.")
-    if args.again and not (photos and more):
+    if args.again and not (photos and args.more_training):
         raise SystemExit("--again adds photos to a pair of plans")
     current_path = GENAI_PORTABLE_MANIFEST if photos else MNIST_SAMPLE_MANIFEST
     name = "GenAI" if photos else "MNIST"
@@ -307,9 +320,12 @@ def main(argv: list[str] | None = None) -> int:
     known = [*_rows(current_path), *(row for row in listed if row["sha256"] not in again)]
     root = args.root.resolve()
     data = root / "data/images" / ("genai-classification" if photos else "mnist-classification")
-    size = len(base["fit_ids"]) + more if more else SET_N
-    manifest_path = args.out_dir / f"{name}-{size}.manifest.jsonl"
-    plan_paths = {use: args.out_dir / f"{name}-{size}.{use}.json" for use in SETS}
+    size = len(base["fit_ids"]) + args.more_training if more else SET_N
+    named = f"{name}-{size}.second" if second else f"{name}-{size}"
+    manifest_path = args.out_dir / f"{named}.manifest.jsonl"
+    plan_paths = {use: args.out_dir / f"{named}.{use}.json" for use in (("final",) if second else SETS)}
+    if second:
+        earlier["final"]["gate_ids"] = []
     if any(path.exists() for path in (manifest_path, *plan_paths.values())):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
     if photos:

@@ -119,7 +119,7 @@ The reader answers the final images of its area, 1,000 photos or 5,000 digits, *
 
 Three comparisons form one family: graph against starting question, tree against starting question, graph against tree. For each image, count in how many of the five readings each policy was right. The difference is that image's change.
 
-**The test.** A judge answers ten images in one request, and in the baseline its changes came in clusters, several in one request and none in many others. So the changes of the ten images are added up first. If two policies are equally good, each request's total is as likely to be up as down. The p value is the share of all ways to set those signs that lean at least as far as the real totals (two-sided, exact). The intervals count by request too.
+**The test.** A judge answers ten images in one request, and in the baseline its changes came in clusters, several in one request and none in many others. So the changes of the ten images are added up first. If two policies are equally good, each request's total is as likely to be up as down. The p value is the share of all ways to set those signs that lean at least as far as the real totals (two-sided, exact). The intervals count by request too. A tree that asks [branch by branch](#the-tree-that-asks-branch-by-branch) reads in requests of its own. Its comparisons are computed with both ways to group the images, and the one that leaves more to chance counts.
 
 | Verdict | Condition on photos |
 | --- | --- |
@@ -197,6 +197,16 @@ Three small faults in how the tree picks its checks, seen on 23 December in the 
 - **The other half chose what yes and no predict, and was then used to test that.** The pair of labels with the most right answers always gains a little on the images that chose it. That makes the training check up to twice as friendly as its p says. The labels now come from the first half.
 - **A pair was split up when its first question would have changed answers alone on the other half.** Only that first question was checked, and its refusal was noted against the second one. A pair is now always checked as one change, and a refusal counts against what was checked.
 - **A refused pair came back in reverse order,** although it is the same change.
+
+### The tree that asks branch by branch
+
+The fourth round grows one more tree in each area, by the table above. One thing is different: how a question is asked. In the third round the ten images of a request were a random mix of the whole set, and only those at the question's branch counted. Now all ten are at that branch. [Why](#changes-to-this-page) is in the entry of 23 December, 06:46 UTC.
+
+- **Who shares a request.** The training half that checks a question, the validation images and the final images each form their own requests, from the images that are at the branch. Which ten go together depends only on their ids.
+- **A second and third reading** of a changed image sends the same ten images again. An image that comes to the branch only in such a reading gets nine that were there before.
+- **The chance test** counts these requests. A small branch therefore gives few of them, and no question can pass at a branch with fewer than five requests in the validation images.
+- **The starting question** is asked in the usual mix, as for the graph.
+- **The control.** On photos the final reading asks the starting question once more in the same requests of one branch. Only what the tree does beyond that counts as learned.
 
 ## Changes to this page
 

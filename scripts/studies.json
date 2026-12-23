@@ -76,6 +76,48 @@
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
                      "--best-start", "google/gemini-3.5-flash-lite"]}
       ]
+    },
+    {
+      "id": "genai-tree-4",
+      "title": "AI photos: a tree that asks branch by branch",
+      "asks": "Does a tree grow better when Haiku sees only photos of the same branch in one request?",
+      "estimate_usd": 60,
+      "uploads": true,
+      "at_once": 96,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-5760.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 5,760 training and 5,000 validation photos",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-5760.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree, and each question goes to photos of one branch",
+         "models": ["anthropic/claude-haiku-5-5-low"], "start": "start", "options": ["--question-shape", "branch"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-5760.final.json",
+         "title": "All five models read the 1,000 final photos with this tree and the graph of the third round",
+         "policies": {"graph": "exp-20261223T060658-cf325f", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls"]}
+      ]
+    },
+    {
+      "id": "mnist-tree-4",
+      "title": "Digits: a tree that asks branch by branch",
+      "asks": "Does a tree grow better when Haiku sees only digits of the same branch in one request?",
+      "estimate_usd": 60,
+      "at_once": 128,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 20,000 training and 10,000 validation digits",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree, and each question goes to digits of one branch",
+         "models": ["anthropic/claude-haiku-5-5-low"], "start": "start",
+         "options": ["--short-trials", "--question-shape", "branch"]},
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.second.final.json",
+         "title": "All five models read 5,000 other fresh digits with this tree and both policies of the third round",
+         "policies": {"graph": "exp-20261223T060733-a7a071", "tree": "tree",
+                      "tree of the third round": "texp-20261223T060733-3f6e40"},
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
+                     "--best-start", "google/gemini-3.5-flash-lite"]}
+      ]
     }
   ]
 }

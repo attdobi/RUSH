@@ -355,7 +355,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         dict(kind="graph", id="graph", area=AREA, plan="p.json", title="b", options=["--draft-attempts", "3"]),
         dict(kind="tree", id="tree", area=AREA, plan="p.json", title="c", start="start", models=PANEL[:1]),
         dict(kind="final", area=AREA, plan="p.json", title="d", group="Rule 1", tune="start",
-             policies=dict(graph="graph", tree="tree"), options=["--readings", "5"])]
+             policies={"graph": "graph", "tree": "tree", "earlier tree": "texp-1"}, options=["--readings", "5"])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
     job._spent_today = lambda: 0
     commands = []
@@ -414,6 +414,11 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
         return 0
 
     monkeypatch.setattr(job, "_call", call)
+    with pytest.raises(ValueError, match="texp-1 is not here"):
+        job.check()
+    earlier = tmp_path / "data/tree-experiments/texp-1/experiment.json"
+    earlier.parent.mkdir(parents=True)
+    earlier.write_text("{}")
     job.check()
     assert job.run() == 0
     state, (*first, graph, tree, last) = _record(job), commands
@@ -425,7 +430,7 @@ def test_growth_steps_hand_their_answers_on(runner, tmp_path, monkeypatch):
     # The drafter hears about training images only.
     assert [Path(p).parent.name for p in value(tree, "--judge-evidence")] == [runs["training"]]
     assert value(last, "--policy") == [f"graph={state['steps'][1]['run_id']}",
-                                       f"tree={state['steps'][2]['run_id']}"]
+                                       f"tree={state['steps'][2]['run_id']}", "earlier tree=texp-1"]
     assert [step["records"][0]["id"] for step in state["steps"][1:3]] == [
         step["run_id"] for step in state["steps"][1:3]]
     assert [Path(p).parent.name for p in value(last, "--tune-votes")] == [runs["training"]]
@@ -746,8 +751,9 @@ def test_every_listed_study_is_runnable():
         assert study["estimate_usd"] > 0 and "cap_usd" not in study
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
         for step in study["steps"]:
-            for name in [*(step[key] for key in ("start", "tune") if key in step),
-                         *step.get("policies", {}).values()]:
+            here = {name: source for name, source in step.get("policies", {}).items()
+                    if not run_study.earlier_run(source)}
+            for name in [*(step[key] for key in ("start", "tune") if key in step), *here.values()]:
                 source = earlier[name]
                 assert source["area"] == step["area"]
                 # Trained on the same images. A final step has a plan of its own.
@@ -766,21 +772,22 @@ def test_every_listed_study_is_runnable():
                 assert earlier[step["start"]]["readings"] == args.gate_reask + 1 and args.sum_readings
                 assert earlier[step["start"]]["models"] == step["models"]
             elif step["kind"] == "final":
-                assert set(step["policies"].values()) <= set(earlier)
+                assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
                 args = run_final_reading.parse_args(run_study.final_command(
                     step, *files, key="final-1", policies={}, tune=[], **common)[3:])
                 # The model that learned gets the verdict. If another judge did best on the simple
                 # question, it is named before any fresh image is read.
-                assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
+                assert args.readings == 5 and [args.primary] == earlier["tree"]["models"]
                 assert args.reading_id == "final-1"
                 gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
                 assert (args.primary, args.best_start) == {
-                    "genai-growth-3": (haiku, None), "mnist-growth-3": (haiku, gemini)}[study["id"]]
+                    "Generative_AI": (haiku, None), "MNIST_Digits": (haiku, gemini)}[step["area"]]
                 assert run_study.learner(study) == haiku
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
-                first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
-                assert first is earlier[step["policies"]["graph"]]
+                if "graph" in here:
+                    first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
+                    assert first is earlier[here["graph"]]
 
 
 def test_both_areas_grow_with_the_same_settings():
@@ -817,6 +824,18 @@ def test_both_areas_grow_with_the_same_settings():
         own = ("area", "models", "concurrency", "batch_n", "short_trials")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
     assert set(seen) == {"genai-growth-3", "mnist-growth-3"} and seen["genai-growth-3"] == seen["mnist-growth-3"]
+
+
+def test_the_later_tree_differs_only_in_how_it_asks():
+    """Same images, writers, limits and checks as in the third round. So a better tree is due to its requests."""
+    from scripts import run_tree_experiment
+    trees = {study["id"]: next((s for s in study["steps"] if s["kind"] == "tree"), None) for study in _listed()}
+    for area in ("genai", "mnist"):
+        old, new = (vars(run_tree_experiment.parse_args(run_study.tree_command(
+            trees[f"{area}-{name}"], Path("p"), Path("m"), key="k", budget=1, live=True, evidence=[],
+            start=[Path("s")])[3:])) for name in ("growth-3", "tree-4"))
+        assert {key: new[key] for key in new if new[key] != old[key]} == {"question_shape": "branch"}
+        assert all(trees[f"{area}-growth-3"][key] == trees[f"{area}-tree-4"][key] for key in ("plan", "models", "at_once"))
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

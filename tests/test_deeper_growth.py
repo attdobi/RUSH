@@ -354,6 +354,7 @@ def test_the_first_batch_can_be_larger(tmp_path):
     (dict(sum_readings=False), "need sum_readings"), (dict(carry_over=1), "without carry_over"),
     (dict(splits_per_cycle=2), "one question per step"), (dict(screen_alpha=0), "screen_alpha must be"),
     (dict(screen_alpha=1.0), "every_branch need screen_alpha"),
+    (dict(question_shape="branch", every_branch=True), "takes no every_branch"),
     (dict(first_batch_n=0), "first_batch_n must be"), (dict(min_mistakes=0), "min_mistakes")])
 def test_settings_that_do_not_fit_together_are_refused(tmp_path, settings, message):
     with pytest.raises(ValueError, match=message):
