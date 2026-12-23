@@ -164,4 +164,4 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 - 2026-12-21: chapter 5 result (no split in 15 cycles; 177 of 200), its row in both figures; chapter 3 diagnosis of OpenAI's Decisions walks; noise range.
 - 2026-12-21: paired tests section; claims in chapters 4 and 5 qualified by them; Luna's fourth graph reading (131).
 - 2026-12-23: numbers checked against the run records by four independent checkers (chapters 1 to 4), the rest by the experiment session alone; 23 corrections, listed in `docs/ai-handoff/HANDOFF-decision-trees.md`. Paired-test script and results added (`scripts/paired_rows.py`, `docs/data/paired-tests.md`). Models table rechecked against the run records and the seven provider pages.
-- 2026-12-23: brought to `main`. Added what changed since 22 December (standard judge, runs that start from the question, the growth studies) and who drafted v0.1.
+- 2026-12-23: brought to `main`. Added what changed since 22 December (standard judge, runs that start from the question, the growth studies) and who drafted v0.1. The labeling figure now says so too.
