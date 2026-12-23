@@ -699,7 +699,9 @@ class RegistryRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            prepared = prepare_image_for_labeling(
+                image.path, max_size=image.max_image_size,
+                min_edge=self._label_client.min_image_edge)
             do_call, label = self._request(
                 prepared, render_questions_block(questions),
                 router_ontology(image.max_image_size),
@@ -1027,7 +1029,8 @@ class DecisionsRouter:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
+                                                  min_edge=self._digit_client.spec["min_image_edge"])
             response = self._create(self.build_payload(prepared.to_data_url(), questions))
         except BaseException as exc:  # noqa: BLE001 - a router never raises
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -1220,7 +1223,8 @@ class GeminiDecisionsRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
+                                                  min_edge=self._digit_client.spec["min_image_edge"])
             payload = self.build_payload(
                 base64.b64encode(prepared.bytes_).decode("ascii"), prepared.mime_type, questions)
 

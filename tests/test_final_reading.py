@@ -467,6 +467,14 @@ def test_final_images_are_read_once(world):
     assert world["go"]("--max-cost-usd", "5")[0] == 2 and len(world["calls"]) == before
 
 
+def test_a_run_that_was_stopped_is_read_as_far_as_it_got(world):
+    world["growth"](status="stopped", cycles=[{}] * 18)
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 0 and [p.get("stopped_in_step") for p in state["policies"]] == [17, None]
+    world["growth"](status="failed")
+    assert world["go"]("--max-cost-usd", "5")[0] == 2
+
+
 def test_refuses_a_plan_or_a_run_that_has_seen_the_images(world):
     assert world["go"]("--max-cost-usd", "5", plan="validation")[0] == 2
     seen = plan_summary(json.loads((world["root"] / "final.json").read_text()))

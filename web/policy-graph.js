@@ -285,8 +285,8 @@
       return;
     }
     // The archive has a picker of its own graphs. Elsewhere the experiment sets the graph.
-    select.innerHTML = list.filter(version => version === selected || version === 'v0.0' || isOld(version) === window.rushArchive)
-      .map(version => rushApiOptionHtml(version, versionName(version), version === selected)).join('');
+    select.innerHTML = list.filter(version => version === selected || (example ? exampleList().includes(version) : version === 'v0.0' ? !window.rushArchive : isOld(version) === window.rushArchive))
+      .map(version => rushApiOptionHtml(version, versionName(version).replace(/^Version (\d+) of /, '$1/'), version === selected)).join('');
     select.value = selected || list[list.length - 1];
     updateVersionStepper(select.value);
     updatePlayButton();
@@ -295,7 +295,14 @@
   // The versions on show are the run's own: what it began with, then each change it kept. The
   // policy it began with is in the path of every run, so it keeps the path it was reached from.
   let path = [];
+  // The example in Prompt lab goes through every graph up to the one it opens on, as one growth.
+  const example = window.rushLabExample;
+  const exampleList = () => {
+    const old = availableVersions.filter(other => other !== 'v0.0' && isOld(other));
+    return old.slice(0, old.indexOf(example.graph) + 1);
+  };
   function versionsWith(version) {
+    if (example && exampleList().includes(version)) return exampleList();
     const run = made[version]?.run;
     if (run) {
       const kept = Object.keys(made).filter(other => made[other].run === run).sort((a, b) => made[a].change - made[b].change);
@@ -309,10 +316,11 @@
   const isOld = version => (made[version] ? window.rushIsArchived(made[version].run) : version !== 'v0.0');
   // A graph is named by how far its run had come, and in the archive also by the run's date.
   function versionName(version) {
+    if (example && exampleList().includes(version)) return `Version ${exampleList().indexOf(version) + 1} of ${exampleList().length}`;
     const { run, change, of } = made[version] || {};
     if (!change) {
       const [, draft] = /^v0\.(\d+)$/.exec(version || '') || [];
-      return draft === '0' ? 'The simple question' : draft ? `Rules written by hand${draft === '1' ? '' : `, draft ${draft}`}` : 'A graph without a run record';
+      return draft === '0' ? 'The simple question' : draft ? `Rules from an AI draft${draft === '1' ? '' : `, version ${draft}`}` : 'A graph without a run record';
     }
     if (!isOld(version)) return `Rule ${change} of ${of}`;
     const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(run).map(Number);
@@ -596,7 +604,7 @@
   }
 
   // A learned graph holds a question and a few rules. It shows the words themselves, with no node to
-  // look up first. The large graphs written by hand keep the search, the legend and the panel's details.
+  // look up first. The large graphs of earlier runs keep the search, the legend and the panel's details.
   const NAMED = 3;
   const isLearned = payload => {
     const nodes = payload?.nodes || [];
@@ -1508,7 +1516,7 @@
 
   function playList() {
     const select = qs('#policyGraphVersion');
-    return lineageFor(select?.value || currentVersion)?.versions || versionsWith(select?.value || currentVersion);
+    return (!example && lineageFor(select?.value || currentVersion)?.versions) || versionsWith(select?.value || currentVersion);
   }
 
   function nodeAria(node, model) {
@@ -2362,11 +2370,10 @@
       return;
     }
     const versionPayload = await loadPolicyVersionsForArea();
-    // It opens on the last graph of the experiment on show (lab-experiments.js), or of the newest run in the archive.
+    // It opens on the last graph of the experiment on show (lab-experiments.js), and in the archive on the fullest one.
     const chosen = await window.rushLabExperiment;
     const lastOf = run => Object.keys(made).filter(version => made[version].run === run).sort((a, b) => made[a].change - made[b].change).at(-1);
-    const newestRun = [...new Set(Object.values(made).map(({ run }) => run))].filter(run => window.rushIsArchived(run) === window.rushArchive).sort().at(-1);
-    const opensOn = lastOf(window.rushArchive ? newestRun : chosen?.graph) || (window.rushArchive ? 'v0.1' : 'v0.0');
+    const opensOn = window.rushArchive ? window.rushFullest?.graph || 'v0.1' : lastOf(chosen?.graph) || 'v0.0';
     // The field starts empty, so a value here was set while the list loaded: the picked run's
     // version (the Run page follows it). Keep it, or the graph opens on another version than the
     // run's ledger names.

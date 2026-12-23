@@ -26,11 +26,11 @@ The repository is public. Keep personal names, home folders, host names and mach
 | --- | --- | --- |
 | Study in `scripts/studies.json` | `genai-growth` | `mnist-growth` |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Who learns | GPT-6 Luna, 886 of 1,000 right with the question alone | Claude Haiku 5.5, 863 |
+| Who learns | GPT-6 Luna, 886 of 1,000 right with the question alone | Claude Haiku 5.5, 863 with small pictures. Measured again in the study's first step |
 | Also compared with | Haiku with the question alone, 950 | Luna with the question alone, 965 |
 | Images | 1,920 training, 1,000 validation, 1,000 final | The same |
-| Expected cost | About $50, up to $75 | About $15, up to $20 |
-| State | Agreed at 22:43 UTC, not started | Agreed at 22:43 UTC, not started |
+| Expected cost | About $50, up to $75 | About $18, up to $25 |
+| State | Running since 01:04 UTC on 23 December, `study-20261223T010407-cec4bb`, about 4 hours | First try, `study-20261223T010408-e5fcc9`, stopped at 01:14 UTC ($1.48). It starts again with larger digits for Haiku |
 
 **What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
 
@@ -38,11 +38,15 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Spending.** All paid calls together may cost $60 a day. The owner raised it to $130 for 22 December only. No run has a cap of its own.
 
-**Before they start.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
+**Digits were too small for Haiku.** At 28 pixels it saw one visual token per digit, and with a rule in the prompt it gave some digits the answer of the picture before. Claude models now get a picture under 200 pixels enlarged by a whole factor (`AnthropicClient.min_image_edge`), so a digit at 224. Every other model keeps the original size, because Luna reads enlarged digits worse. [The test](EXPERIMENTS.md#digit-size-test--22-december-2026). Haiku's digit scores from before 23 December are for the small pictures.
+
+**While they run.** The photo study runs from release `091c15a`, which is live. Nobody restarts or rolls back the site until it is done. The digit study runs from a second release folder with the fix. A study that stops early goes on with `--resume`, from the same folder it started in.
+
+**What a study needs.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 45, merged). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu` (PR 46, merged). Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
@@ -567,7 +571,22 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **While a step grows,** the study's total, its spending by agent and the step itself include what the step has cost so far. The study's own record adds a step once it is done.
 - **Judge passes of a final reading** are left out of all lists and files until that reading is complete, like the images (`study_images.is_closed_run`). Stored run files leave the server without the folders of the host.
 - **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
-- **Not seen yet:** real records of either study. The pages were checked on rehearsal records with made-up answers.
+- **Live** since 23 December 2026, 01:02 UTC, code `091c15a`, and on `main` (PR 46). Both studies started two minutes later on that build. Don't restart the site or put another build live before they are done.
+- **Live since the release of 04:19 UTC on 23 December (`87472c4`):** every start that spends money asks the day's limit first, a single run as much as a study. The step of a study whose worker was killed reads as stopped, with its cost and its run. The Run page lists the study that ran last first. While an experiment runs, the Prompt lab links to its steps and cost, not to a result. A graph or tree whose run was stopped says so. The live build says "learned nothing" for it, which is wrong. A new baseline at the start of a growth study becomes the number to beat as soon as its own steps are done, not at the end of the study. Every stored text file of a run leaves the server without the folders of the host.
+- **In the same release:** the Traces page opens on the iterations of the run, also when it has kept nothing, with one sentence above them in place of the question and its scores. A step that only reads a new baseline says so and names no iteration.
+- **In the same release:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
+- **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
+
+### 23 December 2026 · Prompt lab opens on the full graph and tree again
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Live since 23 December 2026, 04:19 UTC, build `20261223-0419-4efd`, code `87472c4`.
+
+- **The rule.** The graph and the tree are the core of the site and the demo. Never remove, hide or replace a drawing without before and after pictures and the owner's yes. The release of 23 December put a text card in their place while a run had learned nothing. That was a mistake.
+- **What it opens on.** `LAB_EXAMPLES` in `web/demos.js` names one graph, run and tree per dataset, picked by hand as the fullest: GenAI `v5.3` and `texp-20261220T043111-6391ea`, MNIST `v7.3` and `fexp-mnist5-20261220T234013`. An address without a run (`?demo=genai#lab`) becomes `&example=1`, which counts as the archive. `&now=1`, `&run=` and `&tree=` open a current run. A newer run takes the place of an example only by an edit here, after the owner has seen both.
+- **The line above the drawing** says what came from an AI draft and what the run learned. Rules were counted from the files of the graph against `v0.1`, questions from the tree's own record. The two `v0.1` graphs were AI drafts. The pages said "written by hand", which was wrong, and now say "from an AI draft".
+- **Out of the pickers:** the one-question digit preview (deleted), the one-node graph `v0.0` in the archive, and the trees of the first growth study (at most one question). Results still links to each of those trees, and the exact address still opens it.
+- **On a phone** the graph has its Play button beside the versions.
+- **Left:** a current run drawn from its first minute, with dropped drafts faded and their reason on tap. A livelier graph. A plan to simplify the pickers and tabs. Each needs pictures and the owner's yes first.
 
 ### 23 December 2026 · The tree versus graph story, checked and brought to main
 
@@ -578,3 +597,16 @@ Claude thread "Set up tree versus graph experiment", branch `claude/project-thre
 - **Corrected in the older documents too:** the best GenAI tree scored 156 to 157 of 200, not 157 to 158. A Decisions API walks a tree for $0.07 to $0.16 per 1,000 images, not $0.14 to $0.16. The one graph edit that round one kept lowered each reader a little on the benchmark (173 to 170 and 150 to 146). No conclusion changes.
 - **Kept from `main`** where both had a version: the plain-question page and its runner, the Decisions client and the report on a tree's cutoff.
 - **Left.** The story ends before the growth studies of 22 December. When they are done, their result is its next chapter.
+
+### 22 December 2026 · Both studies started, digits stopped and fixed
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, on top of `main` at `5986c87` (PRs 45 and 46 merged). Both growth studies started at 01:04 UTC on 23 December.
+
+- **Digits stopped after ten minutes.** The drafts broke far more than they fixed. In 19 to 56 of 174 requests, a stretch of Haiku's answers belonged to the picture before. The mix-up starts in the middle of a request, mostly at picture 6 to 8. The simple question alone never showed it, so neither the baseline nor a rehearsal could.
+- **Cause.** A 28-pixel digit is one visual token for Haiku, next to a caption of a dozen text tokens. The ontology named 112 pixels, but the image preparation only ever shrank pictures.
+- **Fix.** `min_edge` in `image_prep.py` enlarges a tiny picture by the smallest whole factor that reaches it. Only the Claude client asks for it (200 pixels). Luna got 1,867 of 1,920 training digits right at 28 pixels and 1,820 at 224, so every other model keeps the original size, the drafter and the Decisions models too. The captions did not change.
+- **The digit study** begins with a new baseline: all three judges (twice) and both Decisions models on the 1,000 validation digits. Luna stays the named best model, because its pictures did not change.
+- **The tree's yes or no questions** were tested on Haiku at 224 pixels as well (`scripts/question_shape_check.py`, 600 training digits, $0.09): no shift.
+- **Photos are not affected.** Luna's changed answers match the photo before no more often than chance.
+- **Lesson for the next area.** Check a new judge with a rule in its prompt, not only with the simple question: compare each answer with the true label of the picture before it.
+- **Left.** The digit study from the beginning, and both results. Open: whether Gemini and the Decisions models read larger digits better.

@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from pipeline.labeling.image_prep import prepare_image_for_labeling
 from pipeline.tree import answers as ans
 from pipeline.tree.model import NO, UNKNOWN, YES, question_id
 
@@ -241,6 +242,9 @@ def test_registry_router_asks_with_the_router_prompt(model_id, fake, image: ans.
     assert Q1.question_id in sent and Q2.text in sent
     assert "decision-tree router" in sent
     assert "policy_node" not in sent
+    # Claude gets a tiny picture enlarged here too.
+    edge = 200 if model_id.startswith("anthropic/") else 0
+    assert prepare_image_for_labeling(image.path, min_edge=edge).to_base64() in sent
 
 
 def test_registry_router_turns_failures_into_unknown(image: ans.ImageRef) -> None:

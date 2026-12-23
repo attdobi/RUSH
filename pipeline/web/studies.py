@@ -57,6 +57,12 @@ def ready(study: dict[str, Any]) -> bool:
         return False
 
 
+def _learner(study: dict[str, Any]) -> str | None:
+    """The model that learns in this study, as its final reading names it."""
+    options = next((step.get("options", []) for step in study["steps"] if step["kind"] == "final"), [])
+    return dict(zip(options, options[1:])).get("--primary")
+
+
 def _running(registry: Any) -> list[dict[str, Any]]:
     return [job for job in registry.list_jobs(running_only=True) if job["kind"] in ("study", "experiment")]
 
@@ -85,6 +91,15 @@ def records(repo_root: Path, *, running: Container[str]) -> list[dict[str, Any]]
         if state["status"] == "running" and state["study"] not in running:
             # The worker was killed before it could close its record.
             state.update(status="stopped", stop_reason="worker_ended")
+            _follow(Path(repo_root), state)
+            for step in state["steps"]:
+                if step["status"] == "running":
+                    step["status"] = "stopped"
+                    # A step lists its run once it is done. Until then this is the one it was at.
+                    grew = step.pop("progress", None) or {}
+                    run = step.get("run_id") or grew.get("id")
+                    if run and not step["records"]:
+                        step["records"] = [{"kind": step["kind"], "id": run}]
         out.append(state)
     return out
 
@@ -122,6 +137,12 @@ def today(repo_root: Path) -> dict[str, Any]:
             "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
 
 
+def refuse_past_limit(repo_root: Path) -> None:
+    """Every start that spends money asks this first, a single run as much as a study."""
+    if today(repo_root)["reached"]:
+        raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
+
+
 def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
     """Everything on record for all datasets, counted at most every ten minutes.
 
@@ -147,8 +168,10 @@ def _follow(repo_root: Path, state: dict[str, Any]) -> None:
     for step in state["steps"]:
         if step["status"] != "running" or step["kind"] not in _RUN_FOLDERS:
             continue
-        step["progress"] = _progress(repo_root, step)
-        spend = step["progress"] and step["progress"].pop("spend")
+        run = _progress(repo_root, step) or {}
+        spend = run.pop("spend", None)
+        # A run without iterations only reads the simple question, so nothing grows.
+        step["progress"] = run if run.get("of") else None
         if spend and not step.get("cost_usd"):
             step.update(cost_usd=spend["total_usd"], spend=spend)
             state["cost_usd_total"] += spend["total_usd"]
@@ -229,6 +252,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         "day": today(repo_root),
         "studies": [{**{key: study.get(key) for key in (
                          "id", "title", "asks", "estimate_usd", "waits_for")},
+                     "learner": _learner(study),
                      "steps": [{key: step.get(key) for key in ("title", "group", "area", "kind")} for step in study["steps"]],
                      "ready": ready(study),
                      # One study at a time per area.
@@ -351,8 +375,7 @@ def start(body: dict[str, Any], registry: Any) -> dict[str, Any]:
         raise APIError(409, "study_not_ready", "The images for this study are not in place yet.")
     if _in_the_way(study, _running(registry)):
         raise APIError(409, "run_in_flight", "Another run on this dataset is not finished. Wait for it.")
-    if today(registry.repo_root)["reached"]:
-        raise APIError(409, "day_limit", "Today's spending limit is reached. It starts again at midnight.")
+    refuse_past_limit(registry.repo_root)
     resume = body.get("resume")
     if resume is not None and resume != _resumable(study, records(registry.repo_root, running=())):
         raise APIError(409, "not_resumable", "This run cannot go on. Start the study again instead.",

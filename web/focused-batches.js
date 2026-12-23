@@ -208,7 +208,7 @@
       <h4><span class="fb-key fb-${j}">${name(arm)}</span> <small>Run ${arm.run_number}</small></h4>
       <div class="fb-rates">${rates(get(arm.start), get(arm.final))}</div>
       <p>${scored} of 5 reached validation · <b>${kept} kept</b></p>
-      <p>Rules written by hand, then edited · ${arm.start_nodes} → ${arm.final_nodes} nodes · ${arm.start_edges} → ${arm.final_edges} links</p>
+      <p>Rules from an AI draft, then edited · ${arm.start_nodes} → ${arm.final_nodes} nodes · ${arm.start_edges} → ${arm.final_edges} links</p>
     </div>`;
   }
 

@@ -351,9 +351,9 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
   #policyEvolution .policy-graph-block:not(.is-expanded) .pgx-modes button {padding:0 7px;min-height:36px;font-size:14px}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {min-width:0;flex:1 1 auto}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {gap:4px;min-width:0;width:100%;flex:1 1 100%}
-  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper button {width:44px;min-height:40px;height:40px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper button {flex:0 0 40px;width:40px;min-width:40px;min-height:40px;height:40px;padding:0}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper #policyGraphVersion {min-width:0;flex:1 1 auto;width:100%;font-size:14px;padding-left:9px;height:40px;min-height:40px}
-  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphPlay {display:none}
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphPlay:disabled {display:none}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-stage {gap:8px}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {height:clamp(290px, min(99vw,48svh),460px)}
 }
@@ -364,14 +364,16 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 @media(max-width:700px) {
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {display:grid;grid-template-columns:auto minmax(0,1fr)}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {width:100%;max-width:none;display:block}
-  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:grid;grid-template-columns:44px minmax(0,1fr) 44px}
+  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:flex}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphVersion {width:100%;padding-right:25px}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {grid-row:1}
 }
-@media(max-width:385px) {
-  #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {grid-template-columns:minmax(0,1fr)}
-}
 
+/* The example that Prompt lab opens on, named in one line above the drawing. */
+[data-example] #archiveNote {display:none!important}
+.lab-experiment .lab-example {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 18px;max-width:none;margin:0;font-size:15px}
+.lab-example a {display:inline-flex;gap:5px;align-items:center;min-height:36px;color:var(--action);font-weight:600}
+#policyEvolution[data-lab-mode="tree"] [data-made="graph"], #policyEvolution:not([data-lab-mode="tree"]) [data-made="tree"] {display:none}
 /* The experiment on show. Its picker sets every part of the lab (lab-experiments.js). */
 #policyEvolution > .lab-experiment {margin:0 0 14px}
 .lab-experiment[hidden], .lab-nothing[hidden] {display:none}
@@ -400,7 +402,7 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 @media(max-width:600px) {
   #policyEvolution > .lab-nothing {padding:18px}
   /* Where the experiment sets the graph, the stepper names the rule on show. */
-  html:not([data-scope="archive"]) #policyEvolution #policyGraphNextNote {position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none}
+  html:not([data-scope="archive"]) #policyEvolution #policyGraphNextNote {position:static;width:auto;height:auto;margin:0;overflow:visible;clip-path:none;font:500 13.5px/1.4 var(--sans);letter-spacing:0}
   html:not([data-scope="archive"]) #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:10px}
   html:not([data-scope="archive"]) #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:flex;flex:0 0 auto;width:auto}
 }

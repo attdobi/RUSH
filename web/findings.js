@@ -198,7 +198,7 @@
           { reader: 'gem', right: 162, caught: 88, flagged: 25, usd: 0.893, wall: 109.5, note: 'one image a call' },
           { reader: 'luna', right: 167, caught: 70, flagged: 3, usd: 0.199, wall: 54.4, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The first graph, written by hand, sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'The first graph, drafted by an AI model, sent whole with each image.', rows: [
           { reader: 'gem', right: 174, caught: 84, flagged: 9, usd: 1.31, wall: 115.7, note: 'one image a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' },
           { reader: 'luna', right: 144, caught: 45, flagged: 1, usd: 0.29, wall: 74.2, note: 'ten images a call', run: run('graph', 'exp-20261220T162612-9bb68d', GENAI), short: 'Graph' }
         ] },
@@ -219,7 +219,7 @@
           { reader: 'gem', right: 187, usd: 0.83, wall: 91.9, note: 'one image a call' },
           { reader: 'luna', right: 194, usd: 0.082, wall: 41.9, note: 'ten images a call' }
         ] },
-        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'A description of each digit, written by hand, sent whole with each image.', rows: [
+        { way: 'graph', title: 'Knowledge graph: the model reads our rulebook', note: 'A description of each digit, drafted by an AI model, sent whole with each image.', rows: [
           { reader: 'gem', right: 185, usd: 1.22, wall: 84.8, note: 'one image a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' },
           { reader: 'luna', right: 194, usd: 0.14, wall: 54.8, note: 'ten images a call', run: run('graph', 'exp-20261220T184803-5751ee', MNIST), short: 'Graph' }
         ] },

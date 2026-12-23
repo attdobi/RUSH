@@ -27,7 +27,6 @@
 
   const TREE_SCHEMA = 'rush-policy-tree/1';
   const DIGITS = [...'0123456789'];
-  const DIGIT_PREVIEW = 'mnist-start';
   const MIN_DX = 50;
   const MAX_DX = 84;
   const DY = 86;
@@ -325,21 +324,13 @@
     state.ruleUse = new Map();
   }
 
-  function digitPreview() {
-    // Mirrors zero_shot_question. No predicted answers, counts or paid run.
-    return normalizeTree({ version: 't0', nodes: [
-      { kind: 'question', node_id: 'r', options: DIGITS, question: 'Which handwritten digit, 0 to 9, does the image show?' },
-      ...DIGITS.map(label => ({ kind: 'leaf', node_id: 'r.' + label, label }))
-    ] });
-  }
-
-  function useExample(digits = false) {
+  function useExample() {
     const nested = EXAMPLES[area()] || EXAMPLES.Generative_AI;
-    const tree = digits ? digitPreview() : normalizeTree({ version: 'example', nodes: nestedToNodes(nested) });
+    const tree = normalizeTree({ version: 'example', nodes: nestedToNodes(nested) });
     leaveForest();
     state.example = true;
     state.detail = null;
-    state.runId = digits ? DIGIT_PREVIEW : null;
+    state.runId = null;
     state.versions = [{ name: 'example', tree, cycle: null, added: new Set(), split: null, gate: null, validation: null }];
     state.index = 0;
     numberQuestions(state.versions);
@@ -744,24 +735,19 @@
     // benchmark readout stopped), and the publish step copies it, so it counts as finished here too.
     const realForest = forests.find(f => f.live && (f.status === 'completed' || f.status === 'readout_incomplete') && f.n_trees >= 2);
     // A link with ?tree=<run or forest id> (from the Findings section) opens that one, on the first load.
-    const asked = state.askedTree || chosen?.tree;
+    const asked = state.askedTree || (window.rushArchive ? window.rushFullest?.tree : chosen?.tree);
     state.askedTree = null;
-    const preview = window.rushArchive && area() === 'MNIST_Digits' ? DIGIT_PREVIEW : null;
-    const listed = id => id === preview || exposed(id) || runs.some(run => run.experiment_id === id);
+    const listed = id => exposed(id) || runs.some(run => run.experiment_id === id);
     const askedPick = !asked ? null
       : listed(asked) ? asked
         : forests.some(f => f.forest_id === asked) ? `forest:${asked}` : null;
     const previous = keepForest ? `forest:${state.forestId}` :
       keep && listed(state.runId) ? state.runId : null;
-    // One question with ten leaves identifies a direct digit root. Keep legacy
-    // binary runs in the picker without confusing them with the new control.
-    const direct = preview && runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed'
-      && run.base_tree?.n_questions === 1 && run.base_tree.n_leaves === 10 && run.base_tree.max_depth === 1);
     const deep = runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed' && run.grown_tree);
     const earlier = realForest ? `forest:${realForest.forest_id}` :
       (runs.find(run => !run.dry_run && !run.simulated && run.status === 'completed') || runs[0])?.experiment_id;
-    const wanted = previous || askedPick || deep?.experiment_id || direct?.experiment_id || preview || state.published.find(r=>!r.method && r.tree.questions)?.id
-      || earlier || state.published[0]?.id;
+    // A tree of one question or none never opens by itself. Its record links to it.
+    const wanted = previous || askedPick || deep?.experiment_id || earlier;
     await selectRun(wanted || '');
   }
 
@@ -801,7 +787,7 @@
         setStatus(`Loaded ${plural(singleCount(), 'tree')}${state.versions.length > singleCount() ? ' and their merges' : ''}.`);
         return;
       }
-    } else if (runId && runId !== DIGIT_PREVIEW) {
+    } else if (runId) {
       setStatus('Loading the tree…');
       try {
         const detail = await window.rushApiGetJson(`/api/tree-experiments/${encodeURIComponent(runId)}`);
@@ -813,10 +799,9 @@
       }
     }
     state.study = null;
-    if (!ok) useExample(area() === 'MNIST_Digits' && !!runId);
+    if (!ok) useExample();
     renderAll();
-    if (state.runId === DIGIT_PREVIEW) setStatus('Preview of the starting question. No scores.');
-    else if (state.example) setStatus(state.listFailed ? 'Tree runs could not be loaded. Showing the example.' : 'Showing the example tree.');
+    if (state.example) setStatus(state.listFailed ? 'Tree runs could not be loaded. Showing the example.' : 'Showing the example tree.');
     else setStatus('Loaded the tree.');
   }
 
@@ -824,11 +809,11 @@
 
   function runDate(id, started) {
     // A run id can have a descriptive tag before its UTC timestamp.
-    const stamp = /(?:^|-)\d{4}(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(id || '')
-      || /^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(started || '');
+    const stamp = /(?:^|-)(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/.exec(id || '')
+      || /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(started || '');
     if (!stamp) return '';
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return `${months[Number(stamp[1]) - 1] || stamp[1]} ${Number(stamp[2])}, ${stamp[3]}:${stamp[4]}`;
+    const [, year, month, day, hour, minute] = stamp.map(Number);
+    return new Date(Date.UTC(year, month - 1, day, hour, minute)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
   function runOption(run) {
@@ -866,12 +851,10 @@
   function renderHead() {
     const single = state.runs.map(runOption).join('');
     const group = (label,choices)=>choices ? `<optgroup label="${label}">${choices}</optgroup>` : '';
-    const studies = trials=>state.published.filter(item=>Boolean(item.method)===trials)
-      .map(item=>`<option value="${esc(item.id)}">${esc(item.title)}</option>`).join('');
-    const preview = window.rushArchive && area() === 'MNIST_Digits' ? `<option value="${DIGIT_PREVIEW}">Preview · One question</option>` : '';
-    const options = preview + group('Tree growth',studies(false)) + group('First split',studies(true)) +
-      group('Many trees, merged',state.forests.map(forestOption).join('')) +
-      group(state.published.length?'Earlier runs':'Recorded runs',single) +
+    // The trees of the first growth study have at most one question, so only the one on show is listed.
+    const study = state.study ? `<option value="${esc(state.study.id)}">${esc(state.study.title)}</option>` : '';
+    const options = study + group('Many trees, merged',state.forests.map(forestOption).join('')) +
+      group('Recorded runs',single) +
       '<option value="">Handwritten example</option>';
     const shown = current().tree;
     els.depth.textContent = `Depth ${shown.depth}`;
@@ -881,18 +864,11 @@
     els.report.hidden = !state.study;
     const seedNote = section.querySelector('#tvStart');
     seedNote.hidden = !state.study && !shown.root.options;
-    if (shown.root.options) seedNote.textContent = state.example
-      ? 'Preview · 10 possible digits · No scores'
-      : 'One digit question · ' + plural(shown.different - 1, 'learned question');
+    if (shown.root.options) seedNote.textContent = 'One digit question · ' + plural(shown.different - 1, 'learned question');
     if (state.study) seedNote.textContent = 'Initially predicted AI for every image · '+plural(shown.questions,'split')+' kept';
     if (els.runHtml !== options) { els.run.innerHTML = options; els.runHtml = options; }
     els.run.value = state.forest ? `forest:${state.forestId}` : (state.runId || '');
-    els.run.title = state.example ? (shown.root.options ? 'Starting question preview' : 'Example tree') : (state.forestId || state.runId || '');
-    if (state.example && shown.root.options) {
-      els.title.textContent = 'MNIST · Starting question preview';
-      els.banner.hidden = true;
-      return;
-    }
+    els.run.title = state.example ? 'Example tree' : (state.forestId || state.runId || '');
     if (state.study) {
       els.title.textContent=datasetName()+' · '+state.study.title;
       els.banner.hidden=true;
@@ -1145,7 +1121,7 @@
     const version = current();
     if (!version) { els.versions.innerHTML = ''; return; }
     renderRoutes(version.tree);
-    if (state.study || (state.example && version.tree.root.options)) { els.versions.innerHTML=''; return; }
+    if (state.study) { els.versions.innerHTML=''; return; }
     if (state.forest) {
       const shown = forestShownIndex(state.versions, state.forest);
       const cards = state.versions.map((item, position) => {

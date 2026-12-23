@@ -67,6 +67,7 @@ DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
 MIN_STEP_USD = 0.05
 # How often the day's spending is added up while a step runs.
 WATCH_S = 60.0
+WATCH_TRIES = 10
 SIMPLE = final_reading.SIMPLE
 # Exit code of a direct reading that finished but left some images unanswered.
 DIRECT_UNANSWERED = 6
@@ -404,10 +405,20 @@ class Runner:
         return spent_since(ROOT / "data", midnight).split_usd
 
     def _watch(self, ended: threading.Event) -> None:
-        """Stop the running step once the day's limit is reached, whichever run spent the money."""
+        """Stop the running step once the day's limit is reached, whichever run spent the money.
+
+        A log can be unreadable for a moment while another run writes it. If the day
+        cannot be added up ``WATCH_TRIES`` times in a row, the step stops as well.
+        """
+        failed = 0
         while not ended.wait(WATCH_S):
-            if self._spent_today() >= self._limit():
-                self.at_limit = True
+            try:
+                self.at_limit = self.at_limit or self._spent_today() >= self._limit()
+                failed = 0
+            except Exception as exc:  # noqa: BLE001 - a thread that dies here would lift the limit
+                failed += 1
+                print(f"[study] the day's spending could not be read: {type(exc).__name__}: {exc}", flush=True)
+            if self.at_limit or failed >= WATCH_TRIES:
                 self._end_child()
 
     def stop(self, *_: object) -> None:

@@ -257,6 +257,27 @@ def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
     assert [step["status"] for step in state["steps"]] == ["stopped", "waiting"]
 
 
+@pytest.mark.parametrize("readings, reason", [
+    ([1.0, 1.0, OSError("busy"), 4.0], "cost_cap"),     # one unreadable moment
+    ([1.0, 1.0, OSError("gone")], "step_failed")])      # never readable again
+def test_the_limit_of_the_day_survives_a_record_that_cannot_be_read(runner, monkeypatch, readings, reason):
+    monkeypatch.setattr(run_study, "WATCH_S", .01)
+    monkeypatch.setattr(run_study, "graph_command", lambda *_, **__: [
+        sys.executable, "-c", "import time; print('on', flush=True); time.sleep(60)"])
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+
+    def spent():
+        value = readings.pop(0) if len(readings) > 1 else readings[0]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    job._spent_today = spent
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 30
+    assert _record(job)["stop_reason"] == reason
+
+
 def test_a_study_that_has_used_up_the_day_asks_no_judge_again(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
@@ -627,11 +648,18 @@ def test_every_listed_study_is_runnable():
                 assert set(step["policies"].values()) <= set(earlier)
                 args = run_final_reading.parse_args(run_study.final_command(
                     step, *files, key="final-1", policies={}, tune=[], **common)[3:])
-                # The model that learned gets the verdict. The best one on the simple question is
-                # another judge, named before any fresh image is read.
+                # The model that learned gets the verdict. If another judge did best on the simple
+                # question, it is named before any fresh image is read.
                 assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
                 assert args.reading_id == "final-1"
-                assert args.best_start in set(PANEL) - {args.primary}
+                luna, haiku = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+                assert (args.primary, args.best_start) == {
+                    "genai-growth": (luna, haiku), "genai-growth-haiku": (haiku, None),
+                    "mnist-growth": (haiku, luna)}[study["id"]]
+                # The site takes the first graph step of a group for the grown graph. A step that only
+                # reads the simple question needs a group of its own.
+                first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
+                assert first is earlier[step["policies"]["graph"]]
 
 
 def test_both_areas_grow_with_the_same_settings():
@@ -666,8 +694,8 @@ def test_both_areas_grow_with_the_same_settings():
         assert question in kg_label.task_of(tree["area"])
         own = ("area", "models")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
-    assert set(seen) == {"genai-growth", "mnist-growth"}
-    assert seen["genai-growth"] == seen["mnist-growth"]
+    assert set(seen) == {"genai-growth", "genai-growth-haiku", "mnist-growth"}
+    assert seen["genai-growth"] == seen["genai-growth-haiku"] == seen["mnist-growth"]
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

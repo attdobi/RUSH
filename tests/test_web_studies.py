@@ -87,8 +87,9 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
     monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
     monkeypatch.setattr(studies, "ready", lambda study: True)
     listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
-    assert listed == {"baseline": True, "genai-growth": True, "mnist-growth": False}
-    for study in ("genai-growth", "baseline"):
+    photos = ("genai-growth", "genai-growth-haiku")
+    assert listed == {"baseline": True, **dict.fromkeys(photos, True), "mnist-growth": False}
+    for study in (*photos, "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
 
@@ -132,6 +133,11 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
     assert [(r["role"], r["model_id"], r["calls"], r["cost_usd"]) for r in day["spend"]["rows"]] == [("judge", "x/one", 1, 1.5)]
     assert paid(now + timedelta(seconds=1), 58.46)["reached"] is True
     assert _start(web_server, study="baseline", allow_spend=True)[1]["error"]["code"] == "day_limit"
+    # A single run shares the limit. Only a rehearsal of an experiment costs nothing.
+    for path in ("/api/runs/start", "/api/runs/start-cascade", "/api/experiments/start", "/api/policy/propose-diff"):
+        ask = lambda **body: _request(web_server, "POST", path, launch_pin=os.environ["RUSH_LAUNCH_CODE"], **body)[1]
+        assert ask()["error"]["code"] == "day_limit"
+        assert ("day_limit" in json.dumps(ask(live=False))) is (path != "/api/experiments/start")
     assert not launched
 
 
@@ -173,6 +179,10 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
     assert status == 200 and body["running"] is False
     assert [s["id"] for s in body["studies"]][0] == "baseline" and body["studies"][0]["ready"]
     assert str(plans) not in json.dumps(body)
+    # Each area's own learner, whose score on the simple question the pages hold learned rules against.
+    assert {s["id"]: s["learner"] for s in body["studies"]} == {
+        "baseline": None, "genai-growth": "openai/gpt-6-luna-low", "mnist-growth": "anthropic/claude-haiku-5-5-low",
+        "genai-growth-haiku": "anthropic/claude-haiku-5-5-low"}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
@@ -234,6 +244,24 @@ def test_a_growing_step_counts_toward_its_study_before_it_is_done(web_server, pl
     assert {row["model_id"]: row["cost_usd"] for row in study["spend"]["rows"]} == {"model-a": 0.5, "model-b": 1.5}
     assert study["steps"][1]["cost_usd"] == study["steps"][1]["spend"]["total_usd"] == 1.5
     assert study["steps"][1]["progress"]["done"] == 3 and "spend" not in study["steps"][1]["progress"]
+    # A new baseline is a run without iterations. It costs, but nothing grows.
+    run.write_text(run.read_text().replace('"k_max": 20', '"k_max": 0'))
+    [step] = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"][1:]
+    assert (step["cost_usd"], step["progress"]) == (1.5, None)
+
+
+def test_the_step_of_a_killed_worker_reads_as_stopped_with_its_cost_and_run(web_server, plans, tmp_path):  # noqa: F811
+    run = tmp_path / "data/experiments/exp-20261222T211300-aaaaaa/experiment.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps(dict(experiment_id=run.parent.name, area="MNIST_Digits", k_max=20, cycles=[{"k": 3}],
+                                   spend=dict(schema=1, total_usd=1.5, unattributed_usd=0.0, rows=[]))))
+    open_step = dict(title="Grow a graph", kind="graph", area="MNIST_Digits", status="running", cost_usd=0.0, records=[], run_id=run.parent.name)
+    _record(tmp_path, 1, status="running", stop_reason=None, steps=[open_step, open_step | dict(kind="judges", run_id=None)],
+            cost_usd_total=0.5, spend=dict(schema=1, total_usd=0.5, unattributed_usd=0.0, rows=[]))
+    [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
+    grew, read = study["steps"]
+    assert (study["stop_reason"], study["cost_usd_total"], grew["status"], grew["cost_usd"], read["status"]) == ("worker_ended", 2.0, "stopped", 1.5, "stopped")
+    assert grew["records"] == [{"kind": "graph", "id": run.parent.name}] and "progress" not in grew
 
 
 def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811

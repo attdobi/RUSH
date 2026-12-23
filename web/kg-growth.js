@@ -310,7 +310,7 @@
       <a href="${esc(report.href)}" download>Download results (JSON)</a></div>
       <h3 id="growth-title">Did five steps improve the knowledge graph?</h3>
       <p class="growth-lead">${esc(d.summary)}</p>
-      <div class="growth-stats"><b>${kept.length} of 5 edits kept</b><span>on top of rules written by hand</span>
+      <div class="growth-stats"><b>${kept.length} of 5 edits kept</b><span>on top of rules from an AI draft</span>
         <span>${d.start_nodes} → ${d.final_nodes} nodes</span><span>${d.start_edges} → ${d.final_edges} links</span></div>
       <p>Each step used ${d.train_batch} new training images. ${mix ? `Across all five steps the writer saw ${total('panel_errors')} panel mistakes,
         ${total('minority_errors')} cases with one judge wrong and ${total('correct')} examples all judges got right.` : ''} Only drafts that improved training decisions went to validation.</p>

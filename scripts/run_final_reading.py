@@ -98,7 +98,7 @@ def _read(path: Path) -> dict:
 
 
 def load_policy(name: str, record: str, plan: dict) -> dict:
-    """A finished growth run: what it learned and where the readers find it."""
+    """A growth run that has ended: what it learned and where the readers find it."""
     area = plan["area"]
     if record.startswith("texp-"):
         folder = tree_experiments_root(ROOT) / record
@@ -115,8 +115,11 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
         out = {"kind": "graph", "path": folder, "version": state["current_version"],
                "learned": len(rules),
                "fingerprint": hashlib.sha256("\n".join(rules).encode()).hexdigest()}
-    if state["area"] != plan["area"] or state["status"] != "completed":
-        raise ValueError(f"{record} is not a completed run for {plan['area']}")
+    if state["area"] != plan["area"] or not state["status"].startswith(("completed", "stopped")):
+        raise ValueError(f"{record} is not a finished run for {plan['area']}")
+    if state["status"] != "completed":
+        # What it had kept by then stands. The record says that growth ended early.
+        out["stopped_in_step"] = len(state["cycles"]) - 1
     # The plan keeps its training and final images apart, so a run that trained
     # on the same images has not trained on these.
     grown, reads = state["split_plan"], plan_summary(plan)

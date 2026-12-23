@@ -26,7 +26,7 @@ function recorded() {
 }
 
 // Use the built-in outline fallback to exercise the picker and walk without a browser.
-async function fixture({search='', rows=[], detail=recorded()} = {}) {
+async function fixture({search='', rows=[], detail=recorded(), fullest=null} = {}) {
   class Element {
     constructor() { this.dataset={}; this.classList={toggle(){}}; this.listeners={}; }
     addEventListener(name, fn) { this.listeners[name]=fn; }
@@ -43,13 +43,13 @@ async function fixture({search='', rows=[], detail=recorded()} = {}) {
     Element, URLSearchParams, CustomEvent:class {},
     document:{getElementById:()=>host, createElement:()=>({getContext:()=>null})},
     window:{
-      ...scoped('?archive=1'), location:{search}, dispatchEvent(){},
+      ...scoped('?archive=1'), rushFullest:fullest, location:{search}, dispatchEvent(){},
       rushActiveDemo:()=>({policyGraph:{area:'MNIST_Digits'}}),
       rushApiGetJson:async url=>{
         calls.push(url);
         if (url.startsWith('/api/tree-experiments?')) return {experiments:rows};
         if (url.startsWith('/api/tree-forests?')) return {forests:[]};
-        if (url.endsWith('/texp-direct')) return detail;
+        if (url.endsWith('/texp-direct') || (fullest && url.endsWith('/'+fullest.tree))) return detail;
         throw Error('Unexpected request');
       }
     }
@@ -68,29 +68,22 @@ async function fixture({search='', rows=[], detail=recorded()} = {}) {
   return {view, ids, calls, answer, window:scope.window};
 }
 
-test('MNIST starts at the unscored direct preview when only legacy or simulated runs exist',async()=>{
-  const rows=[{...summary,base_tree:{n_questions:9,n_leaves:10,max_depth:5}},{...summary,dry_run:true}];
-  const {view,ids,calls,answer}=await fixture({rows});
-  assert.equal(ids['#tvRun'].value,'mnist-start');
-  assert.match(ids['#tvStart'].textContent,/Preview .* No scores/);
-  assert.equal(ids['#tvArchive'].hidden,true);
-  assert.equal(ids['#tvReport'].hidden,true);
-  assert.equal(calls.length,2);
-  const tree=view.state.versions[0].tree;
-  assert.equal(tree.root.question,question);
-  assert.deepEqual(Array.from(tree.root.children,c=>c.label),digits);
-  assert.equal(tree.depth,1);
-  assert.equal(tree.questions,1);
-  assert.equal(tree.leaves,10);
-  assert.doesNotMatch(ids['#tvOutline'].innerHTML,/is-yes|is-no/);
-  ids['#tvWalk'].listeners.click();
-  for (const digit of digits) {
-    assert.match(ids['#tvPanel'].innerHTML,new RegExp('trace-'+digit));
-    answer(digit);
-    assert.ok(ids['#tvPanel'].innerHTML.includes('Decision: '+digit));
-    assert.ok(ids['#tvPanel'].innerHTML.includes('tv-answer is-'+digit+'">'+digit+'<'));
-    answer('back');
-  }
+test('a picker lists recorded trees only, and a start with one question never opens by itself',async()=>{
+  const {ids,view}=await fixture({rows:[{...summary,dry_run:true}]});
+  assert.doesNotMatch(ids['#tvRun'].innerHTML,/Preview|One question/);
+  assert.equal(ids['#tvRun'].value,'texp-direct');
+  const none=await fixture();
+  assert.equal(none.ids['#tvRun'].value,'');
+  assert.equal(none.ids['#tvArchive'].hidden,true);
+  assert.ok(none.view.state.versions[0].tree.questions>1,'without a run the drawing is the example, not one question');
+  assert.ok(view);
+});
+
+test('the archive opens on the fullest tree of the dataset, not on the newest run',async()=>{
+  const full='texp-20261220T043111-6391ea';
+  const {ids,calls}=await fixture({rows:[summary,{...summary,experiment_id:full}],fullest:{tree:full}});
+  assert.equal(ids['#tvRun'].value,full);
+  assert.ok(calls.some(url=>url.endsWith(full)));
 });
 
 test('a recorded digit tree walks a digit first, then only its learned yes/no split',async()=>{
@@ -217,10 +210,8 @@ test('the newest finished deep tree opens before older runs',async()=>{
   assert.equal(ids['#tvRun'].value,'texp-direct');
 });
 
-test('deep-linked preview fits a phone and desktop with 10 distinct touch targets',async()=>{
-  const {view,ids,calls}=await fixture({rows:[summary],search:'?demo=mnist&tree=mnist-start'});
-  assert.equal(ids['#tvRun'].value,'mnist-start');
-  assert.equal(calls.length,2);
+test('the first question of a digit run fits a phone and desktop with 10 distinct touch targets',async()=>{
+  const {view}=await fixture({rows:[summary]});
   const tree=view.state.versions[0].tree;
   for (const width of [260,300,340,390,519,520,720]) {
     const layout=view.computeGeometry(tree,width);
