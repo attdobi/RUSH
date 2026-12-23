@@ -21,10 +21,11 @@ Run it in the checkout that holds the source images. Outputs are private::
     python -m scripts.build_large_validation --area Generative_AI \\
         --base-plan PLAN --known-manifest FULL_MANIFEST --out-dir DIR
 
-A tree needs enough mistakes in every branch to grow deep. ``--more-training N``
-takes a pair of plans made as above and adds N new training images to both. The
-validation and final images stay the same, so earlier scores on them still
-compare. The new pair is named after its number of training images::
+A tree needs enough mistakes in every branch to grow deep, and a small gain can
+only be proven on many validation images. ``--more-training N`` and
+``--more-validation N`` take a pair of plans made as above and add new images to
+it. The images that were there keep their roles, and the final images stay the
+same. The new pair is named after its number of training images::
 
     python -m scripts.build_large_validation --area Generative_AI --more-training 1520 \\
         --base-plan DIR/GenAI-1000.validation.json --known-manifest FULL_MANIFEST --out-dir DIR
@@ -58,6 +59,8 @@ SET_N = 1000
 # Set name to the prefix of its image IDs.
 SETS = {"validation": "val1k", "final": "fin1k"}
 MORE_TRAINING = {"training": "trn2k"}
+MORE_VALIDATION = {"validation": SETS["validation"]}
+FOLDERS = {"training": "study-training", "validation": "study-1000", "final": "study-1000"}
 # Of 64 bits. Re-encodes and small crops of one picture stay within this.
 MAX_DISTANCE = 4
 SOURCES = ("midjourney", "sdv1_4", "wfir")
@@ -75,6 +78,8 @@ def _rows(path: Path) -> list[dict]:
 
 def _row(use: str, sample_id: str, label: str, path: Path, payload: bytes, root: Path,
          **extra) -> dict:
+    if path.exists() and path.read_bytes() != payload:
+        raise SystemExit(f"{path.name} belongs to another set. A frozen set is never replaced.")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
     return {
@@ -86,13 +91,20 @@ def _row(use: str, sample_id: str, label: str, path: Path, payload: bytes, root:
     }
 
 
-def _numbered(chosen: list[tuple], sets: dict[str, str]) -> list[tuple[str, tuple]]:
-    """One shuffled ID sequence per set, so an ID says nothing about its image."""
+def _numbered(chosen: list[tuple], sets: dict[str, str], known: list[dict]
+              ) -> list[tuple[str, tuple]]:
+    """One shuffled ID sequence per set, so an ID says nothing about its image.
+
+    The numbers go on after the ones that are taken.
+    """
     out = []
     for use, prefix in sets.items():
+        taken = [int(row["sample_id"].rpartition("_")[2]) for row in known
+                 if str(row.get("sample_id")).rpartition("_")[0] == prefix]
         members = sorted((item for item in chosen if item[0] == use),
                          key=lambda item: _rank(f"order:{item[-2]}"))
-        out += [(f"{prefix}_{number:04d}", item) for number, item in enumerate(members, 1)]
+        out += [(f"{prefix}_{number:04d}", item)
+                for number, item in enumerate(members, max(taken, default=0) + 1)]
     return out
 
 
@@ -163,7 +175,7 @@ def draw_photos(source_root: Path, known: list[dict], *, root: Path, images_dir:
                     portable_width=width, portable_height=height, portable_encoding="jpeg")
 
     with ThreadPoolExecutor(workers) as pool:
-        rows = list(pool.map(encode, _numbered(chosen, sets)))
+        rows = list(pool.map(encode, _numbered(chosen, sets, known)))
     return rows, skipped
 
 
@@ -198,7 +210,7 @@ def draw_digits(archive: Path, known: list[dict], *, root: Path, images_dir: Pat
                 raise ValueError(f"Too few unused examples of {digit}")
             chosen += picked
     rows = []
-    for sample_id, (use, digit, index, _) in _numbered(chosen, sets):
+    for sample_id, (use, digit, index, _) in _numbered(chosen, sets, known):
         out = io.BytesIO()
         Image.fromarray(images[index], mode="L").save(out, format="PNG")
         rows.append(_row(use, sample_id, str(digit), images_dir / f"{sample_id}.png",
@@ -227,11 +239,15 @@ def freeze_plan(base: dict, current: list, new: list[dict], use: str, *, manifes
 
 
 def widen_plan(base: dict, new: list[dict], *, manifest: str, checks: dict) -> dict:
-    """The same plan with more training images. The other roles do not change."""
+    """The same plan with more training images, and more validation images where those decide."""
+    def added(use: str) -> list[str]:
+        return [row["sample_id"] for row in new if row["policy_use"] == f"{use}_only"]
+
     plan = {**base, "manifest": manifest,
-            "fit_ids": sorted([*base["fit_ids"], *(row["sample_id"] for row in new)]),
+            "fit_ids": sorted([*base["fit_ids"], *added("training")]),
+            "gate_ids": sorted([*base["gate_ids"], *added(base["gate_role"])]),
             "leak_checks": {**base["leak_checks"], "widened": base["fingerprint"], **checks}}
-    plan["counts"] = {**base["counts"], "fit": len(plan["fit_ids"])}
+    plan["counts"] = {**base["counts"], "fit": len(plan["fit_ids"]), "gate": len(plan["gate_ids"])}
     plan["fingerprint"] = plan_fingerprint(plan)
     return plan
 
@@ -247,18 +263,22 @@ def main(argv: list[str] | None = None) -> int:
                         help="Private folder for the plans and their manifest.")
     parser.add_argument("--more-training", type=int, default=0, metavar="N",
                         help="Add N new training images to the plans next to --base-plan.")
+    parser.add_argument("--more-validation", type=int, default=0, metavar="N",
+                        help="With --more-training: add N new validation images as well.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT,
                         help="Checkout that holds the images (default: this one).")
     args = parser.parse_args(argv)
     photos = args.area == "Generative_AI"
-    more = args.more_training
-    if more < 0 or (not photos and more % 10):
-        raise SystemExit("--more-training must be positive, and for digits a multiple of ten.")
+    more, deciding = args.more_training, args.more_validation
+    if min(more, deciding) < 0 or (deciding and not more) or (not photos and (more % 10 or deciding % 10)):
+        raise SystemExit("--more-training must be positive, and for digits a multiple of ten. "
+                         "The same goes for --more-validation, which needs it.")
     current_path = GENAI_PORTABLE_MANIFEST if photos else MNIST_SAMPLE_MANIFEST
     name = "GenAI" if photos else "MNIST"
     if more:
         # The images to add to, with every image drawn so far.
-        earlier = {use: load_split_plan(args.base_plan.with_name(f"{name}-1000.{use}.json"))
+        stem = args.base_plan.name.removesuffix(".validation.json")
+        earlier = {use: load_split_plan(args.base_plan.with_name(f"{stem}.{use}.json"))
                    for use in SETS}
         current_path = args.base_plan.with_name(earlier["validation"]["manifest"])
         base = earlier["validation"]
@@ -269,15 +289,19 @@ def main(argv: list[str] | None = None) -> int:
     known = [row for path in (current_path, *args.known_manifest) for row in _rows(path)]
     root = args.root.resolve()
     data = root / "data/images" / ("genai-classification" if photos else "mnist-classification")
-    images_dir = data / ("study-training" if more else "study-1000")
     size = len(base["fit_ids"]) + more if more else SET_N
     manifest_path = args.out_dir / f"{name}-{size}.manifest.jsonl"
     plan_paths = {use: args.out_dir / f"{name}-{size}.{use}.json" for use in SETS}
-    if any(path.exists() for path in (images_dir, manifest_path, *plan_paths.values())):
+    if any(path.exists() for path in (manifest_path, *plan_paths.values())):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
     draw, source = (draw_photos, "source-datasets") if photos else (draw_digits, "mnist_full.npz")
-    new, skipped = draw(data / source, known, root=root, images_dir=images_dir,
-                        n=more or SET_N, sets=MORE_TRAINING if more else SETS)
+    new, skipped = [], Counter()
+    for sets, n in ([(MORE_TRAINING, more), (MORE_VALIDATION, deciding)] if more else [(SETS, SET_N)]):
+        if n:
+            drawn, left_out = draw(data / source, [*known, *new], root=root, n=n, sets=sets,
+                                   images_dir=data / FOLDERS[next(iter(sets))])
+            new += drawn
+            skipped.update(left_out)
     rows = _rows(current_path) + new
     args.out_dir.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),

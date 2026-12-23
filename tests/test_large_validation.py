@@ -147,3 +147,23 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         assert after["leak_checks"]["widened"] == before["fingerprint"] != after["fingerprint"]
     with pytest.raises(SystemExit, match="already exists"):
         run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "150")
+    with pytest.raises(SystemExit, match="belongs to another set"):
+        run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "160")
+    with pytest.raises(SystemExit, match="which needs it"):
+        run("--base-plan", str(plans / "MNIST-200.validation.json"), "--more-validation", "100")
+
+    # A second round goes on from the first one. Only the final images stay as they are.
+    assert run("--base-plan", str(plans / "MNIST-200.validation.json"),
+               "--more-training", "100", "--more-validation", "50") == 0
+    records = load_records(plans / "MNIST-300.manifest.jsonl")
+    assert len({r.sha256 for r in records}) == len(records) == 120 + 400 + 150 + 150
+    before, after = ({use: json.loads((plans / f"MNIST-{n}.{use}.json").read_text()) for use in build.SETS}
+                     for n in (200, 300))
+    for use in build.SETS:
+        validate_split_plan(after[use], records)
+        assert set(after[use]["fit_ids"]) - set(before[use]["fit_ids"]) == {
+            f"trn2k_{n:04d}" for n in range(151, 251)}
+    assert set(after["validation"]["gate_ids"]) - set(before["validation"]["gate_ids"]) == {
+        f"val1k_{n:04d}" for n in range(201, 251)}
+    assert after["final"]["gate_ids"] == before["final"]["gate_ids"]
+    assert after["validation"]["fit_ids"] == after["final"]["fit_ids"]
