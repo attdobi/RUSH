@@ -72,7 +72,7 @@ from pipeline.experiment import (  # noqa: E402
     focused_training, judge_pass, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
-from pipeline.experiment.spend import UsageLog, graph_spend, own_rows  # noqa: E402
+from pipeline.experiment.spend import UsageLog, graph_spend, own_usage  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -2315,7 +2315,7 @@ def main(argv: list[str] | None = None) -> int:
                             refused.append(str(exc))
                             raise
 
-                    n_before = len(usage_drafter)
+                    used = own_usage(usage_drafter)
                     try:
                         raw, doc, messages = call_and_parse_with_reask(
                             chat, messages, parse=read, parse_attempts=DRAFT_REPLIES, **drafter_request)
@@ -2324,8 +2324,8 @@ def main(argv: list[str] | None = None) -> int:
                         return {**row, "refused": refused, "error": f"{type(exc).__name__}: {exc}"[:400]}, None
                     _persist_agent_exchange(exp_dir, k=k, role=f"writer{n}", messages=messages, raw=raw)
                     rule = rule_pool.Rule(doc, one.kind, k, n, shown)
-                    return {**row, "rule_id": rule.name, "refused": refused, "error": None, "cost_usd": round(
-                        _text_call_cost(args.drafter_model, own_rows(usage_drafter, n_before)), 6)}, rule
+                    return {**row, "rule_id": rule.name, "refused": refused, "error": None,
+                            "cost_usd": round(_text_call_cost(args.drafter_model, used()), 6)}, rule
 
                 written = _side_by_side([partial(write, n, one) for n, one in enumerate(sheets, start=1)])
                 found = [rule for _, rule in written if rule is not None]

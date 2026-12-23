@@ -7,7 +7,7 @@ from collections import Counter
 import pytest
 
 from pipeline.experiment import judge_pass
-from pipeline.experiment.spend import UsageLog, own_rows
+from pipeline.experiment.spend import UsageLog, own_usage
 from pipeline.tree import question_pool
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.growth import Sample
@@ -102,16 +102,22 @@ def test_the_half_to_look_at_never_shares_a_request_with_the_other():
 def test_writers_side_by_side_count_their_own_calls():
     from concurrent.futures import ThreadPoolExecutor
 
+    from pipeline.policy_diff import call_and_parse_with_reask
+
     usage = UsageLog([{"model_id": "before"}])
 
+    def chat(messages, **request):  # noqa: ARG001 - the time limit gives each call a thread of its own
+        usage.append({"n": messages[0]["n"]})
+        return "{}"
+
     def write(n):
-        since = len(usage)
-        for _ in range(50):
-            usage.append({"n": n})
-        return [row["n"] for row in own_rows(usage, since)]
+        used = own_usage(usage)
+        for _ in range(20):
+            call_and_parse_with_reask(chat, [{"n": n}], parse=json.loads, model_id="fake", reasoning_effort="low")
+        return [row["n"] for row in used()]
 
     with ThreadPoolExecutor(8) as writers:
-        assert list(writers.map(write, range(8))) == [[n] * 50 for n in range(8)]
+        assert list(writers.map(write, range(16))) == [[n] * 20 for n in range(16)]
 
 
 # ---- a run --------------------------------------------------------------------------------------
@@ -125,7 +131,7 @@ SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candida
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, **settings):
+def _run(tmp_path, offers, usage=None, **settings):
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
     def cue(image_id, which):
@@ -144,12 +150,15 @@ def _run(tmp_path, offers, **settings):
     def drafter(messages, **_):
         payload = _payload(messages)
         seen.append(payload)
+        if usage is not None:
+            usage.append({"model_id": "openai/gpt-6.3-astra-medium", "input_tokens": 1000, "output_tokens": 100})
         wrong = "gen_ai" if payload["leaf"]["current_label"] != "gen_ai" else "not_gen_ai"
         return json.dumps({"candidates": [{"question": q, "rationale": "why"} for q in offers(wrong)]})
 
     crank = _crank(tmp_path, plan=plan, truth=truth, images=images, drafter=drafter, models=["m1"],
                    routers=[FakeRouter("m1", strategy=says)], init_tree=cli.starting_tree(_args())[0],
                    **{**SMALL, **settings})
+    crank.drafter_usage = [] if usage is None else usage
     return crank, crank.run(), seen
 
 
@@ -199,6 +208,16 @@ def test_growth_ends_after_three_rounds_without_a_kept_question(tmp_path):
                                        "question that was kept.")
     # The next writers learn how the earlier questions of their kind split the branch.
     assert "previous_attempts" not in seen[0] and seen[-1]["previous_attempts"][0]["net"] == 0
+
+
+def test_what_the_writers_cost_is_on_record(tmp_path):
+    from pipeline.providers.pricing import compute_call_cost
+
+    _, state, seen = _run(tmp_path, lambda wrong: [SKIN], usage=UsageLog(), k_max=1)
+    (row,) = [row for row in state["spend"]["rows"] if row["role"] == "drafter"]
+    one = compute_call_cost("openai/gpt-6.3-astra-medium", 1000, 100, image_count=0)
+    assert (row["calls"], row["input_tokens"], row["output_tokens"]) == (3, 3000, 300) and len(seen) == 3
+    assert one > 0 and row["cost_usd"] == pytest.approx(3 * one) == state["cost_usd_total"]
 
 
 def test_a_round_in_which_every_writer_fails_stops_the_run(tmp_path):

@@ -22,11 +22,12 @@ from __future__ import annotations
 
 import json
 import re
-import threading
-from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 SCHEMA = 1
 ROLES = ("judge", "router", "drafter", "gate_reviewer", "merge")
@@ -50,16 +51,22 @@ def with_effort(model_id: str, effort: str | None) -> str:
     return _EFFORT.sub(f"-{effort}", model_id) if effort else model_id
 
 
+# Who is writing. A call with a time limit runs in a thread of its own, but in the context of its writer.
+_WRITER: ContextVar[str | None] = ContextVar("writer", default=None)
+
+
 class UsageLog(list):
     """What each drafter call used. Several drafters can write to it at the same time."""
 
     def append(self, row: Mapping[str, Any]) -> None:
-        super().append({**row, "thread": threading.get_ident()})
+        super().append({**row, "writer": _WRITER.get()})
 
 
-def own_rows(usage: Sequence[Mapping[str, Any]], since: int) -> list[Mapping[str, Any]]:
-    """The rows that this thread has added to ``usage`` after the first ``since``."""
-    return [row for row in usage[since:] if row.get("thread", threading.get_ident()) == threading.get_ident()]
+def own_usage(usage: Sequence[Mapping[str, Any]]) -> Callable[[], list[Mapping[str, Any]]]:
+    """Call this before a drafter's first call. The result returns the rows that this drafter has added since."""
+    since, me = len(usage), uuid4().hex
+    _WRITER.set(me)
+    return lambda: [row for row in usage[since:] if row.get("writer", me) == me]
 
 
 class Spend:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from contextvars import copy_context
 import difflib
 import json
 from pathlib import Path, PurePosixPath
@@ -447,6 +448,7 @@ def _call_chat_with_retries(
     def once() -> str:
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="policy-propose")
         future = executor.submit(
+            copy_context().run,
             chat_callable,
             messages,
             model_id=model_id,
