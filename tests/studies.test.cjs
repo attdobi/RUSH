@@ -95,6 +95,23 @@ test('spending is split by agent and model for today, and for all time when aske
   assert.match(host.innerHTML, /<h4>Every run on record <span>\$90\.25<\/span>/);
 });
 
+test('calls whose cost was not recorded are named beside the total', () => {
+  const window = {};
+  runInNewContext(source('spend.js'), { window, Intl });
+  const row = (model_id, more) => ({ step: 1, role: 'drafter', model_id, calls: 12, input_tokens: 0, output_tokens: 0, cached_input_tokens: 0, cost_usd: 0, ...more });
+  const html = (...rows) => window.rushSpend.html({ total_usd: 2, unattributed_usd: 0, rows: [row('judge', { role: 'judge', cost_usd: 2, input_tokens: 9 }), ...rows] });
+  assert.match(html(row('writer'), row('writer', { step: 2 })), /Not in this total: 24 calls to writer\. The run did not record what they cost\./);
+  assert.doesNotMatch(html(row('own-machine', { input_tokens: 500 })), /Not in this total/, 'a model that is free of charge has tokens');
+});
+
+test('a final test has its own line in the spending by step', () => {
+  const window = {};
+  runInNewContext(source('spend.js'), { window, Intl });
+  const row = (step, stage, cost_usd) => ({ step, stage, role: 'judge', model_id: 'one', calls: 1, input_tokens: 1, output_tokens: 1, cost_usd });
+  const html = window.rushSpend.html({ total_usd: 20, unattributed_usd: 0, rows: [row(0, 'final', 15.66), row(0, 'start', 3.62), row(1, 'training', 0.72)] });
+  assert.match(html, /Start<\/th><td>\$3\.62<.*Step 1<\/th><td>\$0\.72<.*Final test<\/th><td>\$15\.66</s);
+});
+
 test('closing the password dialog spends nothing', async () => {
   const { posts, click } = await page({ running: false, studies: [study], records: [] }, { code: '' });
   await click('[data-start-study]', { startStudy: 'one' });
@@ -134,6 +151,27 @@ test('a study that was just started says so, and leaves the others alone', async
   assert.match(one, /This study is starting\./);
   assert.doesNotMatch(one, /data-start-study/);
   assert.match(two, /data-start-study="two"/);
+});
+
+test('a study that ended because nothing grew is finished, and has nothing to go on with', async () => {
+  const steps = [{ title: 'Grow', kind: 'tree', area: 'Generative_AI', status: 'completed', growth: { steps: 9, kept: 0 } }, { title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped' }];
+  const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps, results: [] }] });
+  assert.match(host.innerHTML, /Finished, nothing grew, started Dec 22, 2026\..*See the results<.*Run again/s);
+  assert.match(host.innerHTML, /<b>First study<\/b><span>Dec 22, 2026 · Finished, nothing grew<.*<b>Final<\/b><span>Not needed, nothing grew</s);
+  assert.doesNotMatch(host.innerHTML, /data-resume|stopped early|Canceled/);
+});
+
+test('a final test that the learning model has finished can go on for the others', async () => {
+  const final = { readings_due: 5, primary_reader: 'openai/gpt-6-luna-low', best_start: 'google/gemini-3.5-flash-lite', verdicts: { 'graph against simple question': { verdict: 'better', readings: 5, n: 1000, right_before: 900, right_after: 950, fixed: 60, broken: 10 } } };
+  const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', step: 0, policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
+  const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped', records: [], final }],
+    results: [row('openai/gpt-6-luna-low', 900, 0), row('decisions/gemini-decision-2', 0, 1000)] }] });
+  assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
+  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
+  assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
+  // Opus read the images of this test in a later study.
+  const later = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'completed', records: [], final: { ...final, best_start_later: true } }], results: [row('openai/gpt-6-luna-low', 900, 0)] }] });
+  assert.doesNotMatch(later.host.innerHTML, /Has not read/);
 });
 
 test('a record shows one table per dataset, this dataset first, with its spending', async () => {
@@ -262,8 +300,8 @@ test('a growth step says how far it is while it runs, and how deep the tree got 
   assert.match(running, /<q>Is it a &lt;6&gt;\?<\/q>.*<q>Is it round\?<\/q>/s);
   assert.match(running, /tree=texp-1#policy-tree">Follow this run</);
   const done = async (grown) => (await at({ status: 'completed', growth: { steps: 20, before: {}, after: {}, ...grown } })).host.innerHTML;
-  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 16, depth: 8 } }), /Kept 9 questions in 20 iterations\. The tree is 6 questions deep\. It had grown to 16 questions, 8 deep, but validation did not confirm the rest\./);
-  assert.match(await done({ kept: 0, depth: 1, grown: { kept: 4, depth: 3 } }), /Kept no question in 20 iterations\. It had grown to 4 questions, 3 deep, but validation did not confirm them\./);
+  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 16, depth: 8 } }), /Kept 9 questions in 20 iterations\. The tree is 6 questions deep\. The largest tree on the way had 16 questions and was 8 deep\. The rest was not confirmed on validation images\./);
+  assert.match(await done({ kept: 0, depth: 1, grown: { kept: 4, depth: 3 } }), /Kept no question in 20 iterations\. The largest tree on the way had 4 questions and was 3 deep\. None of it was confirmed on validation images\./);
   assert.match(await done({ kept: 9, depth: 6, grown: { kept: 9, depth: 6 } }), /The tree is 6 questions deep\.<\/p>/);
 });
 
@@ -290,6 +328,28 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.match(two, /Kept no question in 5 iterations\..*99 of 200 validation images right, recall 4%, FPR 5%/s);
   assert.match(two, /href="\?area=Flagged_Digits&tree=texp-1#policy-tree"/);
   assert.equal(host.innerHTML.match(/<caption>[^<]*final images/g).length, 2);
+});
+
+test('two final tests of one dataset have a table each, and the second says that it decides nothing', async () => {
+  const study = { ...growth, steps: [growth.steps.find((s) => s.kind === 'final'), { title: 'Other <hands>', kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-3' }],
+    final: { primary_reader: luna, verdicts: { 'graph against simple question': { verdict: 'better', n: 90, right_before: 40, right_after: 80 } } } }],
+    results: [[0, 200, 102], [1, 90, 40]].map(([step, n, right]) => ({ ...growth.results[0], step, n, right })) };
+  const { host } = await page({ running: false, studies: [], records: [study] }, { demo: 'flag' });
+  assert.match(host.innerHTML, /<h3>Other &lt;hands&gt;<\/h3><p>A second final test, on other images\..*read 90 final images/s);
+  assert.deepEqual(host.innerHTML.match(/<caption>[^<]*final images[^<]*/g).map((caption) => caption.split(' · ')[1]), ['200 final images: Final reading', '90 final images: Other &lt;hands&gt;']);
+});
+
+test('two final steps on the same images share a table, and each keeps its own record', async () => {
+  const step = (title, id, policies) => ({ title, kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', split_fingerprint: 'same', records: [{ kind: 'final', id }],
+    final: { primary_reader: luna, verdicts: Object.fromEntries(policies.map((name) => [`${name} against simple question`, { verdict: 'better', n: 200, right_before: 102, right_after: 180 }])) } });
+  const row = (at, policy, right) => ({ ...growth.results[0], step: at, policy, n: 200, right });
+  const study = { ...growth, steps: [step('First', 'final-1', ['graph']), step('Second', 'final-2', ['graph', 'tree'])],
+    results: [row(0, 'simple question', 102), row(0, 'graph', 180), row(1, 'simple question', 102), row(1, 'graph', 180), row(1, 'tree', 190)] };
+  const { host } = await page({ running: false, studies: [], records: [study] }, { demo: 'flag' });
+  assert.deepEqual(host.innerHTML.match(/<caption>[^<]*final images[^<]*/g).map((caption) => caption.split(' · ')[1]), ['200 final images']);
+  assert.deepEqual([102, 180, 190].map((right) => host.innerHTML.split(`<td>${right}</td>`).length - 1), [1, 1, 1]);
+  assert.match(host.innerHTML, /data-reading="final-1".*data-reading="final-2"/s);
+  assert.doesNotMatch(host.innerHTML, /on other images/);
 });
 
 test('ten digits get their comparisons without a verdict, and no comparison when nothing grew', async () => {
@@ -384,4 +444,21 @@ test('a policy read several times is shown as an average, with what moved most f
   assert.match(host.innerHTML, /Graph<small>average of 3, 3, 3<\/small><\/th><td>3<\/td><td>2<\/td><td>0<\/td>/);
   assert.match(host.innerHTML, /path=b\.png.*<b class="is-off">No flag<\/b> 2, <b class="is-off">No answer<\/b> 1.*path=a\.png.*<b>Flag<\/b> 2, <b class="is-off">No flag<\/b> 1/s);
   assert.doesNotMatch(host.innerHTML, /path=c\.png/);
+});
+
+test('what growing and labeling cost stands apart for the agreed experiment and for larger models', async () => {
+  const cost = (judge, drafter) => ({ cost_usd: judge + drafter, spend: { schema: 1, total_usd: judge + drafter, rows: [{ role: 'judge', cost_usd: judge }, { role: 'drafter', cost_usd: drafter }] } });
+  const step = (kind, judge, drafter, more = {}) => ({ title: kind, area: 'Generative_AI', kind, status: 'completed', records: [], ...cost(judge, drafter), ...more });
+  const ran = (study_id, learner, steps) => ({ ...record, study_id, title: study_id, learner, status: 'completed', stop_reason: null, spend: undefined, steps });
+  // A plan that grows nothing names no learner, so its record tells that a larger model labeled.
+  const plan = { id: record.study, title: 'What the larger model says', asks: '', steps: [step('judges', 0, 0)], areas: ['Generative_AI'], estimate_usd: 1, ready: true };
+  const { host } = await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [plan], records: [
+    ran('larger', 'anthropic/claude-opus-5-6-low', [step('judges', 9, 0)]),
+    { ...ran('agreed', luna, [step('graph', 1, 0), step('graph', 5, 2, { growth: { steps: 3, kept: 1 }, earlier_tries: [{ records: [], ...cost(1, 1) }] }), step('tree', 4, 3), step('final', 2, 0)]), study: 'other' }] });
+  const cells = (name) => `${name}</th>`;
+  for (const [name, ...usd] of [['Growing graphs', '5', '2', '7'], ['Growing trees', '4', '3', '7'], ['Labeling with the simple question', '1', '0', '1'], ['Tries that broke off', '1', '1', '2'], ['Together', '13', '6', '19'], ['Together', '9', '0', '9']]) {
+    assert.match(host.innerHTML, new RegExp(`${cells(name)}${usd.map((n) => `<td>\\$${n}(?:\\.00)?</td>`).join('')}`), `${name} ${usd}`);
+  }
+  assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*What the larger model says.*larger/s);
+  assert.equal(host.innerHTML.split('What the larger model says').length, 2, 'the plan stands in one place');
 });

@@ -12,9 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from pipeline.experiment import daily_limit, judge_pass
+from pipeline.experiment import daily_limit, judge_pass, spend as spend_module
 from pipeline.experiment.rule_writer import RuleWriter
-from pipeline.experiment.spend import Spend, direct_runs, spent_since
+from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
 from pipeline.providers import kg_label
 from pipeline.web.study import PANEL
@@ -375,6 +375,54 @@ def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
     spend = spent_since(tmp_path, midnight)
     assert spend.split_usd == 1.875
     assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
+
+
+def test_a_count_that_is_kept_reads_only_what_is_new_and_agrees_with_a_whole_one(tmp_path, monkeypatch):
+    midnight = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    tree, graph, judge, older = (tmp_path / name for name in (
+        "tree-experiments/texp-20261222T100000-aa/calls.jsonl", "experiments/exp-20261222T100000-bb/costs.jsonl",
+        "runs/20261222T100000-cc/costs.jsonl", "tree-experiments/texp-20261221T230000-dd/calls.jsonl"))
+
+    def write(path, *rows, end="\n"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as fh:
+            fh.write("\n".join(json.dumps(row) for row in rows) + end)
+
+    # An older log without a stage: the second question about the same image is a recheck.
+    gate = dict(phase="gate", k=2, model_id="r", image_id="i", question_ids=["q"], cost_usd=.5)
+    write(tree, gate)
+    write(graph, dict(image_id="k1-drafter-1", model_id="d", cost_usd=.25))
+    write(judge, dict(model_id="j", batch_id="b", cost_usd=1.0))
+    write(older, dict(phase="fit", k=1, model_id="r", cost_usd=8, recorded_at="2026-12-21T23:59:59Z"))
+    count = SpendCount(tmp_path, midnight)
+
+    def agrees():
+        assert (now := count.now().block()) == spent_since(tmp_path, midnight).block()
+        return now["total_usd"]
+
+    assert agrees() == 1.75 == agrees()
+    write(tree, gate, dict(phase="fit", k=None, model_id="r", cost_usd=.125))
+    write(judge, dict(model_id="j", batch_id="b", cost_usd=1.0))
+    write(older, dict(phase="fit", k=1, model_id="r", cost_usd=2, recorded_at="2026-12-22T00:00:01Z"))
+    assert agrees() == 5.375
+    assert {row["stage"] for row in count.now().block()["rows"] if row["model_id"] == "r"} == {"validation", "recheck", "training"}
+    # Half a line waits until the rest is there.
+    line = json.dumps(dict(phase="fit", k=1, model_id="r", cost_usd=1))
+    with tree.open("a") as fh:
+        fh.write(line[:20])
+    assert count.now().split_usd == 5.375
+    with tree.open("a") as fh:
+        fh.write(line[20:] + "\n")
+    assert agrees() == 6.375
+    # The pass has ended: its summary takes the place of the ledger.
+    (judge.parent / "run_manifest.json").write_text(json.dumps(dict(
+        finished_at="now", cost=dict(per_model={"j": dict(total_cost_usd=3.0, physical_requests=2)}))))
+    assert agrees() == 7.375
+    # What was read once is not read again.
+    monkeypatch.setattr(spend_module, "judge_rows", None)
+    read = []
+    monkeypatch.setattr(spend_module._Log, "new_rows", lambda self, path: read.append(path) or iter(()))
+    assert count.now().split_usd == 7.375 and not read
 
 
 def test_a_run_over_midnight_counts_each_call_on_its_own_day(tmp_path):

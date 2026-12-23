@@ -8,7 +8,7 @@
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const POLL_MS = 6000;
-  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill } = window.rushStudyFormat;
+  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill, agreed, labelers } = window.rushStudyFormat;
   const { PAGE } = window.rushStudyReadings;
   const here = window.rushActiveDemo().policyGraph.area;
   const STOPPED = {
@@ -31,14 +31,14 @@
   function sideHtml() {
     const cost = (c) => `${c.model ? readerName(c.model) : `${{ google: 'Google', openai: 'OpenAI' }[c.provider] || c.provider} models`} as ${AGENTS[c.agent] || esc(c.agent)} ${window.rushSpend.money(c.usd, 1)}`;
     const of = (area) => ({ Generative_AI: 'Photos', MNIST_Digits: 'Digits' }[area] || 'Photos and digits, separately');
-    return `<p class="spend-note">These tests prepared the second growth round. They ran outside the site, so the day’s count above leaves them out.</p>
+    return `<p class="spend-note">These tests prepared the growth rounds. They ran outside the site, so the day’s count above leaves them out.</p>
       <ul class="study-side">${side.tests.map((t) => `<li><b>${esc(t.purpose)}</b> <span>${window.rushSpend.money(t.costs.reduce((sum, c) => sum + c.usd, 0), 1)}</span>
         <small>${esc(of(t.area))} · ${esc(clock(t.from_utc))} · ${t.costs.map((c) => esc(cost(c))).join(', ')}</small></li>`).join('')}</ul>`;
   }
 
   // The one place for spending in total. One limit covers every paid run on this server, the
   // studies included.
-  function dayHtml() {
+  function dayHtml(records) {
     const { spent_usd: spent, limit_usd: limit, spend } = data.day;
     const fold = (key, title, inner) => `<details><summary data-keep="${key}">${title}</summary>${inner}</details>`;
     const split = (block, title) => window.rushSpend.html([block], { title });
@@ -46,9 +46,27 @@
       <p><b>${window.rushSpend.money(spent, 1)}</b> spent today. All paid runs share a limit of ${dollars(limit)} a day.</p>
       <span class="spend-bar" aria-hidden="true"><i style="width:${Math.min(100, (spent / limit) * 100).toFixed(1)}%"></i></span>
       ${spent ? fold('today', 'Today, by agent and model', split(spend, 'Today')) : ''}
-      ${side ? fold('side', `Side tests, ${window.rushSpend.money(side.total_usd, 1)}`, sideHtml()) : ''}
+      ${records.length && !window.rushSideTest ? fold('parts', 'Growing or labeling: what the studies here cost', partsHtml(records)) : ''}
+      ${side ? fold('side', `Preparation tests, ${window.rushSpend.money(side.total_usd, 1)}`, sideHtml()) : ''}
       ${fold('all-time', 'All time, both datasets', allTime?.spend ? split(allTime.spend, 'Every run on record')
     : `<p class="spend-note" role="status">${esc(allTime?.error || 'Adding up every run…')}</p>`)}</div>`;
+  }
+
+  // What growing cost against labeling, for this dataset's studies. A growth step checks every draft on
+  // images, so part of its cost is labeling too. The rest wrote the drafts.
+  const PARTS = { graph: 'Growing graphs', tree: 'Growing trees', label: 'Labeling with the simple question', final: 'Final tests', again: 'Tries that broke off' };
+  function partsHtml(records) {
+    const partOf = (s) => (s.kind === 'final' || s.kind === 'tree' ? s.kind : s.kind === 'graph' && (s.growth || s.progress) ? 'graph' : 'label');
+    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: run === s ? partOf(s) : 'again', side: !agreed(r), usd: run.cost_usd || 0,
+      wrote: (run.spend?.rows || []).filter((row) => row.role === 'drafter').reduce((sum, row) => sum + row.cost_usd, 0) }))));
+    const sum = (list, of) => window.rushSpend.money(list.reduce((all, one) => all + of(one), 0), 1);
+    const row = (name, list, head = false) => `<tr${head ? ' class="is-sum"' : ''}><th scope="row">${name}</th><td>${sum(list, (s) => s.usd - s.wrote)}</td><td>${sum(list, (s) => s.wrote)}</td><td>${sum(list, (s) => s.usd)}</td></tr>`;
+    const block = (title, list) => (list.length ? `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${title}</th></tr>${
+      Object.entries(PARTS).map(([part, name]) => [name, list.filter((s) => s.part === part)]).filter(([, own]) => own.some((s) => s.usd)).map(([name, own]) => row(name, own)).join('')}${row('Together', list, true)}</tbody>` : '');
+    const outside = records.filter((r) => !agreed(r));
+    return `<div class="study-table is-costs"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
+      ${block('The agreed experiment', steps.filter((s) => !s.side))}${block(`Side tests, labeled by ${esc(labelers(outside))}`, steps.filter((s) => s.side))}</table>
+      <p>Every draft is checked on images before it is kept. That reading stands under growing. A step that broke off was run again, and both tries were paid. Preparation tests are not in this table.</p></div>`;
   }
 
   async function addUp() {
@@ -67,11 +85,13 @@
   const grouped = (steps, html) => [...new Set(steps.map((s) => s.group || ''))].map((group) => html(group, steps.filter((s) => (s.group || '') === group))).join('');
 
   function studyHtml(study) {
-    const button = (word, resume) => `<button type="button" class="ui-btn${resume || !(study.resume || done) ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
-      resume ? ` data-resume="${esc(resume)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
+    const button = (word, from) => `<button type="button" class="ui-btn${from || !(resume || done) ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
+      from ? ` data-resume="${esc(from)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
     const [newest] = (data.records || []).filter((r) => r.study === study.id);
-    const done = newest?.status === 'completed', now = newest?.status === 'running';
-    const start = `${done ? 'Run again' : study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
+    const { tested, nothingToTest } = window.rushStudyVerdicts, nothing = Boolean(newest) && nothingToTest(newest), part = Boolean(newest) && tested(newest);
+    const done = newest?.status === 'completed' || nothing || part, now = newest?.status === 'running';
+    const resume = nothing ? null : study.resume;
+    const start = `${done ? 'Run again' : resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
     const wait = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
       : !study.ready ? 'The images for this study are not on this server yet.'
       : study.id === begun ? 'This study is starting.'
@@ -79,15 +99,15 @@
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     // What happened to the study comes before what keeps it from starting again.
     const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
-    const note = now ? 'This study is running.' : done ? `Finished, started ${esc(day(newest.started_at))}.` : wait;
+    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Some models have yet to read the final images.' : ''}` : wait;
     const again = now || wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
         <details><summary data-keep="steps">${plural(study.steps.length, 'step')}${study.others ? ` here, ${study.others} on the other dataset` : ''}</summary>${grouped(study.steps, (group, steps) => `${
           group ? `<p>${esc(group)}</p>` : ''}<ol>${steps.map((step) => `<li>${esc(step.title)}</li>`).join('')}</ol>`)}</details></div>
       <div class="study-start">
-        ${study.resume ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
-        ${note ? `<p>${note}</p>` : ''}${see}${again && study.resume ? button('Continue', study.resume) : ''}${again}
+        ${resume && !part ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
+        ${note ? `<p>${note}</p>` : ''}${see}${again && resume ? button('Continue', resume) : ''}${again}
       </div></article>`;
   }
 
@@ -104,8 +124,8 @@
     return `<a href="${to('run')}#run-history">Run record</a>${stopped ? answers('What the judges answered') : `<a href="${to('run')}#summary">Every image and judge</a>`}`;
   }
 
-  function stepHtml(step, study, waiting, told) {
-    const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
+  function stepHtml(step, study, waiting, told, nothing) {
+    const word = nothing && step.kind === 'final' ? 'Not needed, nothing grew' : { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
     const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped })).join('');
     const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
@@ -136,9 +156,10 @@
 
   const groupsHtml = (record, waiting) => grouped(record.steps, (group, steps) => {
     const results = (record.results || []).filter((r) => (r.group || '') === group);
-    const inner = `${steps.map((s) => window.rushStudyVerdicts.final(s)).join('')}
-      ${window.rushStudyVerdicts.tables(results, here)}
-      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final))).join('')}</ol></div>`;
+    const tests = window.rushStudyVerdicts.joined(steps), beside = window.rushStudyVerdicts.beside(tests);
+    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
+      ${window.rushStudyVerdicts.tables(results, here, record.steps)}
+      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });
 
@@ -149,7 +170,8 @@
     // Steps that don't need each other can run at once.
     const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
     const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
-      : record.status === 'completed' ? 'Finished' : STOPPED[record.stop_reason] || 'Stopped';
+      : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew'
+        : window.rushStudyVerdicts.tested(record) ? 'Finished, some models have yet to read it' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>
@@ -187,12 +209,18 @@
     // The study that ran last comes first, a running one before all others.
     const last = ({ id }) => records.find((r) => r.study === id)?.started_at || '';
     studies.sort((a, b) => last(b).localeCompare(last(a)));
+    const ours = records.filter(agreed), outside = records.filter((r) => !agreed(r));
+    // A plan that grows nothing names no learner. Then its record says which model labeled.
+    const aside = (plan) => !agreed(plan) || outside.some((r) => r.study === plan.id);
     const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
         ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
-      ${dayHtml()}
-      ${studies.map(studyHtml).join('')}
+      ${dayHtml(records)}
+      ${studies.filter((s) => !aside(s)).map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
-      ${records.length ? `<h2 class="study-results">Results</h2>${records.map(recordHtml).join('')}` : ''}`;
+      ${ours.length ? `<h2 class="study-results">Results</h2>${ours.map(recordHtml).join('')}` : ''}
+      ${outside.length || studies.some(aside) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
+        <p>Here ${esc(labelers([...outside, ...studies.filter((s) => !agreed(s))]))} labels in place of the cheap models. These studies do not count for the question whether a learned graph or tree beats the simple question.</p>
+        ${studies.filter(aside).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
     refill(host, markup);
   }
 

@@ -78,7 +78,8 @@
   function verdict(c, split) {
     const status = split ? split.status : c.status;
     if (status === 'cut') return ['Taken out', 'is-none'];
-    if (split?.chosen && (status === 'stacked' || c.stack)) return OUTCOME[c.stack?.outcome] || ['Waits for validation', 'is-none'];
+    // A split with a check of its own does not wait for the others.
+    if (split?.chosen && !split.gate && (status === 'stacked' || c.stack)) return OUTCOME[c.stack?.outcome] || ['Waits for validation', 'is-none'];
     return STATUS[status] || [label(status || 'no split'), 'is-none'];
   }
 
@@ -282,10 +283,12 @@
   }
 
   function detailHtml(c, split) {
+    const run = window.rushTreeView?.state.detail?.experiment;
     // A cycle can still have spent money (drafting questions that all failed the guards).
     if (!split) {
       return `<div class="tt-detail-grid">
           <p class="tt-line">This iteration tried no split${c.note ? `: ${esc(c.note)}` : ''}.${ledgerHtml(c) ? ' It still routed its images through the tree, so it has calls and a cost.' : ''}</p>
+          ${window.rushGrowthMap?.draftList(run, c.k, 'tree') || ''}
           <h5>Calls and cost</h5>
           ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
         </div>`;
@@ -306,6 +309,7 @@
         <h5>Questions the drafter suggested</h5>
         ${candidatesHtml(split)}
         ${refusedHtml(split)}
+        ${window.rushGrowthMap?.draftList(run, c.k, 'tree') || ''}
         <h5>Check on validation images</h5>
         ${gateHtml(gate, split) || gateNote(c, split)}
         <h5>Calls and cost</h5>
@@ -329,7 +333,8 @@
     if (state.run !== experiment.experiment_id) { state.run = experiment.experiment_id; open.clear(); }
     const shownName = st.versions?.[st.index]?.name || '';
     const list = rows(experiment);
-    const kept = list.filter((r) => r.split && verdict(r.c, r.split)[1] === 'is-kept').length;
+    // A run with a pool checks one question several times and can keep several with one check, so there the tree is counted.
+    const kept = experiment.pool?.length ? view.learnedCount?.() ?? 0 : list.filter((r) => r.split && verdict(r.c, r.split)[1] === 'is-kept').length;
     const checks = list.filter((r) => r.check).length;
     // A cycle with no split still gets a row, but it is not a try.
     const tried = list.filter((r) => r.split).length;
@@ -346,8 +351,8 @@
     host.innerHTML = `<div class="tt-head">
         <h4 id="tvTrailTitle"><span class="ui-sr">Every question it tried</span>${flag}</h4>
         <p>${tried
-          ? `${plural(tried, 'try', 'tries')} in ${plural(cycles, 'iteration')}, ${kept} kept.${spend}${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every question the drafter suggested there and why each was kept or refused.`
-          : `Nothing was tried in ${plural(cycles, 'iteration')}.${spend} Open an iteration for what it recorded.`}</p>
+          ? `${experiment.pool?.length ? `${plural(tried, 'check')} in ${plural(cycles, 'iteration')}, ${plural(kept, 'question')} kept` : `${plural(tried, 'try', 'tries')} in ${plural(cycles, 'iteration')}, ${kept} kept`}.${spend}${checks ? ' A question that helped on its training images waits until validation judges several together.' : ''} Open a row for every question the drafter suggested there and why each was kept or refused.`
+          : `${experiment.pool?.length ? `${plural(experiment.pool.length, 'question')} written and tried out in ${plural(cycles, 'iteration')}, none good enough for the full check` : `Nothing was tried in ${plural(cycles, 'iteration')}`}.${spend} Open an iteration for what it recorded.`}</p>
       </div>
       <ol class="tt-rows">${list.map((row) => summaryHtml(row, shownName)).join('')}</ol>`;
   }

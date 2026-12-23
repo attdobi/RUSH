@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from pipeline.thumbnails import GENAI_STUDY_ROOTS_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOTS_REL
+from pipeline.thumbnails import GENAI_STUDY_ROOTS_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOTS_REL, thumbnail_rel_path_for_source
 
 from .demo_area import DEFAULT_POLICY_AREA, FLAG_POLICY_AREA, MNIST_POLICY_AREA
 
@@ -22,8 +22,9 @@ FOLDERS = {root.as_posix(): area for area, roots in (
     (FLAG_POLICY_AREA, HIDDEN_RULE_ROOTS_REL),
 ) for root in roots}
 # Names from scripts/build_large_validation.py and scripts/build_hidden_rule.py.
-_OPEN = re.compile(r"(?:(?:trn2k|val1k)_[0-9]{4}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
-_FINAL_ID = r"fin1k_[0-9]{4}|hr[1-4]_final_[0-9]{3}"
+# A number has four digits, or five from 10,000 on.
+_OPEN = re.compile(r"(?:(?:trn2k|val1k)_[0-9]{4,5}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
+_FINAL_ID = r"fin1k_[0-9]{4,}|hr[1-4]_final_[0-9]{3}"
 _FINAL = re.compile(rf"({_FINAL_ID})\.(?:jpg|png)")
 
 
@@ -41,6 +42,49 @@ def picture(repo_root: Path | str, area: str | None, image_id: str) -> str | Non
             if owner == area and is_open(root, folder, name) and (root / folder / name).is_file():
                 return f"{folder}/{name}"
     return None
+
+
+def with_sources(repo_root: Path | str, area: str | None, examples: list[dict[str, str]]) -> list[dict[str, str | None]]:
+    """The labeled pictures of a rule, each with the place where the site serves it."""
+    older = published(Path(repo_root), area)
+    return [{"label": one["label"], "src": picture(repo_root, area, one["image_id"]) or older.get(one["image_id"])}
+            for one in examples]
+
+
+# A training set also holds development images of the published sets, under the names they have there.
+_PUBLISHED = {area: f"data/images/{name}" for area, name in (
+    (DEFAULT_POLICY_AREA, "genai-classification/manifests/combined_labels.portable.jsonl"),
+    (MNIST_POLICY_AREA, "mnist-classification/manifests/combined_labels.jsonl"))}
+
+
+def published(repo_root: Path, area: str) -> dict[str, str]:
+    """Where the development images of the published set of a dataset are, by id."""
+    return _published(Path(repo_root) / _PUBLISHED[area]) if area in _PUBLISHED else {}
+
+
+def is_published(repo_root: Path, address: str) -> bool:
+    """Whether a published set names this source file or the photo it is a thumbnail of. Both folders hold
+    every photo a study was drawn from as well, so without this a final photo could be opened there
+    under its old name."""
+    folder = Path(repo_root) / "/".join(address.split("/")[:3]) / "manifests"
+    return any(address in _named(path, path.stat().st_mtime_ns) for path in sorted(folder.glob("combined_labels*.jsonl")))
+
+
+@lru_cache(maxsize=8)
+def _named(manifest: Path, _changed_ns: int) -> frozenset[str]:
+    with manifest.open(encoding="utf-8") as lines:
+        files = {json.loads(line).get("repo_rel_path") for line in lines if line.strip()} - {None}
+    return frozenset(files | {thumbnail_rel_path_for_source(file).as_posix() for file in files if "/source-datasets/" in file})
+
+
+@lru_cache(maxsize=2)
+def _published(manifest: Path) -> dict[str, str]:
+    """Where the development images of a published set are. Its benchmark is left out."""
+    if not manifest.is_file():
+        return {}
+    with manifest.open(encoding="utf-8") as lines:
+        rows = [json.loads(line) for line in lines if line.strip()]
+    return {row["sample_id"]: row["repo_rel_path"] for row in rows if row.get("split") == "dev_golden"}
 
 
 def is_closed_pass(repo_root: Path, manifest: dict[str, Any]) -> bool:

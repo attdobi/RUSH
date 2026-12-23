@@ -227,3 +227,11 @@ edges:
     assert payload["nodes"][0]["id"] == "MD.root"
     assert "GA.root" not in {node["id"] for node in payload["nodes"]}
     assert any(edge["edge_type"] == "confused_with" for edge in payload["edges"])
+    assert not any("examples" in node for node in payload["nodes"])
+
+    shown = graph_dir / "MD.digit.6.md"
+    shown.write_text(shown.read_text(encoding="utf-8").replace(
+        "edges:\n", "canonical_examples:\n  - 6 data/images/a.png\n  - 0 data/images/b c.png\nedges:\n", 1), encoding="utf-8")
+    _, payload = handle_policy_graph(tmp_path, "v0.1", area="MNIST_Digits")
+    assert {node["id"]: node["examples"] for node in payload["nodes"] if "examples" in node} == {
+        "MD.digit.6": [{"label": "6", "src": "data/images/a.png"}, {"label": "0", "src": "data/images/b c.png"}]}

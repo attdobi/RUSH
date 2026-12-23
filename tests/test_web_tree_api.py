@@ -174,6 +174,18 @@ def test_detail_returns_accepted_trees_and_hides_local_details(tmp_path: Path) -
     assert state["benchmark"]["final"]["metrics"]["system"]["macro_recall"] == 0.75
 
 
+def test_detail_names_the_graph_that_a_tree_starts_from(tmp_path: Path) -> None:
+    file = _write_tree_run(tmp_path, "texp-below") / "experiment.json"
+    _, body = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-below")
+    assert "start_policy" not in body["experiment"]
+    state = json.loads(file.read_text())
+    start = {"record": "exp-20261223T060733-a7a071", "version": "v2.0", "rules": ["A digit with a loop is not a 1."]}
+    state["notes"]["start_policy"] = {**start, "file": "/Users/someone/graph.json"}
+    file.write_text(json.dumps(state))
+    _, body = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-below")
+    assert body["experiment"]["start_policy"] == start and "/Users/someone" not in json.dumps(body)
+
+
 def test_detail_marks_a_simulated_run(tmp_path: Path) -> None:
     _write_tree_run(tmp_path, "texp-sim", simulated=True)
     _, body = handlers_tree.handle_get_tree_experiment(tmp_path, "texp-sim")

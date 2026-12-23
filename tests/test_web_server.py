@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import http.client
 import json
 import os
@@ -118,6 +119,43 @@ def _post_json(server, path: str, payload: dict) -> tuple[int, dict]:
     raw = response.read()
     conn.close()
     return response.status, json.loads(raw.decode("utf-8"))
+
+
+def test_long_text_goes_out_packed_to_those_who_can_read_it(web_server, tmp_path: Path) -> None:
+    web = tmp_path / "web"
+    web.mkdir()
+    page = '<meta charset="utf-8" />' + "<p>Hello</p>" * 500
+    (web / "index.html").write_text(page, encoding="utf-8")
+    (web / "lab.js").write_text("const a = 1;\n" * 500, encoding="utf-8")
+    (web / "tiny.js").write_text("const a = 1;", encoding="utf-8")
+    for n in range(20):
+        run = tmp_path / f"data/studies/study-20261223T0000{n:02d}-abcdef/study.json"
+        run.parent.mkdir(parents=True)
+        run.write_text(json.dumps({"live": True, "study": "digits", "status": "completed", "steps": []}), encoding="utf-8")
+
+    def ask(path: str, method: str = "GET", **headers: str):
+        conn = http.client.HTTPConnection(*web_server.server_address, timeout=5)
+        conn.request(method, path, headers={name.replace("_", "-"): value for name, value in headers.items()})
+        response = conn.getresponse()
+        body = response.read()
+        conn.close()
+        return response, body
+
+    for path in ("/api/studies", "/web/", "/web/lab.js"):
+        plain, whole = ask(path)
+        assert plain.status == 200 and plain.getheader("Content-Encoding") is None
+        assert ask(path, Accept_Encoding="gzip;q=0")[0].getheader("Content-Encoding") is None
+        packed, body = ask(path, Accept_Encoding="br, gzip")
+        assert (packed.status, packed.getheader("Content-Encoding"), packed.getheader("Vary")) == (200, "gzip", "Accept-Encoding")
+        assert int(packed.getheader("Content-Length")) == len(body) < len(whole) / 2
+        assert packed.getheader("Content-Type") == plain.getheader("Content-Type")
+        assert packed.getheader("Cache-Control") == plain.getheader("Cache-Control")
+        assert gzip.decompress(body) == whole
+    head, body = ask("/web/lab.js", "HEAD", Accept_Encoding="gzip")
+    assert head.getheader("Content-Encoding") == "gzip" and body == b""
+    since = head.getheader("Last-Modified")
+    assert ask("/web/lab.js", Accept_Encoding="gzip", If_Modified_Since=since)[0].status == 304
+    assert ask("/web/tiny.js", Accept_Encoding="gzip")[0].getheader("Content-Encoding") is None
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,7 @@ from pipeline.policy_diff import (
     seed_cold_start_proposal,
 )
 from pipeline.policy_iterator import strip_leading_markers
+from pipeline.providers import kg_label
 from pipeline.web import policy_origins
 from pipeline.web.demo_area import (
     DEFAULT_POLICY_AREA,
@@ -405,6 +406,15 @@ def _dedupe_edges(edges: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def _example_pictures(text: str) -> dict[str, list[dict[str, str]]]:
+    """The labeled training images that a rule shows the judges, for the drawing."""
+    try:
+        found = kg_label.example_pictures(text)
+    except ValueError:
+        return {}
+    return {"examples": [{"label": label, "src": path} for label, path in found]} if found else {}
+
+
 def handle_policy_graph(
     repo_root: Path | str,
     version: str | None,
@@ -442,6 +452,7 @@ def handle_policy_graph(
         frontmatter_edges: list[dict[str, Any]] = []
         for path, meta, body, node_id in md_items:
             title = meta.get("title") or _heading_title(body, node_id)
+            text = path.read_text(encoding="utf-8")
             nodes.append(
                 {
                     "id": node_id,
@@ -450,9 +461,10 @@ def handle_policy_graph(
                     "title": title,
                     "parent": _nullish(meta.get("parent")),
                     "status": meta.get("status") or "unknown",
+                    **_example_pictures(text),
                 }
             )
-            frontmatter_edges.extend(_frontmatter_edges(path.read_text(encoding="utf-8"), node_id))
+            frontmatter_edges.extend(_frontmatter_edges(text, node_id))
 
         edges_path = source / "edges.json"
         raw_edges = (

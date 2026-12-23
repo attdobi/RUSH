@@ -14,6 +14,11 @@
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   })[ch]);
   const thousands = (n) => Number(n).toLocaleString('en-US');
+  // A run that grows from a pool of drafts reads its training images in rounds of its own size, not in batches of `batch_n`.
+  function trainedOn(exp) {
+    const read = [...new Set((exp.cycles || []).map((c) => c.train_ids?.length).filter(Boolean))].sort((a, b) => a - b);
+    return read.length ? [...new Set([read[0], read.at(-1)])].map(thousands).join(' to ') : esc(exp.batch_n);
+  }
 
   const METRICS = [
     ['macro_f1', 'Macro F1'],
@@ -848,8 +853,10 @@
     const time = sameDay ? `, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : '';
     return `${runName(e)} · ${day}${time} · ${STATUS_WORD[e.status] || e.status || '—'}${e.dry_run ? ' · dry run' : ''}`;
   }
+  // Runs of a side test come last, as in Prompt lab's picker.
   function runOptionsHtml(list, escape = esc) {
-    return list.map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
+    const side = (e) => Number(Boolean(window.rushLabNames?.(e.experiment_id)?.side));
+    return [...list].sort((a, b) => side(a) - side(b)).map((e) => `<option value="${escape(e.experiment_id)}">${escape(runOptionLabel(e, list))}</option>`).join('');
   }
   // Every page lists the current runs, or the archived ones when the archive is open (demos.js).
   const inScope = (e) => window.rushIsArchived(e.experiment_id || e.forest_id) === window.rushArchive;
@@ -1031,6 +1038,12 @@
     // A link with ?run=<id> (from the Findings section) opens that run once, on the first load.
     if (askedRun !== null) {
       if (state.list.some((e) => e.experiment_id === askedRun)) {
+        // Nothing opened or stepped to in the run before it carries over.
+        if (select.value !== askedRun) {
+          Object.assign(state, { kgManual: false, kgCycleK: null, followedVersion: null, renderSigs: {} });
+          state.expandedCycles.clear();
+          state.ledgerPanes.clear();
+        }
         select.value = askedRun;
         state.followRun = true;
       }
@@ -1069,6 +1082,14 @@
       renderDetail();
     }
   }
+
+  // The run of a study's graph begins after the page has opened. The lab names it, and every page moves
+  // to it. The answer says whether the run is listed yet.
+  window.rushFollowRun = async (id) => {
+    askedRun = id;
+    await loadList();
+    return state.list.some((e) => e.experiment_id === id);
+  };
 
   // While another run loads, the panels keep the previous render, dimmed.
   function setRunBusy(busy) {
@@ -1449,13 +1470,16 @@
     if (detail.toLowerCase().startsWith(`${status.toLowerCase()}:`)) detail = detail.slice(status.length + 1);
     else if (detail === status) detail = '';
     if (status === 'completed') detail = '';
+    // A growth that was ended by hand, so that its study could go on, is a full run and no broken one.
+    const ended = status === 'stopped' && exp.growth_stopped;
+    if (ended) detail = String(ended);
     if (status === 'unfinished') {
       const last = lastUpdate(exp);
       detail = last ? `stopped without finishing; last update ${longDate(last)}, ${last.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : 'stopped without finishing';
     }
     detail = detail.trim().replace(/\s*->\s*/g, ' \u2192 ');
-    statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[status] || ''}">`
-      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(STATUS_WORD[status] || status || 'unknown')}</span>`
+    statusLine.innerHTML = `<span class="ui-chip ${running ? '' : 'ui-chip--dot '}${RUN_STATUS_CHIP[ended ? 'completed' : status] || ''}">`
+      + `${running ? '<span class="spinner" aria-hidden="true"></span>' : ''}${esc(ended ? 'finished' : STATUS_WORD[status] || status || 'unknown')}</span>`
       + (detail ? ` <span class="hx-status-detail">${esc(detail)}</span>` : '');
   }
 
@@ -1509,7 +1533,7 @@
     const ran = {
       completed: 'finished',
       running: `is running, ${plural(tried.length, 'iteration')} of ${exp.k_max ?? '?'} done`,
-      stopped: `stopped after ${plural(tried.length, 'iteration')}`,
+      stopped: `${exp.growth_stopped ? 'finished: growth was ended by hand' : 'stopped'} after ${plural(tried.length, 'iteration')}`,
       failed: cycles.length ? `failed after ${plural(tried.length, 'iteration')}` : 'stopped before it had a score',
       unfinished: `stopped without finishing${lastUpdate(exp) ? ` on ${longDate(lastUpdate(exp))}` : ''}, ${cycles.some((c) => c.k >= 1 && c.status === 'open')
         ? `during iteration ${cycles.filter((c) => c.k >= 1 && c.status === 'open').pop().k}` : `after ${plural(tried.length, 'iteration')}`} of ${exp.k_max ?? '?'}`
@@ -1582,13 +1606,13 @@
       ${requestLedgerHtml(exp)}
       <div class="experiment-summary-grid hx-tiles">
         <div><span>Judges</span><strong class="hx-judges">${(exp.judge_models || []).map((m) => modelHtml(m)).join('<br>') || '—'}</strong></div>
-        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${modelHtml(withEffort(exp.drafter_model || 'openai/gpt-5.5', exp.drafter_effort))}${sees ? ` <small>${sees}</small>` : ''}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
+        ${onlyStart ? '' : `<div title="The drafter that proposes each policy edit, what it sees per example, and its spend across all iterations"><span>Drafter</span><strong>${exp.writers === 0 && exp.pool ? 'None <small>the program made every draft</small>' : modelHtml(withEffort(exp.drafter_model || 'openai/gpt-5.5', exp.drafter_effort)) + (sees ? ` <small>${sees}</small>` : '')}${drafterSpend > 0 ? ` <small>${fmtUsd(drafterSpend)}</small>` : ''}</strong></div>
         <div><span>Gate</span><strong>${exp.gate_mode === 'off'
           ? 'Off <small>keeps every measurable edit</small>'
           : exp.gate_mode === 'metric_only' || !exp.gate_model
             ? `Metric rule <small>${esc(gateLabel)}</small>`
             : `${modelHtml(exp.gate_model)} <small>${esc(gateMode)}${exp.gate_persona ? ` · ${esc(exp.gate_persona)}` : ''} · ${esc(gateLabel)}</small>`}</strong></div>`}
-        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${esc(exp.batch_n)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
+        <div><span>Images</span><strong class="hx-kv"><b><i>validation</i> ${thousands(exp.test_n)}</b>${onlyStart ? '' : `<b><i>training</i> ${trainedOn(exp)} per iteration</b>`}<b><i>benchmark (test)</i> locked</b><b><i>seed</i> ${esc(exp.seed)}</b></strong></div>
       </div>`;
 
     // Heavy panels re-render ONLY when their inputs changed — the 2.5s poll
@@ -2435,6 +2459,8 @@
       if (/^drafter_error:/.test(String(c.error || ''))) return 'drafter_error';
       const screen = c.draft_screen || {};
       if (screen.screens?.length && !screen.passed) return 'failed_screen';
+      // Many writers' drafts are tried out first. Here none did well enough to be checked further.
+      if (c.pool?.n_rules) return 'failed_screen';
       // Every draft broke a rule of the format or the wording, so none was tried on an image.
       return c.draft_validation?.length ? 'drafter_error' : 'no_edit';
     }
@@ -2534,7 +2560,7 @@
       return { c, stage, good: Number(flips.good) || 0, bad: Number(flips.bad) || 0, p: flips.sign_p ?? flips.p_value ?? null,
         first: first ? { good: Number(first.good) || 0, bad: Number(first.bad) || 0, p: first.sign_p ?? null } : null,
         asked: Array.isArray(c.gate_reask?.ids) ? c.gate_reask.ids.length : null, repeats: c.gate_reask?.repeats ?? null,
-        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok, words: turned(flips), gain: flips.gain, readings: flips.readings };
+        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok, words: turned(flips), gain: flips.gain, partly: flips.about && flips.about.good + flips.about.bad < flips.good + flips.bad, readings: flips.readings };
     }).filter(Boolean);
     let flipsHtml = '';
     if (rows.length) {
@@ -2548,30 +2574,32 @@
       const firstTotal = rows.reduce((sum, r) => sum + (r.first ? r.first.good + r.first.bad : 0), 0);
       const afterTotal = rows.reduce((sum, r) => sum + (r.first ? r.good + r.bad : 0), 0);
       const reasked = rows.some((r) => r.first);
-      const passed = rows.filter((r) => typeof r.p === 'number' && r.p <= r.alpha).length;
+      // A rule for one kind of answer has a p value for that answer alone. Over all images it can still lose.
+      const verdict = (r) => (typeof r.p !== 'number' ? null : r.gain <= 0 ? 'no gain' : r.p <= r.alpha ? 'passes' : 'chance');
+      const passed = rows.filter((r) => verdict(r) === 'passes').length;
       const summed = typeof rows[0].gain === 'number';
       const insight = reasked && firstTotal > afterTotal
         ? ` Asking the judges again about the images an edit changed removed ${firstTotal - afterTotal} of ${firstTotal} first-reading changes: that part was reading noise, not the edit.`
         : '';
       const rowHtml = rows.map((r) => {
-        const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
+        const said = verdict(r), pass = said && said === 'passes';
         const ks = stackOf(r.c);
         const others = ks && ks.length > 1 ? ks.filter((k) => k !== r.c.k) : [];
         const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of iterations ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} ${r.words[0]} and ${r.bad} ${r.words[1]}`
-          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, ${summed ? '' : 'sign test '}p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
+          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, ${summed ? '' : 'sign test '}p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : said === 'no gain' ? 'but no gain over all images' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
         return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
             <span class="hx-flip-k">${esc(cycleName(r.c.k))}${others.length ? `<small>with ${esc(others.join(', '))}</small>` : ''}</span>
             <span class="hx-flip-bars" aria-hidden="true">
               <span class="hx-flip-side is-bad">${r.first ? `<i class="is-first" style="width:${pct(r.first.bad)}"></i>` : ''}<i class="is-now" style="width:${pct(r.bad)}"></i><em style="right:${pct(r.bad)}">${esc(r.bad)}</em>${firstLabel(r.first?.bad, r.bad, 'right')}</span>
               <span class="hx-flip-side is-good">${r.first ? `<i class="is-first" style="width:${pct(r.first.good)}"></i>` : ''}<i class="is-now" style="width:${pct(r.good)}"></i><em style="left:${pct(r.good)}">${esc(r.good)}</em>${firstLabel(r.first?.good, r.good, 'left')}</span>
             </span>
-            <span class="hx-flip-p ${pass ? 'is-pass' : pass === false ? 'is-fail' : ''}">p ${esc(fmtP(r.p))}<small>${pass === null ? '' : pass ? 'passes' : 'chance'}</small></span>
+            <span class="hx-flip-p ${pass ? 'is-pass' : pass === false ? 'is-fail' : ''}">p ${esc(fmtP(r.p))}<small>${said || ''}</small></span>
           </button>`;
       }).join('');
       flipsHtml = `<div class="hx-flips">
           <h4>The flip check</h4>
           <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: ${summed
-            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when it gains more right answers than chance would give (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).`
+            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when it gains more right answers than chance would give (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).${rows.some((r) => r.partly) ? ' The p value of a rule for one kind of answer covers only the images that changed to or from that answer.' : ''}`
             : `validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}).`} ${passed} of ${rows.length} passed.${esc(insight)}</p>
           <div class="hx-flip-axis" aria-hidden="true"><span>${summed ? 'right less often' : 'turned wrong'}</span><span>${summed ? 'right more often' : 'turned right'}</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>
@@ -2696,7 +2724,10 @@
     }
     const trace = window.rushTrace;
     const said = window.rushStudyFormat?.label || String;
+    // The record can name an image without its picture, label or votes. Such a card would be empty.
+    const known = (a) => Boolean(a.repo_rel_path || a.sme_truth || a.votes?.length), shown = anchors.filter(known).length;
     const cards = anchors.map((a, i) => {
+      if (!known(a)) return '';
       const info = trace?.stats(a.votes || [], a.sme_truth);
       evidenceIndex[String(a.image_id)] = a;
       const votes = (a.votes || []).map((v) => {
@@ -2722,12 +2753,12 @@
         <div class="experiment-anchor-votes">${votes}</div>
       </figure>`;
     }).join('');
-    const sort = trace && anchors.length>1 ? `<label class="hx-sort">Sort images
+    const sort = trace && shown>1 ? `<label class="hx-sort">Sort images
         <select data-sort-images>${['id','difficulty','consensus','confidence'].map(k=>`<option value="${k}">${trace.keys[k]}</option>`).join('')}</select></label>
         <details class="hx-sort-help"><summary>How is difficulty measured?</summary><p>${trace.explanation} A dash means a score is missing.</p></details>` : '';
     // A phone shows the first four. The rest open with one tap.
-    const more = anchors.length > 4 ? `<button type="button" class="ui-btn hx-more-images" data-more-images>Show all ${anchors.length} images</button>` : '';
-    return `<div data-image-list>${sort}<div class="experiment-anchor-grid${more ? ' is-short' : ''}">${cards}</div>${more}</div>`;
+    const more = shown > 4 ? `<button type="button" class="ui-btn hx-more-images" data-more-images>Show all ${shown} images</button>` : '';
+    return `<div data-image-list>${sort}<div class="experiment-anchor-grid${more ? ' is-short' : ''}">${cards}</div>${more}${shown < anchors.length ? `<p class="hint">The record names ${anchors.length - shown} more without a picture or an answer.</p>` : ''}</div>`;
   }
 
   document.addEventListener('change', (event) => {
@@ -2969,7 +3000,7 @@
       return `<tr class="hx-rec hx-rec--${esc(PIP_KIND[c.status] || 'open')}${anyOpen ? ' is-open' : ''}">
         <td class="hx-rec-k"><b>${esc(cycleName(c.k))}</b></td>
         <td class="hx-rec-gate">${statusChip(c.status)}${decided}</td>
-        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them went to the drafter as examples">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.anchor_ids.length} sent to the drafter</small>` : ''}</td>
+        <td class="hx-rec-mis" title="Training images the panel got wrong this iteration, and how many of them were used as examples for the drafts">${c.n_misaligned ?? '—'}${typeof c.n_misaligned === 'number' && c.n_misaligned > 0 && Array.isArray(c.anchor_ids) ? ` <small class="hint">${c.pool?.sheets?.length ? `${new Set(c.pool.sheets.flatMap((s) => s.wrong_ids || [])).size} shown to the ${c.pool.sheets.length} writers` : exp.pool?.length ? 'no writer was asked' : `${c.anchor_ids.length} sent to the drafter`}</small>` : ''}</td>
         <td class="hx-rec-edit">${files.length ? `${files.length} file${files.length === 1 ? '' : 's'}` : '<span class="hint">—</span>'}${clipNote}</td>
         <td class="hx-rec-f1">${f1}</td>
         <td class="hx-rec-cost" title="training batch + candidate eval on the validation set + optimizer (drafter) + gate agent for this iteration">${fmtUsd(c.cost_usd)}${c.drafter && typeof c.drafter.cost_usd === 'number' && c.drafter.cost_usd > 0
@@ -3442,7 +3473,7 @@
       .sort((a, b) => b[1].count - a[1].count)
       .map(([truth, s]) => {
         const top = topConfusion(s.confusion);
-        return `<span class="experiment-node-stat" title="Images labelled ${esc(truth)} that the drafter was shown because a judge misread them">
+        return `<span class="experiment-node-stat" title="${esc(`Images whose right answer is ${said(truth)}, chosen for the drafts because a judge misread them`)}">
           <i>right answer</i><strong>${esc(said(truth))}</strong><span>${s.count} image${s.count === 1 ? '' : 's'} misread</span>${top ? `<span>mostly as <strong>${esc(said(top[0]))}</strong> (${top[1]})</span>` : ''}</span>`;
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
@@ -3498,7 +3529,7 @@
       cards.push(`
         <div class="experiment-node-card">
           <div class="experiment-node-card-head">
-            <strong>${esc(title || id)}</strong>
+            <strong>${esc(window.rushStudyFormat?.titled(title) || title || id)}</strong>
             ${changeChip(change)}
             ${nodeHealthChip(id, healthByNode[id])}
             ${cycleChips ? `<span class="experiment-node-cycle-chips">${cycleChips}</span>` : ''}

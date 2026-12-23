@@ -205,6 +205,8 @@ def public_state(state: Mapping[str, Any]) -> dict[str, Any]:
     notes = state.get("notes") if isinstance(state.get("notes"), Mapping) else {}
     simulation = notes.get("simulation")
     out["simulated"] = bool(simulation)
+    if notes.get("start_policy"):  # The graph whose answers this tree starts from.
+        out["start_policy"] = _pick(notes["start_policy"], ("record", "version", "rules"))
     if isinstance(simulation, Mapping):
         out["simulation"] = _pick(simulation, ("accuracy", "warning"))
     return out

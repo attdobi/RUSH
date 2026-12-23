@@ -16,6 +16,7 @@ from pipeline.providers import kg_label
 from pipeline.providers.kg_label import AFTER_EXAMPLES, BEFORE_EXAMPLES, BRIEF, LABEL_ONLY
 from pipeline.providers.ontology import MNIST_ONTOLOGY, QUESTION_AREA
 from pipeline.tree.question_pool import Kind, Sheet
+from pipeline.web.handlers_runs import _judge_text
 from tests.test_provider_image_batches import FLASH, HAIKU, LUNA, _blocks, _mock_client, _requests, _sent
 from tests.test_rule_writer import SEEDS, reply
 
@@ -54,6 +55,12 @@ def test_a_rule_lists_its_pictures_and_only_their_labels_reach_a_writer(tmp_path
     assert kg_label.example_pictures(plain) == () and kg_label.name_examples_by_label(plain) == plain
     with pytest.raises(ValueError, match="one label and its file"):
         kg_label.example_pictures(load_policy_markdown(_grown(tmp_path / "q", SHOWN, [("4", SHOWN[0][1])])))
+
+
+def test_the_site_shows_the_instructions_that_come_with_pictures(tmp_path):
+    for graph, line in ((_grown(tmp_path, SHOWN), kg_label.ONLY_MARKED), (START, kg_label.NO_EXAMPLES)):
+        text = _judge_text(load_policy_markdown(graph), AREA)
+        assert [said for said in (kg_label.ONLY_MARKED, kg_label.NO_EXAMPLES) if said in text] == [line]
 
 
 def _said(model, params):

@@ -2,10 +2,13 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import shutil
+import threading
 
 import pytest
 
+from pipeline.experiment.spend import Spend
 from pipeline.web import run_registry, studies, study as standard
 from tests.test_web_tree_api import _request, web_server  # noqa: F401
 
@@ -17,7 +20,7 @@ def plans(tmp_path, monkeypatch):
     """Private plans for every listed study."""
     folder = tmp_path / "plans"
     folder.mkdir()
-    studies._spent_since.cache_clear()
+    studies._counts.clear()
     monkeypatch.setattr(standard, "PLAN", folder / standard.PLAN.name)
     monkeypatch.setattr(studies, "load_split_plan", lambda path: json.loads(path.read_text()))
     (folder / "m.jsonl").write_text("")
@@ -123,7 +126,7 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
         folder.mkdir(parents=True)
         (folder / "run_manifest.json").write_text(json.dumps(dict(
             finished_at="now", cost=dict(per_model={"x/one": dict(total_cost_usd=usd, physical_requests=1)}))))
-        studies._spent_since.cache_clear()
+        studies._counts.clear()
         return _request(web_server, "GET", "/api/studies")[1]["day"]
 
     def shown(day):
@@ -143,9 +146,38 @@ def test_todays_spending_stands_next_to_its_limit_and_ends_the_day(web_server, p
     assert not launched
 
 
+def test_one_count_of_the_day_serves_every_page(monkeypatch):
+    began, may_end, asked = threading.Event(), threading.Event(), []
+
+    class Slow:
+        def __init__(self, *_):
+            pass
+
+        def now(self):
+            asked.append(1)
+            if len(asked) == 2:
+                began.set()
+                assert may_end.wait(10)
+            spend = Spend()
+            spend.add(step=0, stage="start", role="judge", model_id="m", cost_usd=len(asked))
+            return spend
+
+    monkeypatch.setattr(studies, "SpendCount", Slow)
+    shared = studies._Shared(Path("data"), None)
+    assert shared.block(60)["total_usd"] == 1 == shared.block(60)["total_usd"] and len(asked) == 1
+    newer = threading.Thread(target=shared.block, args=(0,))
+    newer.start()
+    assert began.wait(10)
+    # The next count is under way. Nobody waits for it, and nobody starts another one.
+    assert shared.block(0)["total_usd"] == 1 and len(asked) == 2
+    may_end.set()
+    newer.join(10)
+    assert shared.block(60)["total_usd"] == 2 and len(asked) == 2
+
+
 def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, tmp_path):  # noqa: F811
     def total():
-        studies._spent_since.cache_clear()
+        studies._counts.clear()
         status, body = _request(web_server, "GET", "/api/spending")
         assert status == 200
         return body["spend"]
@@ -280,6 +312,45 @@ def test_the_step_of_a_killed_worker_reads_as_stopped_with_its_cost_and_run(web_
     assert grew["records"] == [{"kind": "graph", "id": run.parent.name}] and "progress" not in grew
 
 
+def test_a_stopped_final_reading_says_how_often_everything_was_to_be_read(web_server, plans, tmp_path):  # noqa: F811
+    folder = tmp_path / "data/final-readings/final-1"
+    folder.mkdir(parents=True)
+    (folder / "final.json").write_text(json.dumps(dict(status="stopped", primary_readings=5, runs=[
+        dict(kind="judges", ids=["20261223T000000-aaaaaaaa"]), dict(kind="tree", ids=["texp-2"])])))
+    read = lambda status, **final: dict(title="Read", kind="final", area="MNIST_Digits", status=status, **final,
+                                        records=[dict(kind="final", id="final-1")])
+    _record(tmp_path, 1, steps=[read("stopped", final={"verdicts": {}}), read("completed", final={"verdicts": {}}), read("stopped")])
+    stopped, done, empty = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]
+    assert stopped["final"]["readings_due"] == 5 and stopped["reads"] == ["texp-2"]
+    assert "readings_due" not in done["final"] and "final" not in empty
+
+
+def test_a_final_reading_says_when_an_earlier_study_read_its_images(web_server, plans, tmp_path):  # noqa: F811
+    read = lambda images, *ids: dict(title="Read", kind="final", area="MNIST_Digits", status="completed", split_fingerprint=images,
+                                     records=[dict(kind="final", id=run) for run in ids])
+    _record(tmp_path, 1, steps=[read("a", "final-1"), read("a", "final-2"), read("c")])
+    _record(tmp_path, 2, steps=[read("a", "final-3"), read("b", "final-4"), read("c", "final-5")])
+    newer, older = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step.get("read_before") for step in older["steps"]] == [False, False, None]
+    assert [step.get("read_before") for step in newer["steps"]] == [True, False, False]
+
+
+def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811
+    def read(images, policies, **final):
+        return dict(title="Read", kind="final", area="Generative_AI", status="completed", split_fingerprint=images, records=[dict(kind="final", id="f")],
+                    final=dict(policies=[dict(name=name, record=run) for name, run in policies.items()], **final))
+    best = dict(best_start="opus", against_best_start={"graph": {"right_before": 1436}, "tree": {"right_before": 1436}})
+    rows = [dict(step=0, policy="simple question", reader=reader, reading=1, readings=n) for reader, n in (("sonnet", 2), ("opus", 1))]
+    _record(tmp_path, 1, steps=[read("a", {"graph": "exp-1", "tree": "texp-1"}, best_start=None, against_best_start=None)])
+    _record(tmp_path, 2, steps=[read("a", {"graph": "exp-1", "tree": "texp-2", "tree with one reader": "texp-1"}, **best), read("b", {"graph": "exp-1"})], results=rows)
+    newer, older = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step["tested_before"] for step in newer["steps"] + older["steps"]] == [["graph", "tree with one reader"], [], []]
+    # The later study held the graph against the best model. That stands beside the first test, too.
+    got = older["steps"][0]["final"]
+    assert (got["best_start"], got["against_best_start"], got["best_start_later"], got["best_start_readings"]) == ("opus", {"graph": {"right_before": 1436}}, True, 1)
+    assert "best_start_later" not in newer["steps"][0]["final"] and newer["steps"][0]["final"]["best_start_readings"] == 1
+
+
 def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
     agreed = studies._agreed()
     monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})
@@ -305,6 +376,45 @@ def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, p
     assert "learned" not in tree["growth"]
     assert tree["remarks"] == final["remarks"] == {"tree": "It misread the question."}
     assert "remarks" not in second and "remarks" not in other
+
+
+def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path):  # noqa: F811
+    # A picture that the site does not show keeps its label and has no address.
+    folder = tmp_path / "data/images/mnist-classification/study-training"
+    folder.mkdir(parents=True)
+    for name in ("trn2k_0001.png", "fin1k_0002.png"):
+        (folder / name).write_bytes(b"")
+    manifest = tmp_path / "data/images/mnist-classification/manifests/combined_labels.jsonl"
+    manifest.parent.mkdir()
+    manifest.write_text("".join(json.dumps({"sample_id": i, "split": split, "repo_rel_path": f"data/{i}.png"}) + "\n"
+                                for i, split in (("train_00003", "dev_golden"), ("bench_00001", "validation"))))
+    pictures = [{"label": label, "image_id": i} for label, i in (
+        ("8", "trn2k_0001"), ("9", "fin1k_0002"), ("3", "train_00003"), ("1", "bench_00001"))]
+    rule = {"rule": "Compare the image with the labeled examples of this rule.", "examples": pictures}
+    run = tmp_path / "data/experiments/exp-20261223T010000-abcdef"
+    run.mkdir(parents=True)
+    (run / "experiment.json").write_text(json.dumps({
+        "experiment_id": run.name, "area": "MNIST_Digits", "status": "completed",
+        "pool": [rule | {"tried": [{"step": 1, "outcome": "refused in training"}, {"step": 2, "outcome": "kept"}]}, {"tried": []}],
+        "cycles": [{"k": 1}, {"k": 2, "learned": [{"title": "8 or 9", "rule": rule["rule"], "accepted": True}]}]}))
+    tens = tmp_path / "data/experiments/exp-20261222T010000-abcdef"
+    tens.mkdir(parents=True)
+    (tens / "experiment.json").write_text(json.dumps({"experiment_id": tens.name, "batch_size": 10, "cycles": []}))
+    judged = tmp_path / "data/runs/20261223T000000-abcdef"
+    judged.mkdir(parents=True)
+    (judged / "run_manifest.json").write_text(json.dumps({"batch_size": 1}))
+    _record(tmp_path, 1, steps=[
+        dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", records=[{"kind": "judges", "id": judged.name}]),
+        dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": run.name}], growth={"steps": 2, "kept": 1})])
+    _record(tmp_path, 2, steps=[dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": tens.name}])])
+    _record(tmp_path, 3)
+    without, ten, record = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert (without["per_request"], ten["per_request"], record["per_request"]) == (None, 10, 1)
+    shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None},
+             {"label": "3", "src": "data/train_00003.png"}, {"label": "1", "src": None}]
+    assert record["steps"][1]["growth"]["learned"] == [{"k": 2, "title": "8 or 9", "text": rule["rule"], "examples": shown}]
+    pool = _request(web_server, "GET", f"/api/experiments/{run.name}")[1]["pool"]
+    assert pool[0]["examples"] == shown and "examples" not in pool[1]
 
 
 def test_a_reading_lists_validation_answers_of_a_listed_study_only(web_server, plans, tmp_path):  # noqa: F811
