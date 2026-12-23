@@ -699,7 +699,9 @@ class RegistryRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
+            prepared = prepare_image_for_labeling(
+                image.path, max_size=image.max_image_size,
+                min_edge=self._label_client.min_image_edge)
             do_call, label = self._request(
                 prepared, render_questions_block(questions),
                 router_ontology(image.max_image_size),

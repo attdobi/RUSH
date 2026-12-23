@@ -124,6 +124,10 @@ class AnthropicClient(LabelClient):
     """
 
     provider_id = "anthropic"
+    # Claude cuts a picture into blocks of 28 x 28 pixels, and its vision guide warns of
+    # mistakes below 200. An MNIST digit was one single block. With a rule in the prompt,
+    # Haiku then gave some digits the answer of the picture before.
+    min_image_edge = 200
 
     def __init__(
         self,
@@ -294,6 +298,7 @@ class AnthropicClient(LabelClient):
         ontology = get_ontology(first.area)
         prepared = [
             prepare_image_for_labeling(r.image_path, max_size=r.max_image_size,
+                                       min_edge=self.min_image_edge,
                                        jpeg_quality=r.jpeg_quality) for r in requests
         ]
         # Keep the instructions and policy before the variable image IDs.
@@ -357,6 +362,7 @@ class AnthropicClient(LabelClient):
         prepared = prepare_image_for_labeling(
             request.image_path,
             max_size=request.max_image_size,
+            min_edge=self.min_image_edge,
             jpeg_quality=request.jpeg_quality,
         )
         ontology = get_ontology(request.area)

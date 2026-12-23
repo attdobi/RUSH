@@ -1,7 +1,8 @@
 {
   "schema": "rush.studies/1",
   "remarks": {
-    "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees."
+    "texp-20261222T213119-fd40d5": "The drafter asked the right question, “Is the handwritten digit one of 3, 5, or 8?”, but the training check refused it. Luna saw one digit per request there and said yes to some digits it should not. In a test on 200 training digits it wrongly said yes to 8 of 100 that way, and to none with ten digits per request. So this is a reading problem and not a result about trees.",
+    "exp-20261223T010649-4c6ab0": "The digits were so small for Haiku that it gave some of them the answer of the picture before. The run was stopped in its third step, and a new one starts with larger digits."
   },
   "growth_options": {
     "graph": ["--k-max", "20", "--first-batch-n", "1730", "--batch-n", "10",
@@ -64,10 +65,15 @@
       "id": "mnist-growth",
       "title": "Digits: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
-      "estimate_usd": 15,
+      "estimate_usd": 18,
       "steps": [
+        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-1920.validation.json",
+         "group": "The simple question alone, measured again",
+         "title": "Three judges read the 1,000 validation digits twice, Haiku with enlarged digits",
+         "options": ["--k-max", "0", "--start-readings", "2"]},
         {"kind": "direct", "area": "MNIST_Digits", "plan": "MNIST-1920.validation.json",
-         "title": "Two Decisions models read the validation digits, in the judges' words"},
+         "group": "The simple question alone, measured again",
+         "title": "Two Decisions models read them, in the judges' words"},
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-1920.validation.json",
          "title": "Haiku answers the simple question on the training digits", "id": "start",
          "models": ["anthropic/claude-haiku-5-5-low"]},
