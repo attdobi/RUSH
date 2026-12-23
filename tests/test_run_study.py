@@ -1297,6 +1297,42 @@ def test_the_tree_below_the_new_graph_grows_like_the_tree_beside_it():
     assert final["plan"] == old["steps"][3]["plan"] and final["policies"]["graph"] == graph
 
 
+def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatch, capsys):
+    haiku, luna, gemini = "anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low", "google/gemini-3.5-flash-lite"
+    assert set(PANEL) == {haiku, luna, gemini}
+    whole = [{"kind": "judges"}, {"kind": "graph", "models": [*PANEL]}, {"kind": "direct"}, {"kind": "final"}]
+    assert run_study.left_out({"steps": whole}) == []
+    alone = [*whole[:3], {"kind": "final", "options": ["--primary", haiku, "--judges", haiku]}]
+    assert set(run_study.left_out({"steps": alone})) == {luna, gemini}
+    assert set(run_study.left_out({"steps": [{"kind": "tree", "models": [haiku, luna]}, *whole]})) == {gemini}
+    # One that is listed has all three, or it waits for the owner's word.
+    listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
+    assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
+    assert all("owner’s word" in s["waits_for"] for s in listed if run_study.left_out(s))
+    # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
+    study, started = {"id": "one", "steps": alone}, []
+
+    class Runner:
+        def __init__(self, study, **_):
+            started.append(study)
+
+        def check(self):
+            pass
+
+        def run(self):
+            return 0
+
+    monkeypatch.setattr(run_study, "load_study", lambda _: study)
+    monkeypatch.setattr(run_study, "Runner", Runner)
+    paid = ["--study", "one", "--live", "--allow-spend"]
+    assert run_study.main(paid) == 2 and not started
+    said = capsys.readouterr().err
+    assert "every labeler labels every image, and it leaves out" in said and luna in said and gemini in said
+    assert run_study.main(["--study", "one"]) == 0
+    study["fewer_labelers"] = "The owner, 1 January: Haiku alone is enough here."
+    assert run_study.main(paid) == 0 and len(started) == 2
+
+
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):
     monkeypatch.setattr(run_study, "load_study", lambda _: {"id": "one", "waits_for": "the review"})
     monkeypatch.setattr(run_study, "Runner", lambda *_, **__: pytest.fail("started"))

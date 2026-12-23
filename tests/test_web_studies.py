@@ -94,6 +94,10 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
                       "mnist-growth-3": False, "mnist-tree-5": False, "mnist-graph-tree": False,
                       "mnist-round-4": False, "genai-pairs": True, "genai-second-reader": True, "genai-readers": True,
                       "mnist-graph-tree-4": False, "genai-pairs-2": True}
+    assert _start(web_server, study="mnist-growth-3", allow_spend=True)[1]["error"]["code"] == "study_not_ready"
+    # Today they all wait for the owner's word, because one labeler works alone in them.
+    free = [{key: value for key, value in study.items() if key != "waits_for"} for study in studies.definitions()]
+    monkeypatch.setattr(studies, "definitions", lambda: free)
     for study in ("genai-growth-3", "genai-tree-4", "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     assert _start(web_server, study="mnist-growth-3", allow_spend=True)[0] == 202 and len(launched) == 1

@@ -65,9 +65,8 @@ python scripts/run_final_reading.py --area MNIST_Digits \
 - On digits both requests, the simple question and the tree's first question, are the same word for word. On photos they are not yet: there a tree sends another opening sentence, and [that alone moved the score](EXPERIMENTS.md#the-new-photo-tree--23-december-2026). Make them equal before a photo tree is read again (`DECISIONS_INPUT_TEXT` in `pipeline/tree/answers.py`, `INPUT_TEXT` in `pipeline/providers/decisions.py`).
 - This form was rehearsed on 23 December with the code on `main`, against stand-ins for both providers. A completed reading of the same policy is never paid for twice: the script refuses it.
 
-**2. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. What the code still lacks:
+**2. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops take several labelers per step (`models` in `scripts/studies.json`, all three if a step names none) and then decide by their majority. A paid study that leaves one of the three out does not start. What the code still lacks:
 
-- A study that refuses to start if one of the three labelers is left out.
 - Split votes for the drafter in the wide search. It gets only images that the majority gets wrong in every reading.
 - A final verdict on the majority vote. Today `--primary` names one labeler. The vote can be counted afterwards from `answers.json`.
 - Smaller image sets. All three labelers together cost 14 times as much as Haiku alone, and most of that is Gemini. That is too much for sets of 20,000 digits ([what would have cost less](EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026)).

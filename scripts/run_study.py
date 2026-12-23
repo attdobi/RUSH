@@ -32,6 +32,10 @@ A stop signal is passed on to the running steps, so Cancel works.
 ``--end-growth`` lets a study that was stopped while it grew go on without the rest of the growth:
 what the graph and the tree have kept so far stands, and ``--resume`` starts the next step.
 
+Every labeler labels every image: a step without ``models`` has the standard panel, and a paid
+study in which a step leaves one of the three out does not start. The owner can decide otherwise.
+Then the study says so under ``fewer_labelers``, and its record repeats it.
+
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
 With one image per request, ``order`` says how its parts follow each other, if not image,
@@ -204,6 +208,19 @@ def learner(study: dict) -> str | None:
 
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
+
+
+def left_out(study: dict) -> list[str]:
+    """The labelers of the standard panel that some step of the study does not ask."""
+    asked = []
+    for step in study["steps"]:
+        options = step.get("options", [])
+        named = dict(zip(options, options[1:])).get("--judges")
+        if step["kind"] == "final" and named is not None:
+            asked.append(named.split(","))
+        elif step["kind"] not in ("final", "direct"):    # Every other final reading asks the whole panel.
+            asked.append(_readers(step))
+    return [judge for judge in standard.PANEL if any(judge not in readers for readers in asked)]
 
 
 def _at_once(step: dict) -> int:
@@ -433,6 +450,7 @@ class Runner:
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
             **({"one_image_order": study["order"]} if "order" in study else {}),
+            **({"fewer_labelers": study["fewer_labelers"]} if "fewer_labelers" in study else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -941,6 +959,8 @@ def main(argv: list[str] | None = None) -> int:
         study = load_study(args.study)
         if args.live and study.get("waits_for"):
             raise ValueError(f"it waits for {study['waits_for']}")
+        if args.live and not study.get("fewer_labelers") and (missing := left_out(study)):
+            raise ValueError("every labeler labels every image, and it leaves out " + ", ".join(missing))
         runner = Runner(study, plans=args.plans, live=args.live,
                         archives=args.count_runs_in, resume=args.resume)
         runner.check()
