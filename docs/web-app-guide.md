@@ -58,7 +58,7 @@ More in this repository: the [model note](model-check.md) records the provider s
 
 **Menu:** Prompt lab. **Address:** `#lab`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#lab)
 
-The Prompt lab shows the policy the judges read, how it was learned and why each change was kept. It opens on the newest experiment of the dataset, named by what it tried to learn, its date and its result. A picker appears when there is more than one. When no graph or tree has been learned yet, the page says so and shows the question the judges get, with the number each judge gets right. A graph or tree that is still growing appears once it has kept its first rule or question, and follows the run without a reload.
+The Prompt lab shows the policy the judges read, how it was learned and why each change was kept. It opens on the fullest graph and tree of the dataset, which an earlier run grew. One line above the drawing says what came from an AI draft and what the run learned, and **Newest run** leads to the newest experiment, named by what it tried to learn, its date and its result. A picker appears when there is more than one. When no graph or tree has been learned yet, the page says so and shows the question the judges get, with the number each judge gets right. A graph or tree that is still growing appears once it has kept its first rule or question, and follows the run without a reload.
 
 Versions have plain names here, such as "The simple question" or "Rule 2 of 3". The version numbers in the repository appear only in the policy files. It has six parts, each with its own address. Drafter shows recorded studies from before 22 December and is in the Archive.
 
@@ -95,7 +95,7 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 ### Walk an MNIST tree
 
-In the [Archive](#archive), choose **MNIST digits → Prompt lab → Tree**. The **Preview · One question** entry shows the initial question and its ten answers. Tap a digit to see its path below the diagram. **Walk** lets you choose any digit and step back. To bookmark this preview, use `?archive=1&demo=mnist&tree=mnist-start#policy-tree`.
+In the [Archive](#archive), choose **MNIST digits → Prompt lab → Tree**. It opens on the five grown trees and their merge. Tap a question or an answer to see its path below the diagram. **Walk** lets you answer question by question and step back.
 
 A completed direct-root tree can show the retained policy’s correct count, recall, false positive rate and ties against the initial question. Earlier recorded trees remain in the picker. The [tree driver](standard-growth.md#mnist-tree-growth) runs the studies.
 

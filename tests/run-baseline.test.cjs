@@ -60,7 +60,7 @@ test('historical GenAI scores use the positive class and identify the earlier po
   r.cycles=[{k:0,metrics:{test:{system:{n:200,accuracy:.855,macro_recall:.855,
     macro_fpr:.145,per_class:{gen_ai:{recall:.73,fpr:.02}}}}}}];
   const html=display(r).host.innerHTML;
-  assert.match(html,/Rules written by hand/);
+  assert.match(html,/Rules from an AI draft/);
   assert.match(html,/>171</);
   assert.match(html,/>73%</);
   assert.match(html,/>2%</);

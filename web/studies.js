@@ -169,6 +169,9 @@
     const { studies, records } = onShow(data || {});
     host.hidden = !studies.length && !records.length;
     if (host.hidden) return;
+    // The study that ran last comes first, a running one before all others.
+    const last = ({ id }) => records.find((r) => r.study === id)?.started_at || '';
+    studies.sort((a, b) => last(b).localeCompare(last(a)));
     const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
         ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
       ${dayHtml()}
