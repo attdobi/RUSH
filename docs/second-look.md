@@ -162,7 +162,7 @@ Until here every reader got the simple question. The growth experiments have sin
 - **Half of Sol's reading buys little.** The digits Haiku scored 0.85 are half of what Sol reads and bring 15 of its 144 digits.
 - **Sol with the simple question, ten digits to a request, costs a tenth** of Sol with the rules and one digit to a request ($0.83 against $8.65 for 1,000 digits), and reads the doubtful digits as well.
 
-**State of the validation test, 23 December 2026, 14:45 UTC: cut off and not scored.** The three turns pick 1,872, 1,865 and 1,850 of the 10,000 validation digits, 1,998 together. Sol had read 360 of them when the provider's account ran out of credit, 41 seconds into the reading (13:21 UTC). No right or wrong answer of a validation digit has been counted, and no final digit has been opened. A second run will read the other 1,638 digits with the same settings and be joined to the first. At 14:41 UTC the owner paused all experiments, so this waits for his word. Spent on this round so far: $5.30.
+**State of the validation test, 23 December 2026, 14:43 UTC: cut off and not scored.** The three turns pick 1,872, 1,865 and 1,850 of the 10,000 validation digits, 1,998 together. Sol had read 360 of them when the provider's account ran out of credit, 41 seconds into the reading (13:21 UTC). No right or wrong answer of a validation digit has been counted, and no final digit has been opened. A second run will read the other 1,638 digits with the same settings and be joined to the first. At 14:41 UTC the owner paused all experiments, so this waits for his word. Spent on this round so far: $5.30.
 
 ## Photos: the learned rule is the fixed one
 
@@ -195,7 +195,7 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 
 ## What the readings cost
 
-Every paid reading of this work, 23 December 2026 (UTC), all on digits. They ran as normal runs, 62 paid ones, so the site's count of that day includes them. Eleven more were refused by a provider for missing credit and cost nothing.
+Every paid reading of this work, 23 December 2026 (UTC), all on digits. They ran as normal runs, 68 paid ones, so the site's count of that day includes them. Eleven more were refused by a provider for missing credit in the first hours and cost nothing, and so were the requests after 13:21 UTC.
 
 | test | from | to | cost |
 | --- | --- | --- | ---: |
@@ -206,9 +206,28 @@ Every paid reading of this work, 23 December 2026 (UTC), all on digits. They ran
 | Sonnet, Opus and Fable as second readers, on the doubtful training digits | 04:42 | 04:46 | $3.63 |
 | The second look at 280 pixels: two cheap readers on 1,920 training digits, five stronger readers on 622 | 05:04 | 05:22 | $7.99 |
 | The second look at 280 pixels: its one test on 4,000 validation digits | 05:25 | 05:31 | $0.98 |
-| all | | | $25.11 |
+| On the grown rules: the price of Sol in three forms, 20 doubtful training digits | 12:57 | 12:59 | $0.23 |
+| On the grown rules: Sol on 1,993 training digits, with the simple question and with the rules | 13:05 | 13:13 | $4.77 |
+| On the grown rules: the validation test, cut off after 360 of 1,998 digits | 13:20 | 13:21 | $0.30 |
+| all | | | $30.40 |
 
 By model, in the row of the 280 pixel training round: Fable $2.60, Astra $1.66, Helium $1.54, Opus $1.47, Sol $0.53, Luna $0.09, Haiku $0.08. The validation test: Sol $0.63, Luna $0.19, Haiku $0.16. The network cost nothing: it trains on the owner's machine.
+
+**By provider,** from the cost files of the 68 runs. The dollars are the worker's own, by its price list, not the providers' bills. Haiku's readings that the growth study paid for and this work only used are not in it.
+
+| provider | cost | of it |
+| --- | ---: | --- |
+| OpenAI | $15.16 | GPT-6.2 Sol $7.37, GPT-6.3 Astra $7.22, GPT-6 Luna $0.43, GPT-6.1 Terra $0.14 |
+| Anthropic | $7.94 | Fable 5.2 $4.65, Opus 5.5 $2.65, Sonnet 5.5 $0.40, Haiku 5.5 $0.24 |
+| Google | $7.30 | Gemini Helium $5.58, Gemini 3.8 Flash $1.72 |
+
+Up to 05:31 UTC that is $9.86, $7.94 and $7.30. The $5.30 after 12:57 UTC are all Sol's.
+
+Two things in these files that cost money for nothing:
+
+- **Nothing sent to an OpenAI model ever came back from its cache,** and $0.83 of the $15.16 was an extra for writing Sol's and Astra's prompts to it, at 1.25 times the input price. In the last round that was $0.59 of $5.30. The provider client asks for the cache by a mark only for Luna.
+- **Haiku is the one reader whose shared text is read from the cache** (365,584 of its 1,074,546 input tokens).
+
 
 ## What did not help
 
