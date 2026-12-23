@@ -226,6 +226,20 @@
                      "--judges", "anthropic/claude-sonnet-5-6-low,anthropic/claude-haiku-5-5-low,openai/gpt-6-luna-low",
                      "--side-by-side"]}
       ]
+    },
+    {
+      "id": "genai-second-reader",
+      "title": "AI photos of newer generators: what Claude Opus says",
+      "asks": "Claude Opus 5.6 makes other mistakes than Sonnet. Here it only answers the simple question. A tree can then learn where it is worth asking it, too.",
+      "estimate_usd": 12,
+      "uploads": true,
+      "at_once": 64,
+      "per_request": 1,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "second",
+         "title": "Opus answers the simple question once, on 1,200 training and 1,500 validation photos",
+         "models": ["anthropic/claude-opus-5-6-low"]}
+      ]
     }
   ]
 }

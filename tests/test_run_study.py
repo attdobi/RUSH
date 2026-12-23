@@ -694,6 +694,47 @@ def test_when_one_of_two_fails_the_other_one_is_finished_first(runner):
     assert commands == ["run_experiment.py", "run_final_reading.py"]
 
 
+@pytest.mark.parametrize("written", [True, False])
+def test_growth_can_be_ended_by_hand(runner, capsys, written):
+    """What a stopped graph or tree had kept goes on to the final reading, as long as it is all there."""
+    def call(job, argv):
+        kind = "tree" if argv[2].endswith("run_tree_experiment.py") else "graph"
+        _finished_growth(argv, status="stopped", cycles=[
+            dict(k=0, status="baseline", metrics=dict(test={})), dict(k=1, status="stopped", metrics=dict(test={}))])
+        if kind == "tree" and written:
+            path, = (run_study.ROOT / "data/tree-experiments").glob("*/experiment.json")
+            path.with_name("tree.final.json").write_text("{}")
+        return 1
+
+    job = _pair(runner, call)
+    assert job.run() == 1 and [s["status"] for s in _record(job)["steps"]] == ["stopped", "stopped", "waiting"]
+    before = _record(job)
+    assert run_study.main(["--end-growth", job.folder.name]) == (0 if written else 2)
+    after = _record(job)
+    if not written:
+        assert after == before and "before it could write its last tree" in capsys.readouterr().err
+        return
+    assert [s["status"] for s in after["steps"]] == ["completed", "completed", "waiting"]
+    assert {s["growth_ended"]["in_step"] for s in after["steps"][:2]} == {1}
+    assert [s["cost_usd"] for s in after["steps"]] == [s["cost_usd"] for s in before["steps"]]
+    for path in (run_study.ROOT / "data").glob("*experiments/*/experiment.json"):
+        assert json.loads(path.read_text())["growth_stopped"].startswith("Growth was ended by hand in iteration 1,")
+    # The study goes on with the step after them, and there is nothing left to end.
+    commands = []
+
+    def last(argv):
+        commands.append(argv)
+        raise run_study.StudyStopped("canceled")
+
+    again = run_study.Runner(job.study, plans=job.plans, live=True, resume=job.folder.name)
+    again._spent_today, again._call = (lambda: 0), last
+    again.run()
+    argv, = commands
+    assert argv[2].endswith("run_final_reading.py")
+    assert all(s["records"][0]["id"] in " ".join(argv) for s in after["steps"][:2])
+    assert run_study.main(["--end-growth", job.folder.name]) == 2
+
+
 def test_a_stop_reaches_both_steps(runner, tmp_path):
     """Two real children. A stop ends both, and none starts after it."""
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)

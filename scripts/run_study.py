@@ -28,6 +28,8 @@ finished steps stand, and the interrupted one starts again. Its first try stays
 on the record with what it cost. A final reading takes over what its first try had
 finished and reads only the rest.
 A stop signal is passed on to the running steps, so Cancel works.
+``--end-growth`` lets a study that was stopped while it grew go on without the rest of the growth:
+what the graph and the tree have kept so far stands, and ``--resume`` starts the next step.
 
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
@@ -106,6 +108,13 @@ def _now() -> str:
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write(path: Path, state: dict) -> None:
+    """Whoever reads the record meanwhile sees the old one or the new one, never half of it."""
+    draft = path.with_suffix(".tmp")
+    draft.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
+    draft.replace(path)
 
 
 def _has_runner(folder: Path) -> bool:
@@ -458,10 +467,7 @@ class Runner:
             self.state["cost_usd_total"] = round(sum(one["cost_usd"] for one in tries), 6)
             self.state["spend"] = total.block(self.state["cost_usd_total"])
             self.folder.mkdir(parents=True, exist_ok=True)
-            path = self.folder / "study.json"
-            draft = path.with_suffix(".tmp")
-            draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
-            draft.replace(path)
+            _write(self.folder / "study.json", self.state)
 
     def _add_results(self, step: dict, rows: list[dict]) -> None:
         index = self.study["steps"].index(step)
@@ -614,7 +620,7 @@ class Runner:
                 state["spend"] = rebuild_spend(path.parent, ROOT / "data" / "runs")
             state.update(status="stopped", stop_reason=reason, finished_at=_now(),
                          cost_usd_total=state["spend"]["total_usd"])
-            path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
+            _write(path, state)
         return state
 
     def _grown(self, step: dict, record: dict, key: str) -> dict | None:
@@ -809,6 +815,38 @@ class Runner:
         return 0 if self.state["status"] == "completed" else 1
 
 
+def end_growth(study_id: str) -> int:
+    """Count the growth steps a study was stopped in as done, with what each run had kept by then.
+
+    A tree writes its last tree when its growth ends. One whose worker was stopped has none, so
+    let a tree end by itself first.
+    """
+    path, ended = ROOT / "data" / "studies" / study_id / "study.json", []
+    try:
+        state = _read(path)
+        steps = [s for s in state["steps"] if s["kind"] in ("graph", "tree") and s["status"] == "stopped"]
+        if state["status"] != "stopped" or not steps:
+            raise ValueError(f"{study_id} was not stopped while a graph or a tree grew")
+        for step in steps:
+            record = earlier_run(key := step["records"][0]["id"])
+            run = _read(record)
+            grown_graph.must_have_ended(key, run, step["area"])
+            if step["kind"] == "tree" and not (record.parent / "tree.final.json").is_file():
+                raise ValueError(f"{key} was stopped before it could write its last tree")
+            ended.append((step, record, run))
+    except (OSError, ValueError) as exc:
+        print(f"[study] nothing was changed: {exc}", file=sys.stderr)
+        return 2
+    for step, record, run in ended:
+        k = len(run["cycles"]) - 1
+        run.setdefault("growth_stopped", f"Growth was ended by hand in iteration {k}, to go on with the study.")
+        _write(record, run)
+        step.update(status="completed", growth_ended={"at": _now(), "in_step": k})
+        print(f"[study] {step['title']}: ended in iteration {k}. What it had kept stands.")
+    _write(path, state)
+    return 0
+
+
 def set_daily_limit(usd: float, *, only_today: bool) -> int:
     today = date.today()
     try:
@@ -831,6 +869,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count-runs-in", type=Path, action="append", default=[])
     parser.add_argument("--resume", metavar="STUDY_ID",
                         help="Go on with a stopped record of this study.")
+    parser.add_argument("--end-growth", metavar="STUDY_ID",
+                        help="Only let a study that was stopped while it grew go on without the rest of "
+                             "the growth. --resume then starts the next step.")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--allow-spend", action="store_true")
     parser.add_argument("--set-daily-limit", type=float, metavar="USD",
@@ -840,6 +881,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.set_daily_limit is not None:
         return set_daily_limit(args.set_daily_limit, only_today=args.only_today)
+    if args.end_growth:
+        return end_growth(args.end_growth)
     if not args.study:
         parser.error("name a --study")
     if args.live != args.allow_spend:

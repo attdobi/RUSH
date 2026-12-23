@@ -237,10 +237,19 @@ def final(reading: Mapping[str, Any]) -> list[str]:
     return parts + [table(COMPARED, rows) for rows in (others, twice) if rows]
 
 
+def questions(tree: Mapping[str, Any]) -> tuple[int, int]:
+    """How many answers a tree's reading needed, and how many images its requests held.
+
+    Both are zero for a tree that only splits by how sure the first answer was: it asks nobody.
+    """
+    asked = tree["ledger_total"].get("gate") or {"questions": 0, "calls": 0}
+    return asked["questions"], asked["calls"] * (1 if tree["config"].get("question_shape") in ("single", "alone") else 10)
+
+
 def use(reading: Mapping[str, Any], questions_of: Callable[[str], tuple[int, int]]) -> str:
     """What the primary reader does and costs per image with each policy.
 
-    A tree starts from a reading of the simple question. Its further questions go out with ten
+    A tree starts from a reading of the simple question. Its further questions may go out with ten
     images per request, some of which only fill it up. Those are left out of the cost here.
     """
     n = reading["results"][0]["n"]
@@ -309,9 +318,7 @@ def summarize(root: Path, study_id: str, plans: Path | None = None, points: bool
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     def questions_of(tree_id: str) -> tuple[int, int]:
-        """How many answers a tree's reading needed, and how many images its requests held."""
-        asked = read(FOLDERS["tree"], tree_id, FILES["tree"])["ledger_total"]["gate"]
-        return asked["questions"], 10 * asked["calls"]
+        return questions(read(FOLDERS["tree"], tree_id, FILES["tree"]))
 
     def by_group(step: Mapping[str, Any], state: Mapping[str, Any], answers: Mapping[str, Any]) -> list[str]:
         groups = answers["truth"]

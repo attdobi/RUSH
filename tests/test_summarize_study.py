@@ -151,6 +151,20 @@ def test_a_tree_costs_its_first_answer_and_the_questions_it_needs():
                                      "| tree | 1.25 | $0.125 |"]
 
 
+@pytest.mark.parametrize("shape, held", [("alone", 60), ("branch", 600), ("judge", 600)])
+def test_the_images_in_a_trees_requests_follow_from_its_shape(shape, held):
+    asked = {"ledger_total": {"gate": {"questions": 55, "calls": 60}}, "config": {"question_shape": shape}}
+    assert report.questions(asked) == (55, held)
+
+
+def test_a_tree_that_splits_only_by_how_sure_the_first_answer_was_asks_nobody():
+    assert report.questions({"ledger_total": {"cost_usd": 0}, "config": {"question_shape": "alone"}}) == (0, 0)
+    text = report.use({"primary_reader": HAIKU, "results": [{"n": 2000}], "runs": [
+        {"policy": policy, "kind": kind, "readers": [HAIKU], "ids": ["x"], "cost_usd": cost}
+        for policy, kind, cost in ((fr.SIMPLE_AGAIN, "judges", .2), (fr.TREE, "tree", 0))]}, lambda _: (0, 0))
+    assert text.splitlines()[2:] == ["| tree | 1.00 | $0.100 |"]
+
+
 def test_digits_are_counted_by_label_and_by_kind_of_mistake():
     column = lambda policy, labels, reader=HAIKU: {  # noqa: E731
         "policy": policy, "reader": reader, "answers": labels}
