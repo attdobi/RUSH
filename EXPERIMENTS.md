@@ -14,7 +14,8 @@
 - **AI photos: no proven gain.** Haiku already got 96% to 98% right with the simple question.
 - **The rules do not carry over reliably.** They were written from Haiku's mistakes. Luna got worse with them in eight of nine comparisons. Gemini got better in two of seven and worse in one.
 - **Three labelers together know more than one.** With the simple question their majority vote got more digits right than any one of them in both tests that all three labeled. On photos Haiku alone was better. The images on which the three disagree hold 85% to 97% of each labeler's mistakes.
-- **[Next steps](#next-steps).** First, because it is cheap, the Decisions APIs of OpenAI and Google walk the grown tree. Then we try to improve the decision quality of a group of labelers in place of one. Neither has been started.
+- **[The Decisions APIs on the grown tree](#the-decisions-apis-on-the-grown-tree).** The digit tree did not help the Decisions APIs of OpenAI and Google. In test 3 OpenAI's fell from 92.7% right with the simple question to 78.3%. Google's shows no clear change, 95.2% and 94.8%. The tree had grown from Haiku's mistakes.
+- **[Next step](#next-steps).** We try to improve the decision quality of a group of labelers in place of one. It has not been started.
 
 The older sections of this page also call a labeler a judge or a reader, and the drafter a writer.
 
@@ -148,6 +149,31 @@ The three split on one digit in ten and one photo in four. A vote cannot flag an
 - **On photos it helps Luna and Gemini, and it costs Haiku** more right answers than it gives back.
 - **Images without a majority count as lost.** They are a third to a half of the losses. A person or a stronger model could still decide them.
 
+### The Decisions APIs on the grown tree
+
+The Decisions APIs of OpenAI and Google answer a question about an image with a probability for each allowed answer. They are cheap, and small yes or no questions are what a tree asks. So on 23 December both read the 5,000 final digits of digit test 3 one time, first with the simple question, then down that test's tree, [drawn above](#what-we-tested). The tree had grown from Haiku's mistakes. It has to beat the same model's own simple question. For photos nothing was read again: the numbers come from the stored answers of photo tests [1](#the-third-round-ai-photos--23-december-2026) and [2](#the-new-photo-tree--23-december-2026).
+
+| Right answers, one reading each | OpenAI's API (Luna) | Google's API (Gemini Decision 2) |
+| --- | --- | --- |
+| **Digits, test 3,** 5,000 digits: simple question | 4,636, 92.7% | 4,758, 95.2% |
+| The tree of test 3 | 3,916, 78.3%, worse | 4,742, 94.8%, no clear change |
+| Digits that the tree set right, and set wrong | 63 and 783, p < 0.001 | 45 and 61, p 0.14 |
+| Price of 1,000 digits: question, tree | $0.03, $0.07 | $0.13, $0.27 |
+| **AI photos, tests 1 and 2,** 1,000 photos: simple question | 856, 85.6%<br>found 71.6%<br>false alarms 0.4% | 865, 86.5%<br>found 78.8%<br>false alarms 5.8% |
+| The graph of test 1 | 758, 75.8%, worse<br>found 51.8%<br>false alarms 0.2% | 862, 86.2%, no clear change<br>found 74.0%<br>false alarms 1.6% |
+| The tree of test 2 | 816, 81.6%, worse<br>found 63.4%<br>false alarms 0.2% | 884, 88.4%, better<br>found 81.2%<br>false alarms 4.4% |
+| Price of 1,000 photos: simple question | $0.08 | $0.12 |
+
+- **The digit tree does not carry over.** It lifts Haiku, whose mistakes it grew from, by 130 of these 5,000 digits. It costs Luna 448 as a chat labeler and 720 through OpenAI's Decisions API, and Google's API shows no clear change. A tree grown from an API's own mistakes has not been tested.
+- **The whole change comes from the tree's own questions.** Its first question is the simple question, and both APIs gave every digit the same answer both times. After it OpenAI's API got further questions for 3,147 digits and Google's for 3,077, five at most.
+- **OpenAI's API loses the most among the digits it first called 2, 7 or 4,** 641 of the 720. One question for a 7 asks: "Does the long downward stroke start at or just below the left end of the top bar, leaving the right end of the bar free?" Of the digits that ended there it set 8 right and 211 wrong.
+- **With the simple question Google's API reads digits better than OpenAI's:** 229 digits only Google's gets right, 107 only OpenAI's (p < 0.001). It costs four times as much. Its 95.2% also stands above Haiku's 93.5% and Luna's 93.4% in chat on the same digits.
+- **On photos both miss more than one AI photo in five** with the simple yes or no question. Haiku gets 96% of the same photos right. The photo tree helped Google's API. OpenAI's whole loss with it came from another opening sentence in the tree's first question ([more](#the-new-photo-tree--23-december-2026)).
+- **Google's safety filter refused 3 of the 5,000 digits,** all of them fours, with the question and with the tree. They count as wrong.
+- **Cost:** $3.03, of it $0.70 for a first try that broke off before the tree. Each API read once.
+
+Record: `mnist-decisions`, `study-20261223T183339-6744b8`.
+
 ### What it cost
 
 | | Digits: image answers | Digits: cost | AI photos: image answers | AI photos: cost |
@@ -162,19 +188,13 @@ The three split on one digit in ten and one photo in four. A vote cannot flag an
 An image answer is one image answered once. The same image counts again in every reading, and in a tree once for every question.
 
 - **Growing cost far more than labeling.** Trees took $271.33 and graphs $195.41 to grow. The first answers with the simple question cost $46.10 and the final tests $61.43. The drafter took $170.98 of the whole. The rest paid for labels, most of them read while a policy grew.
-- **Everything together cost $966.09.** The two studies are $625.60 of it. Smaller tests took $180.27, a side test with [Claude Sonnet and Opus](#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026) $153.01, the baseline $3.29 and a stopped test with a hidden rule $3.92. [Every run, by model](#what-the-whole-push-cost--22-and-23-december-2026), and [what would have cost less](#what-the-push-could-have-cost--23-december-2026).
+- **Everything together cost $966.09.** The two studies are $625.60 of it. Smaller tests took $180.27, a side test with [Claude Sonnet and Opus](#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026) $153.01, the baseline $3.29 and a stopped test with a hidden rule $3.92. The [Decisions APIs on the digit tree](#the-decisions-apis-on-the-grown-tree) came after this count, for $3.03. [Every run, by model](#what-the-whole-push-cost--22-and-23-december-2026), and [what would have cost less](#what-the-push-could-have-cost--23-december-2026).
 
 ### Next steps
 
-Two steps are planned, and neither has been started. No paid call follows without the owner's word. The first is cheap and uses the tree that is already grown. The second goes from one labeler to a group of labelers, because rules written for one labeler do not carry over reliably, and because a split vote shows which images are hard.
+One step is planned: from one labeler to a group of labelers. Rules written for one labeler do not carry over reliably, and a split vote shows which images are hard. The step has not been started, and no paid call follows without the owner's word.
 
-**First: the Decisions APIs walk the grown tree.** The Decisions APIs of OpenAI and Google answer a question about an image with a probability for each allowed answer, for $0.03 and $0.12 per 1,000 digits. Small yes or no questions are what a tree asks. The plan: OpenAI's model (Luna) and Gemini Decision 2 walk the tree of digit test 3, shown above, on its 5,000 final digits. The tree has to beat the same model's own simple question.
-
-- **The price.** The tree asked Haiku 1.28 questions per digit on average, after the first answer. At that rate and the prices measured so far, all 5,000 digits cost about $0.34 with Luna and $1.37 with Gemini Decision 2.
-- **What we know so far** points both ways. With [the photo tree of test 2](#the-new-photo-tree--23-december-2026) Gemini Decision 2 went from 865 to 884 of 1,000 photos right (p 0.013), and OpenAI's model fell from 856 to 816 (p < 0.001). The whole loss, and 7 of the 19 photos gained, came with the tree's first question: it went out with another opening sentence than the simple question. The questions below it set 14 photos right and 2 wrong for Gemini Decision 2 (p 0.004) and changed no answer of OpenAI's model. For digits both requests are the same, word for word. [Small trees of 21 December](docs/decisions-audit.md), on 200 images, did worse than the direct question with both APIs.
-- **How to run it** is in the [project notes](HANDOFF.md#what-is-left).
-
-**Then: improve the decision quality of a group of labelers.** The same loop, with Haiku, Luna and Gemini 3.5 Flash-Lite together in place of Haiku alone:
+**Improve the decision quality of a group of labelers.** The same loop, with Haiku, Luna and Gemini 3.5 Flash-Lite together in place of Haiku alone:
 
 - Every labeler labels every training, validation and final image.
 - The drafter gets the images on which the majority is wrong or the vote is split.
@@ -187,7 +207,7 @@ All three together cost $0.57 per 1,000 digits, Haiku alone $0.04. That is 14 ti
 
 - **One labeler.** The policies grew on Haiku's answers. They show how to improve one labeler, not what a policy grown from a group would do.
 - **Tests that share parts.** Digit tests 1 and 2 use the same graph. The photo tests share 1,000 final photos. 410 of the final digits of test 3 had been read before, and without them every verdict stays the same.
-- **Many comparisons.** The two tables of results hold 32 of them. One or two may look clear by chance.
+- **Many comparisons.** The two tables of results hold 32 of them, and the table of the Decisions APIs six more. One or two may look clear by chance.
 - **Why a graph helps is open.** No test shows that it helps because of prior knowledge ([the hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence)).
 - **Older photos.** The AI photos come from Midjourney, Stable Diffusion 1.4 and the WFIR portraits. [Newer ones are harder](#photos-of-newer-generators-a-trial--23-december-2026).
 
@@ -216,7 +236,7 @@ All three together cost $0.57 per 1,000 digits, Haiku alone $0.04. That is 14 ti
 | **AI photos, test 3,** Haiku | 3,500 | 3,433 | nothing kept | nothing kept | $0.07 |
 | Luna | 3,500 | 3,254 and 3,250 | nothing kept | nothing kept | not counted alone |
 
-Haiku's numbers are the mean of five readings. Luna and Gemini read once with each policy and twice with the simple question, and each change is counted against both. Where all three votes differ there is no majority, and the image counts as wrong. Gemini did not answer one photo. The p value comes from a paired test, counted by request, because answers in one request move together. Not in the table: on another 5,000 digits [a tree below the graph of test 1](#a-tree-that-starts-from-the-graph--23-december-2026) adds 6 right answers to that graph (4,755 against 4,748, p 0.022).
+Haiku's numbers are the mean of five readings. Luna and Gemini read once with each policy and twice with the simple question, and each change is counted against both. The two Decisions APIs have [a table of their own](#the-decisions-apis-on-the-grown-tree). Where all three votes differ there is no majority, and the image counts as wrong. Gemini did not answer one photo. The p value comes from a paired test, counted by request, because answers in one request move together. Not in the table: on another 5,000 digits [a tree below the graph of test 1](#a-tree-that-starts-from-the-graph--23-december-2026) adds 6 right answers to that graph (4,755 against 4,748, p 0.022).
 
 **What each tree changed against its own start.** A tree starts from the second of the two readings, so part of a change in the table above can be the difference between two readings of the same question. Counted against the reading it started from, answer by answer:
 
@@ -376,7 +396,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **What the tree asks.** In step 3 it kept three questions in a row below the answer "AI". The first two pick out tight portraits. The third asks for at least three separate freckles, moles or raised blemishes, and yes turns the answer into "real". It does so for 7 to 18 photos per reading. Compared with the reading it starts from, 15 real photos are right more often and 14 AI photos less often.
 - **They help on different sources.** The tree is better on Midjourney's AI photos (10 against 4), the graph on AI portraits from WFIR (14 against 5).
 - **The other models,** one reading each: Gemini Decision 2 gets 884 right with the tree and 865 without (36 against 17, p 0.013, one of several comparisons). Luna loses with it, 854 against 889, and through the Decisions API 816 against 856 (27 against 67, p < 0.001). Gemini 3.5 Flash-Lite does not change one answer. All four lose recall with the graph's rule again.
-- **The Decisions models got another first question.** In a tree their opening sentence was "Inspect the image. Judge each question only from what is directly observable in it." With the simple question it is "Look at the image and answer the question." That alone took Luna from 856 to 816 and Gemini Decision 2 from 865 to 872 (p 0.36). The tree's own questions then changed nothing for Luna, and for Gemini Decision 2 they set 14 photos right and 2 wrong (p 0.004). Digits do not have this difference.
+- **The Decisions models got another first question.** In a tree their opening sentence was "Inspect the image. Judge each question only from what is directly observable in it." With the simple question it is "Look at the image and answer the question." That alone took Luna from 856 to 816 and Gemini Decision 2 from 865 to 872 (p 0.36). The tree's own questions then changed nothing for Luna, and for Gemini Decision 2 they set 14 photos right and 2 wrong (p 0.004). On digits both requests are equal. For photos they are too, in the code of [pull request 48](https://github.com/attdobi/RUSH/pull/48).
 
 | Source | Simple question: right, recall, false alarms | Graph | New tree |
 | --- | ---: | ---: | ---: |
@@ -511,7 +531,7 @@ The best one goes from 439 to 447 of 500 (17 better, 9 worse, p 0.17) and on the
 | Luna through the Decisions API | 4,637 | | not read | not read |
 | Gemini Decision 2 | not read | | not read | not read |
 
-With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in its second reading and loses 72 (p 0.003). That is the best score of the study. Luna loses 183 and wins 61 with the same rules. The tree changes nothing for Gemini (9 / 9) and helps Luna a little (9 / 0). The reading of the two decision models was stopped at 09:05 UTC by Google's monthly spend cap and was not taken up again.
+With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in its second reading and loses 72 (p 0.003). That is the best score of the study. Luna loses 183 and wins 61 with the same rules. The tree changes nothing for Gemini (9 / 9) and helps Luna a little (9 / 0). The reading of the two decision models was stopped at 09:05 UTC by Google's monthly spend cap and was not taken up again. They read [the digits and the tree of test 3](#the-decisions-apis-on-the-grown-tree) later that day.
 
 **Costs:** simple question $3.62, graph $36.08, tree $36.19, final reading $25.02, without most of the two decision models. By model: Haiku $90.63, Astra as writer $16.97, Gemini 3.5 Flash-Lite $15.61, Luna $1.68, Luna through the Decisions API $0.48, Gemini Decision 2 $0.22. Reading 1,000 digits with Haiku costs $0.040 with the simple question, $0.041 with the graph and $0.200 with the tree.
 
@@ -601,7 +621,7 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 - **Both are ahead of the third round's graph:** the new graph by 117.0 (215 better, 41 worse), the tree by 55.0 (186 better, 112 worse), each p < 0.001.
 - **A digit alone in its request does nothing for the simple question.** It only pays together with pictures or with a tree's questions.
 - **Without the 410 fives** that are not fresh, 4,590 digits remain: 4,283.2 for the simple question, 4,407.0 for the tree, 4,472.2 for the graph. Every verdict stays the same.
-- **The same graph and tree make GPT-6 Luna worse,** in one reading each: 4,668 with the simple question, 4,426 with the graph, 4,221 with the tree. Through the Decisions API Luna gets 4,636 with the question. Gemini 3.5 Flash-Lite and Gemini Decision 2 did not answer because of Google's spend cap, so there is no comparison with the best model and no majority vote here.
+- **The same graph and tree make GPT-6 Luna worse,** in one reading each: 4,668 with the simple question, 4,426 with the graph, 4,221 with the tree. Gemini 3.5 Flash-Lite did not answer because of Google's spend cap, so there is no comparison with the best model and no majority vote here. [Both Decisions APIs](#the-decisions-apis-on-the-grown-tree) read the question and the tree later that day.
 
 Right of 500 by digit:
 
@@ -1282,7 +1302,7 @@ Later tests, also outside the site's counter: a tree question asked four ways $1
 
 ## What the whole push cost · 22 and 23 December 2026
 
-Every paid call from 17:00 UTC on 22 December to 14:37 UTC on 23 December, inside and outside the studies. The owner paused all experiments at 14:41 and ended them later that day. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the row of side tests. [What of it was needed](#what-the-push-could-have-cost--23-december-2026) comes after the tables. [Two readings of 271 digits](#the-second-round--23-december-2026) after that count cost $0.15 more.
+Every paid call from 17:00 UTC on 22 December to 14:37 UTC on 23 December, inside and outside the studies. The owner paused all experiments at 14:41 and ended them later that day. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the row of side tests. [What of it was needed](#what-the-push-could-have-cost--23-december-2026) comes after the tables. After that count came [two readings of 271 digits](#the-second-round--23-december-2026) for $0.15 and [the Decisions APIs on the digit tree](#the-decisions-apis-on-the-grown-tree) for $3.03.
 
 **The two studies are $625.60 of the $966.09.** An image answer is one image answered once. The same image counts again in every reading, and in a tree once for every question.
 
