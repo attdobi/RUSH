@@ -240,22 +240,44 @@ Read twice, 15% of the answers change among random digits, and under 2% among di
 
 **Photos, the same two tests.** On the 2,880 training photos that no writer saw. The photo tree of the third round had checked these questions and kept none. Here they are asked again, once, among photos of their own branch. What yes and no mean comes from the other half.
 
-| First question, then second question | Random photos: set right / broken | Own branch | p |
+| First question, then second question | Random photos: set right / broken | Own branch | p, by request |
 | --- | ---: | ---: | ---: |
-| Freckles, then a baby's head | 13 / 4 | 12 / 2 | 0.006 |
-| A face fills half the picture, then small skin marks | 21 / 18 | 19 / 6 | 0.007 |
-| A baby's head, then a hand at chin height | 4 / 3 | 6 / 0 | 0.016 |
-| Green leaves, then a blurred background | second one never asked | 6 / 0 | 0.016 |
-| Close-up of a face, then lips at a fixed point | 7 / 3 | 8 / 1 | 0.020 |
+| Freckles, then a baby's head | 13 / 4 | 12 / 2 | 0.016 |
+| A face fills half the picture, then small skin marks | 21 / 18 | 19 / 6 | 0.062 |
+| A baby's head, then a hand at chin height | 4 / 3 | 6 / 0 | 0.125 |
+| Green leaves, then a blurred background | second one never asked | 6 / 0 | 0.25 |
+| Close-up of a face, then lips at a fixed point | 7 / 3 | 8 / 1 | 0.125 |
 | Skin blemishes and a close-up, in both orders | 19 / 20 | 8 / 4 and 14 / 9 | |
 | Upper front teeth | 18 / 13 | 18 / 15 | |
 | Upper front teeth, then hair cut off by the edge | second one never asked | 9 / 7 | |
 | A white dot in the eye and a loose strand of hair, in both orders | 2 / 4 | 3 / 0 and 3 / 4 | |
 | Light irises and eyelashes, in both orders | 1 / 4 | 4 / 6 and 4 / 3 | |
 
-- **Five of ten ideas pass the check of the training half this way. Among random photos one did,** and validation then refused it. All five stand where Haiku had said AI, so they remove false alarms. Two are close calls: in the other order they miss the limit (p 0.055 and 0.11).
-- **Expect little.** Each idea sets 6 to 13 more photos right than it breaks, out of 2,880, and they overlap.
+- **The counts favor the own branch, but only one idea of ten passes the check, as among random photos.** The first five break fewer photos this way, and all stand where Haiku had said AI, so they remove false alarms. A small branch has few requests, though, and the check counts by request. An earlier version of this page counted by photo and said that five pass.
+- **Expect little.** Each of the five sets 6 to 13 more photos right than it breaks, out of 2,880, and they overlap.
 - **Control:** the simple question again, among photos with the same first answer, does clear harm. 2,664 and 2,688 photos right in two readings, against 2,768 to 2,777 with random photos. Recall falls from 97.8% to 93%, and false alarms rise from 5.2% to 7.3%. So what helps is the question, not the grouping.
+
+### Yes or no alone
+
+The first try of the new digit tree, `mnist-tree-4`, kept two questions in its first two steps and nothing in the next eleven. Its questions were tried out with yes or no alone and then checked with a confidence and a reason. So its ten checked changes were asked again with yes or no alone, twice: the same 10,000 training digits that no writer saw, the same requests of ten from one branch.
+
+| Haiku said | Question. Yes means | With confidence and reason: set right / broken | Yes or no alone, twice |
+| --- | --- | ---: | ---: |
+| 9 | Pinched in the middle, then a rounded lobe. 8 (kept) | 104 / 60 | 76 / 28, 75 / 31 |
+| 9 | Black hole in the lower half, one level deeper. 8 (kept) | 40 / 3 | 24 / 3, 27 / 2 |
+| 4 | Black hole in the lower half. 8 | 14 / 6 | 11 / 1, 10 / 1 |
+| 7 | Black hole in the lower half. 8 | 22 / 41 | 13 / 4, 14 / 4 |
+| 7 | Closed loop in the lower half. 8 | 20 / 37 | 16 / 5, 16 / 4 |
+| 7 | Two strokes meet in the middle. 4 | 2 / 24 | 4 / 9, 4 / 10 |
+| 5 | Crossing strokes. 8 | 7 / 2 | 3 / 0, 3 / 0 |
+| 6 | Two strokes a quarter of the way down. 8 | 16 / 10 | 10 / 4, 10 / 0 |
+| 9 | Dark pocket at the bottom. 2 | 2 / 5 | 2 / 1, 1 / 0 |
+| 1 | Black hole in the lower half. 2 | 3 / 0 | 1 / 0, 1 / 0 |
+| | **All ten** | **230 / 188** | **160 / 55, 161 / 52** |
+
+- **A reason pulls toward yes.** Asked for one, Haiku finds more of the real cases and more than three times as many false ones. Of 976 real sevens, 41 get a "black hole in the lower half" with a reason and 4 without. Of 30 eights that it took for a 7, 22 do with a reason and 13 or 14 without. The reasons show how it goes wrong: a crossbar on a seven becomes "an enclosed black triangular region".
+- **It is steady and cheaper.** Two readings differ on 1.4% of the answers. 1,000 answers cost $0.025 in place of $0.040.
+- **So the digit tree starts again,** with yes or no alone for every question below the first, in the checks and in the final reading too (`mnist-tree-5`, `--short-answers`). The ten changes overlap, so the sums show a direction and are no forecast. Cost $0.53.
 
 **A step back, and our own doing.** The first round asked branch by branch. Its images were too few for that: some branches had four requests, and the chance test counts by request. We then moved every question into the mixed requests, and did not measure what that did to the answers. With 10,000 validation digits a branch has enough requests of its own.
 
@@ -292,7 +314,7 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 | Unread photos, asked again | Haiku $0.06 | $0.06 |
 | Label alone against full answers | Haiku $1.46 | $1.46 |
 
-Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27 and the second look on photos $0.78, all Haiku.
+Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27, the second look on photos $0.78, and yes or no alone $0.53, all Haiku.
 
 ## Question format check · 22 December 2026
 

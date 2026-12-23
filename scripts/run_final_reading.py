@@ -104,10 +104,11 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
         folder = tree_experiments_root(ROOT) / record
         state, tree = _read(folder / "experiment.json"), DecisionTree.load(folder / "tree.final.json")
         # The reader gets each question the way it did while the tree grew.
-        shape = (state.get("config") or {}).get("question_shape", QUESTION_SHAPES[0])
+        config = state.get("config") or {}
         out = {"kind": "tree", "path": folder / "tree.final.json", "version": tree.version,
                "learned": tree.n_questions - 1, "fingerprint": tree.fingerprint(),
-               "question_shape": shape}
+               "question_shape": config.get("question_shape", QUESTION_SHAPES[0]),
+               "short_answers": bool(config.get("short_answers"))}
     else:
         state = _read(exp.state_path(ROOT, record))
         folder = _version_dir(ROOT, state["current_version"], area)
@@ -271,6 +272,8 @@ class Reading:
                 "--manifest", str(self.args.manifest), "--init-tree", str(policy["path"]),
                 "--k-max", "0", "--experiment-id", key, "--question-shape", policy["question_shape"],
                 "--concurrency", str(self._at_once(readers))]
+        if policy["short_answers"]:
+            argv.append("--short-answers")
         for path in first_answers:
             argv += ["--root-answers", str(path)]
         folder = tree_experiments_root(ROOT) / key
@@ -325,7 +328,7 @@ class Reading:
         control.save(path)
         self.state["written"][final.ASKED_AGAIN] = question
         return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path,
-                "question_shape": grown["question_shape"]}
+                "question_shape": grown["question_shape"], "short_answers": grown["short_answers"]}
 
     def _written(self, grown: list[dict]) -> list[dict]:
         out = []

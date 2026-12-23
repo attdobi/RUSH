@@ -440,6 +440,14 @@ def test_a_tree_is_read_in_the_form_it_grew_in(world):
     assert shapes(world["calls"])[-3:] == ["branch"] * 3
     own = state["comparisons"][LUNA]["tree against simple question"]
     assert own["gain"] == mixed["gain"] and own["p"] == 2 / 2**4 > mixed["p"]
+    # The answers get the length they had while the tree grew, also for its control.
+    assert not any("--short-answers" in c for c in world["calls"]) and not state["policies"][1]["short_answers"]
+    world["growth"](tree_config={"question_shape": "branch", "short_answers": True})
+    shutil.rmtree(world["root"] / "out")
+    before = len(world["calls"])
+    _, state = world["go"]("--max-cost-usd", "5", "--controls")
+    walks = [c for c in world["calls"][before:] if "--question-shape" in c]
+    assert len(walks) == 3 and all("--short-answers" in c for c in walks) and state["policies"][1]["short_answers"]
 
 
 def test_images_left_out_are_asked_once_more(world):

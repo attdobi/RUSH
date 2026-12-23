@@ -277,6 +277,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers and --question-shape judge or branch: a chat judge answers yes or no "
                          "alone while the questions of the pool are only ranked. Every check keeps the score and "
                          "the reason. The graph worker has the same option.")
+    ap.add_argument("--short-answers", action="store_true",
+                    help="With --question-shape judge or branch: a chat judge answers every question below the "
+                         "first with yes or no alone, in the checks too. The final reading asks the same way.")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
@@ -476,7 +479,7 @@ def build_config(args: argparse.Namespace, *, seed: int, models: list[str],
         drafter_fix["sum_readings"] = getattr(args, "sum_readings", False)
         for name in ("screen_alpha", "first_batch_n", "min_mistakes", "waiting_questions",
                      "every_branch", "question_shape", "contrast_pairs", "writers", "pool_min_net",
-                     "short_trials"):
+                     "short_trials", "short_answers"):
             drafter_fix[name] = getattr(args, name, getattr(TreeConfig, name))
         drafter_fix["examples_per_class"] = (getattr(args, "examples_per_class", None)
                                              or TreeConfig.examples_per_class)
