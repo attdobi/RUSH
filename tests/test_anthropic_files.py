@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
+from pipeline import runner
 from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files as files
@@ -209,16 +210,30 @@ def test_after_a_change_of_preparation_only_the_photos_that_look_different_are_s
 
 
 def test_the_examples_of_a_graph_are_uploaded_once_to_an_index_of_their_own(photos, plan, tmp_path, monkeypatch):
-    upload_photos.examples(photos.paths)
+    upload_photos.examples(photos.paths, "MNIST_Digits")
     assert not plan.upload.called
     own = tmp_path / "uploads/anthropic-examples.json"
     monkeypatch.setenv(files.EXAMPLES_VAR, str(own))
-    upload_photos.examples([])
+    upload_photos.examples([], "MNIST_Digits")
     assert not own.exists()
-    upload_photos.examples([*photos.paths[:2], photos.paths[0]])
-    upload_photos.examples(photos.paths)
+    upload_photos.examples([*photos.paths[:2], photos.paths[0]], "MNIST_Digits")
+    upload_photos.examples(photos.paths, "MNIST_Digits")
     assert plan.upload.call_count == 3 and len(files.Uploads(own).files) == 3
     assert len(files.Uploads(photos.index).files) == 2
+
+
+@pytest.mark.parametrize("area", ("MNIST_Digits", "Generative_AI"))
+def test_the_requests_of_an_area_find_what_was_uploaded_for_it(area, photos, plan, tmp_path, monkeypatch):
+    """Digits and photos have sizes of their own. With another one every picture would go out in full."""
+    monkeypatch.setenv(files.EXAMPLES_VAR, str(tmp_path / "examples.json"))
+    upload_photos.examples(photos.paths, area)
+    request = runner._build_request(
+        SimpleNamespace(absolute_path=photos.paths[0], sample_id="one"), SimpleNamespace(model_id=HAIKU),
+        policy_markdown="", policy_graph_version="v", prompt_version=kg_label.BRIEF, area=area,
+        examples=tuple((area, path) for path in photos.paths))
+    found = [files.for_examples().find(path, files.settings(
+        max_size=request.max_image_size, jpeg_quality=request.jpeg_quality)) for _, path in request.examples]
+    assert sorted(file_id for file_id, _ in filter(None, found)) == ["new_1", "new_2", "new_3"]
 
 
 def test_a_plan_with_sealed_images_uploads_nothing(plan, capsys):
@@ -231,5 +246,5 @@ def test_photos_that_were_uploaded_before_a_failure_are_not_lost(photos, plan):
     plan.upload.side_effect = [SimpleNamespace(id="new_1"), ValueError("no"), ValueError("no")]
     with pytest.raises(ValueError):
         upload_photos.upload(upload_photos.photos(plan.path, plan.path.with_name("m.jsonl")), photos.index,
-                             live=True, at_once=1)
+                             area="Generative_AI", live=True, at_once=1)
     assert [row["file_id"] for row in files.Uploads(photos.index).files.values()].count("new_1") == 1

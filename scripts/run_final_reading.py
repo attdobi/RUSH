@@ -566,8 +566,8 @@ class Reading:
         for policy in grown if self.live else ():
             if "example_pictures" in policy:
                 # Growth has uploaded them. That may be days ago, and an upload lasts two.
-                upload_photos.examples(ROOT / name for _, name in kg_label.example_pictures(
-                    load_policy_markdown(policy["path"])))
+                upload_photos.examples((ROOT / name for _, name in kg_label.example_pictures(
+                    load_policy_markdown(policy["path"]))), self.area)
         judges = [[judge] for judge in self.judges] if self.args.side_by_side else [self.judges]
         parts = [partial(self._all_rounds, readers, grown, written) for readers in judges if readers]
         if self.apis:
