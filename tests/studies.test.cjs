@@ -169,6 +169,9 @@ test('a final test that the learning model has finished can go on for the others
   assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
   assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
   assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
+  // Opus read the images of this test in a later study.
+  const later = await page({ running: false, studies: [], records: [{ ...record, steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'completed', records: [], final: { ...final, best_start_later: true } }], results: [row('openai/gpt-6-luna-low', 900, 0)] }] });
+  assert.doesNotMatch(later.host.innerHTML, /Has not read/);
 });
 
 test('a record shows one table per dataset, this dataset first, with its spending', async () => {

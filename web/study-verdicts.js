@@ -102,9 +102,10 @@
 
   // Those that surely got more images right, but only with more false alarms.
   const trades = (step) => against(step, (v) => v.verdict === 'no answer' && v.right_after > v.right_before && v.fpr?.change > 0 && (v.p_adjusted ?? v.p) <= 0.05);
-  // A graph and a tree that were tested together: the one that beat the other, and by how much.
+  // A graph and a tree that were tested together: the one that beat the other, and by how much. A tree
+  // that starts from the graph's answers is no rival of it.
   function duel({ final }) {
-    const v = final.verdicts?.['graph against tree'], ahead = { better: 'graph', worse: 'tree' }[v?.verdict];
+    const v = armName({ final }, 'tree') === 'tree' && final.verdicts?.['graph against tree'], ahead = { better: 'graph', worse: 'tree' }[v?.verdict];
     return ahead && { ahead, behind: ahead === 'graph' ? 'tree' : 'graph', other: ahead === 'graph' ? v.right_before : v.right_after };
   }
   // The judge that did best with the simple question alone, when it still beats what `arm` taught another.
@@ -145,7 +146,7 @@
     return `${capital(arm)} against the ${other}`;
   }
   const change = (name, rate) => `${name} ${points(rate.change)} points (95% interval ${points(rate.low)} to ${points(rate.high)})`;
-  const list = (items) => items.join(items.length > 2 ? ', ' : ' or ').replace(/, (?=[^,]*$)/, ' or ');
+  const list = (items, last = 'or') => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${last} ${items.at(-1)}` : items.join(''));
 
   // What moved and how sure that is.
   function factsHtml(v) {
@@ -190,9 +191,9 @@
     const said = [...new Set(worse.map(([, , reader]) => reader))].map((reader) => {
       const mine = worse.filter((row) => row[2] === reader);
       return `${esc(readerName(reader))} got worse: ${count(mine[0][1].right_before)} right with the simple question, ${
-        list(mine.map(([name, v]) => `${count(v.right_after)} with the ${esc(armName(step, name.slice(0, -SIMPLE.length)))}`)).replace(' or ', ' and ')}.`;
+        list(mine.map(([name, v]) => `${count(v.right_after)} with the ${esc(armName(step, name.slice(0, -SIMPLE.length)))}`), 'and')}.`;
     });
-    return said.length ? `<p><b>It did not help every model.</b> ${said.join(' ')}</p>` : '';
+    return said.length ? `<p><b>${winners(step).length || gains(step).length ? 'It did not help every model.' : 'Some models got worse.'}</b> ${said.join(' ')}</p>` : '';
   }
 
   // What can take the edge off a verdict. A control learned nothing: how far does it get, and does the
@@ -295,8 +296,8 @@
       const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
       // Nor has a model that answered nothing. Its rows would look like a score of 0.
       const silent = [...new Set(mine.map((r) => r.reader))].filter((reader) => !found.some((r) => r.reader === reader));
-      // The best model that a test asks for can have no row at all.
-      const best = images === 'final' && steps[at]?.final?.best_start;
+      // The best model that a test asks for can have no row at all. One that a later study asked has its answers there.
+      const best = images === 'final' && !steps[at]?.final?.best_start_later && steps[at]?.final?.best_start;
       if (best && !mine.some((r) => r.reader === best)) silent.push(best);
       if (!found.length) return '';
       const policies = [...new Set(found.map((r) => r.policy))];

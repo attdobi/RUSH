@@ -123,6 +123,14 @@ test('a model that got worse with a learned policy, and one that has yet to answ
   const { top } = await page([study, baseline]);
   assert.match(top.innerHTML, /<\/ul><p><b>It did not help every model\.<\/b> gpt-6-luna-low got worse: 4,668 right with the simple question, 4,426 with the graph and 4,221 with the tree\.<\/p>/);
   assert.equal(top.innerHTML.match(/It did not help every model/g).length, 1);
+  // Where nobody gained, the words are others. A tree that starts from the graph is no rival of it.
+  const tie = { ...v(4673, 4680, 0.6), verdict: 'no answer' }, both = grown({ primary_reader: reader, policies: [{ name: 'graph' }, { name: 'tree', start_policy: {} }],
+    verdicts: { 'graph against simple question': v(4693, 4748, 1e-9), 'tree against simple question': v(4693, 4755, 1e-9), 'graph against tree': { ...v(4755, 4748, 0.01), verdict: 'worse' } },
+    other_comparisons: { [luna]: { ...luna2, 'tree without the graph against simple question': v(4755, 4714, 1e-9) } } });
+  assert.match((await page([grown({ primary_reader: reader, verdicts: { 'graph against simple question': tie }, other_comparisons: { [luna]: luna2 } }), baseline])).top.innerHTML, /<b>Some models got worse\.<\/b> gpt-6-luna-low got worse/);
+  const html = (await page([both, baseline])).top.innerHTML;
+  assert.match(html, /4,426 with the graph, 4,221 with the graph and tree together and 4,714 with the tree without the graph\./);
+  assert.doesNotMatch(html, /beat the (graph|tree)/);
 });
 
 test('a gain inside the tolerance is named, and named as not proven', async () => {
