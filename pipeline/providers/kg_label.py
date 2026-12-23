@@ -29,6 +29,8 @@ NO_EXAMPLES = "Never infer class balance or use other images as examples."
 ONLY_MARKED = "Never infer class balance. Use only the images marked EXAMPLE as examples."
 BEFORE_EXAMPLES = "Examples that people have labeled. Do not return items for them."
 AFTER_EXAMPLES = "Now the images to classify:"
+# The whole text of a rule that only shows. Its pictures are in the prompt, so this line is not.
+BY_EXAMPLE = "Compare the image with the labeled examples of this rule."
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
 COMPACT = (
     'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
@@ -49,7 +51,8 @@ def task_of(area: str) -> str:
 
 def task_with_rules(question: str, rules: list[str]) -> str:
     """The initial user prompt is the question alone. Preserve it across additions."""
-    return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
+    told = [rule for rule in rules if rule != BY_EXAMPLE]
+    return question if not told else question + "\n\nRules\n" + "\n".join("- " + r for r in told)
 
 
 def around_photos(text: str, area: str) -> tuple[str, str]:

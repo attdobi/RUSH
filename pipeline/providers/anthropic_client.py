@@ -17,11 +17,13 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
 from pipeline.providers import anthropic_files, auth
@@ -306,7 +308,9 @@ class AnthropicClient(LabelClient):
         def words(part: str) -> dict[str, Any]:
             return {"type": "text", "text": part}
 
-        examples = example_pieces(first, words, lambda r: {"type": "image", "source": self._picture(r, uploads)[1]})
+        with_file_id = anthropic_files.for_examples() if first.examples else None
+        examples = example_pieces(first, words, lambda r: {
+            "type": "image", "source": self._picture(r, with_file_id, prepare_example)[1]})
         if examples:
             examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
         if uploads is not None:
@@ -370,13 +374,14 @@ class AnthropicClient(LabelClient):
                              **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if uploads else {}))
 
     def _picture(self, request: LabelRequest, uploads: anthropic_files.Uploads | None,
+                 prepare: Callable[..., PreparedImage] = prepare_image_for_labeling,
                  ) -> tuple[PreparedImage, dict[str, Any]]:
         """One picture as it is sent: its file id if it was uploaded, else its bytes."""
         shape = dict(max_size=request.max_image_size, jpeg_quality=request.jpeg_quality)
         if uploads and (known := uploads.find(request.image_path, anthropic_files.settings(**shape))):
             file_id, image = known
             return image, {"type": "file", "file_id": file_id}
-        image = prepare_image_for_labeling(request.image_path, **shape)
+        image = prepare(request.image_path, **shape)
         return image, {"type": "base64", "media_type": image.mime_type, "data": image.to_base64()}
 
     def label(self, request: LabelRequest) -> LabelResponse:

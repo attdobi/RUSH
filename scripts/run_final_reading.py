@@ -73,9 +73,9 @@ from pipeline.experiment import grown_graph, judge_pass, rule_writer, start_flag
 from pipeline.experiment.spend import Spend, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
-from pipeline.manifest import load_records  # noqa: E402
+from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers import anthropic_files  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     BY_BRANCH, QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
@@ -85,6 +85,7 @@ from pipeline.tree.model import ROOT_ID, DecisionTree, child_id  # noqa: E402
 from pipeline.tree.trace import load_traces  # noqa: E402
 from pipeline.web.demo_area import FLAG_POLICY_AREA  # noqa: E402
 from pipeline.web.study import LUNA, PANEL  # noqa: E402
+from scripts import upload_photos  # noqa: E402
 
 SCHEMA = "rush.final-reading/1"
 TAG = "[final]"
@@ -562,6 +563,11 @@ class Reading:
         # The graphs come first, because a tree may start from their answers.
         grown = sorted((p for p in self.policies if p["learned"]), key=lambda p: p["kind"] != "graph")
         written = self._written(grown) if self.judges else []
+        for policy in grown if self.live else ():
+            if "example_pictures" in policy:
+                # Growth has uploaded them. That may be days ago, and an upload lasts two.
+                upload_photos.examples(ROOT / name for _, name in kg_label.example_pictures(
+                    load_policy_markdown(policy["path"])))
         judges = [[judge] for judge in self.judges] if self.args.side_by_side else [self.judges]
         parts = [partial(self._all_rounds, readers, grown, written) for readers in judges if readers]
         if self.apis:

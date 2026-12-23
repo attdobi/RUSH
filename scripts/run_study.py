@@ -34,6 +34,7 @@ It holds for the simple question and for a graph, from the first reading to the 
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
+With ``example_uploads`` that holds for the example pictures of a graph alone.
 
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
@@ -388,6 +389,7 @@ class Runner:
             "stop_reason": None,
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
+            **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -507,7 +509,7 @@ class Runner:
         if self.stopping or self.at_limit:
             raise StudyStopped(self._early())
         child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, bufsize=1, env={**os.environ, **self._photos()})
+                                 text=True, bufsize=1, env={**os.environ, **self._photos(), **self._examples()})
         self.children.add(child)
         if self.stopping or self.at_limit:
             self._end_children()
@@ -522,6 +524,11 @@ class Runner:
         """How the workers send photos to Anthropic: by file id, if this study uploads them."""
         index = ROOT / "data" / "uploads" / "anthropic.json"
         return {anthropic_files.FILES_VAR: str(index)} if self.study.get("uploads") else {}
+
+    def _examples(self) -> dict[str, str]:
+        """The same for the example pictures of a graph, which its own runs upload (``example_uploads``)."""
+        index = ROOT / "data" / "uploads" / "anthropic-examples.json"
+        return {anthropic_files.EXAMPLES_VAR: str(index)} if self.study.get("example_uploads") else {}
 
     def _upload(self, step: dict) -> None:
         """The photos of this step, without those that are there already."""

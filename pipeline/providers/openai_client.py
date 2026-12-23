@@ -27,6 +27,7 @@ from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
 from pipeline.providers import auth
@@ -460,7 +461,7 @@ class OpenAIClient(LabelClient):
             return {"type": "image_url", "image_url": {"url": prepared.to_data_url(),
                                                        "detail": self.config.image_detail}}
 
-        examples = example_pieces(first, words, lambda r: shown(prepare_image_for_labeling(
+        examples = example_pieces(first, words, lambda r: shown(prepare_example(
             r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality)))
         question = words(user_text)
         user_content: list[dict[str, Any]] = in_order(first, question, examples, [

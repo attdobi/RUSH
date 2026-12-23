@@ -727,6 +727,12 @@ def test_a_study_uploads_the_photos_of_a_step_before_it(runner, monkeypatch):
     job.live = False
     job._upload(runner.study["steps"][0])
     assert len(seen) == 4 and runner.study.pop("uploads") and job._photos() == {}
+    # The pictures of a graph can go by file id alone. Its own runs upload them, so no step has to.
+    assert job._examples() == {}
+    runner.study["example_uploads"] = job.live = True
+    job._upload(runner.study["steps"][0])
+    assert len(seen) == 4 and job._photos() == {}
+    assert job._examples() == {"RUSH_ANTHROPIC_EXAMPLES": index.replace("anthropic", "anthropic-examples")}
 
 
 def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
@@ -927,14 +933,19 @@ def test_both_areas_grow_with_the_same_settings():
     assert set(seen) == {"genai-growth-3", "mnist-growth-3"} and seen["genai-growth-3"] == seen["mnist-growth-3"]
 
 
-def test_round_four_differs_from_round_three_only_in_how_images_are_read():
-    """Same writers, limits and checks. So a better policy is due to its requests."""
+def test_round_four_differs_from_round_three_only_in_what_a_request_shows():
+    """Same checks, limits and images. So a better policy is due to its requests."""
     from scripts import run_experiment, run_tree_experiment
     studies = {study["id"]: {step.get("id", "final"): step for step in study["steps"]} for study in _listed()}
     files = dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
     for before, after, graph_change, tree_change in ((
             "genai-growth-3", "genai-round-4", {"batch_size": 1, "gate_reask_original_groups": False},
-            {"question_shape": "branch", "short_answers": True}),):
+            {"question_shape": "branch", "short_answers": True}), (
+            # The graph draws example pictures. They need fewer writers and a trial on more digits.
+            "mnist-growth-3", "mnist-round-4", {
+                "batch_size": 1, "gate_reask_original_groups": False, "writers": 6, "example_pictures": 2,
+                "rules_by_example": 12, "short_trials": False, "trial_part": 5, "pool_min_net": 10},
+            {"question_shape": "alone", "short_answers": True})):
         old, new = studies[before], studies[after]
         assert [run_study._per_request(old[name]) for name in old] == [10] * 4
         assert {run_study._per_request(new[name]) for name in ("start", "graph", "final")} == {

@@ -24,13 +24,13 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study in `scripts/studies.json` | `genai-growth-3`, the third round | `mnist-growth-3`, the third round |
+| Study in `scripts/studies.json` | `genai-round-4`, the fourth round | `mnist-round-4`, the fourth round |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Who learns | Claude Haiku 5.5, about 96.5% right with the question alone | Claude Haiku 5.5, about 93.6% at [280 x 280 pixels](docs/image-size.md) |
+| Who learns | Claude Haiku 5.5, one photo per request, 98.3% right with the question alone | Claude Haiku 5.5, one digit per request at [280 x 280 pixels](docs/image-size.md), about 93.3% |
 | Also compared with | Nobody, Haiku is the best model here | Gemini 3.5 Flash-Lite with the question alone, the best of five models at 280 pixels |
-| Images | 5,760 training, 5,000 validation, 1,000 final (`GenAI-5760.*`) | 20,000 training, 10,000 validation, 5,000 final (`MNIST-20000.*`) |
-| Expected cost and time | About $200, 2 to 3 hours | About $150, 2 to 3 hours |
-| State | Growing since 06:07 UTC on 23 December, `study-20261223T055407-a77cdb`, commit `28b89f2` | Growing since 06:07 UTC on 23 December, `study-20261223T054448-eba98c`, commit `28b89f2` |
+| Images | 5,760 training, 2,500 validation, 3,500 final (`GenAI-5760.shared.*`) | 20,000 training, 10,000 validation, 5,000 final (`MNIST-20000.fourth.*`) |
+| Third round, final images | [Graph 965, simple question 962 of 1,000](EXPERIMENTS.md#the-third-round-ai-photos--23-december-2026), nothing proven | [Graph 4,746, tree 4,740, simple question 4,695 of 5,000](EXPERIMENTS.md#the-third-round-digits--23-december-2026), both gains proven, [and again on 5,000 others](EXPERIMENTS.md#the-new-digit-tree--23-december-2026) |
+| State of the fourth | Growth ended at 09:36 UTC on 23 December, `study-20261223T090614-7f0d55`, commit `25e6770`. Neither the graph nor the tree kept anything. The simple question reads the final photos | Ready to start, see the last entry of the notes log |
 
 **The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round was stopped by us** at 05:25 UTC, before its final reading: one rule for each graph, three questions for the digit tree, nothing for the photo tree. It showed [what held growth back](docs/graph-vs-tree-rule.md#the-second-loop), and the third round has that fixed. The studies run from prepared release folders that are not live. Leave those folders and the shared Python environment alone until both studies have ended. If an account runs empty, a run waits up to half an hour for it to be topped up.
 
@@ -688,3 +688,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Three small faults in how the tree picks its checks** are fixed for later studies (`490490b`), [here](docs/graph-vs-tree-rule.md#found-while-the-third-round-grows). None could keep a question that does not work.
 - **For the report:** `python -m scripts.summarize_study STUDY --points` prints the course of growth as JSON, for a plot.
 - **Left.** Both trees, all final readings, the report, then PR 48 to `main`.
+
+### 23 December 2026 · One image per request, example pictures, and the fourth round
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48). Times are UTC.
+
+- **Results.** Digits, third round: graph and tree both beat the simple question on 5,000 fresh digits, and neither beats the other. A second study confirms it on 5,000 more, with a new tree. Photos: nothing proven in the third round, and the second photo tree is as good as the graph. All in [EXPERIMENTS.md](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026).
+- **Two findings about how to ask.** [One photo per request](EXPERIMENTS.md#one-image-per-request--23-december-2026) cuts Haiku's false alarms from 5% to 0.7%, without any rule. [Labeled pictures of its own mistakes](EXPERIMENTS.md#example-pictures--23-december-2026) lift Haiku on digits from 9,330 to 9,647 of 10,000, without any written rule.
+- **The fourth round** grows a graph and a tree in each area from there: [photos](docs/graph-vs-tree-rule.md#photos-one-per-request), [digits](docs/graph-vs-tree-rule.md#digits-one-per-request). New in the code: `per_request` and `example_uploads` in a study, `--question-shape alone`, `--example-pictures`, `--rules-by-example` and `--trial-part` ([reference](docs/TECHNICAL-REFERENCE.md#many-writers)).
+- **On photos nothing grows from there.** With one photo per request Haiku gets 1.7% wrong. The tree tried 120 questions, and none set more than three photos more right than wrong. 16 of the graph's rules were checked in full, and all failed, because they push real photos toward "AI".
+- **Google refuses every Gemini request since 09:13,** because the project reached its monthly spend cap. Only the owner can raise it. Three final readings wait for it: the Decisions models in `mnist-growth-3` and `mnist-tree-5`, and all judges in `mnist-graph-tree` (`study-20261223T075525-ee15af`), whose older code reads them together. A stopped final reading goes on from the parts it has (`--go-on-from`, `run_study.py --resume`), at no cost for these.
+- **After the fourth round's final readings,** Haiku reads the same final images in the plain forms that the rule page names: photos with the question first, digits ten per request and with random examples. A policy that does not beat them is reported like that.
+- **Left.** Growth and final reading of both studies, the open Gemini parts, the report as a Google Doc, the hypothesis table in the [design document](docs/DESIGN-priors-and-fundamental-rules.md), the site's side of example pictures (thread "Check and polish RUSH website"), then PR 48 to `main`.

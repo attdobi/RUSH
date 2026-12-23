@@ -99,6 +99,7 @@ from pipeline.tree import question_pool  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
     DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
 )
+from scripts import upload_photos  # noqa: E402
 
 CHILD = "scripts/run_bulk_labeling.py"
 # Replies the drafter may give before one draft counts as failed for its format or wording.
@@ -925,8 +926,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --writers: the judges see each new rule together with labeled training images, "
                          "N mistakes and N right answers from its writer's sheet (default %(default)s).")
     ap.add_argument("--rules-by-example", type=int, default=0, metavar="N",
-                    help="With --example-pictures: N more drafts per round that need no writer. Such a rule only "
-                         "says which two labels are confused, and its pictures show both (default %(default)s).")
+                    help="With --example-pictures: N more drafts per round that need no writer and say nothing. "
+                         "Half of them show both labels of one kind of mistake, the others mistakes of several "
+                         "kinds (default %(default)s).")
+    ap.add_argument("--trial-part", type=int, default=rule_pool.TRIAL_PART, metavar="N",
+                    help="With --writers: a rule is tried out on one in N of the training images that writers "
+                         "look at, and on all that it should set right (default %(default)s).")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1161,6 +1166,9 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --writers needs --screen-alpha below 1, --draft-scope seen and the start "
               "from the question alone, without --redraft-images or --focused-training, and "
               "--pool-min-net must be at least 1", file=sys.stderr)
+        return 2
+    if args.trial_part < 1:
+        print("[experiment] --trial-part must be at least 1", file=sys.stderr)
         return 2
     if min(args.example_pictures, args.rules_by_example) < 0 or (args.example_pictures and not (
             args.writers and args.judge_prompt == kg_label.BRIEF)) or (
@@ -1495,7 +1503,7 @@ def main(argv: list[str] | None = None) -> int:
         "first_batch_n": args.first_batch_n,
         "writers": args.writers, "pool_min_net": args.pool_min_net if args.writers else None,
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
-        "short_trials": args.short_trials,
+        "short_trials": args.short_trials, "trial_part": args.trial_part if args.writers else None,
         "start_readings": args.start_readings,
         "max_cost_usd": args.max_cost_usd,
         "batch_size": args.batch_size,
@@ -2287,10 +2295,12 @@ def main(argv: list[str] | None = None) -> int:
                 that once without a new rule, too: a rule is not blamed for what the shorter answer
                 changes.
                 """
-                asked = [(rule, ids) for rule in some
-                         if (ids := rule_pool.trial_images(rule, look_requests, lasting, look_truth))]
+                asked = [(rule, ids) for rule in some if (ids := rule_pool.trial_images(
+                    rule, look_requests, lasting, look_truth, part=args.trial_part))]
                 if not asked:
                     return 0.0
+                if live:
+                    upload_photos.examples(ROOT / files_to_look_at[i] for rule, _ in asked for _, i in rule.examples)
                 version = state["current_version"]
                 short = {"judge_prompt": kg_label.LABEL_ONLY} if (
                     args.short_trials and args.judge_prompt == kg_label.BRIEF) else {}
@@ -2395,11 +2405,13 @@ def main(argv: list[str] | None = None) -> int:
                 if not found:
                     raise ExperimentStopped(f"all {len(sheets)} writers of cycle {k} failed, the first "
                                             f"with {written[0][0]['error']}")
+                pairs = (args.rules_by_example + 1) // 2
                 found += [rule_pool.by_example(
                     question_pool.sheet(kind, right, labels, seed=f"{seed}:example:{k}:{n}"),
                     k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
-                    for n, (kind, _) in enumerate(question_pool.share_out(
-                        kinds, args.rules_by_example, examples_had), start=1)]
+                    for n, (kind, _) in enumerate(question_pool.share_out(kinds, pairs, examples_had), start=1)]
+                found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
+                          for n in range(pairs + 1, args.rules_by_example + 1)]
                 cycle["pool"]["n_rules"] = len(found)
                 return found
 

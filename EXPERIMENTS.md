@@ -198,6 +198,28 @@ With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in
 
 The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does. The tree helps with 8s read as 7, where the graph does nothing. Nobody has improved the 2 yet. Photos have less to win: 28 of 2,500 AI photos and 98 of 2,500 real ones are wrong in all three readings.
 
+### The new digit tree · 23 December 2026
+
+`mnist-tree-5`, record `study-20261223T072519-6e2467`, grew once more from nothing, with every question asked [among digits of its own branch and by yes or no alone](#asking-a-trees-question-branch-by-branch--23-december-2026). Same digits, writers and checks as in the third round. $40.62 so far.
+
+**The third round's result holds on 5,000 other fresh digits, and the new tree is as good as the old one at a fourteenth of its cost.** Five readings each:
+
+| Haiku with | Right of 5,000 | Share (95% range) | Against the simple question: right more / less often | p |
+| --- | ---: | ---: | ---: | ---: |
+| the simple question | 4,705.2 | 94.1% (93.4 to 94.7) | | |
+| **the graph of the third round, two rules** | **4,751.4** | 95.0% (94.4 to 95.6) | 171 / 102 | < 0.001 |
+| **the new tree, four questions** | **4,744.4** | 94.9% (94.2 to 95.5) | 147 / 90 | < 0.001 |
+| *Control:* the simple question again | 4,703.8 | 94.1% (93.4 to 94.7) | 78 / 74 | 0.74 |
+
+- **Verdicts, by the rule set before:** graph better, tree better, graph against tree no answer (171 / 133, p 0.47). Against the control the graph has 178 / 101 and the tree 78 / 30, both p < 0.001. Against Gemini 3.5 Flash-Lite with the simple question (4,752) neither gives an answer: the graph has 3.5 more right (p 0.84), the tree 13 fewer (p 0.40).
+- **The 8 again.** Of 500, 372 are right with the simple question, 440 with the graph and 421 with the tree. The tree pays with a few 4s, 7s and 9s, the graph with a few of most digits.
+- **What the tree asks.** Below the answer 9: "Does the mark have a narrow waist near the middle where strokes spread apart on both sides below the waist as well as above it?" Below 7, 9 and 4: is there a dark spot in the lower part that the white stroke surrounds. All four came in the first seven minutes (9,362 to 9,443 right of 10,000 on validation). 28 more steps kept nothing.
+- **Why it stopped.** Of the 70 questions checked after that, 25 had no gain on the other half of the training digits, 36 were too close to chance, and 9 were refused only because digits in one request lean the same way, so chance is counted by request.
+- **The third round's tree,** read once here, gets 4,739.
+- **The other models,** one reading each. The graph lifts Gemini 3.5 Flash-Lite again, 4,797 in place of 4,756 (131 / 82 against its second reading, p 0.002), and harms Luna again, 4,611 in place of 4,708. The new tree suits only Haiku: Gemini 3.5 Flash-Lite falls to 4,688 with it (9 / 69) and Luna to 4,682 (12 / 39). Most of the Decisions models' reading is still open, for the same reason as above.
+
+**Costs so far:** simple question $3.62, tree $16.19, final reading $20.81. By model: Haiku $18.50, Gemini 3.5 Flash-Lite $13.30, Astra as writer $6.07, Luna $2.23, Luna through the Decisions API $0.48, Gemini Decision 2 $0.04. The new tree's questions cost $0.011 per 1,000 digits, the old tree's $0.159. With the first answer that is $0.051 per 1,000, against $0.040 for the simple question and for the graph.
+
 ## Digit size test · 22 December 2026
 
 **Since 23 December 2026, 05:00 UTC, every model gets the digits at 280 x 280 pixels.** The owner set that once for all our MNIST work. [All sizes, all models and the reasons](docs/image-size.md). This section is the first test, which led to it.
@@ -417,10 +439,10 @@ On the 5,000 validation photos the usual form had 4,821, 4,825 and 4,829 right. 
 
 - **The company makes the difference, not the order.** Among nine others a real photo is called AI eight times as often as alone.
 - **Where the gain comes from.** Real Midjourney-set photos called AI fall from 83 to 12 on validation, real portraits from 32 to 3. A few more AI images are missed: 44 in place of 35 and 10 in place of 0.
-- **The question first** has 4,931 right, with 99.6% recall and 2.3% false alarms. Against the photo first that is 57 better and 43 worse (p 0.10), a trade more than a gain. The studies keep the photo first, as set before this test, because false alarms weigh more here.
+- **The question first** has 4,931 right, with 99.6% recall and 2.3% false alarms. Against the photo first that is 57 better and 43 worse (p 0.19), a trade more than a gain. The studies keep the photo first, as set before this test, because false alarms weigh more here.
 - **Reading every photo in both orders** and taking the second answer where the first says "real" gives 4,928, no more than the question first alone.
 - **A rule does not move to another form.** The eye rule was good among ten photos. Read alone with one photo it makes Haiku miss 237 AI images in place of 46. So a graph has to grow in the form it is read in.
-- **GPT-6 Luna gains, too:** 913 of 1,000 training photos in place of 882 (67 better, 36 worse, p 0.002).
+- **GPT-6 Luna gains, too:** 913 of 1,000 training photos in place of 882 (67 better, 36 worse, p 0.003).
 - **Cost per 1,000 photos:** $0.044 with ten per request, $0.20 with one, $0.07 when the photo is still in the provider's cache.
 
 **Digits, the simple question and the two rules of the third round's graph,** on 10,000 training digits:
@@ -448,6 +470,33 @@ One digit per request does nothing for the simple question, and it harms the rul
 - **What a second look does alone.** The simple question asked again at the same places, one digit per request, gives 9,426. So two fifths of the gain come from looking again, and the questions bring the rest (139 better, 69 worse than that control, p < 0.001).
 - **The right place matters for rules as well.** The two rules read with one digit per request, but only where Haiku had first said 9 or 7, give 9,498. Read for every digit they give 9,318.
 - **What we do with it.** Photos: the fourth round reads [one photo per request](docs/graph-vs-tree-rule.md#photos-one-per-request), and its tree asks ten photos of a branch. Digits: the next tree asks one digit per request.
+
+## Example pictures · 23 December 2026
+
+A graph's rule can also show something: labeled training images in front of the image to read. Claude Haiku 5.5 read 10,000 training digits and 2,880 training photos that no writer had seen. The pictures come from the other half of the training images and carry their true label. The tests cost $10.
+
+**Digits.** The first twelve pictures are two each of the six most frequent mistakes that Haiku makes in all three readings. A draw picks them by chance. Right of 10,000:
+
+| Pictures in front | Ten digits per request | Ten, with the two rules of the third round | One digit per request | One, with the two rules |
+| --- | ---: | ---: | ---: | ---: |
+| None | 9,373 | 9,491 | 9,330 | 9,269 |
+| 12 mistakes, first draw | 9,433 | 9,547 | 9,535 | |
+| 12 mistakes, second draw | 9,511 | 9,584 | 9,609 | 9,591 |
+| 24 mistakes, both draws | | 9,574 | | |
+| 48 mistakes, four draws | | 9,602 | 9,587 | |
+| **12 of the second draw, and 12 of the mistakes that were left** | | | **9,647** | |
+| 12 digits that Haiku reads right, two draws | | 9,528, 9,502 | | |
+
+- **Pictures do more than the written rules.** With one digit per request and no rule at all, twelve of them set 372 digits right and 93 wrong, or 270 and 65 (each p < 0.001). They repair the 8 (277 mistakes to 82) and also the 2, which no written rule had improved (79 to 56).
+- **The draw matters a lot.** Two draws from the same six kinds of mistake are 74 digits apart (143 against 69, p < 0.001). So several draws have to be tried, and the best one kept.
+- **New mistakes help, more of the old ones do not.** 48 pictures of the first mistakes are no better than twelve (80 better, 102 worse, p 0.12). Twelve of what was still wrong with the first twelve set 97 right and 59 wrong (p 0.003).
+- **It has to be mistakes.** Digits that Haiku reads right anyway bring much less (131 against 94, p 0.016, and 100 against 89, p 0.47).
+- **Rules and pictures add up among ten digits, not with one alone.** There the rules are applied too widely again (89 better, 107 worse, p 0.22).
+- **A tree's question needs no pictures.** Four of them add nothing when each digit comes alone: 184 more right than wrong, against 186 and 187 without. Among ten digits of a branch they help (from about 100 to 148 and 137), but they do so with wrong answers next to them as well (130 and 146).
+- **What we do with it:** [the fourth round of the digits](docs/graph-vs-tree-rule.md#digits-one-per-request) grows a graph from such pictures, step by step, next to written rules.
+- **Cost per 1,000 digits:** $0.069 with 12 pictures, $0.082 with 24, $0.111 with 48. The usual simple question costs $0.040.
+
+**Photos** gain little. Among ten photos, eight pictures bring 2,795 right in place of 2,764 of 2,880 (57 against 26, p < 0.001). The third round's rule alone has 2,791, and the rule with the pictures 2,784. With one photo per request eight pictures do harm: 2,758 in place of 2,825. So the photos' fourth round shows none.
 
 ## What 22 December cost, tests included
 

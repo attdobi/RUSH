@@ -169,8 +169,57 @@ def test_the_pictures_of_a_rule_show_both_labels_of_its_mistakes():
     assert sorted(rule.sheet["wrong_ids"] + rule.sheet["right_ids"]) == sorted(i for _, i in rule.examples)
     row = rule.record()
     assert row["by_example"] and row["examples"][0] == dict(zip(("label", "image_id"), rule.examples[0]))
-    # Its words name the labels and nothing else, and they fit into any policy.
-    RuleWriter(AREA).place(rule.doc, base_dir=START, examples=[("8", "a.png")])
+
+
+def test_a_set_shows_mistakes_of_several_kinds():
+    kinds = [Kind(said, said, true, tuple(f"{true}{said}{n}" for n in range(many))) for said, true, many in (
+        ("9", "8", 90), ("7", "2", 20), ("0", "6", 20), ("2", "8", 12), ("7", "8", 9), ("9", "4", 7), ("4", "9", 3),
+        ("5", "3", 2))]
+    drawn = [rule_pool.a_set(kinds, 2, n, 2, seed=f"s{n}") for n in range(40)]
+    assert drawn[0] == rule_pool.a_set(kinds, 2, 0, 2, seed="s0") and drawn[0].name == "k2-e0"
+    for rule in drawn:
+        # Two mistakes of each kind, with their true label. Every answer counts for it.
+        assert len({i for _, i in rule.examples}) == 12 and all(i.startswith(label) for label, i in rule.examples)
+        assert len({i[:2] for _, i in rule.examples}) == rule_pool.KINDS_IN_A_SET and rule.label is None
+        assert rule.sheet["wrong_ids"] == [i for _, i in rule.examples] and len(rule.doc["title"]) <= 80
+    had = [sum(any(i.startswith(pair) for _, i in rule.examples) for rule in drawn) for pair in ("89", "35")]
+    assert had[0] == 40 > 2 * had[1]
+    assert (drawn[0].record()["label"], drawn[0].record()["true"]) == ("several", "several")
+    assert len(rule_pool.a_set(kinds[-1:], 1, 1, 3, seed="1").examples) == 2
+
+
+def test_all_that_a_set_changes_counts_when_it_is_tried_out():
+    truth = dict(a="8", b="7", c="9", d="1", e="1")
+    before = [dict(a="9", b="1", c="9", d="1", e="1")] * 2
+    rule = rule_pool.a_set([Kind("9", "9", "8", ("a", "z"))], 1, 1, 2, seed="1")
+    counted = rule_pool.tried_out(rule, before, dict(a="8", b="7", c="8", d="7", e="1"), truth)
+    # Its own picture is left out.
+    assert (counted["fixed_ids"], counted["broke_ids"], counted["net"]) == (["b"], ["c", "d"], -1)
+    requests = [[f"i{n}"] for n in range(60)]
+    truth = {i: "8" for (i,) in requests}
+    lasting = {"i7", "i50"}
+    assert [len(rule_pool.trial_images(rule, requests, lasting, truth, part=part)) for part in (3, 6)] == [20, 10]
+    assert lasting < set(rule_pool.trial_images(rule, requests, lasting, truth, part=6))
+
+
+def test_a_rule_by_example_shows_and_says_nothing(tmp_path):
+    kinds = [KIND, Kind("7", "7", "2", tuple("ghi"))]
+    graph = START
+    for n, rule in enumerate((rule_pool.by_example(SHEET, 3, 1, 2, seed="1"), rule_pool.a_set(kinds, 4, 2, 2, seed="1"))):
+        shown = [(label, f"data/images/{i}.png") for label, i in rule.examples]
+        files, _, _ = RuleWriter(AREA).place(rule.doc, base_dir=graph, examples=shown)
+        assert validate_candidate(base_dir=graph, files=files, removed=[]) == []
+        grown = shutil.copytree(graph, tmp_path / str(n))
+        for name, node in files.items():
+            (grown / name).write_text(node)
+        sync_declared_edges(base_dir=graph, out_dir=grown, files=files)
+        graph = grown
+    policy = load_policy_markdown(graph)
+    # Two rules of the graph, and the prompt is the bare question. The pictures stand in front of the image.
+    assert kg_label.learned_rules(policy, AREA) == [kg_label.BY_EXAMPLE] * 2
+    assert kg_label.brief_prompt(policy, area=AREA)[1] == kg_label.MNIST_QUESTION
+    assert 4 < len(kg_label.example_pictures(policy)) <= 8
+    assert kg_label.task_with_rules("Q?", [kg_label.BY_EXAMPLE, "Say 8."]) == "Q?\n\nRules\n- Say 8."
 
 
 def test_a_trial_leaves_out_the_pictures_that_the_rule_itself_shows():

@@ -24,6 +24,7 @@ from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
 from pipeline.providers import auth
@@ -416,7 +417,7 @@ class GeminiClient(LabelClient):
 
         parts: list[dict[str, Any]] = in_order(
             first, words(f"{system_prompt}\n\n{user_text}"),
-            example_pieces(first, words, lambda r: shown(prepare_image_for_labeling(
+            example_pieces(first, words, lambda r: shown(prepare_example(
                 r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality))),
             [piece for idx, prepared in enumerate(prepared_images, start=1)
              for piece in (words(batch_caption(idx)), shown(prepared))])

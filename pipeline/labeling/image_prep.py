@@ -29,6 +29,7 @@ import base64
 import hashlib
 import io
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Final
 
@@ -186,6 +187,10 @@ def prepare_image_for_labeling(
     )
 
 
+# An example picture goes out with thousands of requests, so it is made ready only once.
+prepare_example = lru_cache(maxsize=512)(prepare_image_for_labeling)
+
+
 __all__ = [
     "DIGIT_PX",
     "DIGIT_SENT_PX",
@@ -194,6 +199,7 @@ __all__ = [
     "OUTPUT_MIME_TYPE",
     "OUTPUT_FORMAT",
     "PreparedImage",
+    "prepare_example",
     "prepare_image",
     "prepare_image_bytes",
     "prepare_image_for_labeling",

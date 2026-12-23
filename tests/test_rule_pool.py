@@ -11,7 +11,7 @@ from pipeline import experiment as exp
 from pipeline.experiment import judge_pass, rule_pool
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files
-from pipeline.providers.kg_label import BRIEF, LABEL_ONLY, example_pictures
+from pipeline.providers.kg_label import BRIEF, BY_EXAMPLE, LABEL_ONLY, example_pictures
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree import question_pool
 from scripts import run_experiment as graph_cli
@@ -146,7 +146,7 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
 
     def shows(rules):
         """Pictures alone teach the judges the half that no words describe."""
-        return two if "by example" in rules and example_pictures(rules) else set()
+        return two if BY_EXAMPLE in rules and example_pictures(rules) else set()
 
     def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, judge_prompt=None, batch_size=None, **_):
         reads[label], prompts[label] = list(sample_ids), judge_prompt
@@ -305,14 +305,19 @@ def test_a_rule_can_come_with_pictures_and_some_rules_need_no_writer(wide):
     assert list(pool) == ["k1-w1", "k1-w2", "k1-w3", "k1-e1", "k1-e2"]
     assert steps[0]["pool"]["n_rules"] == 5 and len(steps[0]["pool"]["sheets"]) == 3
     assert [r.get("by_example", False) for r in pool.values()] == [False] * 3 + [True] * 2
-    # One of each sort was kept. The second one came from the pool.
+    # One of each sort was kept. The second one came from the pool, where only written rules are tried again.
     kept = [r for r in pool.values() if r["status"] == "kept"]
     assert [c["status"] for c in steps] == ["accepted", "accepted"] and "pool" not in steps[1]
     assert {r.get("by_example", False) for r in kept} == {False, True}
+    assert {r["title"]: r["trial"]["step"] for r in pool.values()} | {"Nothing": 1, "Nothing 2": 1} == {
+        "Half one": 2, "Nothing": 1, "Nothing 2": 1, "flag or no_flag by example": 1, "Misread: flag as no_flag": 1}
     # Two mistakes with their true label and two right answers, all from the half that writers may see.
     look, truth = question_pool.half_to_look_at(steps[0]["train_ids"]), wide["truth"]
-    for row in pool.values():
-        assert sorted(e["label"] for e in row["examples"]) == ["flag", "flag", "no_flag", "no_flag"]
+    for name, row in pool.items():
+        # The last one is a set. It shows only mistakes, two of each kind, and there is one kind here.
+        both = [] if name == "k1-e2" else ["no_flag", "no_flag"]
+        assert sorted(e["label"] for e in row["examples"]) == ["flag", "flag", *both]
+        assert (row["label"], row["true"]) == (("no_flag", "flag") if both else ("several", "several"))
         assert all(truth[e["image_id"]] == e["label"] and e["image_id"] in look for e in row["examples"])
         assert not {e["image_id"] for e in row["examples"]} & set(row["trial"]["fixed_ids"])
     # The judges get the pictures of both kept rules from the policy itself.
@@ -323,6 +328,19 @@ def test_a_rule_can_come_with_pictures_and_some_rules_need_no_writer(wide):
     (folder,) = wide["out"].iterdir()
     by_hand = [json.loads((folder / f"agents/k{k}-drafter.json").read_text())["messages"] == [] for k in (1, 2)]
     assert by_hand == [c["draft_screen"]["screens"][0]["rule_id"].startswith("k1-e") for c in steps]
+
+
+def test_after_a_kept_rule_new_examples_are_drawn_from_the_mistakes_that_are_left(wide):
+    # Pictures teach the judges the half that no words describe, so in the second step they add nothing.
+    state, steps, told = wide["go"]("Nothing", options=[
+        "--example-pictures", "2", "--rules-by-example", "2", "--k-max", "2", "--trial-part", "6"])
+    assert state["trial_part"] == 6 and [c["status"] for c in steps] == ["accepted", "skipped"]
+    assert ["pool" in c for c in steps] == [True, True] and len(told) == 6
+    rows = {row["rule_id"]: row for row in state["pool"] if row.get("by_example")}
+    assert list(rows) == ["k1-e1", "k1-e2", "k2-e1", "k2-e2"]
+    first, second = ({e["image_id"] for n in (1, 2) for e in rows[f"k{k}-e{n}"]["examples"] if e["label"] == "flag"}
+                     for k in (1, 2))
+    assert first <= wide["one"] | wide["two"] and second <= wide["one"]
 
 
 def test_with_one_image_per_request_every_image_counts_by_itself(wide):
