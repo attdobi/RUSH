@@ -178,6 +178,9 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
     assert status == 200 and body["running"] is False
     assert [s["id"] for s in body["studies"]][0] == "baseline" and body["studies"][0]["ready"]
     assert str(plans) not in json.dumps(body)
+    # Each area's own learner, whose score on the simple question the pages hold learned rules against.
+    assert {s["id"]: s["learner"] for s in body["studies"]} == {
+        "baseline": None, "genai-growth": "openai/gpt-6-luna-low", "mnist-growth": "anthropic/claude-haiku-5-5-low"}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]

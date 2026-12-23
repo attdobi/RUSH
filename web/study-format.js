@@ -28,6 +28,13 @@
     soFar({ kind, progress: { done, of, learned = [] } }) {
       return `iteration ${count(done)} of ${count(of)}, ${learned.length ? `${plural(learned.length, kind === 'tree' ? 'question' : 'rule')} kept so far` : 'nothing kept yet'}`;
     },
+    // What learned rules are held against: the model that learns in this area, and the area's best
+    // model, each with the simple question alone. Both read the same images.
+    toBeat(studies, area, rows) {
+      const plan = (studies || []).find((s) => s.learner && s.steps.some((step) => step.area === area));
+      const models = rows.filter((r) => r.reader !== 'panel' && r.reading === 1).sort((a, b) => b.right - a.right);
+      return { learner: models.find((r) => r.reader === plan?.learner), best: models[0] };
+    },
     // Writes a page anew only when it changed. What was open and the control in use are put back.
     refill(host, markup) {
       if (host.dataset.shown === markup) return;

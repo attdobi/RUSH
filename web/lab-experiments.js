@@ -11,7 +11,7 @@
   const runs = document.getElementById('experimentSelect');
   if (!host || !lab || window.rushArchive || !window.rushStudies) return;
   const here = window.rushActiveDemo().policyGraph.area;
-  const { esc, count, capital, readerName, simpleQuestion, soFar, refill } = window.rushStudyFormat;
+  const { esc, count, capital, readerName, simpleQuestion, soFar, toBeat, refill } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
@@ -59,7 +59,9 @@
     const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
     if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
     if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : 'nothing learned';
-    return `${count(one.simple.right)} of ${count(one.simple.n)} right`;
+    // The learner's own score, as in the experiments that grew something.
+    const { right, n } = toBeat(planned, one.area, one.scores).learner || one.simple;
+    return `${count(right)} of ${count(n)} right`;
   }
   const label = (one) => `${title(one)} · ${shortDay(one.record.started_at)} · ${score(one)}`;
 
@@ -129,18 +131,20 @@
     empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>`
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
       ${scoresHtml()}
-      ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat these numbers.</p>`}
+      ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat the model that learns, and is only worth it if it also beats the best model.</p>`}
       ${other ? `<p><a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${visible(result(other, kind)) ? kind : visible(result(other, 'graph')) ? 'graph' : 'tree'}: ${esc(title(other).replace(/^./, (c) => c.toLowerCase()))}</a></p>` : ''}`;
   }
 
-  // What each judge gets right with the question alone, the majority first.
+  // What each judge gets right with the question alone. The two numbers to beat come first.
   function scoresHtml() {
     // A growth run reads the same validation images with one judge, so the others' scores come from the
     // study that read them with all.
     const { simple, scores } = all.find((one) => one.area === here && one.simple) || {};
     if (!simple) return '';
-    const rows = scores.filter((r) => !r.reader.startsWith('decisions/')).sort((a, b) => (b === simple) - (a === simple) || b.right - a.right);
-    return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map((r) => `<div><dt>${esc(readerName(r.reader))}</dt><dd>
+    const { learner, best } = toBeat(planned, here, scores), place = (r) => [learner, best].indexOf(r) + 1 || (r === simple ? 4 : 3);
+    const role = (r) => (r === learner ? ', the model that learns' : r === best ? ', the best model' : '');
+    const rows = scores.filter((r) => r === best || !r.reader.startsWith('decisions/')).sort((a, b) => place(a) - place(b) || b.right - a.right);
+    return `<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map((r) => `<div><dt>${esc(readerName(r.reader))}${role(r)}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }

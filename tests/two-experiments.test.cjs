@@ -10,10 +10,11 @@ const scoped = require('./scope.cjs');
 
 const source = (name) => readFileSync(join(__dirname, '../web', name), 'utf8');
 const row = (area, reader, right, extra = {}) => ({ area, policy: 'simple question', reader, reading: 1, n: 1000, right, ...extra });
+const haiku = 'anthropic/haiku', learners = [{ id: 'digits-growth', learner: haiku, steps: [{ area: 'MNIST_Digits', kind: 'final' }] }];
 const baseline = { study_id: 'study-1', study: 'baseline', status: 'completed', started_at: '2026-12-22T19:00:00Z', steps: [
   { title: 'Digits', area: 'MNIST_Digits', kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: 'exp-digits' }] },
   { title: 'Photos', area: 'Generative_AI', kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: 'exp-photos' }] }],
-results: [row('MNIST_Digits', 'openai/luna', 965), row('MNIST_Digits', 'panel', 955), row('MNIST_Digits', 'decisions/luna', 866),
+results: [row('MNIST_Digits', 'openai/luna', 965), row('MNIST_Digits', haiku, 863), row('MNIST_Digits', 'panel', 955), row('MNIST_Digits', 'decisions/luna', 866),
   row('MNIST_Digits', 'openai/luna', 111, { images: 'final' }), row('Generative_AI', 'panel', 947), row('Generative_AI', 'openai/luna', 886)] };
 const grew = (area, id, kept, extra = {}) => ({ study_id: id, study: id, status: 'completed', started_at: '2026-12-23T19:00:00Z', results: [], steps: [
   { title: 'Grow', area, kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: `exp-${id}` }],
@@ -53,22 +54,22 @@ test('an address for another scope drops the run it was opened with', () => {
 
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
   const waiting = { id: 'digits', waits_for: 'a new plan', steps: [{ area: 'MNIST_Digits', kind: 'graph' }] };
-  const { first, host, card } = await lab([baseline], { studies: [waiting] });
+  const { first, host, card } = await lab([baseline], { studies: [waiting, ...learners] });
   assert.equal(first.graph, null, 'the baseline grew no graph, so there is none to open');
   assert.doesNotMatch(host.innerHTML, /<select/, 'one experiment needs no picker');
   assert.match(host.innerHTML, /So far only the simple question was tested here, on Dec 22\./);
   assert.equal(card.hidden, false);
   assert.match(card.innerHTML, /No graph yet.*<blockquote>What is it, MNIST_Digits\?<\/blockquote>/s);
-  assert.match(card.innerHTML, /by majority.*<b>955<\/b> of 1,000.*luna.*<b>965<\/b> of 1,000/s);
+  assert.match(card.innerHTML, /haiku, the model that learns<.*<b>863<\/b> of 1,000.*luna, the best model<.*<b>965<\/b> of 1,000.*by majority<.*<b>955<\/b> of 1,000/s);
   assert.doesNotMatch(card.innerHTML, /866|111|947|Generative_AI|exp-|v0\.0/, 'no other dataset, final image, Decisions reading or run name');
-  assert.match(card.innerHTML, /planned and waits for a new plan\. It has to beat these numbers\./);
+  assert.match(card.innerHTML, /planned and waits for a new plan\. It has to beat the model that learns, and is only worth it if it also beats the best model\./);
 });
 
 test('the lab opens on the newest experiment that grew something, and lists only this dataset', async () => {
   const records = [grew('Generative_AI', 'photos', 3), grew('MNIST_Digits', 'digits', 2), baseline];
-  const { first, host, card, opened } = await lab(records);
+  const { first, host, card, opened } = await lab(records, { studies: learners });
   assert.equal(first.graph, 'exp-digits');
-  assert.match(host.innerHTML, /<select.*Learned rules · Dec 23 · 965 → 978 of 1,000 right<.*The simple question alone · Dec 22 · 955 of 1,000 right</s);
+  assert.match(host.innerHTML, /<select.*Learned rules · Dec 23 · 965 → 978 of 1,000 right<.*The simple question alone · Dec 22 · 863 of 1,000 right</s);
   assert.doesNotMatch(host.innerHTML, /photos|exp-digits/);
   assert.match(host.innerHTML, /<a href="#findings">Full result </);
   assert.equal(card.hidden, true);

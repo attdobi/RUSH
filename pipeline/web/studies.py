@@ -57,6 +57,12 @@ def ready(study: dict[str, Any]) -> bool:
         return False
 
 
+def _learner(study: dict[str, Any]) -> str | None:
+    """The model that learns in this study, as its final reading names it."""
+    options = next((step.get("options", []) for step in study["steps"] if step["kind"] == "final"), [])
+    return dict(zip(options, options[1:])).get("--primary")
+
+
 def _running(registry: Any) -> list[dict[str, Any]]:
     return [job for job in registry.list_jobs(running_only=True) if job["kind"] in ("study", "experiment")]
 
@@ -246,6 +252,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         "day": today(repo_root),
         "studies": [{**{key: study.get(key) for key in (
                          "id", "title", "asks", "estimate_usd", "waits_for")},
+                     "learner": _learner(study),
                      "steps": [{key: step.get(key) for key in ("title", "group", "area", "kind")} for step in study["steps"]],
                      "ready": ready(study),
                      # One study at a time per area.
