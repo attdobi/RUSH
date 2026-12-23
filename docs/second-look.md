@@ -93,7 +93,7 @@ How to read it:
 
 ## The second look on top of the grown rules
 
-Until here every reader got the simple question. The growth experiments have since ended with rules that Haiku reads digits better with: one rule in words and 27 labelled example digits, one digit to a request, at 280 pixels. Their record gives 9,702 of 10,000 validation digits as the mean of three readings (97.0%), against 9,309 with the simple question. The standard procedure now runs with that reader in first place. This section was written on 23 December 2026 at 13:09 UTC, before any policy was learned for it. A stronger reader had read 20 training digits to find its price.
+Until here every reader got the simple question. The growth experiments have since ended with rules that Haiku reads digits better with: one rule in words and 27 labelled example digits, one digit to a request, at 280 pixels. Their record gives 9,702 of 10,000 validation digits as the mean of three readings (97.0%), against 9,309 with the simple question. The standard procedure now runs with that reader in first place. This section was written on 23 December 2026 at 13:09 UTC, before any policy was learned for it. A stronger reader had read 20 training digits to find its price. The round ended unfinished: the policy was learned and frozen, and neither of its two tests was completed ([the end of this section](#the-second-look-on-top-of-the-grown-rules) says where it stopped).
 
 **What the stored training readings show.** The growth study stored three readings of all 20,000 training digits of its larger set with these rules. Counting them costs nothing.
 
@@ -162,7 +162,12 @@ Until here every reader got the simple question. The growth experiments have sin
 - **Half of Sol's reading buys little.** The digits Haiku scored 0.85 are half of what Sol reads and bring 15 of its 144 digits.
 - **Sol with the simple question, ten digits to a request, costs a tenth** of Sol with the rules and one digit to a request ($0.83 against $8.65 for 1,000 digits), and reads the doubtful digits as well.
 
-**State of the validation test, 23 December 2026, 14:43 UTC: cut off and not scored.** The three turns pick 1,872, 1,865 and 1,850 of the 10,000 validation digits, 1,998 together. Sol had read 360 of them when the provider's account ran out of credit, 41 seconds into the reading (13:21 UTC). No right or wrong answer of a validation digit has been counted, and no final digit has been opened. A second run will read the other 1,638 digits with the same settings and be joined to the first. At 14:41 UTC the owner paused all experiments, so this waits for his word. Spent on this round so far: $5.30.
+**Closed as not finished, 23 December 2026, 15:48 UTC.** The owner ended the experiments ("No more experiments"), after pausing them at 14:41 UTC. Neither test of this policy was completed:
+
+- **The validation test was cut off and is not scored.** The three turns picked 1,872, 1,865 and 1,850 of the 10,000 validation digits, 1,998 together. Sol had read 360 of them when the provider's account ran out of credit, 41 seconds into the reading (13:21 UTC). No right or wrong answer of a validation digit was counted.
+- **No final digit was opened.**
+
+So this policy has figures on training digits only: 98.48% on digits left out while learning, against 97.08% for the grown rules alone. Whether that holds on new digits is not known. What stands above about the validation test and the final digits is a plan that was not carried out. This round cost $5.30.
 
 ## Photos: the learned rule is the fixed one
 
@@ -192,6 +197,8 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 - Prompt caching is already at work where it can be. Haiku's fixed text is 626 tokens and was read from the cache in every request. The fixed text of the OpenAI readers is 160 tokens, too short for a cache.
 - The asynchronous batch modes of Anthropic and OpenAI both take these requests at half price, which would make it about $1.22. Neither is built into RUSH: the judge worker sends each request and waits for it, so a batch path is new code for each provider (send, wait up to a day, collect, write the same run records). OpenAI's cheaper waiting tier is not offered for Sol. No Google reader is in this policy.
 - The validation test already says what the reading would show: about 98%, give or take half a point. That is below the networks of 1998 (99.2%) and below the trained network on the same validation digits (99.47%). The reading can be done once, and the rules are still being grown. So the advice to the owner is to keep the one reading for the version of the rules that is meant to stand, and not to spend it on this one. The owner's coordinator agreed at 05:38 UTC: the language models stay off the official test digits until the grown rules are final. The owner's own condition was that the reading has to be worth its cost, and a later word of his goes here.
+
+**Closed, 23 December 2026, 15:48 UTC.** The owner ended the experiments. No language model has read an official test digit for this work, and the reading stays undone.
 
 ## What the readings cost
 
