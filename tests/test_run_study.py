@@ -232,6 +232,26 @@ def test_a_final_reading_goes_on_from_its_first_try(runner):
     assert [argv[argv.index("--go-on-from") + 1] for argv in commands[1:]] == ids[:2]
 
 
+@pytest.mark.parametrize("primary, name, other", [(PANEL[0], "final", "readers_final"), (None, "readers_final", "final")])
+def test_only_a_reading_with_a_verdict_can_lead_a_page(runner, primary, name, other):
+    """The pages lead with the newest ``final``. Models that only read a tree test no learned rule for a judge."""
+    luna = run_study.DECISIONS[0]
+    runner.study["steps"] = [dict(kind="final", area=AREA, plan="p.json", title="a", policies={})]
+
+    def call(argv):
+        _run_file("final", argv).write_text(json.dumps(dict(
+            area=AREA, status="completed", stop_reason=None, cost_usd_total=.5, spend=_spent(.5).block(),
+            primary_reader=primary, comparisons={luna: {"tree against simple question": {"p": .5}}},
+            same_question_twice={}, changed_on_second_reading={}, results=[])))
+        return 0
+
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today, job._call = lambda: 0, call
+    assert job.run() == 0
+    (step,) = _record(job)["steps"]
+    assert other not in step and list(step[name]["other_comparisons"]) == [luna]
+
+
 def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
     """The simple question, the graph and the final reading use one number. A tree's questions have a shape of
     their own, and the tree is told the number for what the first answers settle."""
@@ -291,6 +311,14 @@ def test_what_other_runs_cost_today_counts(runner):
     assert runner.run() == 0
     caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
     assert caps == ["2.7500", "0.2500"]
+
+
+def test_a_study_can_have_a_limit_of_its_own(runner):
+    """What the owner allows for one study holds, however much the day has left."""
+    job = _stand_in(run_study.Runner({**runner.study, "max_usd": 2.6}, plans=runner.plans, live=True), run_study.ROOT)
+    assert job.run() == 0
+    assert [argv[argv.index("--max-cost-usd") + 1] for argv in job.commands] == ["2.6000", "0.1000"]
+    assert _record(job)["max_usd"] == 2.6
 
 
 def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
@@ -754,6 +782,32 @@ def test_a_first_reading_without_any_answer_ends_the_step(runner, monkeypatch):
     assert len(asked) == 2 and _record(job)["cost_usd_total"] == 1
 
 
+def test_first_answers_in_batches_are_all_sent_at_once(runner, monkeypatch):
+    claude = [judge for judge in PANEL if judge.startswith("anthropic/")]
+    step = dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=claude, readings=3,
+                half_price=True)
+    runner.study["steps"] = [step]
+    together, asked = threading.Barrier(6, timeout=20), []
+
+    def ask(*_, ids, into, paid, **options):
+        together.wait()
+        asked.append(paid)
+        into.run_ids, into.missing, into.spend = [f"r{len(asked)}"], {}, _spent(.5)
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    assert job.run() == 0 and asked == [["--live", "--allow-spend", judge_pass.HALF_PRICE]] * 6
+    # They go out before one has shown its price, so all of them have to fit into the day.
+    monkeypatch.setattr(run_study.judge_pass, "half_price_usd", lambda models, images: 1e6)
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    assert job.run() != 0 and len(asked) == 6 and _record(job)["stop_reason"] == "cost_cap"
+    step["models"] = PANEL
+    with pytest.raises(ValueError, match="only Claude"):
+        run_study.Runner(runner.study, plans=runner.plans, live=True).check()
+
+
 def _pair(runner, call):
     """A graph and a tree that grow at the same time, then a last step."""
     steps = [dict(kind=kind, id=kind, area=AREA, plan="p.json", title=kind, models=PANEL[:1])
@@ -1072,7 +1126,15 @@ def test_every_listed_study_is_runnable():
                 assert earlier[step["start"]]["readings"] == args.gate_reask + 1 and args.sum_readings
                 assert earlier[step["start"]]["models"] == step["models"]
             elif step["kind"] == "final":
-                assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
+                assert set(here.values()) <= set(earlier)
+                if study["id"] == "mnist-decisions":
+                    # Two Decisions models alone, with the grown tree of an earlier study. No judge, no verdict.
+                    args = run_final_reading.parse_args(run_study.final_command(
+                        step, *files, key="final-1", policies=step["policies"], tune=[], **common)[3:])
+                    assert (args.judges, args.apis.split(",")) == ("", [*run_study.DECISIONS]) and args.side_by_side
+                    assert args.policy == ["tree=texp-20261223T095940-f4b462"] and study["max_usd"] == 10
+                    continue
+                assert set(step["policies"]) >= {"graph", "tree"}
                 # A tree that starts from a graph's answers is held against that graph.
                 grown = earlier[here["tree"]]
                 assert here["tree"] != "tree" or earlier[grown["start"]].get("policy") in (None, step["policies"]["graph"])
@@ -1269,6 +1331,44 @@ def test_the_tree_below_the_new_graph_grows_like_the_tree_beside_it():
         "judges": haiku, "apis": "", "best_start": None, "side_by_side": False, "concurrency": new["at_once"]}
     # Only Haiku is asked, five times, on the same final digits. The graph is the one the tree starts from.
     assert final["plan"] == old["steps"][3]["plan"] and final["policies"]["graph"] == graph
+
+
+def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatch, capsys):
+    haiku, luna, gemini = "anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low", "google/gemini-3.5-flash-lite"
+    assert set(PANEL) == {haiku, luna, gemini}
+    whole = [{"kind": "judges"}, {"kind": "graph", "models": [*PANEL]}, {"kind": "direct"}, {"kind": "final"}]
+    assert run_study.left_out({"steps": whole}) == []
+    alone = [*whole[:3], {"kind": "final", "options": ["--primary", haiku, "--judges", haiku]}]
+    assert set(run_study.left_out({"steps": alone})) == {luna, gemini}
+    assert set(run_study.left_out({"steps": [{"kind": "tree", "models": [haiku, luna]}, *whole]})) == {gemini}
+    # One that is listed has all three, or it waits for the owner's word.
+    listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
+    assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline"]
+    assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
+               for s in listed if run_study.left_out(s))
+    # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
+    study, started = {"id": "one", "steps": alone}, []
+
+    class Runner:
+        def __init__(self, study, **_):
+            started.append(study)
+
+        def check(self):
+            pass
+
+        def run(self):
+            return 0
+
+    monkeypatch.setattr(run_study, "load_study", lambda _: study)
+    monkeypatch.setattr(run_study, "Runner", Runner)
+    paid = ["--study", "one", "--live", "--allow-spend"]
+    assert run_study.main(paid) == 2 and not started
+    said = capsys.readouterr().err
+    assert "every labeler labels every image, and it leaves out" in said and luna in said and gemini in said
+    assert run_study.main(["--study", "one"]) == 0
+    study["fewer_labelers"] = "The owner, 1 January: Haiku alone is enough here."
+    assert run_study.main(paid) == 0 and len(started) == 2
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

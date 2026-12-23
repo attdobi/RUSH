@@ -1,7 +1,8 @@
 """Standard API token costs in USD per million, plus the panel's planning estimate.
 
-Sources checked 18 December 2026. Excludes discounts, batch APIs, tools,
-regional premiums, explicit storage and local hardware. Run
+Sources checked 18 December 2026. Excludes discounts, tools, regional premiums,
+explicit storage and local hardware. ``BATCH_FACTOR`` is for answers that may
+take a day (``anthropic_batches``). Run
 `python -m scripts.sync_model_prices` after changing these tables.
 """
 from __future__ import annotations
@@ -205,6 +206,9 @@ def cost_tier_for(model_id: str) -> str:
 # https://developers.openai.com/api/docs/guides/prompt-caching
 CACHED_INPUT_MULTIPLIER = {"anthropic": 0.10, "openai": 0.10, "google": 0.10}
 CACHE_WRITE_FACTOR = 1.25
+# Every token of a request in a batch, cached ones included. OpenAI and Google ask the same share.
+# https://platform.claude.com/docs/en/build-with-claude/batch-processing
+BATCH_FACTOR = 0.5
 _READ_OVERRIDES = {
     "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05, "claude-fable-5-2": 0.025,
     "claude-opus-5-6": 0.05, "claude-sonnet-5-6": 0.05,

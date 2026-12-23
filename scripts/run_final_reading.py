@@ -21,9 +21,9 @@ Each image then counts by how often it was right, and the images of one request
 count together. In the hidden-rule test it also reads the true rule
 (``--true-rule``), which shows what a perfectly written rule could reach.
 
-With ``--side-by-side`` every judge takes these steps on its own and the
-Decisions models take theirs, all at the same time. So the slowest judge no
-longer holds up the primary one. If one of them breaks off, the others finish.
+With ``--side-by-side`` every judge and every Decisions model takes these steps
+on its own, all at the same time. So the slowest judge no longer holds up the
+primary one. If one of them breaks off, the others finish.
 
 A gain can also come from any added rule, or from any second look at an image.
 With ``--controls`` the primary reader reads both: the simple question with a
@@ -56,7 +56,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
@@ -76,7 +76,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
 from pipeline.experiment import grown_graph, judge_pass, rule_writer, start_flag  # noqa: E402
-from pipeline.experiment.spend import Spend, direct_runs, direct_spend, tree_spend  # noqa: E402
+from pipeline.experiment.spend import Spend, direct_model, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
@@ -99,8 +99,8 @@ TAG = "[final]"
 DECISIONS = ("decisions/gpt-6-luna", "decisions/gemini-decision-2")
 # What one judge may cost per 1,000 images before a reading has shown it.
 FIRST_PASS_USD = 0.5
-# Exit codes of a direct reading: it left some images unanswered, or it ended because a call was lost.
-DIRECT_UNANSWERED, DIRECT_LOST_CALL = 6, 5
+# The exit code of a direct reading that ended because a call was lost.
+DIRECT_LOST_CALL = 5
 
 
 class Stopped(RuntimeError):
@@ -154,6 +154,12 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
     return {"name": name, "record": record, **out}
 
 
+def _asked_all(folder: Path) -> bool:
+    """Whether a direct reading got to every image. It may have left some unanswered."""
+    record = folder / "run.json"
+    return record.is_file() and _read(record)["status"] in ("finished", "incomplete")
+
+
 def _final_traces(folder: Path) -> list[Path]:
     """How each final image went down the tree."""
     traces = _read(folder / "experiment.json").get("traces") or []
@@ -172,12 +178,17 @@ class Reading:
         self.truth = exp.load_truth_labels(args.manifest, task=self.task, restrict_ids=self.ids)
         self.judges = [m for m in args.judges.split(",") if m]
         self.apis = [m for m in args.apis.split(",") if m]
+        if args.primary not in (*self.judges, *self.apis):
+            args.primary = None    # Then there is no verdict, and every model has its own comparisons.
         if args.true_rule and args.area != start_flag.AREA:
             raise ValueError("only the hidden-rule test has a true rule")
         if args.controls and self.task.positive_class is None:
             raise ValueError("the controls are for yes/no tasks")
         if (args.readings > 1 or args.true_rule or args.controls) and args.primary not in self.judges:
             raise ValueError("the primary reader must be one of the judges")
+        claude = [judge.startswith("anthropic/") for judge in self.judges]
+        if args.half_price and not (any(claude) and (args.side_by_side or all(claude))):
+            raise ValueError("only Claude answers in batches. Beside other judges --half-price needs --side-by-side")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         seconds = sorted({p["second_reader"] for p in self.policies if "second_reader" in p})
         if len(seconds) > 1 or set(seconds) & set(self.judges):
@@ -203,6 +214,8 @@ class Reading:
         self.lock = threading.RLock()    # For the record and the spending, with readers side by side.
         # What one judge costs on these images: the dearest pass so far, per judge.
         self.judge_usd: float | None = None
+        # Readings that were sent at the start because they are answered in batches, by policy and readers.
+        self.ahead: dict[tuple[str, ...], deque[Future]] = defaultdict(deque)
         # The votes of each of the primary reader's readings of the simple question.
         self.simple_votes: list[list[dict]] = []
         # What the primary reader read in other requests, by policy.
@@ -373,9 +386,20 @@ class Reading:
 
     # ---- one method per kind of reading ------------------------------------
 
+    def _in_batches(self, policy: str, readers: list[str]) -> bool:
+        """Whether these readers answer at half price. Labeled pictures cost less at the usual price, from the cache."""
+        return self.args.half_price and all(reader.startswith("anthropic/") for reader in readers) and not any(
+            p["name"] == policy and "example_pictures" in p for p in self.policies)
+
     def judges_read(self, policy: str, readers: list[str], version: str,
                     folder: Path | None = None, *, once: bool = False) -> list[Path]:
         """These judges on all images, then again on what a judge left out."""
+        if waiting := self.ahead.get((policy, *readers)):
+            return waiting.popleft().result()
+        return self._judges_answer(policy, readers, version, folder, once=once)
+
+    def _judges_answer(self, policy: str, readers: list[str], version: str,
+                       folder: Path | None = None, *, once: bool = False) -> list[Path]:
         if ids := self._taken_over(policy, "judges", readers):
             return judge_pass.vote_files(ROOT, ids)
         guess = FIRST_PASS_USD * len(self.ids) / 1000
@@ -386,7 +410,8 @@ class Reading:
                            task=self.task, models=readers, ids=self.ids, manifest=self.args.manifest, version=version,
                            folder=folder, concurrency=self._at_once(readers),
                            per_request=self.args.per_request, stage="final",
-                           paid=self._paid(), into=got, stopped=lambda: self.stopping)
+                           paid=self._paid(*[judge_pass.HALF_PRICE] * self._in_batches(policy, readers)),
+                           into=got, stopped=lambda: self.stopping)
         self.judge_usd = max(self.judge_usd or 0.0, got.spend.split_usd / len(readers))
         self._done(policy, "judges", got.run_ids, got.spend,
                    final.judge_answers(got.votes, self.task), readers)
@@ -495,35 +520,43 @@ class Reading:
                     out.append(self._asked_again(policy))
         return out
 
-    def apis_read(self, policy: str, folder: Path | None) -> None:
-        """The Decisions models. One lost call ends their reading, so it starts again after a pause."""
-        if self._taken_over(policy, "direct", self.apis):
-            return
+    def apis_read(self, policy: str, folder: Path | None, apis: list[str]) -> None:
+        """These Decisions models, one after the other. Whoever loses a call starts again after a pause."""
+        waiting = [api for api in apis if not self._taken_over(policy, "direct", [api])]
         for pause in (*judge_pass.PAUSES_S, None):
-            code, folders = self._apis_answer(folder)
-            ids, spend = [p.name for p in folders], direct_spend(folders, stage="final")
-            if code != DIRECT_LOST_CALL or pause is None:
-                break
-            self._done(policy, "direct", ids, spend, None, self.apis)
-            print(f"{TAG} a Decisions model lost a call. Asking again in {pause} seconds.", flush=True)
-            judge_pass.wait(pause, stopped=lambda: self.stopping)
-        self._done(policy, "direct", ids, spend, self._answers_of("direct", ids), self.apis)
-        if code not in (0, DIRECT_UNANSWERED):
-            raise Stopped("step_failed")
+            if not waiting:
+                return
+            code, runs = self._apis_answer(folder, waiting)
+            for api, run in runs.items():
+                answers = self._answers_of("direct", [run.name]) if _asked_all(run) else None
+                self._done(policy, "direct", [run.name], direct_spend([run], stage="final"), answers, [api])
+                if answers is None:
+                    continue
+                waiting.remove(api)
+                if judge_pass.too_many({api: [i for i in self.ids if i not in answers[api]]}, self.ids):
+                    raise Stopped("a Decisions model left out too many images")
+            if waiting and (code != DIRECT_LOST_CALL or pause is None):
+                raise Stopped("step_failed")
+            if waiting:
+                print(f"{TAG} a Decisions model lost a call. Asking again in {pause} seconds.", flush=True)
+                judge_pass.wait(pause, stopped=lambda: self.stopping)
 
-    def _apis_answer(self, folder: Path | None) -> tuple[int, list[Path]]:
+    def _apis_answer(self, folder: Path | None, apis: list[str]) -> tuple[int, dict[str, Path]]:
+        """The exit code, and every model's run. A model that was not asked has none."""
         out = ROOT / "data" / "zero-shot"
         before = {p.name for p in out.glob("zs-*")}
         argv = [str(Path(__file__).with_name("run_zero_shot_baseline.py")), "--area", self.area,
                 "--split-plan", str(self.args.split_plan), "--manifest", str(self.args.manifest),
-                "--apis", ",".join(self.apis), "--sets", "validation", "--out-dir", str(out)]
+                "--apis", ",".join(apis), "--sets", "validation", "--out-dir", str(out)]
         if folder is not None:
             argv += ["--policy-dir", str(folder)]
 
-        def written() -> list[Path]:
-            return direct_runs(out, before=before, truth=self.truth)
+        def written() -> dict[str, Path]:
+            """The other Decisions model may read at the same time."""
+            runs = {direct_model(path): path for path in direct_runs(out, before=before, truth=self.truth)}
+            return {api: runs[api] for api in apis if api in runs}
 
-        with self._counting(lambda: direct_spend(written(), stage="final")):
+        with self._counting(lambda: direct_spend(written().values(), stage="final")):
             code = self._call(argv + (self._paid("--max-cost-usd", f"{self._left():.4f}")
                                       or ["--dry-run"]))
         return code, written()
@@ -566,6 +599,9 @@ class Reading:
             "schema": "rush.final-answers/1", "images": self.ids,
             "truth": [self.truth[i] for i in self.ids], "columns": columns}))
 
+    def _who_reads(self, readers: list[str], grown: list[dict], written: list[dict]) -> list[tuple[dict, list[str]]]:
+        return [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]
+
     def _judge_round(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
         """The simple question twice, then every grown policy and every written one.
 
@@ -575,7 +611,7 @@ class Reading:
         if self.args.primary in readers:
             self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
         read = {final.SIMPLE_AGAIN: self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")}
-        for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
+        for policy, who in self._who_reads(readers, grown, written):
             if policy["kind"] == "graph":
                 read[policy["name"]] = self.judges_read(
                     policy["name"], who, policy["version"], policy.get("folder"))
@@ -585,21 +621,47 @@ class Reading:
     def _all_rounds(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
         """One round for these judges, and the further ones if the primary reader is among them."""
         primary = self.args.primary in readers
-        self._judge_round(readers, grown, written if primary else [])
-        for _ in range(self.args.readings - 1 if primary else 0):
+        rounds = [(readers, grown, written if primary else [])]
+        if primary:
             # Only the policies that get a verdict are read again.
-            self._judge_round([self.args.primary],
-                              [p for p in grown if p["name"] in (final.GRAPH, final.TREE)], written)
+            again = [p for p in grown if p["name"] in (final.GRAPH, final.TREE)]
+            rounds += [([self.args.primary], again, written)] * (self.args.readings - 1)
+        ahead = self._to_send_at_once(rounds)
+        with ThreadPoolExecutor(len(ahead) or 1) as pool:
+            for one in ahead:
+                self.ahead[one[0], *one[1]].append(pool.submit(self._judges_answer, *one))
+            for one in rounds:
+                self._judge_round(*one)
 
-    def _apis_round(self, grown: list[dict]) -> None:
-        self.apis_read(final.SIMPLE, None)
+    def _to_send_at_once(self, rounds: list[tuple[list[str], list[dict], list[dict]]]
+                           ) -> list[tuple[str, list[str], str, Path | None]]:
+        """The readings in batches. Each can take an hour, so all of them are sent at the start.
+
+        Then none has shown what one costs, so all together have to fit under the cap by a careful guess.
+        """
+        out = []
+        for one in rounds:
+            out += [(final.SIMPLE, one[0], "v0.0", None), (final.SIMPLE_AGAIN, one[0], "v0.0", None),
+                    *((p["name"], who, p["version"], p.get("folder"))
+                      for p, who in self._who_reads(*one) if p["kind"] == "graph")]
+        out = [one for one in out if self._in_batches(one[0], one[1])]
+        need = 0.0
+        for (policy, *readers), n in Counter((one[0], *one[1]) for one in out).items():
+            finished = min(len(self.finished.get((policy, reader), ())) for reader in readers)
+            need += max(0, n - finished) * judge_pass.half_price_usd(readers, len(self.ids))
+        if need:
+            self._left(need=need)
+        return out
+
+    def _apis_round(self, apis: list[str], grown: list[dict]) -> None:
+        self.apis_read(final.SIMPLE, None, apis)
         for policy in grown:
             if policy["kind"] == "graph":
                 # Their requests hold one image, so there is no place for example pictures.
                 if "example_pictures" not in policy:
-                    self.apis_read(policy["name"], policy["path"])
+                    self.apis_read(policy["name"], policy["path"], apis)
             elif not {"start_policy", "second_reader"} & policy.keys():
-                self.walk_tree(policy, self.apis, [])
+                self.walk_tree(policy, apis, [])
 
     def _read_all(self) -> None:
         # The graphs come first, because a tree may start from their answers.
@@ -612,10 +674,13 @@ class Reading:
                     load_policy_markdown(policy["path"]))), self.area)
         if self.second:
             self.second_votes = self.judges_read(final.SIMPLE, [self.second], "v0.0", once=True)
-        judges = [[judge] for judge in self.judges] if self.args.side_by_side else [self.judges]
-        parts = [partial(self._all_rounds, readers, grown, written) for readers in judges if readers]
-        if self.apis:
-            parts.append(partial(self._apis_round, grown))
+
+        def apart(models: list[str]) -> list[list[str]]:
+            """Who reads together. An empty group reads nothing."""
+            return [[model] for model in models] if self.args.side_by_side else [models] * bool(models)
+
+        parts = [partial(self._all_rounds, readers, grown, written) for readers in apart(self.judges)]
+        parts += [partial(self._apis_round, apis, grown) for apis in apart(self.apis)]
         if not self.args.side_by_side:
             for part in parts:
                 part()
@@ -671,7 +736,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--tune-votes", action="append", default=[], type=Path,
                     help="The primary reader's votes on the training images under the simple "
                          "question, for the cutoff control. Repeatable.")
-    ap.add_argument("--primary", default=LUNA, help="The one reader whose verdict counts.")
+    ap.add_argument("--primary", default=LUNA,
+                    help="The one reader whose verdict counts. If it does not read, nobody gets a verdict.")
     ap.add_argument("--readings", type=int, default=1, metavar="N",
                     help="How often the primary reader reads the simple question, the graph, the "
                          "tree and the policies written by hand (default 1). Everything else is "
@@ -688,7 +754,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--judges", default=",".join(PANEL))
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--side-by-side", action="store_true",
-                    help="Every judge reads on its own, and so do the Decisions models, all at once.")
+                    help="Every judge reads on its own, and so does every Decisions model, all at once.")
+    ap.add_argument("--half-price", action="store_true",
+                    help="Claude judges answer the simple question, and every graph without labeled pictures, in "
+                         "batches. That costs half and takes up to an hour, rarely a day. Trees and other judges "
+                         "are read as usual.")
     ap.add_argument("--per-request", type=int, default=judge_pass.PER_REQUEST, metavar="N",
                     help="Images per request when a judge answers the simple question or a graph "
                          "(default %(default)s). It has to be the number the policies grew with. A tree's "

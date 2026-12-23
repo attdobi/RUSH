@@ -836,6 +836,7 @@ def run_labeling(
     batch_order: str = DEFAULT_BATCH_ORDER,
     batch_size_overrides: dict[str, int] | None = None,
     stored_answers: Iterable[Path] = (),
+    half_price: dict | None = None,
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -859,6 +860,9 @@ def run_labeling(
     ``stored_answers``: vote files of earlier runs that asked the same question about the same images. Their
     answers are taken over at no cost, and only the other images go to a judge (:mod:`pipeline.stored_answers`).
     Each image needs a request of its own, because the images of a shared one change each other's answers.
+
+    ``half_price``: what the manifest says about the batches that the clients of this run have their answers from
+    (:mod:`pipeline.providers.anthropic_batches`).
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
     digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
@@ -1027,6 +1031,8 @@ def run_labeling(
         stored = StoredAnswers(stored_answers, like={key: manifest[key] for key in ASKED_ALIKE},
                                labels=task_for_area(run_area).classes)
         manifest["stored_answers"] = {"runs": stored.runs, "used": 0}
+    if half_price is not None:
+        manifest["half_price"] = half_price
     persistence.write_run_manifest(paths, manifest)
 
     # 4. Dispatch logical batches deterministically.
