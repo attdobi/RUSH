@@ -30,7 +30,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | Also compared with | Haiku with the question alone, 950 | Luna with the question alone, 965 |
 | Images | 1,920 training, 1,000 validation, 1,000 final | The same |
 | Expected cost | About $50, up to $75 | About $15, up to $20 |
-| State | Agreed at 22:43 UTC, not started | Agreed at 22:43 UTC, not started |
+| State | Running since 01:04 UTC on 23 December, `study-20261223T010407-cec4bb`, about 4 hours | Running since 01:04 UTC on 23 December, `study-20261223T010408-e5fcc9`, about 2 hours |
 
 **What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
 
@@ -38,11 +38,13 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Spending.** All paid calls together may cost $60 a day. The owner raised it to $130 for 22 December only. No run has a cap of its own.
 
-**Before they start.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
+**While they run.** Release `091c15a` is live and carries this code. Nobody restarts or rolls back the site. A study that stops early goes on with `--resume`.
+
+**What a study needs.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
-**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4`, PR 45. Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, PR 46. Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
+**Who does what.** Experiments and their code: thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 45, merged). Site pages, everything in `web/` and releases: thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu` (PR 46, merged). Claude Duet reviews independently and only reads. Its findings and what we did about them are in the notes log.
 
 ## MNIST trees enabled · 22 December 2026
 
