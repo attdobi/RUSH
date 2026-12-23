@@ -65,7 +65,7 @@ from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers import kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
@@ -170,7 +170,7 @@ class Reading:
             "schema": SCHEMA, "reading_id": reading_id, "area": self.area, "live": self.live,
             "status": "running", "stop_reason": None, "started_at": _now(), "finished_at": None,
             "primary_reader": args.primary, "primary_readings": args.readings,
-            "best_start": args.best_start,
+            "best_start": args.best_start, **anthropic_files.on_record(),
             "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),

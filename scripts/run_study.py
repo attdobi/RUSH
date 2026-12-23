@@ -150,6 +150,12 @@ def _script(name: str) -> list[str]:
     return [sys.executable, "-u", str(Path(__file__).with_name(name))]
 
 
+def learner(study: dict) -> str | None:
+    """The model that learns in a growth study. Its final reading names it."""
+    options = study["steps"][-1].get("options", [])
+    return dict(zip(options, options[1:])).get("--primary")
+
+
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
 
@@ -354,7 +360,8 @@ class Runner:
         self.folder = ROOT / "data" / "studies" / study_id
         self.state = self._reopen() if resume else {
             "schema": SCHEMA, "study_id": study_id, "study": study["id"], "title": study["title"],
-            "asks": study["asks"], "live": live, "status": "running", "stop_reason": None,
+            "asks": study["asks"], "learner": learner(study), "live": live, "status": "running",
+            "stop_reason": None,
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],

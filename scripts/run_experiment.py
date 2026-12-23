@@ -92,7 +92,7 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers import kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
@@ -1512,6 +1512,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
+        **anthropic_files.on_record(),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
@@ -2364,11 +2365,14 @@ def main(argv: list[str] | None = None) -> int:
                 _note_pool()
 
             if args.writers:
-                # The examples of the rule that is checked. None, if no rule is worth it.
-                best = to_check[0].sheet if to_check else {}
-                anchors = [look_records[i] for i in best.get("wrong_ids", ())]
-                aligned_anchors = [look_records[i] for name in ("right_ids", "right_elsewhere_ids")
-                                   for i in best.get(name, ())]
+                def _examples(sheet: dict[str, list[str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                    """What the writer of a rule saw. A mistake that no longer lasts has no record any more."""
+                    def rows(*names: str) -> list[dict[str, Any]]:
+                        return [look_records.get(i) or {"image_id": i} for name in names for i in sheet.get(name, ())]
+                    return rows("wrong_ids"), rows("right_ids", "right_elsewhere_ids")
+
+                # The rule that is checked first. None, if no rule is worth it.
+                anchors, aligned_anchors = _examples(to_check[0].sheet if to_check else {})
             else:
                 max_anchors = args.max_anchors
                 if args.screen_alpha < 1:
@@ -2608,9 +2612,7 @@ def main(argv: list[str] | None = None) -> int:
                         written = json.loads((exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json")
                                              .read_text(encoding="utf-8"))
                         messages, raw = written["messages"], written["raw_response"]
-                        _note_examples([look_records.get(i) or {"image_id": i} for i in rule.sheet["wrong_ids"]],
-                                       [look_records.get(i) or {"image_id": i} for name in (
-                                           "right_ids", "right_elsewhere_ids") for i in rule.sheet[name]])
+                        _note_examples(*_examples(rule.sheet))
                     else:
                         try:
                             # Other single-rule drafts use only the configured draft attempts.

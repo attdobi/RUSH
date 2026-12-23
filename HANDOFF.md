@@ -24,7 +24,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study in `scripts/studies.json` | `genai-growth` | `mnist-growth` |
+| Study in `scripts/studies.json` | `genai-growth-2`. The first round was `genai-growth` | `mnist-growth-2`. The first round was `mnist-growth` |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
 | Who learns | Claude Haiku 5.5, 950 of 1,000 right with the question alone | Claude Haiku 5.5, 930 with enlarged digits |
 | Also compared with | Nobody, Haiku is the best model here | Luna with the question alone, 968 |

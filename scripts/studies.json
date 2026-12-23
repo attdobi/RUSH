@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "genai-growth",
+      "id": "genai-growth-2",
       "title": "AI photos: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "estimate_usd": 200,
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "mnist-growth",
+      "id": "mnist-growth-2",
       "title": "Digits: grow a graph and a tree",
       "asks": "Does growing a graph help? Does a tree? Which one is better?",
       "estimate_usd": 65,

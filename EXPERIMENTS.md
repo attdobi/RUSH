@@ -55,7 +55,7 @@ These are validation images, so later runs will choose rules on them. They are n
 
 The kept digit rule: "Favor 8 when a lower loop meets an upper stroke that folds back into a second lobe at a pinched or crossed waist, even if one lobe is open, angular or filled with ink. Do not apply this when a single rising stem extends above the lower loop without folding back into a lobe."
 
-**Second round.** Haiku learns in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time ([the loop](docs/graph-vs-tree-rule.md#how-both-arms-grow)). Built on 23 December. It starts as soon as the accounts at Anthropic and OpenAI have credit again. The results will stand here.
+**Second round, `genai-growth-2` and `mnist-growth-2`.** Haiku learns in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time ([the loop](docs/graph-vs-tree-rule.md#how-both-arms-grow)). Built on 23 December. It starts as soon as the accounts at Anthropic and OpenAI have credit again. The results will stand here.
 
 ## Digit size test · 22 December 2026
 
@@ -99,17 +99,18 @@ Haiku read the 1,920 training digits again, with the simple question and with tw
 
 ## Many focused rules, and the reason before the label · 23 December 2026
 
-Tests on training images that prepared the second round, about $19. Haiku reads, Astra writes. All rules were written for these same images, so the numbers show which way to go and are no result. Validation decides.
+Tests on training images that prepared the second round, about $20. Haiku reads, Astra writes. All rules were written for these same images, so the numbers show which way to go and are no result. Validation decides.
 
-**48 rules, one kind of mistake each.** 24 writers per area got 8 mistakes of one kind and 8 right answers. Each rule was read alone on the 1,920 training images, and the best ones together. Right answers, of 1,920:
+**48 rules, one kind of mistake each.** 24 writers per area got 8 mistakes of one kind and 8 right answers. Each rule was read alone on the 1,920 training images, and the best ones together, twice. Right answers, of 1,920:
 
 | | Simple question | Best rules together |
 | --- | ---: | ---: |
-| Digits, four rules | 1,791, then 1,795 | 1,822 |
-| Photos, three rules | 1,847 | 1,864 |
+| Digits, four rules | 1,791, then 1,795 | 1,822, then 1,822 |
+| Photos, three rules | 1,847, then 1,852 | 1,864, then 1,865 |
 
-- **On digits** the four rules fix 31 answers to or from their own labels and break 3 (p < 0.001, counted by request). One rule alone, about the tail below the waist of an 8, was read three times: 19 against 3, p 0.001. All eleven rules about eights gain.
-- **On photos** the three rules fix 31 and break 14 (p 0.013). False alarms fall from 5.2% to 3.2%, and the share of AI images found stays (97.6%, then 97.4%).
+- **On digits** the four rules fix 54 answers in the two readings and break 17 (p < 0.001, counted by request). To or from their own labels, 2 and 8, it is 38 against 7. Most of it comes from the rule of the first round, which reaches 1,810 and 1,820 alone. The other three add 34 against 25, which is not proven (p 0.13).
+- **On photos** the three rules fix 44 and break 22 (p 0.009). False alarms fall from 5.2% to 3.2% and 2.8%, and the share of AI images found stays (97.6%, then 97.4% and 97.1%). They help on the portraits and on all other photos.
+- **One rule alone,** about the tail below the waist of an 8, was read three times: 19 against 3, p 0.001. All eleven rules about eights gain.
 - **What Haiku still gets wrong.** 53 of the 1,920 photos in every reading. Astra gets 49 of them right with the simple question alone, so they can be read.
 
 **The reason before the label.** Haiku writes its short reason after the label. In a test it wrote the reason first. That costs nothing extra. Right of 1,920:
@@ -123,7 +124,7 @@ Tests on training images that prepared the second round, about $19. Haiku reads,
 
 It helps the digits a little and harms the photos, a lot once rules are there. So the label stays first in both areas.
 
-**Photos before the rules.** With uploaded photos the rules come after the photos ([why](docs/TECHNICAL-REFERENCE.md#studies)). The three rules kept their gain in this order: the test above used it.
+**Rules after the photos.** In the second round the rules come after the ten photos of a request ([why](docs/TECHNICAL-REFERENCE.md#studies)), and the question stays in front. The three photo rules above were read together in that order. Read one by one, they stood in front of the photos, so a part of their gain together could come from the order. An older rule did about the same both ways: 1,857 right in front, 1,852 and 1,845 after the photos.
 
 ## Question format check · 22 December 2026
 
