@@ -3,6 +3,7 @@ import json
 import shutil
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +19,7 @@ from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
 from pipeline.scoring.thresholds import pick_recall_fpr_cut
 from pipeline.tree.model import DecisionTree
 from scripts import run_final_reading as cli
-from scripts.run_tree_experiment import simple_binary_tree
+from scripts.run_tree_experiment import simple_binary_tree, simple_mnist_tree
 
 LUNA, GEMINI, HAIKU = cli.PANEL
 AREA = start_flag.AREA
@@ -108,6 +109,31 @@ def test_asking_twice_is_a_control_that_costs_nothing():
     digits = final.summarize({"a": "3"}, [(p, LUNA, {"a": "3"}) for p in (final.SIMPLE, final.SIMPLE_AGAIN)],
                              task=MNIST_MULTICLASS, primary=LUNA)
     assert "against_asked_twice" not in digits and len(digits["results"]) == 2
+
+
+def test_looking_once_more_is_a_free_control_for_a_tree_of_digits(tmp_path):
+    truth = {f"d{i}": label for i, label in enumerate("8" * 6 + "9" * 6 + "1" * 6)}
+    # The first reading knows the 8s and has two 1s wrong. The second one takes the 8s for 9s.
+    first = truth | dict.fromkeys(("d12", "d13"), "7")
+    again = truth | dict.fromkeys(("d0", "d1", "d2", "d3", "d4", "d5"), "9")
+    assert final.once_more(first, again, ["9"]) == truth
+    assert final.once_more({}, again, ["9"]) == again == final.once_more(first, again, [])
+    readings = [(policy, HAIKU, answers) for policy, answers in (
+        (final.SIMPLE, first), (final.SIMPLE_AGAIN, again), (final.TREE, truth))]
+    out = final.summarize(truth, readings, task=MNIST_MULTICLASS, primary=HAIKU, asks_after=["9"])
+    # The tree is no better than a second look here, and that look alone changed as much.
+    assert out["against_control"]["tree"]["fixed"] == out["against_control"]["tree"]["broken"] == 0
+    assert out["controls_against_simple"][final.ASKED_AGAIN]["fixed"] == 2
+    assert "against_control" not in final.summarize(truth, readings, task=MNIST_MULTICLASS, primary=HAIKU)
+    # It looks where the tree asks its first own question. A tree below a graph does not start from this reading.
+    tree = simple_mnist_tree().split_leaf("r.9", question="Is it an 8?", yes_label="8", no_label="9")
+    tree.save(tmp_path / "tree.json")
+    policy = dict(name="tree", path=tmp_path / "tree.json")
+    for policies, task, labels in (([policy], MNIST_MULTICLASS, ["9"]), ([policy], FLAG_BINARY, []),
+                                   ([{**policy, "start_policy": "exp-1"}], MNIST_MULTICLASS, []),
+                                   ([{**policy, "name": "tree of the third round"}], MNIST_MULTICLASS, [])):
+        reading = SimpleNamespace(policies=policies, task=task)
+        assert cli.Reading._labels_with_questions(reading) == labels
 
 
 def test_digits_get_verdicts_and_a_comparison_with_the_best_model():
@@ -305,6 +331,20 @@ def test_five_readers_three_policies_one_verdict(world):
     assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4)
     assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
     assert str(world["root"]) not in json.dumps(state)
+
+
+def test_only_the_judges_read_a_graph_that_comes_with_example_pictures(world):
+    _, plain = world["go"]("--max-cost-usd", "5")
+    (rule,) = (world["root"] / "policy-graph" / AREA / "v1.1").glob("*learned*")
+    rule.write_text(kg_label.with_examples(rule.read_text(), [("flag", "data/images/a.png")]))
+    shutil.rmtree(world["root"] / "out")
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 0 and state["verdicts"]["graph against simple question"]["verdict"] == "better"
+    assert {r["reader"] for r in state["results"] if r["policy"] == "graph"} == set(cli.PANEL)
+    assert {r["reader"] for r in state["results"] if r["policy"] == "tree"} == {*cli.PANEL, *cli.DECISIONS}
+    before, after = (one["policies"][0] for one in (plain, state))
+    assert "example_pictures" not in before and after["example_pictures"] == 1
+    assert before["fingerprint"] != after["fingerprint"]
 
 
 def test_a_completed_reading_keeps_every_answer(world):

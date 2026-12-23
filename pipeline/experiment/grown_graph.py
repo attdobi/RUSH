@@ -10,7 +10,7 @@ from typing import Any
 from pipeline import experiment as exp
 from pipeline.manifest import load_policy_markdown
 from pipeline.policy_diff import _version_dir
-from pipeline.providers.kg_label import learned_rules
+from pipeline.providers.kg_label import example_pictures, learned_rules
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,8 @@ class GrownGraph:
     version: str
     folder: Path
     rules: list[str]
+    # The labeled pictures that its rules come with: the label and the file.
+    examples: tuple[tuple[str, str], ...] = ()
 
 
 def must_have_ended(record: str, state: Mapping[str, Any], area: str) -> None:
@@ -31,8 +33,9 @@ def load(root: Path, record: str, area: str) -> GrownGraph:
     state = json.loads(exp.state_path(root, record).read_text(encoding="utf-8"))
     must_have_ended(record, state, area)
     folder = _version_dir(root, state["current_version"], area)
-    return GrownGraph(state, state["current_version"], folder,
-                      learned_rules(load_policy_markdown(folder), area))
+    policy = load_policy_markdown(folder)
+    return GrownGraph(state, state["current_version"], folder, learned_rules(policy, area),
+                      example_pictures(policy))
 
 
 def load_start(root: Path, record: str, area: str) -> GrownGraph:

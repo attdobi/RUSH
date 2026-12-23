@@ -36,7 +36,7 @@ Neither drafter is told what to look for. Each gets the question and the label s
 **What still differs:**
 
 - A tree question may not simply ask for the label. That check knows the label words of each area.
-- The [controls](#the-controls) need a yes/no question, so digits have none yet.
+- Most [controls](#the-controls) need a yes/no question. Digits have one of them, the second look.
 - One sentence about the gate in the drafters' feedback. For digits it says that the rates are averages. For photos it says that false alarms weigh heavily.
 
 ## How both arms grow
@@ -160,7 +160,7 @@ Haiku has about 50 of 1,000 photos wrong, most of them real photos that it calls
 
 ## The controls
 
-A policy can beat the starting question without having learned anything. On photos, the reader answers these controls in the same five rounds, and each grown policy is tested against its own with the test above. They need a yes/no question. The same tests for digits are a next step.
+A policy can beat the starting question without having learned anything. On photos, the reader answers these controls in the same five rounds, and each grown policy is tested against its own with the test above. Three of them need a yes/no question. Digits have the last one, see below.
 
 | Control | What else could explain a gain | Who has to beat it |
 | --- | --- | --- |
@@ -171,6 +171,7 @@ A policy can beat the starting question without having learned anything. On phot
 
 - **The cutoff** is the one with the largest recall minus FPR on the training images, and the one closest to 0.5 if several tie. Its FPR there may be at most 0.03 above the plain question's, because no learned rule may go further either. In an earlier test without that limit, a cutoff raised a Decisions model's recall from 74% to 99% and its FPR from 0% to 13%.
 - **The bar is high.** With a cutoff tuned on one baseline reading and scored on the other, Luna caught 88% to 89% of the AI images in place of 78% to 81%, at an FPR of 6% to 7%.
+- **Digits: a second look for free.** The final reading asks the starting question twice in each round, and the tree starts from the second of these answers. So the control takes the second answer, and the first one wherever the second is a digit after which the tree asks something. That is the tree without its questions. It counts only if both looks have the same form: a tree that asks one digit per request needs the starting question asked again like that.
 - **In words.** "Better" against the starting question but not against a control is reported as a gain that the control may explain. The correction counts the graph and the tree for each kind of control.
 - **What a control reaches alone.** Each control is also put against the starting question, by the same rule and with all of its results. If a grown policy ends as "better, not proven" and its control does too, the gain is no sign of learning. By the numbers above, the tuned cutoff may well get there by itself.
 
@@ -256,3 +257,4 @@ The entries up to 23 December, 06:46 UTC, were written before the final images o
 - **23 December, 07:38 UTC, photos. The new tree keeps its confidence and its reason.** The final result of the third round's graph and simple question on photos was known by then, and nothing of the new tree's. The same test on 2,880 training photos shows [no clear gain from yes or no alone](../EXPERIMENTS.md#yes-or-no-alone): 18 ideas together 64 and 80 more right than wrong in two readings, in place of 66 and 57, and the same three ideas pass in both forms. So `genai-tree-4` is not started again.
 - **23 December, 07:50 UTC, digits. One more tree, below the graph. Written before any number of a final reading of digits is known.** The two arms of the third round correct different mistakes. Of 535 validation digits that Haiku always gets wrong with the simple question, the graph corrects 140, the tree 94, and either of them 180. So the first four questions of `mnist-tree-5` were asked below the graph's answers, on the 10,000 training digits no writer had seen. The simple question gets 9,373 of them right, the tree alone 9,469, the graph alone 9,491, and the tree below the graph 9,514. Against the graph alone 38 are better and 15 worse. These questions were written for other mistakes, so a tree that grows there from the start should find more. The new study is `mnist-graph-tree`. Nothing in the running studies changes.
 - **23 December, 09:05 UTC, photos. The fourth round grows both arms again, one photo per request. Written before any of its paid steps.** The final results of the third round and of `genai-tree-4` on the 1,000 final photos were known by then: 961 to 965 right for every policy, and nothing proven. A test on 2,880 training photos showed that Haiku reads a photo much better when it comes alone: 2,825 right with the photo first, against 2,764 among ten, 102 better and 41 worse. On the 5,000 validation photos it was 4,917 against 4,821 to 4,829. False alarms fell from 5% to 0.7%, recall from 98% to 97.4%. The rule had been set before that test: the form with the most right training photos, if validation confirms it. The third round's rule on eye reflections does harm in this form, it makes Haiku miss 237 AI photos in place of 46. A rule that was good among ten photos says nothing about one photo alone, so nothing is carried over. [What differs](#photos-one-per-request).
+- **23 December, 09:13 UTC, digits. A control for the tree that costs nothing:** the starting question's second look at the digits where the tree asks something ([how](#the-controls)). The code was finished before the first final reading of digits was seen, at 09:10 UTC, but it was not yet committed. It changes no verdict of the third round. For the later digit trees it is reported as for photos.

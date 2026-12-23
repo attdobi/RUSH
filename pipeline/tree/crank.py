@@ -2243,9 +2243,11 @@ class TreeCrank:
                 if c.question_id not in self._pool:
                     drafted = question_pool.Drafted(c.question, c.question_id, c.rationale, one.kind, k)
                     self._pool[c.question_id] = drafted
-                    # Its own branch, and the branches where these images belong.
+                    # Its own branch, and the branches where these images belong. With one image per
+                    # request that would take minutes, so only its own.
                     new.append((drafted, [one.kind.leaf_id, *(
-                        leaf_id for leaf_id, label in labels.items() if label == one.kind.true)]))
+                        leaf_id for leaf_id, label in labels.items()
+                        if label == one.kind.true and not self._one_by_one)]))
                     ids.append(c.question_id)
                     built_on[c.question_id] = below
             rows.append({"writer": n, "leaf_id": one.kind.leaf_id, "label": one.kind.label,

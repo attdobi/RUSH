@@ -81,7 +81,7 @@ from pipeline.tree.crank import (  # noqa: E402
     BY_BRANCH, QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
 )
 from pipeline.tree.judge_votes import read_votes  # noqa: E402
-from pipeline.tree.model import ROOT_ID, DecisionTree  # noqa: E402
+from pipeline.tree.model import ROOT_ID, DecisionTree, child_id  # noqa: E402
 from pipeline.tree.trace import load_traces  # noqa: E402
 from pipeline.web.demo_area import FLAG_POLICY_AREA  # noqa: E402
 from pipeline.web.study import LUNA, PANEL  # noqa: E402
@@ -125,9 +125,12 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
     else:
         graph = grown_graph.load(ROOT, record, area)
         state = graph.state
+        shown = [" ".join(example) for example in graph.examples]
         out = {"kind": "graph", "path": graph.folder, "version": graph.version,
                "learned": len(graph.rules),
-               "fingerprint": hashlib.sha256("\n".join(graph.rules).encode()).hexdigest()}
+               "fingerprint": hashlib.sha256("\n".join([*graph.rules, *shown]).encode()).hexdigest()}
+        if shown:
+            out["example_pictures"] = len(shown)
     if state["status"] != "completed":
         # What it had kept by then stands. The record says that growth ended early.
         out["stopped_in_step"] = len(state["cycles"]) - 1
@@ -177,6 +180,7 @@ class Reading:
             if policy.get("start_policy", graph) != graph:
                 raise ValueError(f"{policy['record']} starts from the answers of {policy['start_policy']}, "
                                  "so that has to be the graph of this reading")
+        self.asks_after = self._labels_with_questions()
         self.scores = self._tuning_scores()
         self.readings: list[tuple[str, str, dict[str, str]]] = []
         self.children: list[subprocess.Popen] = []
@@ -217,6 +221,14 @@ class Reading:
         if not scores or set(scores) - set(self.plan["fit_ids"]):
             raise ValueError("the cutoff may only be tuned on this plan's training images")
         return scores
+
+    def _labels_with_questions(self) -> list[str]:
+        """The digits after which the grown tree asks something, if it starts from the simple question."""
+        for policy in self.policies:
+            if policy["name"] == final.TREE and "start_policy" not in policy and self.task.positive_class is None:
+                tree = DecisionTree.load(policy["path"])
+                return [label for label in self.task.classes if not tree.node(child_id(ROOT_ID, label)).is_leaf]
+        return []
 
     # ---- running and paying ------------------------------------------------
 
@@ -489,7 +501,7 @@ class Reading:
             grew={p["name"]: p["learned"] > 0 for p in self.policies}, requests=self.requests,
             # The hidden-rule test asks only whether anything was learned.
             max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS,
-            best_start=self.args.best_start, own_requests=self.own_requests))
+            best_start=self.args.best_start, own_requests=self.own_requests, asks_after=self.asks_after))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
         self.state["spend"] = self.spend.block()
         self._save("final.json", json.dumps(self.state, indent=1))
@@ -540,7 +552,9 @@ class Reading:
         self.apis_read(final.SIMPLE, None)
         for policy in grown:
             if policy["kind"] == "graph":
-                self.apis_read(policy["name"], policy["path"])
+                # Their requests hold one image, so there is no place for example pictures.
+                if "example_pictures" not in policy:
+                    self.apis_read(policy["name"], policy["path"])
             elif "start_policy" not in policy:
                 self.walk_tree(policy, self.apis, [])
 
