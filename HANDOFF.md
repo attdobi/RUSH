@@ -32,7 +32,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
 | [1](https://github.com/attdobi/RUSH/pull/1) | `codex/labeling-workspace` to `main` | An earlier labeling workspace, a draft since November, not reviewed |
-| the next one | `claude/project-thread-l1blvu` | Pages for the next release of the site. Its state of release `30a0a2c` is on `main` |
+| the next one | `claude/project-thread-l1blvu` | Pages for the next release of the site. Its state of release `8e09be0` is on `main` |
 
 **Checking without spending.** The scripts that label, grow, read or run a study call no model unless they get `--live --allow-spend`. `python -m pytest -q tests` and `node --test tests/*.test.cjs` call no provider. [All commands](docs/TECHNICAL-REFERENCE.md#11-run-and-verify).
 
@@ -985,7 +985,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 ### 23 December 2026 · The digits graph of 23 December in front, with every labeled digit as a node
 
-Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Built, not live**: it changes what Prompt lab opens on, so it needs the owner's yes after before and after pictures. The owner (20:43 UTC) asked why the graph is still July's when the tree is from 23 December, and (20:48 UTC), on a picture of the December graph with its three branches, whether it could have more nodes.
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Live since 23 December 2026, 21:52 UTC**, release `8e09be0`, build `20261223-2152-0440` (way back: `bd6bc37` in the host's site repository). The owner saw it before and after ("Love it! Yes") and named the release at 21:51 UTC. The owner (20:43 UTC) had asked why the graph is still July's when the tree is from 23 December, and (20:48 UTC), on a picture of the December graph with its three branches, whether it could have more nodes.
 
 - **In front.** Digits open on `v25.4` of `exp-20261223T095940-d490fb`, the graph of round four, grown in the same study as the tree beside it (`LAB_EXAMPLES` in `web/demos.js`). July's graph is one tap away at `&example=earlier`, drawn as before (`EARLIER_EXAMPLES`), and the Archive still opens on it. The photos keep their graph.
 - **Every labeled digit is a node** (`web/digit-web.js`, `web/digit-web.css`). The run learned one rule in words and 27 different labeled digits in three steps, which the old drawing showed as three nodes. Now the ten answers stand in a ring, each digit stands beside its right answer, and a dashed link leads to the answer the model had given. It is drawn for any digit graph with at least 12 labeled digits. The places are planned for the last step, so nothing moves while it grows.
