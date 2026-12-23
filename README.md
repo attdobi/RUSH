@@ -10,8 +10,8 @@
 
 - **Digits: yes.** Haiku went from 94% right with the simple question to 95% with rules in words. Graph and tree tie there, with 4,746 and 4,740 of 5,000 final digits right against 4,695. In the third test the graph could also show labeled digits, and the tree could not: 97% with the graph, 96% with the tree.
 - **AI photos: no proven gain.** Haiku gets 96% to 98% right with the simple question alone.
-- **The rules do not carry over reliably.** Luna got worse with them in eight of nine comparisons. Gemini got better in three of seven and worse in one.
-- **Three labelers together know more than one.** With the simple question their majority vote gets more digits right than any one of them, and the images on which they disagree hold 85% to 97% of each labeler's mistakes.
+- **The rules do not carry over reliably.** Luna got worse with them in eight of nine comparisons. Gemini got better in two of seven and worse in one.
+- **Three labelers together know more than one.** With the simple question their majority vote got more digits right than any one of them. On photos Haiku alone was better. The images on which the three disagree hold 85% to 97% of each labeler's mistakes.
 - **Next.** First, because it is cheap, the Decisions APIs of OpenAI and Google walk the grown tree. Then we try to improve the decision quality of a group of labelers in place of one. Neither has been started.
 
 [What we tested, what we learned and what it cost](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md) · [Taking over the work](HANDOFF.md#taking-over--23-december-2026)
