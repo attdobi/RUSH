@@ -56,7 +56,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
@@ -178,6 +178,9 @@ class Reading:
             raise ValueError("the controls are for yes/no tasks")
         if (args.readings > 1 or args.true_rule or args.controls) and args.primary not in self.judges:
             raise ValueError("the primary reader must be one of the judges")
+        claude = [judge.startswith("anthropic/") for judge in self.judges]
+        if args.half_price and not (any(claude) and (args.side_by_side or all(claude))):
+            raise ValueError("only Claude answers in batches. Beside other judges --half-price needs --side-by-side")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         seconds = sorted({p["second_reader"] for p in self.policies if "second_reader" in p})
         if len(seconds) > 1 or set(seconds) & set(self.judges):
@@ -203,6 +206,8 @@ class Reading:
         self.lock = threading.RLock()    # For the record and the spending, with readers side by side.
         # What one judge costs on these images: the dearest pass so far, per judge.
         self.judge_usd: float | None = None
+        # Readings that were sent at the start because they are answered in batches, by policy and readers.
+        self.ahead: dict[tuple[str, ...], deque[Future]] = defaultdict(deque)
         # The votes of each of the primary reader's readings of the simple question.
         self.simple_votes: list[list[dict]] = []
         # What the primary reader read in other requests, by policy.
@@ -373,9 +378,20 @@ class Reading:
 
     # ---- one method per kind of reading ------------------------------------
 
+    def _in_batches(self, policy: str, readers: list[str]) -> bool:
+        """Whether these readers answer at half price. Labeled pictures cost less at the usual price, from the cache."""
+        return self.args.half_price and all(reader.startswith("anthropic/") for reader in readers) and not any(
+            p["name"] == policy and "example_pictures" in p for p in self.policies)
+
     def judges_read(self, policy: str, readers: list[str], version: str,
                     folder: Path | None = None, *, once: bool = False) -> list[Path]:
         """These judges on all images, then again on what a judge left out."""
+        if waiting := self.ahead.get((policy, *readers)):
+            return waiting.popleft().result()
+        return self._judges_answer(policy, readers, version, folder, once=once)
+
+    def _judges_answer(self, policy: str, readers: list[str], version: str,
+                       folder: Path | None = None, *, once: bool = False) -> list[Path]:
         if ids := self._taken_over(policy, "judges", readers):
             return judge_pass.vote_files(ROOT, ids)
         guess = FIRST_PASS_USD * len(self.ids) / 1000
@@ -386,7 +402,8 @@ class Reading:
                            task=self.task, models=readers, ids=self.ids, manifest=self.args.manifest, version=version,
                            folder=folder, concurrency=self._at_once(readers),
                            per_request=self.args.per_request, stage="final",
-                           paid=self._paid(), into=got, stopped=lambda: self.stopping)
+                           paid=self._paid(*[judge_pass.HALF_PRICE] * self._in_batches(policy, readers)),
+                           into=got, stopped=lambda: self.stopping)
         self.judge_usd = max(self.judge_usd or 0.0, got.spend.split_usd / len(readers))
         self._done(policy, "judges", got.run_ids, got.spend,
                    final.judge_answers(got.votes, self.task), readers)
@@ -566,6 +583,9 @@ class Reading:
             "schema": "rush.final-answers/1", "images": self.ids,
             "truth": [self.truth[i] for i in self.ids], "columns": columns}))
 
+    def _who_reads(self, readers: list[str], grown: list[dict], written: list[dict]) -> list[tuple[dict, list[str]]]:
+        return [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]
+
     def _judge_round(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
         """The simple question twice, then every grown policy and every written one.
 
@@ -575,7 +595,7 @@ class Reading:
         if self.args.primary in readers:
             self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
         read = {final.SIMPLE_AGAIN: self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")}
-        for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
+        for policy, who in self._who_reads(readers, grown, written):
             if policy["kind"] == "graph":
                 read[policy["name"]] = self.judges_read(
                     policy["name"], who, policy["version"], policy.get("folder"))
@@ -585,11 +605,37 @@ class Reading:
     def _all_rounds(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
         """One round for these judges, and the further ones if the primary reader is among them."""
         primary = self.args.primary in readers
-        self._judge_round(readers, grown, written if primary else [])
-        for _ in range(self.args.readings - 1 if primary else 0):
+        rounds = [(readers, grown, written if primary else [])]
+        if primary:
             # Only the policies that get a verdict are read again.
-            self._judge_round([self.args.primary],
-                              [p for p in grown if p["name"] in (final.GRAPH, final.TREE)], written)
+            again = [p for p in grown if p["name"] in (final.GRAPH, final.TREE)]
+            rounds += [([self.args.primary], again, written)] * (self.args.readings - 1)
+        ahead = self._to_send_at_once(rounds)
+        with ThreadPoolExecutor(len(ahead) or 1) as pool:
+            for one in ahead:
+                self.ahead[one[0], *one[1]].append(pool.submit(self._judges_answer, *one))
+            for one in rounds:
+                self._judge_round(*one)
+
+    def _to_send_at_once(self, rounds: list[tuple[list[str], list[dict], list[dict]]]
+                           ) -> list[tuple[str, list[str], str, Path | None]]:
+        """The readings in batches. Each can take an hour, so all of them are sent at the start.
+
+        Then none has shown what one costs, so all together have to fit under the cap by a careful guess.
+        """
+        out = []
+        for one in rounds:
+            out += [(final.SIMPLE, one[0], "v0.0", None), (final.SIMPLE_AGAIN, one[0], "v0.0", None),
+                    *((p["name"], who, p["version"], p.get("folder"))
+                      for p, who in self._who_reads(*one) if p["kind"] == "graph")]
+        out = [one for one in out if self._in_batches(one[0], one[1])]
+        need = 0.0
+        for (policy, *readers), n in Counter((one[0], *one[1]) for one in out).items():
+            finished = min(len(self.finished.get((policy, reader), ())) for reader in readers)
+            need += max(0, n - finished) * judge_pass.half_price_usd(readers, len(self.ids))
+        if need:
+            self._left(need=need)
+        return out
 
     def _apis_round(self, grown: list[dict]) -> None:
         self.apis_read(final.SIMPLE, None)
@@ -689,6 +735,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--apis", default=",".join(DECISIONS))
     ap.add_argument("--side-by-side", action="store_true",
                     help="Every judge reads on its own, and so do the Decisions models, all at once.")
+    ap.add_argument("--half-price", action="store_true",
+                    help="Claude judges answer the simple question, and every graph without labeled pictures, in "
+                         "batches. That costs half and takes up to an hour, rarely a day. Trees and other judges "
+                         "are read as usual.")
     ap.add_argument("--per-request", type=int, default=judge_pass.PER_REQUEST, metavar="N",
                     help="Images per request when a judge answers the simple question or a graph "
                          "(default %(default)s). It has to be the number the policies grew with. A tree's "

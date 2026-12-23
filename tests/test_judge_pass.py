@@ -19,8 +19,9 @@ def reading(tmp_path, monkeypatch):
     waits, asked = [], []
     monkeypatch.setattr(judge_pass, "wait", lambda seconds, stopped: waits.append(seconds))
 
-    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None):
+    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, paid=()):
         def call(argv):
+            go.halved.append(judge_pass.HALF_PRICE in argv)
             arg = lambda name: argv[argv.index(name) + 1]  # noqa: E731
             judges, images = arg("--models").split(","), arg("--sample-ids").split(",")
             asked.append((judges, images))
@@ -35,8 +36,9 @@ def reading(tmp_path, monkeypatch):
                 per_model={m: dict(physical_requests=1, total_cost_usd=usd) for m in judges}))))
 
         got = judge_pass.ask(call, tmp_path, area=AREA, task=task_for_area(AREA), models=list(models),
-                             ids=list(ids), manifest=tmp_path / "m.jsonl")
+                             ids=list(ids), manifest=tmp_path / "m.jsonl", paid=paid)
         return got, asked, waits
+    go.halved = []
     return go
 
 
@@ -64,6 +66,13 @@ def test_a_lost_connection_is_waited_out_and_only_the_gap_is_asked_again(reading
     got, asked, waits = reading(lambda n, judge, images: images[:kept[n]])
     assert [len(images) for _, images in asked] == [200, 50, 30] and waits == [30, 120]
     assert got.missing == {} and len(got.votes) == 200
+
+
+@pytest.mark.parametrize("first, halved", [(4, [True, False]), (150, [True, True])])
+def test_a_few_missing_answers_are_not_worth_another_batch(reading, first, halved):
+    got, asked, _ = reading(lambda n, judge, images: images[first:] if n == 1 else images, models=(HAIKU,),
+                            paid=["--live", judge_pass.HALF_PRICE])
+    assert got.missing == {} and reading.halved == halved and [len(images) for _, images in asked] == [200, first]
 
 
 def test_what_stays_missing_after_two_pauses_ends_the_reading(reading):

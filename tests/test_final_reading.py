@@ -1,6 +1,7 @@
 """The final reading: who answered what, what counts as wrong, who won. No paid calls."""
 import json
 import shutil
+import threading
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -589,6 +590,10 @@ def test_a_reading_that_breaks_counts_what_it_cost(world):
     assert state["cost_usd_total"] == pytest.approx(1.1)
 
 
+def _rows(state):
+    return sorted(state["results"], key=lambda r: (r["policy"], r["reader"]))
+
+
 def test_readers_side_by_side_give_the_same_result(world):
     paid = ("--max-cost-usd", "9", "--readings", "3", "--controls")
     _, one = world["go"](*paid)
@@ -598,14 +603,81 @@ def test_readers_side_by_side_give_the_same_result(world):
     assert code == 0 and all_at_once["status"] == "completed"
     for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
         assert all_at_once[key] == one[key]
-
-    def rows(state):
-        return sorted(state["results"], key=lambda r: (r["policy"], r["reader"]))
-
-    assert rows(all_at_once) == rows(one)
+    assert _rows(all_at_once) == _rows(one)
     # Each judge has runs of its own, so the slowest does not hold up the others.
     judges = [c[c.index("--models") + 1] for c in world["calls"][before:] if "--models" in c]
     assert {j for j in judges if "," in j} == {",".join(cli.DECISIONS)} and set(cli.PANEL) < set(judges)
+
+
+@pytest.fixture
+def in_batches(world, monkeypatch):
+    """``in_batches(n, ...)``: a reading by Haiku alone. Its first ``n`` calls go on once all of them have begun."""
+    call = cli.Reading._call
+    tune = world["root"] / "tune/label_votes.jsonl"
+    tune.write_text(tune.read_text().replace(LUNA, HAIKU))
+
+    def go(n, *extra, cap="9", options=("--half-price",), **settings):
+        together = threading.Barrier(n, timeout=20)
+
+        def begin(self, argv, **kw):
+            if judge_pass.HALF_PRICE in argv:
+                together.wait()
+            with self.lock:
+                return call(self, argv, **kw)
+
+        monkeypatch.setattr(cli.Reading, "_call", begin)
+        before = len(world["calls"])
+        code, state = world["go"]("--max-cost-usd", cap, "--judges", HAIKU, "--primary", HAIKU, "--apis", "",
+                                  "--readings", "3", *options, *extra, **settings)
+        return code, state, world["calls"][before:]
+    return go
+
+
+def _by_kind(calls):
+    return Counter(("tree" if argv[0] != judge_pass.SCRIPT else argv[argv.index("--policy-version") + 1],
+                    judge_pass.HALF_PRICE in argv) for argv in calls)
+
+
+def test_readings_in_batches_are_all_sent_at_the_start(world, in_batches):
+    """Each can take an hour. Only a tree waits, for the answers that it starts from."""
+    _, usual, calls = in_batches(1, options=())
+    assert _by_kind(calls) == {("v0.0", False): 6, ("v1.1", False): 3, ("tree", False): 3}
+    shutil.rmtree(world["root"] / "out")
+    code, state, calls = in_batches(9)
+    assert code == 0 and state["status"] == "completed"
+    assert _by_kind(calls) == {("v0.0", True): 6, ("v1.1", True): 3, ("tree", False): 3}
+    for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff", "cost_usd_total"):
+        assert state[key] == usual[key]
+    assert _rows(state) == _rows(usual)
+
+
+def test_a_graph_with_labeled_pictures_is_read_at_the_usual_price(world, in_batches):
+    (rule,) = (world["root"] / "policy-graph" / AREA / "v1.1").glob("*learned*")
+    rule.write_text(kg_label.with_examples(rule.read_text(), [("flag", "data/images/a.png")]))
+    code, _, calls = in_batches(6)
+    assert code == 0 and _by_kind(calls) == {("v0.0", True): 6, ("v1.1", False): 3, ("tree", False): 3}
+
+
+def test_batches_have_to_fit_under_the_cap_together_and_finished_ones_do_not_count(world, in_batches):
+    guess = judge_pass.half_price_usd([HAIKU], N)
+    assert guess == pytest.approx(N * (1100 * .1 + 100 * .5) / 1e6 / 2)
+    code, state, calls = in_batches(9, cap=f"{8.5 * guess:.6f}")
+    assert code != 0 and state["stop_reason"] == "cost_cap" and calls == []
+    shutil.rmtree(world["root"] / "out")
+    world["script"]["canceled_at"] = len(world["calls"]) + 10    # The first walk of the tree.
+    _, stopped, _ = in_batches(9)
+    assert stopped["status"] == "stopped" and len(stopped["runs"]) == 9
+    world["script"]["canceled_at"] = None
+    code, state, calls = in_batches(9, "--go-on-from", stopped["reading_id"], "--reading-id", "final-9", cap="1")
+    assert _by_kind(calls) == {("tree", False): 3} and state is not None and code == 0
+
+
+def test_half_price_is_for_claude_and_says_so(world, capsys):
+    assert world["go"]("--max-cost-usd", "5", "--half-price")[0] == 2 and not world["calls"]
+    assert "--side-by-side" in capsys.readouterr().err
+    code, _ = world["go"]("--max-cost-usd", "5", "--half-price", "--side-by-side")
+    halved = [argv[argv.index("--models") + 1] for argv in world["calls"] if judge_pass.HALF_PRICE in argv]
+    assert code == 0 and halved == [HAIKU] * 3
 
 
 def test_a_reader_that_breaks_off_does_not_stop_the_others_side_by_side(world):

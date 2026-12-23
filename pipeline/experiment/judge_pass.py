@@ -14,6 +14,7 @@ from pipeline import experiment as exp
 from pipeline.experiment.spend import Spend, judge_rows
 from pipeline.io_paths import mint_run_id
 from pipeline.manifest import SampleRecord
+from pipeline.providers import pricing
 from pipeline.providers.base import BILLING_REFUSAL_MARK
 from pipeline.providers.kg_label import BRIEF
 from pipeline.runner import _chunked, _mixed_order
@@ -30,11 +31,23 @@ AT_ONCE = {"openai": 24, "anthropic": 24, "decisions": 16}
 # The pauses before a paid reading that lost its connection, or met a busy
 # provider, goes on. The clients' own retries cover half a minute.
 PAUSES_S = (30, 120)
+# Among the ``paid`` options of :func:`ask`: Claude's answers in batches (``anthropic_batches``).
+HALF_PRICE = "--half-price"
 
 
 def at_once(models: Iterable[str]) -> int:
     """The open requests for each of these models. The most careful provider sets it for all."""
     return min(AT_ONCE.get(model.partition("/")[0], 8) for model in models)
+
+
+def half_price_usd(models: Iterable[str], images: int) -> float:
+    """What these judges may cost for one reading in batches. All readings go out at once, so none has shown the price.
+
+    A photo or a digit with its question comes to about 1,000 tokens, and an answer to 60 or 70.
+    """
+    rates = [pricing.PRICING[model] for model in models]
+    return pricing.BATCH_FACTOR * images / 1e6 * sum(
+        1100 * rate["input_per_mtok"] + 100 * rate["output_per_mtok"] for rate in rates)
 
 
 @dataclass
@@ -112,7 +125,8 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
     out (``exp.allowed_unanswered``) mean a lost connection or a busy provider:
     the next try comes after a pause, and there is a second one (``PAUSES_S``).
     Nothing is asked again after a refusal for money, or when a judge was paid
-    and gave no usable answer at all. That would only cost money.
+    and gave no usable answer at all. That would only cost money. A few missing
+    answers are never worth another batch: they are asked for at the usual price.
 
     ``folder`` holds a policy that is not one of the saved versions. ``version``
     is then only its name. ``into`` is filled as the pass goes on, so that a
@@ -153,6 +167,8 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
             print(f"[judges] {sum(map(len, out.missing.values()))} answers are missing. "
                   f"Asking again in {pause} seconds.", flush=True)
             wait(pause, stopped)
+        else:
+            paid = [option for option in paid if option != HALF_PRICE]
         todo = [([m], left) for m, left in out.missing.items()]
     return out
 

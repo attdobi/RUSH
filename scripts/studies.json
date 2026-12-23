@@ -299,6 +299,33 @@
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--apis", "",
                      "--judges", "anthropic/claude-haiku-5-5-low", "--concurrency", "64"]}
       ]
+    },
+    {
+      "id": "genai-pairs-2",
+      "title": "AI photos of newer generators: a graph of labeled photos",
+      "asks": "Labeled photos helped Claude Sonnet more than any written rule. So a second graph grows that may show it such photos: AI photos that it called real, each with the real one it was made from. Does it beat the simple question and the tree on 2,500 photos that nobody has read? Claude Opus reads the same photos once. That also shows whether it is enough to ask Opus where Sonnet is unsure.",
+      "estimate_usd": 60,
+      "uploads": true,
+      "at_once": 64,
+      "per_request": 1,
+      "steps": [
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "graph",
+         "title": "Sonnet grows a graph that may show labeled photos. No model writes rules",
+         "models": ["anthropic/claude-sonnet-5-6-low"], "start": "genai-pairs/start",
+         "options": ["--rules-by-count", "--writers", "0", "--example-pictures", "6", "--rules-by-example", "5",
+                     "--trial-part", "4", "--idle-rounds", "2"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.second.final.json", "id": "final",
+         "title": "Sonnet reads 2,500 fresh photos",
+         "policies": {"graph": "graph", "tree": "genai-pairs/tree"}, "tune": "genai-pairs/start",
+         "options": ["--primary", "anthropic/claude-sonnet-5-6-low", "--apis", "",
+                     "--judges", "anthropic/claude-sonnet-5-6-low", "--concurrency", "64"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.second.final.json",
+         "title": "Opus reads the same photos once, and a tree decides with it",
+         "policies": {"graph": "graph", "tree": "genai-pairs/tree", "tree with two readers": "genai-readers/tree"},
+         "tune": "genai-pairs/start", "answers_from": "final",
+         "options": ["--primary", "anthropic/claude-sonnet-5-6-low", "--best-start", "anthropic/claude-opus-5-6-low",
+                     "--apis", "", "--judges", "anthropic/claude-sonnet-5-6-low", "--concurrency", "64"]}
+      ]
     }
   ]
 }

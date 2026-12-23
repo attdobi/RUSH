@@ -91,9 +91,15 @@ class Place:
     gives: tuple[str, str] | None = None
 
 
-def half_to_look_at(ids: Iterable[str]) -> frozenset[str]:
-    """Every other request of ten. An image never shares a request with the other half."""
-    return frozenset(i for group in judge_pass.requests_of(ids)[::2] for i in group)
+def half_to_look_at(ids: Iterable[str], partner: Mapping[str, str] | None = None) -> frozenset[str]:
+    """Every other request of ten. An image never shares a request with the other half.
+
+    With one image per request, two images that belong together can go to the same half: ``partner``
+    names the other one of each.
+    """
+    ids, partner = list(ids), partner or {}
+    look = {i for group in judge_pass.requests_of(ids)[::2] for i in group}
+    return frozenset(i for i in ids if min(i, partner.get(i, i)) in look)
 
 
 def kinds_of_mistakes(wrong: Mapping[str, Iterable[str]], labels: Mapping[str, str],
