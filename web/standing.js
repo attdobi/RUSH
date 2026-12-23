@@ -56,8 +56,8 @@
   const doubted = (steps) => steps.every((s) => window.rushStudyVerdicts.winners(s).every((arm) => window.rushStudyVerdicts.doubts(s, arm).length));
   // What takes the edge off a win: a better model that learned nothing, or a simpler change.
   function but(steps) {
-    const ahead = steps.length === 1 && window.rushStudyVerdicts.winners(steps[0]).map((arm) => window.rushStudyVerdicts.ahead(steps[0], arm));
-    return ahead && ahead.every(Boolean) ? `, but ${readerName(ahead[0])} is still ahead without any learning` : doubted(steps) ? ', but a simpler change may explain it' : '';
+    const ahead = steps.flatMap((s) => window.rushStudyVerdicts.winners(s).map((arm) => window.rushStudyVerdicts.ahead(s, arm)));
+    return ahead.length && ahead.every(Boolean) ? `, but ${readerName(ahead[0])} is still ahead without any learning` : doubted(steps) ? ', but a simpler change may explain it' : '';
   }
 
   // The numbers to beat in one sentence.
@@ -66,12 +66,20 @@
       more.map(({ row, best }) => (best ? ` and ${esc(readerName(row.reader))}, the best model, <b>${count(row.right)}</b>` : `, ${esc(readerName(row.reader))} <b>${count(row.right)}</b>`)).join('')}.`;
   }
 
-  function lineHtml(base, grown, now) {
-    if (!base && !grown) return '';
-    const it = 'the simple question';
-    const [won, gain, trade] = [beaten, gained, traded].map((find) => find(grown?.steps || [], it));
+  // Every study tests what it learned once, on fresh images. Of several, all count.
+  function outcome(tests, find, pick, did) {
+    const good = tests.filter(({ steps }) => find(steps, 'the simple question'));
+    if (!good.length) return '';
+    if (tests.length === 1) return `${find(good[0].steps, 'the simple question')} in the newest test`;
+    const kinds = [...new Set(good.flatMap(({ steps }) => steps.flatMap(pick)).map((arm) => arm.split(' ')[0]))];
+    return `${kinds.length > 1 ? `Learned ${kinds.join('s and ')}s` : `A learned ${kinds[0]}`} ${did} in ${good.length === 1 ? 'one' : count(good.length)} of ${count(tests.length)} final tests`;
+  }
+  function lineHtml(base, tests, now) {
+    if (!base && !tests.length) return '';
+    const { winners, gains, trades } = window.rushStudyVerdicts, it = 'the simple question';
+    const [won, gain, trade] = [[beaten, winners, `beat ${it}`], [gained, gains, `did better than ${it}`], [traded, trades, 'got more right']].map((how) => outcome(tests, ...how));
     return `${base ? `${scoresLine(base)} ` : ''}${
-      won ? `${won} in the newest test${esc(but(grown.steps))}.` : gain ? `${gain} in the newest test, but that is not proven.` : trade ? `${trade} in the newest test, but with more false alarms.` : grown ? `No learned rule has beaten ${it} yet.` : now ? nowHtml(now) : 'No graph or tree has been grown from this question yet.'}`;
+      won ? `${won}${esc(but(tests.filter(({ steps }) => beaten(steps, it)).flatMap(({ steps }) => steps)))}.` : gain ? `${gain}, but that is not proven.` : trade ? `${trade}, but with more false alarms.` : tests.length ? `No learned rule has beaten ${it} yet.` : now ? nowHtml(now) : 'No graph or tree has been grown from this question yet.'}`;
   }
 
   // The policies of a final reading and the growth step behind each: the same rule, the same method. It
@@ -88,11 +96,13 @@
   const BOTH = ['MNIST_Digits', 'Generative_AI'];
   function experimentHtml(area, data, question) {
     const base = baseline(data, area), grown = newest(growth(data.records, area)), now = growing(data, area);
-    const said = grown.map(({ steps }) => {
-      const top = best(steps);
+    // One sentence for each model that learned here, with the best of its final tests.
+    const tests = grown.flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
+    const said = models.map((reader) => {
+      const steps = tests.filter((s) => s.final.primary_reader === reader), top = best(steps);
       return top ? `A learned ${esc(top.arm)} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
-      { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but(steps))}.`
-        : `No learned graph or tree has beaten the simple question yet${grown.length > 1 ? ` with ${esc(readerName(steps[0].final.primary_reader))}` : ''}.`;
+      { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
+        : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });
     if (!grown.length && !now) said.push('No graph or tree has been grown from this question yet.');
     return `<article class="standing-experiment"><h3>${esc(areaName(area))}</h3>
@@ -108,7 +118,7 @@
   // The largest gain over the simple question in these final readings.
   function best(steps) {
     const share = ({ v }) => (v.right_after - v.right_before) / v.n;
-    return steps.map((s) => window.rushStudyVerdicts.best(s)).filter(Boolean).sort((a, b) => share(b) - share(a))[0];
+    return steps.map((step) => { const top = window.rushStudyVerdicts.best(step); return top && { ...top, step }; }).filter(Boolean).sort((a, b) => share(b) - share(a))[0];
   }
 
   function growthHtml({ record, steps }, records) {
@@ -122,6 +132,13 @@
         <h2>${esc(title)}</h2></header>
       ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
+  }
+
+  // What a study grew before it was stopped. It has no final test, and never will.
+  function stoppedHtml({ record, steps }) {
+    return `<details class="results-folder"><summary data-keep="${esc(record.study_id)}">Stopped before a final test, ${esc(day(record.started_at))}: ${esc(record.title)}</summary><article>
+      ${steps.map((s) => `<h3>The ${s.kind}</h3>${window.rushStudyVerdicts.growth(s)}`).join('')}
+      <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p></article></details>`;
   }
 
   function growingHtml(now) {
@@ -157,12 +174,14 @@
       const el = document.getElementById(id);
       if (el) { refill(el, html); el.hidden = !html; }
     };
+    const stopped = records.filter((r) => r.status === 'stopped').map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.growth?.steps) }))
+      .filter(({ record, steps }) => steps.length && !grown.some((one) => one.record === record));
     const last = newest(grown), older = grown.filter((one) => !last.includes(one));
-    fill('introStanding', lineHtml(base, last[0], now));
+    fill('introStanding', lineHtml(base, last, now));
     // Older studies wait behind their titles.
     fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), ...last.map((one) => growthHtml(one, records)), base && baselineHtml(base)].filter(Boolean)
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
-        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join(''))
+        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join(''))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
     if (!records.length || window.rushSideTest) return;
     const questions = await Promise.all(asked);

@@ -158,6 +158,29 @@ test('two studies of one dataset with different learners stand side by side', as
   assert.match((await page([baseline], studies.slice(1))).top.innerHTML, /The number to beat is 965 of 1,000.*the model that learns, and the best one, got 965\. Learning is only worth it/s);
 });
 
+test('several final tests are counted together, and the best one is named', async () => {
+  const v = (verdict, right_after) => ({ verdict, n: 1000, readings: 5, right_before: 965, right_after, fixed: 16, broken: 3 });
+  const test1 = (study, verdicts) => ({ ...grown({ verdicts }), study_id: study, study });
+  const none = [test1('a', { 'graph against simple question': v('no answer', 966) }), test1('b', { 'tree against simple question': v('no answer', 964) })];
+  const lost = await page([...none, baseline]);
+  assert.match(lost.line.innerHTML, /No learned rule has beaten the simple question yet\.$/);
+  assert.equal(lost.card.innerHTML.match(/No learned graph or tree has beaten the simple question yet, in 2 final tests\./g).length, 1);
+  // An older win counts as much as a newer test without one.
+  const won = await page([...none, test1('c', { 'tree against simple question': v('better', 978) }), baseline]);
+  assert.match(won.line.innerHTML, /A learned tree beat the simple question in one of 3 final tests\.$/);
+  assert.match(won.card.innerHTML, /A learned tree took gpt-6-luna-low from 965 to <b>978 of 1,000<\/b> right\. That is the best of 3 final tests\./);
+  const both = await page([test1('d', { 'graph against simple question': v('better', 975) }), none[0], test1('c', { 'tree of the third round against simple question': v('better', 978) })]);
+  assert.equal(both.line.innerHTML, 'Learned graphs and trees beat the simple question in 2 of 3 final tests.');
+});
+
+test('a study that was stopped before its final test still shows what it grew', async () => {
+  const stopped = { study_id: 'study-9', study: 'old', title: 'A <first> round', status: 'stopped', started_at: '2026-12-23T01:00:00Z', results: [], steps: [
+    { title: 'Graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', growth: { steps: 5, kept: 0 } }, { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'waiting' }] };
+  const { top } = await page([stopped, baseline]);
+  assert.match(top.innerHTML, /<summary data-keep="study-9">Stopped before a final test, .*: A &lt;first&gt; round<\/summary>.*<h3>The graph<\/h3>.*Kept no rule in 5 iterations\./s);
+  assert.doesNotMatch((await page([{ ...stopped, steps: stopped.steps.slice(1) }, baseline])).top.innerHTML, /Stopped before/, 'nothing grew, so nothing is listed');
+});
+
 test('a study with several rules is headed by its question and counts the rules each policy won', async () => {
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': { verdict: 'better', why: 'more', right_before: 1, right_after: 2, n: 3, fixed: 1, broken: 0 } } }, { group: 'Rule 1' })]);
   assert.match(top.innerHTML, /<h2>Hidden rule: can it be learned\?<\/h2>.*<h3>Rule 1<\/h3>/s);

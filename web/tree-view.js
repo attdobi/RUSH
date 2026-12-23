@@ -724,7 +724,8 @@
     if (token !== state.token) return;
     state.published = studyTrees(study);
     const exposed = id => state.published.some(item => item.id === id);
-    const scoped = id => window.rushIsArchived(id) === window.rushArchive;
+    // The example that the lab opens with can come from either side.
+    const scoped = id => window.rushLabExample?.tree === id || window.rushIsArchived(id) === window.rushArchive;
     runs = runs.filter(run => !exposed(run.experiment_id) && scoped(run.experiment_id));
     forests = forests.filter(forest => scoped(forest.forest_id));
     state.runs = runs;
