@@ -64,7 +64,7 @@
     const block = (title, list) => (list.length ? `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${title}</th></tr>${
       Object.entries(PARTS).map(([part, name]) => [name, list.filter((s) => s.part === part)]).filter(([, own]) => own.some((s) => s.usd)).map(([name, own]) => row(name, own)).join('')}${row('Together', list, true)}</tbody>` : '');
     const outside = records.filter((r) => !agreed(r));
-    return `<div class="study-table"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Models reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
+    return `<div class="study-table is-costs"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
       ${block('The agreed experiment', steps.filter((s) => !s.side))}${block(`Side tests, labeled by ${esc(labelers(outside))}`, steps.filter((s) => s.side))}</table>
       <p>Every draft is checked on images before it is kept. That reading stands under growing. Preparation tests are not in this table.</p></div>`;
   }
