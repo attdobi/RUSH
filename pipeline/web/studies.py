@@ -284,15 +284,16 @@ def _final_facts(path: Path, _mtime_ns: int) -> tuple[int | None, list[str]]:
 
 
 @lru_cache(maxsize=256)
-def _batch_size(manifest: Path) -> int | None:
-    return _json(manifest).get("batch_size")
+def _batch_size(record: Path) -> int | None:
+    return _json(record).get("batch_size")
 
 
 def _images_per_request(repo_root: Path, state: dict[str, Any]) -> int | None:
-    """How many images the judges got at once, by the first pass this study has on record."""
-    runs = (repo_root / "data/runs" / item["id"] / "run_manifest.json"
-            for step in state["steps"] for item in step["records"] if item["kind"] == "judges")
-    return next((_batch_size(path) for path in runs if path.is_file()), None)
+    """How many images the judges got at once, by the first pass or graph run this study has on record."""
+    records = {"judges": ("runs", "run_manifest.json"), "graph": ("experiments", "experiment.json")}
+    found = (repo_root / "data" / records[item["kind"]][0] / item["id"] / records[item["kind"]][1]
+             for step in state["steps"] for item in step["records"] if item["kind"] in records)
+    return next((_batch_size(path) for path in found if path.is_file()), None)
 
 
 def _mark_read_before(found: list[dict[str, Any]]) -> None:

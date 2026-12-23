@@ -373,15 +373,19 @@ def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path)
         "experiment_id": run.name, "area": "MNIST_Digits", "status": "completed",
         "pool": [rule | {"tried": [{"step": 1, "outcome": "refused in training"}, {"step": 2, "outcome": "kept"}]}, {"tried": []}],
         "cycles": [{"k": 1}, {"k": 2, "learned": [{"title": "8 or 9", "rule": rule["rule"], "accepted": True}]}]}))
+    tens = tmp_path / "data/experiments/exp-20261222T010000-abcdef"
+    tens.mkdir(parents=True)
+    (tens / "experiment.json").write_text(json.dumps({"experiment_id": tens.name, "batch_size": 10, "cycles": []}))
     judged = tmp_path / "data/runs/20261223T000000-abcdef"
     judged.mkdir(parents=True)
     (judged / "run_manifest.json").write_text(json.dumps({"batch_size": 1}))
     _record(tmp_path, 1, steps=[
         dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", records=[{"kind": "judges", "id": judged.name}]),
         dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": run.name}], growth={"steps": 2, "kept": 1})])
-    _record(tmp_path, 2)
-    without, record = _request(web_server, "GET", "/api/studies")[1]["records"]
-    assert (without["per_request"], record["per_request"]) == (None, 1)
+    _record(tmp_path, 2, steps=[dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": tens.name}])])
+    _record(tmp_path, 3)
+    without, ten, record = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert (without["per_request"], ten["per_request"], record["per_request"]) == (None, 10, 1)
     shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None}]
     assert record["steps"][1]["growth"]["learned"] == [{"k": 2, "title": "8 or 9", "text": rule["rule"], "examples": shown}]
     pool = _request(web_server, "GET", f"/api/experiments/{run.name}")[1]["pool"]

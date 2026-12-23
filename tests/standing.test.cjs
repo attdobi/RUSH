@@ -191,6 +191,9 @@ test('one image per request is held against several, for the same model and the 
   const both = await said(start('new', 1, 983), start('old', 10, 964));
   assert.match(both, /one image at a time, gpt-6-luna-low gets <b>98\.3%<\/b> \(983 of 1,000\) .* With 10 at a time it was <b>96\.4%<\/b> \(964 of 1,000\)\./);
   assert.match(both, /With this question alone and 10 images per request, /);
+  const below = start('below', 10, 990);
+  below.steps.unshift({ area: 'MNIST_Digits', kind: 'judges', policy: 'exp-1', status: 'completed' });
+  assert.match(await said(start('new', 1, 983), below, start('old', 10, 964)), /With 10 at a time it was <b>96\.4%/, 'a study that starts from a graph did not have the question alone');
   assert.doesNotMatch(await said(start('new', 1, 983)) + await said(start('new', 1, 983), start('old', 10, 964, 'another')), /at a time/);
 });
 

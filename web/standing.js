@@ -44,7 +44,8 @@
   // model began two studies differently, each with the simple question alone.
   function togetherHtml(records, area) {
     const starts = records.flatMap((r) => {
-      const v = r.per_request && r.steps.map((s) => s.area === area && s.growth?.before?.[r.learner]).find(Boolean);
+      // A study that starts from an earlier graph began with its rules, too.
+      const v = r.per_request && !r.steps.some((s) => s.policy) && r.steps.map((s) => s.area === area && s.growth?.before?.[r.learner]).find(Boolean);
       return v ? [{ ...v, reader: r.learner, at_once: r.per_request }] : [];
     });
     const single = starts.find((s) => s.at_once === 1), more = single && starts.find((s) => s.at_once > 1 && s.reader === single.reader);
