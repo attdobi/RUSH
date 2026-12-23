@@ -589,6 +589,8 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **A growing run** (`web/growth-map.js`) reads the second round's `pool`: every draft of the twelve writers is a dot, bigger the better it did when it was tried out (`trial.net` of a rule, `gain` of a question), and the best ones stand next to the question. A kept draft stands at the iteration that kept it. A question that `waits` is in the tree already and counts as kept once a question below it is accepted. Checked against the real records of the two studies of 23 December. While a run grows, this drawing stays above the graph or tree that it has so far. The tree API now passes `pool` on.
 - A tree that leans to one side now runs from top to bottom also on a phone, so the photo tree fits. It asks the real width of the tree, not the number of its ends.
 - Labels in the graph no longer cover a node, and stay outside a node's ring.
+- The Run page lists the small paid side tests that prepared the second round (`web/side-tests.json`, $28.86, by model and agent). They ran outside the site's job registry, so the day's count leaves them out, and the page says so.
+- On a phone, the examples in Prompt lab scrolled sideways while a study ran: the link to the newest run stayed on one line. It wraps now. The digit tree's line says 9 questions, because one of its 10 boxes repeats a question.
 - Checked in Chromium only. Safari was not available here, so avoid SVG filters and paints named in style sheets, which it handles badly.
 
 ### 23 December 2026 · A run is drawn from its first minute

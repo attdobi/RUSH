@@ -382,6 +382,8 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 .lab-experiment p {margin:8px 0 0;max-width:820px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .lab-experiment p b {color:var(--text);font-weight:620}
 .lab-experiment p a {white-space:nowrap}
+/* The link to a growing run says how far it is, too long for one line on a phone. */
+.lab-experiment .lab-example a {white-space:normal}
 #policyEvolution > .lab-nothing {display:grid;gap:12px;justify-items:start;margin:0 0 18px;padding:24px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel)}
 #policyEvolution > .lab-nothing[hidden] {display:none}
 .lab-nothing h3 {margin:0;font-size:20px}
