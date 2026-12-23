@@ -40,6 +40,8 @@ from pipeline.providers.kg_label import GENAI_QUESTION, MNIST_QUESTION
 
 # Prices and endpoints. A cache multiplier is an assumption where the
 # provider's page gives no rate (same as RUSH's chat pricing for OpenAI).
+# A picture with a longest edge below ``min_image_edge`` is enlarged first. Luna
+# reads digits best at 56 pixels here, larger ones worse (docs/image-size.md).
 DECISIONS_APIS: dict[str, dict[str, Any]] = {
     "decisions/gpt-6-luna": {
         "provider": "openai",
@@ -47,6 +49,7 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
         "input_per_mtok": 0.10,
         "cached_input_multiplier": 0.10,
         "cache_write_multiplier": 1.25,
+        "min_image_edge": 56,
     },
     "decisions/gemini-decision-2": {
         "provider": "gemini",
@@ -55,6 +58,7 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
         "cached_input_multiplier": 1.0,
         "cache_write_multiplier": 1.0,
         "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
+        "min_image_edge": 0,
     },
 }
 TIMEOUT_S = 120.0
@@ -374,7 +378,8 @@ class DecisionsClient:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image_path, max_size=max_image_size)
+            prepared = prepare_image_for_labeling(image_path, max_size=max_image_size,
+                                                  min_edge=self.spec["min_image_edge"])
             payload = self.build_payload(prepared.bytes_, prepared.mime_type, question)
             body = self._send_with_retries(payload, attempts)
         except BaseException as exc:  # noqa: BLE001 - a call never raises

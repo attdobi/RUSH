@@ -54,8 +54,9 @@ Haiku read the 1,920 training digits again, with the simple question and with tw
 - **Size is the fix.** Haiku goes from 85% to 93% right. An end mark also stops the mix-up, but adds nothing at 224 pixels, so the request stays as it was.
 - **There is still something to learn.** 108 digits are wrong in both readings at 224 pixels, and 52 of them are eights. The refused rule about eights now helps. One reading is no proof, so the study has to find that out by itself.
 - **Luna keeps the original size.** With the simple question it got 1,867 right at 28 pixels and 1,820 at 224. So only Claude gets enlarged pictures. Gemini and the Decisions models were not tested, and nothing changes for them.
+- **The tree's way of asking works too.** Haiku answered two yes or no questions about 600 training digits at 224 pixels, twice, ten digits per request. On "Is the handwritten digit one of 3, 5, or 8?" it got 574 of 600 right both times. Its wrong answers match the digit before about as often as chance (12 of 23, chance 10.5).
 - **Luna does not mix up neighboring photos.** Of its 66 newly wrong photo answers under a first draft, 55% matched the photo before. Chance gives 48%, and two readings of the simple question gave 50% and 51%.
-- **Cost.** $0.94 for the test and $1.48 for the stopped study. The test used training digits only.
+- **Cost.** $1.03 for the tests and $1.48 for the stopped study. The tests used training digits only.
 
 ## Question format check · 22 December 2026
 

@@ -585,6 +585,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Cause.** A 28-pixel digit is one visual token for Haiku, next to a caption of a dozen text tokens. The ontology named 112 pixels, but the image preparation only ever shrank pictures.
 - **Fix.** `min_edge` in `image_prep.py` enlarges a tiny picture by the smallest whole factor that reaches it. Only the Claude client asks for it (200 pixels). Luna got 1,867 of 1,920 training digits right at 28 pixels and 1,820 at 224, so every other model keeps the original size, the drafter and the Decisions models too. The captions did not change.
 - **The digit study** begins with a new baseline: all three judges (twice) and both Decisions models on the 1,000 validation digits. Luna stays the named best model, because its pictures did not change.
+- **The tree's yes or no questions** were tested on Haiku at 224 pixels as well (`scripts/question_shape_check.py`, 600 training digits, $0.09): no shift.
 - **Photos are not affected.** Luna's changed answers match the photo before no more often than chance.
 - **Lesson for the next area.** Check a new judge with a rule in its prompt, not only with the simple question: compare each answer with the true label of the picture before it.
 - **Left.** The digit study from the beginning, and both results. Open: whether Gemini and the Decisions models read larger digits better.
