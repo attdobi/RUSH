@@ -228,3 +228,5 @@ Put each one behind a switch that is off by default, so earlier runs stay compar
 - Tenenbaum, Kemp, Griffiths and Goodman, [How to grow a mind: statistics, structure, and abstraction](https://collaborate.princeton.edu/en/publications/how-to-grow-a-mind-statistics-structure-and-abstraction/), Science 331, 1279 to 1285 (2011).
 - Arjovsky, Bottou, Gulrajani and Lopez-Paz, [Invariant risk minimization](https://arxiv.org/abs/1907.02893), arXiv 1907.02893 (2019).
 - Schölkopf et al., [Toward causal representation learning](https://arxiv.org/abs/2102.11107), arXiv 2102.11107 (2021), also in Proceedings of the IEEE.
+- [ACT: Agentic Classification Tree](https://arxiv.org/abs/2509.26433), arXiv 2509.26433 (2025). Yes/no questions in plain language as splits, grown and refined on text. Our tree grows in this spirit.
+- Mesabah, Elmansoury, Großmann, Neigel and Vollmer, [MYOPIA: Understanding the Limits of Tree-Based Reasoning in Vision-Language Models](https://arxiv.org/abs/2610.21573), arXiv 2610.21573 (2026). Trees written from the class names read images worse than the direct question in all 12 cases.
