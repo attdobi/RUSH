@@ -311,10 +311,10 @@ def world(tmp_path, monkeypatch):
         confidence=.6 if truth[i] == "flag" else .9, prompt_version="kg-brief-v1",
         policy_graph_version=f"{AREA}.v0.0")) + "\n" for i in ids["fit"]))
 
-    def go(*extra, live=True, plan="final", tree_run=TREE_RUN):
+    def go(*extra, live=True, plan="final", tree_run=TREE_RUN, tuned=True):
         argv = ["--area", AREA, "--split-plan", str(tmp_path / f"{plan}.json"), "--manifest", str(manifest),
                 "--policy", "graph=exp-20261222T000000-aaaaaa", "--policy", f"tree={tree_run}",
-                "--tune-votes", str(tune), "--out-dir", str(tmp_path / "out"), *extra]
+                *(["--tune-votes", str(tune)] if tuned else []), "--out-dir", str(tmp_path / "out"), *extra]
         code = cli.main(argv + (["--live", "--allow-spend"] if live else []))
         found = sorted((tmp_path / "out").glob("*/final.json"))
         return code, json.loads(found[-1].read_text()) if found else None
@@ -344,6 +344,16 @@ def test_five_readers_three_policies_one_verdict(world):
     assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4)
     assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
     assert str(world["root"]) not in json.dumps(state)
+
+
+def test_without_a_judge_nobody_gets_a_verdict(world):
+    code, state = world["go"]("--judges", "", "--max-cost-usd", "5", tuned=False)
+    assert code == 0 and state["status"] == "completed"
+    assert state["primary_reader"] is None and state["verdicts"] is None
+    # Each Decisions model stands against its own simple question.
+    assert {r["reader"] for r in state["results"]} == set(state["comparisons"]) == set(cli.DECISIONS)
+    for rows in state["comparisons"].values():
+        assert rows["tree against simple question"]["gain"] > 0
 
 
 def test_only_the_judges_read_a_graph_that_comes_with_example_pictures(world):

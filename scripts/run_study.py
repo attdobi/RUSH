@@ -36,6 +36,8 @@ Every labeler labels every image: a step without ``models`` has the standard pan
 study in which a step leaves one of the three out does not start. The owner can decide otherwise.
 Then the study says so under ``fewer_labelers``, and its record repeats it.
 
+``max_usd`` is what the owner allows for the whole study, on top of the limit for the day.
+
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
 With one image per request, ``order`` says how its parts follow each other, if not image,
@@ -450,7 +452,7 @@ class Runner:
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
             **({"one_image_order": study["order"]} if "order" in study else {}),
-            **({"fewer_labelers": study["fewer_labelers"]} if "fewer_labelers" in study else {}),
+            **{key: study[key] for key in ("fewer_labelers", "max_usd") if key in study},
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -526,6 +528,11 @@ class Runner:
 
     def _limit(self) -> float:
         return daily_limit.read(ROOT / "data")
+
+    def _left(self) -> float:
+        """What the next step may spend: the rest of the day, and of what this study may cost."""
+        return min(self._limit() - self._spent_today(),
+                   self.study.get("max_usd", float("inf")) - self.state["cost_usd_total"])
 
     def _spent_today(self) -> float:
         """Every paid call of the day, from any run. The day starts at this computer's midnight."""
@@ -809,7 +816,8 @@ class Runner:
             return code or 1
         _note(record, [{"kind": "final", "id": key}], state["spend"])
         primary = state["primary_reader"]
-        record["final"] = {
+        # Without one it tests no learned rule for a judge, so no page may lead with it.
+        record["final" if primary else "readers_final"] = {
             **{name: state.get(name) for name in FINAL_FIELDS},
             **{name: state[name].get(primary) for name in PRIMARY_FIELDS},
             "other_comparisons": {reader: rows for reader, rows in state["comparisons"].items()
@@ -861,7 +869,7 @@ class Runner:
                 left_over = [i for i in group if self.state["steps"][i]["status"] != "completed"]
                 if not left_over:
                     continue
-                left = self._limit() - self._spent_today()
+                left = self._left()
                 if self.live and left < MIN_STEP_USD:
                     raise StudyStopped("cost_cap")
                 side_by_side([partial(self._step, i, left) for i in left_over])

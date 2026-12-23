@@ -172,6 +172,8 @@ class Reading:
         self.truth = exp.load_truth_labels(args.manifest, task=self.task, restrict_ids=self.ids)
         self.judges = [m for m in args.judges.split(",") if m]
         self.apis = [m for m in args.apis.split(",") if m]
+        if args.primary not in (*self.judges, *self.apis):
+            args.primary = None    # Then there is no verdict, and every model has its own comparisons.
         if args.true_rule and args.area != start_flag.AREA:
             raise ValueError("only the hidden-rule test has a true rule")
         if args.controls and self.task.positive_class is None:
@@ -717,7 +719,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--tune-votes", action="append", default=[], type=Path,
                     help="The primary reader's votes on the training images under the simple "
                          "question, for the cutoff control. Repeatable.")
-    ap.add_argument("--primary", default=LUNA, help="The one reader whose verdict counts.")
+    ap.add_argument("--primary", default=LUNA,
+                    help="The one reader whose verdict counts. If it does not read, nobody gets a verdict.")
     ap.add_argument("--readings", type=int, default=1, metavar="N",
                     help="How often the primary reader reads the simple question, the graph, the "
                          "tree and the policies written by hand (default 1). Everything else is "

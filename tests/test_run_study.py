@@ -232,6 +232,26 @@ def test_a_final_reading_goes_on_from_its_first_try(runner):
     assert [argv[argv.index("--go-on-from") + 1] for argv in commands[1:]] == ids[:2]
 
 
+@pytest.mark.parametrize("primary, name, other", [(PANEL[0], "final", "readers_final"), (None, "readers_final", "final")])
+def test_only_a_reading_with_a_verdict_can_lead_a_page(runner, primary, name, other):
+    """The pages lead with the newest ``final``. Models that only read a tree test no learned rule for a judge."""
+    luna = run_study.DECISIONS[0]
+    runner.study["steps"] = [dict(kind="final", area=AREA, plan="p.json", title="a", policies={})]
+
+    def call(argv):
+        _run_file("final", argv).write_text(json.dumps(dict(
+            area=AREA, status="completed", stop_reason=None, cost_usd_total=.5, spend=_spent(.5).block(),
+            primary_reader=primary, comparisons={luna: {"tree against simple question": {"p": .5}}},
+            same_question_twice={}, changed_on_second_reading={}, results=[])))
+        return 0
+
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today, job._call = lambda: 0, call
+    assert job.run() == 0
+    (step,) = _record(job)["steps"]
+    assert other not in step and list(step[name]["other_comparisons"]) == [luna]
+
+
 def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
     """The simple question, the graph and the final reading use one number. A tree's questions have a shape of
     their own, and the tree is told the number for what the first answers settle."""
@@ -291,6 +311,14 @@ def test_what_other_runs_cost_today_counts(runner):
     assert runner.run() == 0
     caps = [argv[argv.index("--max-cost-usd") + 1] for argv in runner.commands]
     assert caps == ["2.7500", "0.2500"]
+
+
+def test_a_study_can_have_a_limit_of_its_own(runner):
+    """What the owner allows for one study holds, however much the day has left."""
+    job = _stand_in(run_study.Runner({**runner.study, "max_usd": 2.6}, plans=runner.plans, live=True), run_study.ROOT)
+    assert job.run() == 0
+    assert [argv[argv.index("--max-cost-usd") + 1] for argv in job.commands] == ["2.6000", "0.1000"]
+    assert _record(job)["max_usd"] == 2.6
 
 
 def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
@@ -1098,7 +1126,15 @@ def test_every_listed_study_is_runnable():
                 assert earlier[step["start"]]["readings"] == args.gate_reask + 1 and args.sum_readings
                 assert earlier[step["start"]]["models"] == step["models"]
             elif step["kind"] == "final":
-                assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
+                assert set(here.values()) <= set(earlier)
+                if study["id"] == "mnist-decisions":
+                    # Two Decisions models alone, with the grown tree of an earlier study. No judge, no verdict.
+                    args = run_final_reading.parse_args(run_study.final_command(
+                        step, *files, key="final-1", policies=step["policies"], tune=[], **common)[3:])
+                    assert (args.judges, args.apis.split(",")) == ("", [*run_study.DECISIONS])
+                    assert args.policy == ["tree=texp-20261223T095940-f4b462"] and study["max_usd"] == 10
+                    continue
+                assert set(step["policies"]) >= {"graph", "tree"}
                 # A tree that starts from a graph's answers is held against that graph.
                 grown = earlier[here["tree"]]
                 assert here["tree"] != "tree" or earlier[grown["start"]].get("policy") in (None, step["policies"]["graph"])
@@ -1308,7 +1344,8 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert all("owner’s word" in s["waits_for"] for s in listed if run_study.left_out(s))
+    assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
+               for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
     study, started = {"id": "one", "steps": alone}, []
 

@@ -339,6 +339,20 @@
          "options": ["--primary", "anthropic/claude-sonnet-5-6-low", "--best-start", "anthropic/claude-opus-5-6-low",
                      "--apis", "", "--judges", "anthropic/claude-sonnet-5-6-low", "--concurrency", "64"]}
       ]
+    },
+    {
+      "id": "mnist-decisions",
+      "title": "Digits: the Decisions APIs walk the grown tree",
+      "asks": "A Decisions API answers small questions, and a tree asks small questions. Do OpenAI’s and Google’s get more digits right with the tree of round four than with the simple question?",
+      "fewer_labelers": "The owner’s word, 23 December 2026: only the Decisions APIs of OpenAI and Google read here, one time.",
+      "estimate_usd": 2.5,
+      "max_usd": 10,
+      "per_request": 1,
+      "steps": [
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.fourth.final.json",
+         "title": "Both Decisions APIs read round four’s 5,000 final digits, with the simple question and with the tree",
+         "policies": {"tree": "texp-20261223T095940-f4b462"}, "options": ["--judges", ""]}
+      ]
     }
   ]
 }
