@@ -26,6 +26,7 @@ from pipeline.policy_iterator import (
 )
 from pipeline.providers.base import is_billing_refusal
 from pipeline.providers.ontology import get_ontology
+from pipeline.providers.retries import wait_for_credit
 from pipeline.scoring.decision_quality import split_kind
 
 DOMAIN = "Generative_AI"
@@ -427,11 +428,38 @@ def _call_chat_with_retries(
     prompt_cache_key: str | None = None,
     reasoning_effort_override: str | None = None,
 ) -> str:
-    """Call the policy LLM with a per-attempt timeout and bounded retries."""
+    """Call the policy LLM with a per-attempt timeout and bounded retries.
+
+    Waiting for an account to be topped up uses up no attempt.
+    """
     attempts = max(1, int(retries) + 1)
     timeout_s = max(0.1, float(timeout_s))
     backoff_s = max(0.0, float(backoff_s))
     last_exc: BaseException | None = None
+    # OpenAI cache-shard routing hint; the Anthropic transport ignores it
+    # (its caching is the cache_control breakpoints). Forwarded only when
+    # set so key-less calls keep working with strict-signature fakes.
+    extra_kwargs: dict[str, Any] = {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {}
+    if reasoning_effort_override:
+        # Overrides the effort an id's suffix pins (OpenAI transport only).
+        extra_kwargs["reasoning_effort_override"] = reasoning_effort_override
+
+    def once() -> str:
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="policy-propose")
+        future = executor.submit(
+            chat_callable,
+            messages,
+            model_id=model_id,
+            reasoning_effort=reasoning_effort,
+            **extra_kwargs,
+        )
+        try:
+            return future.result(timeout=timeout_s)
+        except FutureTimeoutError as exc:
+            future.cancel()
+            raise TimeoutError(f"LLM call timed out after {timeout_s:g}s") from exc
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     for attempt in range(1, attempts + 1):
         if progress_callback:
@@ -444,36 +472,12 @@ def _call_chat_with_retries(
                     "max_retries": attempts - 1,
                 }
             )
-        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="policy-propose")
-        # OpenAI cache-shard routing hint; the Anthropic transport ignores it
-        # (its caching is the cache_control breakpoints). Forwarded only when
-        # set so key-less calls keep working with strict-signature fakes.
-        extra_kwargs: dict[str, Any] = (
-            {"prompt_cache_key": prompt_cache_key} if prompt_cache_key else {})
-        if reasoning_effort_override:
-            # Overrides the effort an id's suffix pins (OpenAI transport only).
-            extra_kwargs["reasoning_effort_override"] = reasoning_effort_override
-        future = executor.submit(
-            chat_callable,
-            messages,
-            model_id=model_id,
-            reasoning_effort=reasoning_effort,
-            **extra_kwargs,
-        )
-        retryable = False
         try:
-            return future.result(timeout=timeout_s)
-        except FutureTimeoutError as exc:
-            future.cancel()
-            last_exc = TimeoutError(f"LLM call timed out after {timeout_s:g}s")
-            retryable = True
+            return wait_for_credit(once, label=model_id)
         except Exception as exc:  # noqa: BLE001 - transport-specific timeout classes vary
             last_exc = exc
-            retryable = _is_retryable_llm_exception(exc)
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
 
-        if not retryable or attempt >= attempts:
+        if attempt >= attempts or not _is_retryable_llm_exception(last_exc):
             assert last_exc is not None
             raise last_exc
 

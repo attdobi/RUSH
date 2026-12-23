@@ -1356,7 +1356,7 @@ RATE_LIMIT_RETRIES = 5
 # comes as a 429 with type insufficient_quota, so these are read first.
 _BILLING_TEXT = re.compile(
     r"insufficient_quota|billing_not_active|billing_disabled|billing account|"
-    r"requires billing|credit balance|out of credits?|payment required|\b402\b|"
+    r"requires billing|credit.balance|no credits|out of credits?|payment required|\b402\b|"
     r"permission_denied|\b403\b|api key not valid|api_key_invalid|invalid_api_key|"
     r"incorrect api key|billing_refusal",
     re.IGNORECASE)

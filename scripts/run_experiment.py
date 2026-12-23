@@ -92,7 +92,7 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers import anthropic_files, kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label, retries  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
@@ -121,6 +121,7 @@ def _forward_signal(signum: int, _frame: object) -> None:  # pragma: no cover - 
     """Stop the in-flight children and let the loop finalize state as 'stopped'."""
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
+    retries.stopping.set()
     children = [child for child in list(_CHILDREN) if child.poll() is None]
     for child in children:
         child.terminate()
@@ -237,6 +238,8 @@ def _raise_if_billing(exc: BaseException, label: str) -> None:
     from pipeline.providers.base import is_billing_refusal
 
     if is_billing_refusal(exc):
+        if _STOP_REQUESTED:  # Its wait for credit ended because the run was stopped.
+            raise ExperimentStopped(label) from exc
         raise BillingRefused(label, f"{type(exc).__name__}: {exc}"[:300]) from exc
 
 

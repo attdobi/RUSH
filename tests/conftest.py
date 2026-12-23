@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -20,6 +22,14 @@ _CREATED_MANIFEST: Path | None = None
 # The web server refuses every POST until a launch code is set.
 LAUNCH_CODE = "test-launch-code"
 os.environ["RUSH_LAUNCH_CODE"] = LAUNCH_CODE
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_for_credit(monkeypatch):
+    """A made-up account is never topped up. The tests of the wait set their own time."""
+    from pipeline.providers import retries
+
+    monkeypatch.setattr(retries, "CREDIT_WAIT_S", 0)
 
 
 def _synthetic_manifest_rows() -> list[dict[str, object]]:
