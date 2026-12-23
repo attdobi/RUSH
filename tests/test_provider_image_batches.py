@@ -311,8 +311,19 @@ def test_provider_failure_does_not_persist_the_request_or_exception_text(model, 
         assert "private-source-" not in payload and "base64," not in payload
 
 
+@pytest.mark.parametrize("name", ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"])
+def test_every_hosted_gpt_6_model_marks_the_end_of_what_requests_share(tmp_path, name):
+    requests = _requests(tmp_path, LUNA, 2)
+    client, send = _mock_client(LUNA, {"items": [_item(r, i) for i, r in enumerate(requests)]})
+    client.config = replace(client.config, model_name=name)
+    client.batch_label(requests)
+    params = send.call_args.kwargs
+    assert params["extra_body"]["prompt_cache_options"] == {"mode": "explicit"}
+    assert [n for n, block in enumerate(_blocks(LUNA, params)) if "prompt_cache_breakpoint" in block] == [0]
+
+
 @pytest.mark.parametrize("name,url", [("gpt-5.5", None), ("gpt-6-luna", "http://localhost")])
-def test_luna_cache_breakpoint_excludes_other_models_and_custom_endpoints(tmp_path, name, url):
+def test_cache_breakpoint_excludes_older_models_and_custom_endpoints(tmp_path, name, url):
     requests = _requests(tmp_path, LUNA, 2)
     client, send = _mock_client(LUNA, {"items": [_item(r, i) for i, r in enumerate(requests)]})
     client.config = replace(client.config, model_name=name, base_url=url)

@@ -746,10 +746,10 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **`mnist-graph-tree-4`** [kept nothing](EXPERIMENTS.md#a-tree-below-the-new-graph--23-december-2026), and [as settled at 13:10](docs/graph-vs-tree-rule.md#changes-to-this-page) it was not read on the final digits.
 - **All final tests in one table** are at the top of [the growth studies](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026). [What they say about each hypothesis](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence) is up to date.
 - **Money.** [$891.85 at 13:24](EXPERIMENTS.md#what-the-whole-push-cost--22-and-23-december-2026) of the $1,000 that the owner allowed for this push. After it, $60 a day counts again. The raised limit on the study machine holds for 23 December (Pacific) only.
-- **All paid work of this thread has ended,** except for Gemini. `mnist-round-4` and `genai-round-4` still read "running", because their Gemini parts try again now and then. That costs nothing while Google refuses.
+- **All paid work of this thread has ended,** except for Gemini. We stopped `mnist-round-4` and `genai-round-4` at 13:31, with every reading of Haiku and Luna complete, because the site shows a final result only once its study has ended. Both go on for Gemini with `tools/start_study.py STUDY --continue`, from `prepared-f684985` and `prepared-25e6770`. Gemini Decision 2 stands in their results with 0 right and everything unanswered, which means "not read".
+- **Every hosted GPT-6 judge now marks the shared part of a request** for OpenAI's cache, not only Luna (`pipeline/providers/openai_client.py`). It matters when each image comes alone behind many example pictures. Checked with made-up answers, not yet with a real call.
 - **Left.**
   - Gemini's part of five studies, about $30, once the owner has raised Google's spend cap. Digits first.
   - The second look on top of the new graph, from the thread "Reach leading MNIST accuracy". Its one reading of the fourth round's final digits belongs next to the table of that round. The official MNIST test digits stay closed until then.
   - Prompt lab's side of what grew: pictures inside a graph's rule, a tree that starts from a graph, and a study that ended early because nothing grew (thread "Check and polish RUSH website").
-  - A cache mark for other OpenAI models than Luna in `pipeline/providers/openai_client.py`. With 27 pictures in front, GPT-6.2 Sol costs five times as much without it when each digit comes alone.
   - PR 48 to `main`.
