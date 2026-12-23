@@ -32,7 +32,8 @@ nothing has read them. The new pair is named after its number of training images
 
 ``--second-final N`` makes one more final plan for the same training images, with N
 images that nothing has read. It is for a policy that grows after the first final
-images were read::
+images were read. ``--final-name third`` makes another one after that. No two of them
+share an image::
 
     python -m scripts.build_large_validation --area MNIST_Digits --second-final 5000 \\
         --base-plan DIR/MNIST-20000.validation.json --out-dir DIR
@@ -283,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--second-final", type=int, default=0, metavar="N",
                         help="Only a second final plan with N new images, for the training images of the "
                              "plans next to --base-plan.")
+    parser.add_argument("--final-name", default="second", metavar="NAME",
+                        help="With --second-final: the name of the new plan (default: second).")
     parser.add_argument("--again", choices=SOURCES,
                         help="Photos of this source that a known manifest lists only as "
                              "development images may be drawn again.")
@@ -321,11 +324,15 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     data = root / "data/images" / ("genai-classification" if photos else "mnist-classification")
     size = len(base["fit_ids"]) + args.more_training if more else SET_N
-    named = f"{name}-{size}.second" if second else f"{name}-{size}"
+    named = f"{name}-{size}.{args.final_name}" if second else f"{name}-{size}"
     manifest_path = args.out_dir / f"{named}.manifest.jsonl"
     plan_paths = {use: args.out_dir / f"{named}.{use}.json" for use in (("final",) if second else SETS)}
     if second:
         earlier["final"]["gate_ids"] = []
+        # The images of the other final plans for the same training images.
+        here = {row["sample_id"] for row in known}
+        known += [row for path in sorted(args.base_plan.parent.glob(f"{stem}.*.manifest.jsonl"))
+                  for row in _rows(path) if row["sample_id"] not in here]
     if any(path.exists() for path in (manifest_path, *plan_paths.values())):
         raise SystemExit("This set already exists. A frozen set is never replaced.")
     if photos:

@@ -83,6 +83,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment import grown_graph  # noqa: E402
 from pipeline.experiment.spend import UsageLog  # noqa: E402
 from pipeline.experiment.split_plan import POOL_SPLIT, load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
@@ -203,6 +204,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="The files of one more reading of the same questions by the same judges, "
                          "once for each reading that --gate-reask adds. Needed for "
                          "--sum-readings with --root-answers.")
+    ap.add_argument("--start-policy", metavar="EXP", default=None,
+                    help="The graph run whose rules the judges had for --root-answers. The tree then "
+                         "grows below the graph's answers. The writers see its rules, and a final "
+                         "reading starts the tree from the same graph.")
     ap.add_argument("--examples-mode", choices=["random", "contrast"], default=None,
                     help="contrast: drafter examples come as pairs, a wrongly decided "
                          "image next to one of the other class decided the same way "
@@ -1168,11 +1173,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(estimate, indent=1))
         return 0
 
+    start_graph = None
+    if args.start_policy:
+        try:
+            if not args.root_answers:
+                raise ValueError("needs the graph's answers, --root-answers")
+            start_graph = grown_graph.load_start(ROOT, args.start_policy, area)
+        except (OSError, ValueError) as exc:
+            print(f"{tag} --start-policy: {exc}", file=sys.stderr)
+            return 2
     evidence = first_answers = None
     answers_again: list[dict] = []
     if args.judge_evidence or args.root_answers:
         from pipeline.tree import judge_votes
 
+        version = start_graph.version if start_graph else judge_votes.SIMPLE
         try:
             reading = start_kind == "finished_tree"
             if boost_mode or (
@@ -1180,14 +1195,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("needs a single tree that starts from the simple question")
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
-                    judge_votes.read_votes(args.judge_evidence, live=live), plan["fit_ids"])
+                    judge_votes.read_votes(args.judge_evidence, live=live, version=version), plan["fit_ids"])
             if config.sum_readings and args.root_answers and (
                     len(args.root_answers_again) != config.gate_reask):
                 raise ValueError(f"--sum-readings needs --root-answers-again {config.gate_reask} "
                                  "times, once for each further reading")
             if args.root_answers:
                 first_answers, *answers_again = (judge_votes.root_answers(
-                    judge_votes.read_votes(files, live=live),
+                    judge_votes.read_votes(files, live=live, version=version),
                     # A finished tree reads the gate images only.
                     image_ids=plan["gate_ids"] if reading else planned,
                     models=models, task=task, **({"max_missing": 1.0} if reading else {}))
@@ -1221,6 +1236,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.root_answers_again:
         notes["root_answer_again_runs"] = [[path.resolve().parent.name for path in files]
                                            for files in args.root_answers_again]
+    if start_graph:
+        notes["start_policy"] = {"record": args.start_policy, "version": start_graph.version,
+                                 "rules": start_graph.rules}
     drafter_provider = "openai"
     if live:
         missing = [i for i in planned if not images[i].path.is_file()]  # type: ignore[union-attr]

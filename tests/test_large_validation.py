@@ -204,6 +204,14 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
     assert second["gate_ids"] == [f"fin1k_{n:04d}" for n in range(221, 251)]
     assert all(second[key] == after["final"][key] for key in ("fit_ids", "validation_ids"))
     assert second["counts"] == {**after["final"]["counts"], "gate": 30}
+    # A third one shares no image with the second.
+    assert run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "10",
+               "--final-name", "third") == 0
+    third = json.loads((plans / "MNIST-310.third.final.json").read_text())
+    assert third["gate_ids"] == [f"fin1k_{n:04d}" for n in range(251, 261)]
+    assert third["leak_checks"]["known_images"] == second["leak_checks"]["known_images"] + 30
+    with pytest.raises(SystemExit, match="already exists"):
+        run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30")
     with pytest.raises(SystemExit, match="comes alone"):
         run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30", "--more-training", "10")
 

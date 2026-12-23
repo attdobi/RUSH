@@ -2270,6 +2270,11 @@ class TreeCrank:
             "right_answers_elsewhere shows what most images with the true label of these mistakes look "
             "like. Prefer a mechanism that should hold for images you have not seen. Each question "
             "should ask about a different visible feature. If fewer are defensible, return fewer.")
+        if start := self.notes.get("start_policy"):
+            context["rules_behind_the_first_answer"] = {
+                "note": "The judges had these rules when they gave the first answer on the path and the cues "
+                        "beside the examples. The rules stay. Ask about what they miss or get wrong.",
+                "rules": start["rules"]}
         return context
 
     def _write_sheet(self, n: int, sheet: question_pool.Sheet, members: Sequence[growth.Sample],
