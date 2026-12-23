@@ -141,7 +141,7 @@
     const step = shown?.[kind], id = runOf(step), map = window.rushGrowthMap;
     growth.hidden = !(wanted && map && step);
     if (growth.hidden) return;
-    const key = [kind, id, step.status, step.progress?.done].join();
+    const key = [kind, id, step.status, step.progress?.done, step.progress?.tries].join();
     if (read === key) return;
     read = key;
     let run = null;
@@ -150,7 +150,7 @@
       run = answer?.experiment || answer;
     }
     if (read !== key) return;
-    const steps = map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run), state = result(shown, kind)?.state, running = state === 'growing';
+    const steps = map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run, step.progress?.learned || step.growth?.learned), state = result(shown, kind)?.state, running = state === 'growing';
     map.mount(growth, { kind, question, steps, state: running ? 'running' : state === 'waiting' ? 'waiting' : 'over', of: step.progress?.of || run?.k_max || step.growth?.steps || 20,
       done: running ? step.progress?.done || 0 : steps.length });
   }

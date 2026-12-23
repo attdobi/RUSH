@@ -225,7 +225,7 @@ def test_a_running_growth_step_says_how_far_it_is(web_server, plans, tmp_path, m
     run("texp-20261222T211100-aaaaaa", "MNIST_Digits", 9)       # Started before this step.
     assert progress() is None
     run("texp-20261222T211201-bbbbbb", "MNIST_Digits", 7, current_tree={"max_depth": 2}, grown_tree={"max_depth": 5})
-    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "of": 20, "depth": 2, "learned": []}
+    assert progress() == {"id": "texp-20261222T211201-bbbbbb", "done": 7, "tries": 0, "of": 20, "depth": 2, "learned": []}
     # Steps can run at once, so a study may name each one's run.
     run("texp-20261222T211202-cccccc", "MNIST_Digits", 3)
     # The first question is given, not learned. One that helps in several branches is one question.

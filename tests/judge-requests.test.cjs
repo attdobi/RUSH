@@ -208,4 +208,9 @@ test('the audit words follow how the run counted, also when no draft reached the
     'Neither rate moved past its tolerance, and at least one improved. 12 images right more often, 3 less often, 17 right answers gained over 3 readings (p 0.012).');
   assert.match(view.ruleWords('could be chance: 5 image(s) were right more often and 4 less often, +2 right answers over 3 readings (p 0.344 > 0.05)'),
     /^Could be chance: 5 images right more often.*\(p 0.344, more than the 0.05 allowed\)\.$/);
+  assert.equal(view.ruleWords('of those that changed to or from gen_ai, 27 and 13, +43 (p 0.002)'),
+    'Of the images whose answer changed to or from “AI”, 27 got better and 13 worse, +43 right answers (p 0.002).');
+  assert.match(view.ruleWords('of those that changed to or from 3, 24 and 11, +39, more than chance on the images its writer was not shown (p 0.013, limit 0.050)'),
+    /from “3”, 24 got better and 11 worse, \+39 right answers\. On the images its writer was not shown, the gain is more than chance \(p 0.013, limit 0.05\)\.$/);
+  assert.equal(view.ruleWords('no rule set 3 more answers right than wrong when it was tried out'), 'No rule fixed at least 3 more answers than it broke when it was tried out.');
 });

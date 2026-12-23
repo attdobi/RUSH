@@ -207,7 +207,9 @@ def _far(path: Path, step: dict[str, Any]) -> dict[str, Any] | None:
     run = _json(path)
     if not run.get("cycles") or run.get("area") != step["area"]:
         return None
-    return {"id": run["experiment_id"], "done": max(cycle["k"] for cycle in run["cycles"]),
+    # Drafts and their checks come in while an iteration is still open.
+    tries = sum(1 + len(draft.get("tried") or []) for draft in run.get("pool") or [])
+    return {"id": run["experiment_id"], "done": max(cycle["k"] for cycle in run["cycles"]), "tries": tries,
             "of": run["k_max"], "depth": (run.get("current_tree") or {}).get("max_depth"),
             "learned": _kept_words(path, path.stat().st_mtime_ns), "spend": run.get("spend")}
 

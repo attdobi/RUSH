@@ -18,24 +18,31 @@
 
   // What came of a draft in a pool. A question that is kept at one branch can be refused at another.
   const cameTo = (draft, end) => (draft.tried || []).find((t) => t.outcome === end) || (draft.status === end ? {} : null);
-  function fromPool(run, { text, title, trial, reason, dry }) {
+  // One that waits is in the tree already, and counts once a question below it is accepted.
+  const isOpen = (c) => ['open', 'running'].includes(c.status);
+  function fromPool(run, { text, title, trial, reason, dry, learned }) {
     const cycles = (run.cycles || []).filter((c) => c.k > 0);
+    const settled = Math.max(0, ...cycles.filter((c) => c.status === 'accepted').map((c) => c.k));
+    const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (!learned || learned.some((q) => q.text === text(d))) ? t : null; };
+    const keptAt = (d) => cameTo(d, 'kept') || waited(d);
     const named = (draft) => `“${title(draft) || text(draft)}”`;
     return cycles.map((c) => {
       // A draft stands at the iteration that wrote it, or at the one that kept it.
-      const drafts = run.pool.filter((d) => (cameTo(d, 'kept')?.step ?? d.step) === c.k).map((d) => {
-        const kept = cameTo(d, 'kept'), unsure = cameTo(d, 'refused at validation'), refused = cameTo(d, 'refused in training');
+      const drafts = run.pool.filter((d) => (keptAt(d)?.step ?? d.step) === c.k).map((d) => {
+        const kept = keptAt(d), unsure = cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training');
+        const checked = Boolean(kept || unsure || refused), out = trial(d);
         const why = kept ? (d.step < c.k ? `Written in iteration ${d.step}.` : '')
+          : d.status === 'waits' ? 'It waits until a question below it changes an answer.'
           : unsure ? words(reason(d, unsure.step)) || 'It did not pass the check on validation images.'
             : refused ? words(reason(d, refused.step)) || 'It did not pass the check on training images.'
-              : d.status === 'waits' ? 'It waits until a question below it changes an answer.'
-                : d.status === 'invalid' ? 'It could not be used.' : 'It got no full check, because other drafts did better when they were tried out.';
-        return { title: title(d), text: text(d), kept: Boolean(kept), passed: Boolean(kept || unsure), checked: Boolean(kept || unsure || refused), ...trial(d), why };
+              : d.status === 'invalid' ? 'It could not be used.'
+                : out.short ? 'It broke about as many answers as it fixed, or more, so it got no full check.' : 'Other drafts did better when they were tried out, so it has had no full check.';
+        return { title: title(d), text: text(d), kept: Boolean(kept), passed: Boolean(kept || unsure), checked, merit: out.merit, tryout: out.tryout, why };
       });
       const again = run.pool.filter((d) => d.step < c.k && (d.tried || []).some((t) => t.step === c.k));
-      const note = drafts.length ? '' : again.length ? again.map((d) => `The run checked ${named(d)} from iteration ${d.step}: ${d.tried.find((t) => t.step === c.k).outcome}.`).join(' ')
-        : c.status === 'running' ? 'Drafting now.' : words(c.error || c.note) || dry;
-      return { k: c.k, drafts, note };
+      const note = drafts.length ? '' : again.length ? again.map((d) => `The run checked ${named(d)} from iteration ${d.step}: ${d.tried.find((t) => t.step === c.k).outcome.replace(/^waits$/, 'it waits for a question below it')}.`).join(' ')
+        : isOpen(c) ? 'This iteration is running now.' : words(c.error || c.note) || dry;
+      return { k: c.k, drafts, note, ...(isOpen(c) && { open: true }) };
     });
   }
 
@@ -44,7 +51,8 @@
     if (run?.pool?.length) {
       const cycle = (k) => run.cycles.find((c) => c.k === k);
       return fromPool(run, { text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
-        trial: ({ trial: t }) => (t ? { fixed: t.fixed, tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed, ${plural(t.broke, 'right answer')} lost.` } : {}),
+        // All mistakes were read again, but only a sample of the right answers, so the loss is counted up to all of them.
+        trial: ({ trial: t }) => (t ? { merit: t.net, short: t.net < (run.pool_min_net || 1), tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed and ${t.broke ? `about ${plural(Math.round(t.broke_in_all ?? t.broke), 'right answer')}` : 'no right answer'} lost.` } : {}),
         reason: (d, k) => (cameTo(d, 'refused at validation') ? cycle(k)?.gate?.rule?.reason : (cycle(k)?.draft_screen?.screens || []).find((s) => s.rule_id === d.rule_id)?.reason) });
     }
     return (run?.cycles || []).filter((c) => c.k > 0).map((c) => {
@@ -55,15 +63,17 @@
           why: kept && last ? '' : s.pass ? words(c.gate?.rule?.reason || c.error) || 'It did not pass the check on validation images.' : words(s.reason) };
       });
       if (!drafts.length && c.learned?.length) drafts.push({ title: c.learned[0].title, text: c.learned[0].rule, kept, passed: true, why: kept ? '' : words(c.gate?.rule?.reason || c.error) });
-      return { k: c.k, drafts, note: drafts.length ? '' : c.status === 'running' ? 'Drafting now.' : 'No usable draft was written.' };
+      return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : 'No usable draft was written.', ...(isOpen(c) && { open: true }) };
     });
   }
   // The same for a tree. A question can be tried at several branches of one iteration.
-  function treeSteps(run) {
+  // `learned` is what the tree in force asks, when the page knows it.
+  function treeSteps(run, learned = null) {
     if (run?.pool?.length) {
       const split = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.from_pool?.question_id === d.question_id);
-      return fromPool(run, { text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
-        trial: (d) => (d.net == null ? {} : { fixed: Math.max(0, d.net), tryout: `Tried out on training images: ${d.net > 0 ? `${plural(Math.round(d.net), 'more answer')} right than before` : 'no more answers right than before'}.` }),
+      return fromPool(run, { learned, text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
+        // A question can sort the images well before it changes an answer, so its gain says how good it is.
+        trial: (d) => (d.gain == null ? {} : { merit: d.gain, tryout: `Tried out on training images: ${d.net > 0 ? `${Math.round(d.net)} more answers right than before` : 'on its own it changed no answer for the better'}.` }),
         reason: (d, k) => { const s = split(d, k); return s?.gate?.rule?.reason || s?.candidates?.find((q) => q.question === d.question)?.extra?.training_check?.reason || s?.reason; } });
     }
     return (run?.cycles || []).filter((c) => c.k > 0).map((c) => {
@@ -72,7 +82,7 @@
         return { title: '', text: q.question, kept, passed: chosen,
           why: kept ? '' : words((chosen && (c.gate?.rule?.reason || s.reason)) || q.extra?.training_check?.reason || q.reject_reason || s.reason) };
       }));
-      return { k: c.k, drafts, note: drafts.length ? '' : words(c.note) || 'No usable question was written.' };
+      return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : words(c.note) || 'No usable question was written.', ...(isOpen(c) && { open: true }) };
     });
   }
 
@@ -92,10 +102,10 @@
     } while (gap > 6 && rows.reduce((n, row) => n + row.room, 0) < most);
     const places = rows.flatMap(({ r, room }) => Array.from({ length: room }, (_, c) => ({ r, room, c })));
     const size = Math.max(2.2, Math.min(6.5, gap * 0.3, near * slice * 0.4));
-    const merit = (d) => (d.kept ? 4e4 : d.passed ? 3e4 : d.checked ? 2e4 : 0) + (d.fixed || 0);
+    const rank = (d) => (d.kept ? 4e5 : d.passed ? 3e5 : d.checked ? 2e5 : 0) + (d.merit || 0);
     const dots = steps.flatMap((step, i) => {
       const order = step.drafts.map((draft, j) => ({ draft, j }));
-      if (step.drafts.some((d) => d.fixed != null)) order.sort((a, b) => merit(b.draft) - merit(a.draft) || a.j - b.j);
+      if (step.drafts.some((d) => d.merit != null)) order.sort((a, b) => rank(b.draft) - rank(a.draft) || a.j - b.j);
       return order.map(({ draft, j }, n) => {
         const { r, room, c } = places[Math.min(n, places.length - 1)], left = Math.min(room, order.length - (n - c));
         const [x, y] = at(step.k, r, ((c + 0.5) / left - 0.5) * 0.86 * (left / room));
@@ -110,12 +120,14 @@
     const running = state === 'running';
     const word = kind === 'tree' ? 'question' : 'rule';
     const tried = steps.reduce((n, s) => n + s.drafts.length, 0), kept = steps.flatMap((s) => s.drafts).filter((d) => d.kept);
-    const pooled = steps.some((s) => s.drafts.some((d) => d.tryout)), best = Math.max(1, ...steps.flatMap((s) => s.drafts.map((d) => d.fixed || 0)));
-    const key = JSON.stringify([kind, question, done, of, state, tried, kept.length]);
+    const merits = steps.flatMap((s) => s.drafts.map((d) => d.merit)).filter((m) => m != null), pooled = merits.length > 0;
+    const [worst, best] = [Math.min(...merits), Math.max(...merits)], good = (d) => (d.merit == null || best === worst ? 0.5 : (d.merit - worst) / (best - worst));
+    const now = running ? steps.find((s) => s.open)?.k ?? done + 1 : 0;
+    const key = JSON.stringify([kind, question, done, of, state, tried, now, kept.length, steps.flatMap((s) => s.drafts).filter((d) => d.checked).length]);
     if (host.dataset.grown === key) return;
     host.dataset.grown = key;
     host.innerHTML = `<div class="gm-stage"><svg role="group" aria-label="${esc(`${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`)}"></svg></div>
-      <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, the bigger the more mistakes it fixed' : 'dropped'}</li></ul>
+      <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, a bigger dot did better' : 'dropped'}</li></ul>
       <div class="gm-said" aria-live="polite"></div>`;
     const svg = host.querySelector('svg'), stage = host.querySelector('.gm-stage'), said = host.querySelector('.gm-said');
     let placed = null, picked = null;
@@ -136,7 +148,7 @@
         said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}</p>`;
         return;
       }
-      const fate = dot.kept ? 'Kept' : dot.passed ? 'Not confirmed' : pooled && !dot.checked ? 'Only tried out' : 'Dropped';
+      const fate = dot.kept ? 'Kept' : dot.why?.startsWith('It waits') ? 'Waits' : dot.passed ? 'Not confirmed' : pooled && !dot.checked ? 'Only tried out' : 'Dropped';
       said.innerHTML = `<p class="ui-kicker">Iteration ${step.k} · ${pooled ? '' : `${word} ${dot.j + 1} of ${step.drafts.length} · `}${fate}</p>
         ${dot.title ? `<h4>${esc(dot.title)}</h4>` : ''}<p class="gm-rule">${esc(dot.text || 'Its text was not recorded.')}</p>${dot.tryout ? `<p class="gm-why">${esc(dot.tryout)}</p>` : ''}${dot.why ? `<p class="gm-why">${dot.kept ? '' : '<b>Why:</b> '}${esc(dot.why)}</p>` : ''}`;
     }
@@ -154,7 +166,7 @@
       // One mark per iteration: how far the run has come, like a clock.
       for (let k = 1; k <= of; k += 1) {
         const [x1, y1] = at(k, far + 5), [x2, y2] = at(k, far + 11);
-        make('line', { class: `gm-tick${k <= done ? ' is-done' : k === done + 1 && running ? ' is-now' : ''}`, x1, y1, x2, y2 }, svg);
+        make('line', { class: `gm-tick${k === now ? ' is-now' : k <= done ? ' is-done' : ''}`, x1, y1, x2, y2 }, svg);
         if (k === 1 || k % 5 === 0) {
           const [x, y] = at(k, far + 19);
           make('text', { class: 'gm-count', x, y, 'text-anchor': 'middle', dy: '.35em' }, svg).textContent = k;
@@ -175,7 +187,7 @@
       make('text', { class: 'gm-root-id', x: cx, y: cy, 'text-anchor': 'middle', dy: '.36em' }, svg).textContent = 'Q';
       dots.forEach((d, n) => {
         const el = make('circle', { class: `gm-dot${d.kept ? ' is-kept' : d.passed ? ' is-passed' : ''}`, 'data-i': d.i, 'data-j': d.j, cx: d.x, cy: d.y,
-          r: (d.kept ? Math.max(9, size * 1.6) : d.tryout && !d.passed ? size * (0.55 + 0.75 * Math.sqrt((d.fixed || 0) / best)) : size).toFixed(1), tabindex: n ? -1 : 0, role: 'button',
+          r: (d.kept ? Math.max(9, size * 1.6) : d.merit != null && !d.passed ? size * (0.5 + 0.8 * good(d) ** 2) : size).toFixed(1), tabindex: n ? -1 : 0, role: 'button',
           'aria-label': `Iteration ${d.k}, ${word} ${d.j + 1}, ${d.kept ? 'kept' : 'dropped'}: ${d.title || d.text || ''}` }, svg);
         el.style.setProperty('--gm-delay', `${Math.min(n * 18, 900)}ms`);
       });
