@@ -1,0 +1,52 @@
+// The drawing of a run while it grows (web/growth-map.js): what it shows as kept, and where the dots go.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+
+const window = { rushAudit: { ruleWords: (text) => `Said: ${text}` } };
+runInNewContext(readFileSync(join(__dirname, '..', 'web', 'growth-map.js'), 'utf8'), { window });
+const { graphSteps, treeSteps, layout } = window.rushGrowthMap;
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const draft = (title, pass, reason) => ({ learned: [{ title, rule: `${title} rule` }], pass, reason });
+
+test('a rule counts as kept only when its iteration was accepted', () => {
+  const steps = plain(graphSteps({ cycles: [
+    { k: 0, status: 'baseline' },
+    { k: 1, status: 'accepted', draft_screen: { screens: [draft('A', false, 'worse'), draft('B', true, 'better')] } },
+    { k: 2, status: 'skipped', draft_screen: { screens: [draft('C', true, 'better')] }, gate: { rule: { reason: 'no gain' } } },
+    { k: 3, status: 'skipped', draft_screen: { screens: [] } },
+    { k: 4, status: 'running' }] }));
+  assert.deepEqual(steps.map((s) => s.k), [1, 2, 3, 4]);
+  assert.deepEqual(steps[0].drafts.map((d) => [d.title, d.kept, d.passed, d.why]), [['A', false, false, 'Said: worse.'], ['B', true, true, '']]);
+  assert.deepEqual(steps[1].drafts.map((d) => [d.kept, d.passed, d.why]), [[false, true, 'Said: no gain.']]);
+  assert.equal(steps[2].note, 'No usable draft was written.');
+  assert.equal(steps[3].note, 'Drafting now.');
+});
+
+test('a question counts as kept only when its split was accepted', () => {
+  const candidates = [{ question: 'Q1', reject_reason: 'worse' }, { question: 'Q2' }];
+  const steps = plain(treeSteps({ cycles: [
+    { k: 1, splits: [{ status: 'accepted', chosen: { question: 'Q2' }, candidates }] },
+    { k: 2, splits: [{ status: 'rejected', chosen: { question: 'Q2' }, candidates, reason: 'no gain' }] },
+    { k: 3, note: 'no leaf left' }] }));
+  assert.deepEqual(steps.map((s) => s.drafts.map((d) => [d.text, d.kept, d.passed])),
+    [[['Q1', false, false], ['Q2', true, true]], [['Q1', false, false], ['Q2', false, true]], []]);
+  assert.equal(steps[1].drafts[1].why, 'Said: no gain.');
+  assert.equal(steps[2].note, 'Said: no leaf left.');
+  assert.deepEqual(plain(treeSteps(null)), []);
+});
+
+test('every dot stays on the stage and apart from the others, on a phone and with 24 drafts a step', () => {
+  for (const [width, height, each, least] of [[350, 358, 3, 9], [820, 520, 3, 9], [350, 358, 24, 3], [820, 520, 24, 3]]) {
+    const steps = Array.from({ length: 20 }, (_, i) => ({ k: i + 1, drafts: Array.from({ length: each }, () => ({ text: 'x' })) }));
+    const { dots, size, cx, cy, far, near } = layout(steps, 20, width, height);
+    assert.equal(dots.length, 20 * each);
+    const away = dots.map((d) => Math.hypot(d.x - cx, d.y - cy));
+    assert.ok(Math.max(...away) + size <= far + 6 && Math.min(...away) >= near, `${width} x ${height}, ${each} drafts`);
+    let closest = Infinity;
+    dots.forEach((a, i) => dots.slice(i + 1).forEach((b) => { closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y)); }));
+    assert.ok(closest >= least && closest > size, `${width} x ${height}, ${each} drafts: ${closest.toFixed(1)} apart, radius ${size.toFixed(1)}`);
+  }
+});

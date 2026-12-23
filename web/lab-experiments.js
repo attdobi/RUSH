@@ -130,6 +130,31 @@
     renderEmpty();
   }
 
+  // A run that kept nothing yet is drawn all the same: its question, and every rule or question it
+  // tried (growth-map.js). The record is read again when an iteration is done.
+  const growth = document.createElement?.('div') || {};
+  growth.className = 'lab-growth';
+  growth.hidden = true;
+  empty.before?.(growth);
+  let read = '';
+  async function renderGrowth(kind, wanted) {
+    const step = shown?.[kind], id = runOf(step), map = window.rushGrowthMap;
+    growth.hidden = !(wanted && map && step);
+    if (growth.hidden) return;
+    const key = [kind, id, step.status, step.progress?.done].join();
+    if (read === key) return;
+    read = key;
+    let run = null;
+    if (id) {
+      const answer = await window.rushApiGetJson(`/api/${kind === 'tree' ? 'tree-experiments' : 'experiments'}/${encodeURIComponent(id)}`).catch(() => null);
+      run = answer?.experiment || answer;
+    }
+    if (read !== key) return;
+    const steps = map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run), state = result(shown, kind)?.state, running = state === 'growing';
+    map.mount(growth, { kind, question, steps, state: running ? 'running' : state === 'waiting' ? 'waiting' : 'over', of: step.progress?.of || run?.k_max || step.growth?.steps || 20,
+      done: running ? step.progress?.done || 0 : steps.length });
+  }
+
   // What stands in place of a graph, a tree or its steps when there is none.
   function renderEmpty() {
     if (!loaded) return;
@@ -140,6 +165,7 @@
     // A run that learned nothing still has its steps, and a tree its start and the questions it tried.
     lab.toggleAttribute('data-lab-nothing', missing && !(shown?.[kind] && mode !== 'graph' && runOf(shown[kind])));
     empty.hidden = !missing;
+    renderGrowth(kind, missing && mode !== 'history');
     // A tree that learned nothing has no diagram worth drawing, so its page opens on the questions it tried.
     const tried = mode === 'tree' && r?.state === 'nothing';
     lab.toggleAttribute('data-tree-nothing', tried);
@@ -149,7 +175,7 @@
     const next = planned.find((s) => !ended.has(s.id) && s.steps.some((step) => step.area === here && step.kind === kind));
     const remark = shown?.[kind]?.remarks?.[kind];
     const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, 'The judges get only this question:']
-      : r.state === 'growing' ? [`This ${kind} is growing now`, 'It appears here when the run has kept its first rule. Until then the judges get only this question:']
+      : r.state === 'growing' ? [`This ${kind} is growing now`, `Every ${kind === 'tree' ? 'question' : 'rule'} it tries is drawn above. Until it keeps one, the judges get only this question:`]
       : r.state === 'waiting' ? [`This ${kind} has not started`, 'An earlier step of the experiment is still running. Until then the judges get only this question:']
       : r.state === 'stopped' ? [`This ${kind} was stopped early`, `${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} The judges still get only this question:`]
       : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges still get only this question:`];

@@ -101,7 +101,7 @@
   const movedWords = (s, good, bad, thing) => (summed(s)
     ? good + bad === 0 ? `No ${thing} was right more or less often over ${s.readings} readings`
       : `${plural(good, thing)} right more often, ${bad} less often, ${gained(s)}`
-    : good + bad === 0 ? `No answer on a ${thing} changed` : `${plural(good, thing)} turned right, ${bad} turned wrong`);
+    : good + bad === 0 ? `No answer on any ${thing} changed` : `${plural(good, thing)} turned right, ${bad} turned wrong`);
   // How a draft or question did on the training images, and what the first reading showed on its own.
   const trainingWords = (s) => `${movedWords(s, s.flips_good || 0, s.flips_bad || 0, 'training image')}.${s.first_reading?.good + s.first_reading?.bad > 0
     ? ` The first reading alone showed ${s.first_reading.good} and ${s.first_reading.bad}.` : ''}`;
@@ -208,6 +208,9 @@
       const limit = p && ` (p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${alpha ? `, more than the ${+Number(alpha).toFixed(4)} allowed` : ''})`;
       return `${chance ? 'Could be chance: ' : ''}${counts}${limit || ''}.`;
     }
+    // The training check since December 23 also says how sure the gain is on images the writer never saw.
+    const [, seen, sure, ownP, ownLimit] = text.match(/^(\d+ training image\(s\) .+ readings), (more than|could be) chance on the images its writer was not shown \(p (\d*\.?\d+), limit (\d*\.?\d+)\)$/) || [];
+    if (seen) return `${ruleWord(seen, alone)} On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (p ${Number(ownP) > 0 ? +Number(ownP).toFixed(4) : 'below 0.001'}, limit ${+Number(ownLimit).toFixed(4)}).`;
     const known = {
       'the edit changed no answer on its own training images': 'It changed no answer there.',
       'neither rate regressed past its tolerance and at least one improved': 'Neither rate moved past its tolerance, and at least one improved.',

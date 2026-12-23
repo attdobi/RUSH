@@ -577,6 +577,15 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **In the same release:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
 
+### 23 December 2026 · A run is drawn from its first minute
+
+Claude (cloud thread "Check and polish RUSH website"). Built on a branch of its own after `87472c4`, not in that release and not live. Needs pictures and the owner's yes first.
+
+- `web/growth-map.js` draws a current run that has kept nothing: the question, one direction per iteration, one dot per draft. It reads `cycles[k].draft_screen.screens` for a graph and `cycles[k].splits[].candidates` for a tree. A dot counts as kept only when its iteration or split was accepted. `web/lab-experiments.js` shows it above the question and the scores, and reads the record again when an iteration is done.
+- A tree that has not started shows its question alone. A run stopped after it kept rules shows them as solid dots.
+- Tested with 24 drafts a step, on a phone and on a desktop. Drafts that were only ranked need a state of their own once the run records name them.
+- `ruleWords` in `web/audit.js` now also words the training check on images the writer was not shown.
+
 ### 23 December 2026 · Prompt lab opens on the full graph and tree again
 
 Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Live since 23 December 2026, 04:19 UTC, build `20261223-0419-4efd`, code `87472c4`.
