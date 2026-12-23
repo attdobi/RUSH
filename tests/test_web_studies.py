@@ -333,6 +333,22 @@ def test_a_final_reading_says_when_an_earlier_study_read_its_images(web_server, 
     assert [step.get("read_before") for step in newer["steps"]] == [True, False, False]
 
 
+def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811
+    def read(images, policies, **final):
+        return dict(title="Read", kind="final", area="Generative_AI", status="completed", split_fingerprint=images, records=[dict(kind="final", id="f")],
+                    final=dict(policies=[dict(name=name, record=run) for name, run in policies.items()], **final))
+    best = dict(best_start="opus", against_best_start={"graph": {"right_before": 1436}, "tree": {"right_before": 1436}})
+    rows = [dict(step=0, policy="simple question", reader=reader, reading=1, readings=n) for reader, n in (("sonnet", 2), ("opus", 1))]
+    _record(tmp_path, 1, steps=[read("a", {"graph": "exp-1", "tree": "texp-1"}, best_start=None, against_best_start=None)])
+    _record(tmp_path, 2, steps=[read("a", {"graph": "exp-1", "tree": "texp-2", "tree with one reader": "texp-1"}, **best), read("b", {"graph": "exp-1"})], results=rows)
+    newer, older = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step["tested_before"] for step in newer["steps"] + older["steps"]] == [["graph", "tree with one reader"], [], []]
+    # The later study held the graph against the best model. That stands beside the first test, too.
+    got = older["steps"][0]["final"]
+    assert (got["best_start"], got["against_best_start"], got["best_start_later"], got["best_start_readings"]) == ("opus", {"graph": {"right_before": 1436}}, True, 1)
+    assert "best_start_later" not in newer["steps"][0]["final"] and newer["steps"][0]["final"]["best_start_readings"] == 1
+
+
 def test_growth_shows_what_it_learned_and_any_remark_about_its_run(web_server, plans, tmp_path, monkeypatch):  # noqa: F811
     agreed = studies._agreed()
     monkeypatch.setattr(studies, "_agreed", lambda: agreed | {"remarks": {"texp-1": "It misread the question."}})

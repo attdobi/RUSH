@@ -297,12 +297,38 @@ def _images_per_request(repo_root: Path, state: dict[str, Any]) -> int | None:
 
 
 def _mark_read_before(found: list[dict[str, Any]]) -> None:
-    """Two studies can share their final images. The later one says so."""
-    seen: dict[str, str] = {}
+    """Two studies can share their final images. The later one says so, and which policies the
+    earlier one had tested there: ``tested_before``. They count once."""
+    seen: dict[str, list[tuple[str, dict[str, Any]]]] = {}
     for state in reversed(found):
         for step in state["steps"]:
             if step["kind"] == "final" and step["records"] and (images := step.get("split_fingerprint") or step.get("plan")):
-                step["read_before"] = seen.setdefault(images, state["study_id"]) != state["study_id"]
+                before = seen.setdefault(images, [])
+                earlier = [one for study, one in before if study != state["study_id"]]
+                step["read_before"] = bool(earlier)
+                step["tested_before"] = [name for one in earlier for name in _tested_again(one.get("final") or {}, step.get("final") or {})]
+                before.append((state["study_id"], step))
+
+
+def _tested_again(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    """The policies of ``new`` that ``old`` had tested. If only the new one held them against the
+    best model without any learning, the old one gets that comparison, marked as a later one."""
+    names = {p["record"]: p["name"] for p in old.get("policies") or [] if p.get("record")}
+    both = [(p["name"], names[p["record"]]) for p in new.get("policies") or [] if p.get("record") in names]
+    if not old.get("best_start"):
+        held = {was: rows for now, was in both if (rows := (new.get("against_best_start") or {}).get(now))}
+        if held:
+            old.update(best_start=new["best_start"], against_best_start=held, best_start_later=True,
+                       best_start_readings=new.get("best_start_readings"))
+    return [name for name, _ in both]
+
+
+def _best_start_readings(state: dict[str, Any]) -> None:
+    """How often the best model without any learning read the final images."""
+    for index, step in enumerate(state["steps"]):
+        if best := (step.get("final") or {}).get("best_start"):
+            step["final"]["best_start_readings"] = next((row.get("readings") for row in state.get("results") or [] if (
+                row.get("step"), row["reader"], row["policy"], row.get("reading")) == (index, best, "simple question", 1)), None)
 
 
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
@@ -337,6 +363,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     for state in found:
         state["learner"] = _who_learned(state)
         state["per_request"] = _images_per_request(Path(repo_root), state)
+        _best_start_readings(state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)

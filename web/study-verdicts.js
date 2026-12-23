@@ -60,7 +60,9 @@
     if (unfinished(step)) return [];
     const rows = compared(step).filter(([name]) => name.endsWith(SIMPLE));
     return drifts(step) ? [] : [...new Set(rows.map(([name]) => name))]
-      .filter((name) => rows.every(([other, v]) => other !== name || holds(v))).map((name) => name.slice(0, -SIMPLE.length));
+      .filter((name) => rows.every(([other, v]) => other !== name || holds(v))).map((name) => name.slice(0, -SIMPLE.length))
+      // What an earlier study tested on the same images has counted there.
+      .filter((arm) => !step.tested_before?.includes(arm));
   }
 
   // The learned policies that beat the simple question. Without a verdict, more digits must be right
@@ -133,20 +135,20 @@
   }
   // Learning is worth it only if it does better than simply choosing the best model.
   function bestStart(step) {
-    const { best_start: id, against_best_start: found, primary_reader: learner } = step.final;
+    const { best_start: id, against_best_start: found, primary_reader: learner, best_start_later: later, best_start_readings: own } = step.final;
     const rows = Object.entries(found || {}).filter(([, v]) => heard(step, v));
     if (!rows.length) return '';
     const [[, { right_before: right, n, readings }]] = rows;
     return `<h4>Against the best model without any learning</h4>
-      <p>${esc(readerName(id))} did best with the simple question alone. On these images it got ${count(right)} of ${count(n)} right.${
-        readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
+      <p>${later ? 'A later study asked this. ' : ''}${esc(readerName(id))} did best with the simple question alone. On these images it got ${count(right)} of ${count(n)} right.${
+        own < readings ? ` It read them ${own === 1 ? 'once' : `${count(own)} times`}, which stands beside ${count(readings)} readings of the graph and the tree.` : readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
       <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(armName(step, arm))}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
         <p>${count(v.right_after)} right, against ${count(v.right_before)}.</p>${factsHtml(v)}</li>`).join('')}</ul>`;
   }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
     const doubt = arm ? doubts(step, arm) : [];
-    return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
+    return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.tested_before?.includes(arm) && 'An earlier study tested this on the same images, and it counts there.', arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
   }
 

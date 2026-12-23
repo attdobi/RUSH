@@ -162,9 +162,9 @@ const LAB_EXAMPLES = {
   genai: { graph: 'v5.3', run: 'exp-20260710T042349-141f22', tree: 'texp-20261220T043111-6391ea', made: {
     graph: '16 rules from an AI draft; the run added 1 and reworded 3.',
     tree: '4 questions from an AI draft, 2 learned by the run.' } },
-  mnist: { graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', tree: 'texp-20261223T060733-3f6e40', made: {
+  mnist: { graph: 'v7.3', run: 'exp-20260707T232538-8b0f8f', tree: 'texp-20261223T095940-f4b462', made: {
     graph: '10 rules from an AI draft; the run added 3 and reworded 2.',
-    tree: 'one question to start with, 8 learned by the run.' } }
+    tree: 'one question to start with, 11 learned by the run.' } }
 };
 const isLabHash = (hash) => /^#(lab|policy-tree|policy-graph|prompt-lab)(-|$)/.test(hash || '');
 window.rushFullest = LAB_EXAMPLES[window.RUSH_ACTIVE_DEMO] || null;

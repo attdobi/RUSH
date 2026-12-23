@@ -1370,7 +1370,7 @@
     }));
     const widest = Math.max(...widths.values());
     const minGap = Math.max(MIN_DX, widest + 14);
-    const pad = Math.max(PAD, widest / 2 + 8);
+    let pad = Math.max(PAD, widest / 2 + 8);
     // A tree that leans to one side is far narrower than all its ends side by side, so ask its real
     // width. Growth keeps one direction from the first frame to the last.
     const spread = (top) => {
@@ -1396,14 +1396,25 @@
       // The digit tree has short Q1–Q10 labels. Keep the terminal digits in
       // view on phones while leaving a gap around each 44px touch target.
       const spacing = area() === 'MNIST_Digits' && !state.folded.size ? 10 : deep > 6 ? 26 : 30;
-      const step = Math.max(widest + spacing, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
+      let step = Math.max(widest + spacing, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
+      // Six levels of short labels fit on a phone when the nodes are a little narrower. Their touch
+      // targets still stand side by side. What is left goes to the first level, which writes the
+      // answer beside each branch.
+      const room = width - 48;
+      let lead = 0;
+      if (pad + deep * step + pad > width && room >= deep * 44 && widest <= 48 && !state.folded.size) {
+        lead = Math.min(12, room - deep * 44);
+        step = (room - lead) / deep;
+        pad = 24;
+        widths.forEach((w, id) => widths.set(id, Math.min(w, step - 8)));
+      }
       d3.tree().nodeSize([ROW, step]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
       root.each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
-      root.each(d => { d.px = pad + d.y; d.py = 30 + d.x - min; });
+      root.each(d => { d.px = pad + d.y + (d.depth ? lead : 0); d.py = 30 + d.x - min; });
       const right = state.folded.size ? pad + 44 : pad;
-      size = { width: Math.max(width, pad + deep * step + right), height: 30 + (max - min) + 30 };
+      size = { width: Math.max(width, pad + lead + deep * step + right), height: 30 + (max - min) + 30 };
     }
     const nodes = root.descendants().map(d => {
       const node = d.data;

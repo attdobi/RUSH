@@ -77,7 +77,7 @@ test('an address for another scope drops the run it was opened with', () => {
 });
 
 test('Prompt lab opens on the full graph and tree of its dataset, and a current run only when asked', () => {
-  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'texp-20261223T060733-3f6e40']]) {
+  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'texp-20261223T095940-f4b462']]) {
     for (const hash of ['#lab', '#policy-tree', '#lab-traces', '#lab-drafter']) {
       const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}`, hash);
       assert.deepEqual([shown.graph, shown.tree, rushArchive], [graph, tree, true], `${demo} ${hash}`);

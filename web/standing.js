@@ -140,10 +140,10 @@
     return `<div class="standing-scores">${numbers.map(({ row, role }) => `<p class="standing-score"><b>${count(row.right)}</b> of ${count(row.n)} right<small>${esc(readerName(row.reader))}, ${role}</small></p>`).join('')}</div>
       <p class="standing-asked">With this question alone${record.per_request > 1 ? ` and ${count(record.per_request)} images per request` : ''}, ${esc(day(record.started_at))}.</p>`;
   }
-  // The largest gain over the simple question in these final readings.
+  // The largest gain over the simple question in these final readings. One that is proven comes first.
   function best(steps) {
-    const share = ({ v }) => (v.right_after - v.right_before) / v.n;
-    return steps.map((step) => { const top = window.rushStudyVerdicts.best(step); return top && { ...top, step }; }).filter(Boolean).sort((a, b) => share(b) - share(a))[0];
+    const share = ({ v }) => (v.right_after - v.right_before) / v.n, order = ['proven', 'unproven', 'trade'];
+    return steps.map((step) => { const top = window.rushStudyVerdicts.best(step); return top && { ...top, step }; }).filter(Boolean).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || share(b) - share(a))[0];
   }
 
   function growthHtml({ record, steps, beside }, records) {

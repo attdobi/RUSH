@@ -218,6 +218,20 @@ test('a final test on images that an earlier one read says so', async () => {
   assert.match(await said({ read_before: true }), /read 1,000 final images, 5 times with each policy\. An earlier final test had read the same images\.</);
 });
 
+test('a graph that an earlier study tested on the same images counts once, and a proven gain comes before a larger one', async () => {
+  const better = { verdict: 'better', n: 1500, readings: 2, right_before: 1359, right_after: 1412 };
+  const trade = { ...better, verdict: 'no answer', right_after: 1444, p_adjusted: 0.001, recall: { change: 0.15, low: 0.12, high: 0.17 }, fpr: { change: 0.034, low: 0.02, high: 0.05 } };
+  const best = { best_start: 'anthropic/opus', best_start_readings: 1, against_best_start: { graph: { ...better, verdict: 'worse', right_before: 1436 } } };
+  const first = { ...grown({ verdicts: { 'graph against simple question': better }, ...best, best_start_later: true }), study: 'first', study_id: 'study-3' };
+  const again = { ...grown({ verdicts: { 'graph against simple question': better, 'tree against simple question': trade }, ...best }, { read_before: true, tested_before: ['graph'] }), study: 'again', study_id: 'study-4' };
+  const { line, top, card } = await page([again, first, baseline]);
+  assert.match(line.innerHTML, /A learned graph beat the simple question in one of 2 final tests, but opus is still ahead without any learning\.$/);
+  assert.match(card.innerHTML, /A learned graph took gpt-6-luna-low from 1,359 to <b>1,412 of 1,500<\/b> right, but opus is still ahead without any learning\. That is the best of 2 final tests\./);
+  const [second, one] = top.innerHTML.split('<article>').slice(1);
+  assert.match(second, /<h2>A learned tree got more right, but with more false alarms<\/h2>.*An earlier study tested this on the same images, and it counts there\..*<p>opus did best.*It read them once, which stands beside 2 readings of the graph and the tree\./s);
+  assert.match(one, /<h2>A learned graph beat the simple question, but opus is still ahead without any learning<\/h2>.*<p>A later study asked this\. opus did best/s);
+});
+
 test('a final test that stopped part of the way proves nothing', async () => {
   const v = { verdict: 'better', n: 5000, readings: 1, right_before: 4703, right_after: 4755, fixed: 104, broken: 52 };
   const open = { ...grown({ verdicts: { 'graph against simple question': v } }, { status: 'stopped' }), study: 'a', title: 'A tree', status: 'stopped' };
