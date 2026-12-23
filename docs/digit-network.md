@@ -44,9 +44,23 @@ python scripts/train_digit_network.py train --out <folder> --all-official-traini
 python scripts/train_digit_network.py score --out <folder> --official-test --allow-benchmark
 ```
 
+**The score, 23 December 2026, 12:52 UTC: 9,969 of the 10,000 official test digits (99.69%).** The three networks together, scored once. Each alone: 9,966 (3x3), 9,962 (5x5) and 9,957 (7x7). They trained for 150 epochs on all 60,000 official training digits, 86, 66 and 108 minutes on the owner's machine. Only counts were written, and no answer to a single test digit was kept or looked at. This line has now seen the benchmark once, and these networks are not scored on it again.
+
+How it stands against published figures on the same 10,000 digits:
+
+| | right of 10,000 |
+| --- | --- |
+| support-vector machine of the original 1998 paper | 9,920 (99.20%) |
+| **these three networks, one run, the last epoch, nothing picked by a test score** | **9,969 (99.69%)** |
+| committee of 35 networks, Cireşan et al. 2012 | 9,977 (99.77%) |
+| An et al. 2020, a vote of three such networks, "up to" | 9,987 (99.87%) |
+| An et al. 2020, their two-level ensemble, "up to" | 9,991 (99.91%) |
+
+So the network line is well above the classic figures and below the record. The paper's figures are the best of many runs and are read off the test digits ("up to"). Here one run was fixed in advance: one seed for each network, the averaged weights after the last epoch, one score. More seeds would close a part of the gap. Picking the best of them on the test digits is what this protocol rules out.
+
 ## Results
 
-Fill this in from a run's `score-<role>.json`, never from memory, and name the number of epochs and of training digits with every figure. Digits are read at their original 28 pixels. No figure here is on the official test digits.
+Fill this in from a run's `score-<role>.json`, never from memory, and name the number of epochs and of training digits with every figure. Digits are read at their original 28 pixels. No figure in this section is on the official test digits: the one score there is in the section above.
 
 | run | epochs | training digits | held-out digits (3,000) | validation digits of MNIST-1920 (1,000) | validation digits of MNIST-5760 (5,000) |
 | --- | --- | --- | --- | --- | --- |
