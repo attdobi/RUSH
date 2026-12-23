@@ -53,6 +53,7 @@ The validation test was written down before a stronger reader saw a validation d
 Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC). The project's 1,000 benchmark digits are among them and count as used for this line from then on.
 
 - **The policy** is the one learned at 280 pixels on the 1,920 training digits by the standard procedure above, as it stands before its validation test. Nothing in it is changed after the validation test, whatever that shows.
+- **The set.** `scripts/build_official_test_set.py` writes the pictures of archive rows 60,000 to 69,999, a manifest and a plan that holds all 10,000 in its benchmark role and nothing to learn or to gate on.
 - **The readings.** The two cheap readers read all 10,000 digits once at 280 pixels. The stronger reader reads only the digits the policy sends it.
 - **The figure of the line** is the number right with the second look. The first reader alone is reported beside it, with the test by request.
 - **One score.** No other policy is scored on these digits.
