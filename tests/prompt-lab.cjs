@@ -185,7 +185,7 @@ async function checkDataset(page, demo, label, other, source) {
     // Play and the guideline's history follow the run's own versions, not every version of the area.
     const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
     if (path) {
-      assert.match(await at('#policyGraphPlay').getAttribute('title'), path.length > 1 ? /^Play how run #\d+ grew the policy: / : /^Run #\d+ kept no edit/);
+      assert.equal(await at('#policyGraphPlay').isVisible(), path.length > 1, 'Only a growth with steps can be played');
       if (!(await at('#policyNodeRecord details[data-fold="history"][open]').count())) await at('#policyNodeRecord details[data-fold="history"] > summary').click();
       await at('#policyNodeRecord .pgx-along').waitFor();
       const listed = (await at('#policyNodeRecord .pgx-history .pgx-version').allInnerTexts()).map(v => v.trim());

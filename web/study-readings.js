@@ -73,7 +73,8 @@
   function final(reading) {
     const { columns, answers, primary_reader: primary } = reading.run;
     const readers = [...new Set(columns.map((c) => c.reader))];
-    const reader = readers.includes(reading.reader) ? reading.reader : primary;
+    // Where nothing learned, no reader comes first.
+    const reader = [reading.reader, primary].find((r) => readers.includes(r)) || readers[0];
     const mine = columns.map((c, at) => ({ ...c, at })).filter((c) => c.reader === reader);
     const policies = [...new Set(mine.map((c) => c.policy))].map((name) => ({ name, at: mine.filter((c) => c.policy === name).map((c) => c.at) }));
     const [simple, ...others] = policies;

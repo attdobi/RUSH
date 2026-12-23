@@ -113,20 +113,21 @@
 
   // Where each kind of record opens. A stopped graph step has no results page, only its answers so far.
   // Judges that left images out were asked again in a record of its own, `again`.
-  function linkHtml({ kind, id, reader, reading: turn }, again, { area, study, stopped }) {
+  function linkHtml({ kind, id, reader, reading: turn }, again, { area, study, stopped, done }) {
     const answers = (text) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}"${
       stopped ? ' data-stopped' : ''} aria-expanded="${reading?.id === id}">${esc(text)}</button>`;
     const to = (key) => `?${window.rushAreaQuery(area)}&${key}=${encodeURIComponent(id)}`;
     if (kind === 'direct') return answers(`Every answer: ${readerName(reader).split(' · ')[0]}`);
     if (kind === 'judges') return answers(`${again ? 'What was asked again' : 'Every answer'}${turn ? `, reading ${turn}` : ''}`);
-    if (kind === 'final') return answers('Every image and reader');
+    // The server opens final images only once their reading is complete.
+    if (kind === 'final') return done ? answers('Every image and reader') : '';
     if (kind === 'tree') return `<a href="${to('tree')}#policy-tree">Tree and its questions</a>`;
     return `<a href="${to('run')}#run-history">Run record</a>${stopped ? answers('What the judges answered') : `<a href="${to('run')}#summary">Every image and judge</a>`}`;
   }
 
   function stepHtml(step, study, waiting, told, nothing) {
     const word = nothing && step.kind === 'final' ? 'Not needed, nothing grew' : { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
-    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped })).join('');
+    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped, done: !stopped && part.status !== 'running' })).join('');
     const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
       window.rushSpend.money(part.cost_usd || 0, 1)}</span>${linksOf(part, true)}</div>`).join('');

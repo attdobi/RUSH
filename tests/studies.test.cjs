@@ -427,6 +427,18 @@ test('each further reading by the judges has its own link', async () => {
   assert.match(host.innerHTML, /data-reading="run-1"[^>]*>Every answer, reading 2<.*data-reading="run-2"[^>]*>What was asked again, reading 2<.*data-reading="run-3"[^>]*>Every answer, reading 3</s);
 });
 
+test('a final reading without a learner opens on its first reader, and one that broke off has no button', async () => {
+  const columns = [['simple question', luna], ['tree', luna], ['simple question', gemini], ['tree', gemini]].map(([policy, reader]) => ({ policy, reader }));
+  const step = { title: 'Read', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-2' }], earlier_tries: [{ status: 'stopped', cost_usd: 0.7, records: [{ kind: 'final', id: 'final-1' }] }] };
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...record, status: 'completed', steps: [step] }] }, { demo: 'mnist', readings: {
+    '/api/studies/readings/final-2': { primary_reader: null, columns, answers: [{ image_id: 'lost', truth: '4', repo_rel_path: 'a.png', said: ['4', '9', '4', '4'] }] } } });
+  assert.match(host.innerHTML, /data-reading="final-2"/);
+  assert.match(host.innerHTML, /An earlier try stopped · \$0\.70<\/span><\/div>/);
+  await click('[data-reading]', { reading: 'final-2', studyId: 'study-1' });
+  assert.match(host.innerHTML, /Tree<\/th><td>0<\/td><td>0<\/td><td>1<\/td>/);
+  for (const status of ['stopped', 'running']) assert.doesNotMatch((await page({ running: false, studies: [], records: [{ ...record, status, steps: [{ ...step, status, earlier_tries: [] }] }] }, { demo: 'mnist' })).host.innerHTML, /data-reading=/);
+});
+
 test('a final reading shows what each policy changed, for any reader', async () => {
   const columns = [['simple question', luna], ['simple question, second reading', luna], ['graph', luna], ['simple question', gemini]]
     .map(([policy, reader]) => ({ policy, reader }));
