@@ -130,12 +130,9 @@ class Compiled:
     unplaced: int
     options: dict[str, Any] = field(default_factory=dict)
 
-    def tree_after(self, n_units: int | None = None, *, version: str | None = None) -> DecisionTree:
-        """The start tree with the first ``n_units`` units (default: all)."""
-        if n_units is not None and not 0 <= n_units <= len(self.units):
-            raise ValueError(f"n_units must be between 0 and {len(self.units)}, got {n_units}")
+    def _with(self, indexes: Iterable[int], version: str | None) -> DecisionTree:
         tree = self.start
-        for index in sorted(i for unit in self.units[:n_units] for i in unit):
+        for index in sorted(indexes):
             step = self.steps[index]
             tree = growth.apply_split(tree, step.split, version=tree.version, provenance={
                 "source": "pool", "pool_step": step.index, "pool_unit": step.unit,
@@ -145,9 +142,23 @@ class Compiled:
             tree.version = version
         return tree
 
+    def tree_after(self, n_units: int | None = None, *, version: str | None = None) -> DecisionTree:
+        """The start tree with the first ``n_units`` units (default: all)."""
+        if n_units is not None and not 0 <= n_units <= len(self.units):
+            raise ValueError(f"n_units must be between 0 and {len(self.units)}, got {n_units}")
+        return self._with((i for unit in self.units[:n_units] for i in unit), version)
+
     @property
     def tree(self) -> DecisionTree:
         return self.tree_after()
+
+    def grown(self, n_steps: int | None = None, *, version: str | None = None) -> DecisionTree:
+        """The start tree with the first ``n_steps`` steps, also those that move
+        no label. Their leaves say how sure the labels are, which is what a
+        caller needs who sends the unsure ones elsewhere."""
+        if n_steps is not None and not 0 <= n_steps <= len(self.steps):
+            raise ValueError(f"n_steps must be between 0 and {len(self.steps)}, got {n_steps}")
+        return self._with(range(len(self.steps) if n_steps is None else n_steps), version)
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema": SCHEMA, "options": dict(self.options), "n_samples": self.n_samples,
@@ -283,7 +294,8 @@ def _by_image(samples: Sequence[Sample]) -> dict[str, list[Sample]]:
     return out
 
 
-def _draws(image_ids: Iterable[str], requests: Sequence[Sequence[str]] | None) -> list[list[str]]:
+def draws_of(image_ids: Iterable[str], requests: Sequence[Sequence[str]] | None
+             ) -> list[list[str]]:
     """The images by the request they shared. An image in no request stands alone."""
     ids = set(image_ids)
     grouped = [[i for i in group if i in ids] for group in requests or ()]
@@ -315,7 +327,7 @@ def gate_in_sequence(
     """
     several = [readings] if isinstance(readings, Mapping) else list(readings)
     images = _by_image(samples)
-    draws = _draws(images, requests)
+    draws = draws_of(images, requests)
     tests: list[dict[str, Any]] = []
     before = [right(compiled.start, samples, answers) for answers in several]
     for k in range(1, len(compiled.units) + 1):
@@ -368,7 +380,7 @@ def cross_validate(
     if folds < 2:
         raise ValueError("cross-validation needs at least two folds")
     images = _by_image(samples)
-    draws = sorted(_draws(images, requests))
+    draws = sorted(draws_of(images, requests))
     random.Random(f"{seed}:folds").shuffle(draws)
     parts = [{i for group in draws[k::folds] for i in group} for k in range(folds)]
     curves: list[list[int]] = []
@@ -392,6 +404,7 @@ __all__ = [
     "compile_pool",
     "cross_validate",
     "decide_all",
+    "draws_of",
     "gate_in_sequence",
     "label_of",
     "pool_questions",

@@ -1,0 +1,154 @@
+"""Learning where a cheap reader can be trusted (:mod:`pipeline.tree.second_look`)."""
+from __future__ import annotations
+
+import json
+import random
+
+from pipeline.tree import second_look as sl
+from pipeline.tree.second_look import LOOK, TRUST, Reading
+
+LABELS = [str(n) for n in range(10)]
+
+
+def _other(rng: random.Random, label: str) -> str:
+    return rng.choice([other for other in LABELS if other != label])
+
+
+def _case(seed: int, n: int = 1500, strong: float = 0.97):
+    """A cheap reader that is unsure on hard images, a second cheap reader, and
+    a strong reader who was paid only for the images that looked doubtful."""
+    rng = random.Random(seed)
+    truth, first, second, looker = {}, {}, {}, {}
+    for k in range(n):
+        image_id = f"img{k:04d}"
+        label = truth[image_id] = rng.choice(LABELS)
+        hard = rng.random() < 0.15
+        ok = rng.random() < (0.70 if hard else 0.995)
+        score = rng.uniform(0.55, 0.88) if hard else rng.uniform(0.80, 0.99)
+        first[image_id] = Reading(label if ok else _other(rng, label), round(score, 2))
+        agrees = rng.random() < (0.9 if ok else 0.25)
+        second[image_id] = Reading(first[image_id].label if agrees
+                                   else _other(rng, first[image_id].label), 0.9)
+        if score <= 0.9 or not agrees:
+            looker[image_id] = Reading(label if rng.random() < strong else _other(rng, label))
+    return truth, first, second, looker
+
+
+def test_the_right_answers_teach_where_to_trust_the_first_reader() -> None:
+    truth, first, second, looker = _case(1)
+
+    policy = sl.learn(truth, first, second, {"strong": looker}, min_leaf=20, max_depth=3)
+
+    assert policy.looker == "strong"
+    actions = {row["action"] for row in policy.leaves}
+    assert actions == {TRUST, LOOK}
+    assert policy.training["right"] > policy.training["first_right"]
+    assert sum(row["n"] for row in policy.leaves) == policy.training["n"] == len(truth)
+    assert policy.training["looked"] < len(truth) / 3
+    # Every question is one that stored readings answer.
+    asked = set(policy.tree.questions().values())
+    assert asked <= {sl.AGREEMENT, *(sl.score_question("first reader", level)
+                                     for level in sl.LEVELS)}
+
+    fresh_truth, fresh_first, fresh_second, fresh_looker = _case(2)
+    requests = [sorted(fresh_truth)[k:k + 10] for k in range(0, len(fresh_truth), 10)]
+    result = sl.score(policy, fresh_truth, fresh_first, fresh_second, fresh_looker,
+                      requests=requests)
+
+    assert result["right"] > result["first_right"] + 20
+    assert result["p"] < 0.001
+    assert result["not_read"] == 0
+    assert result["looked"] < len(fresh_truth) / 3
+    assert result["right_of_looked"] > result["first_right_of_looked"]
+
+
+def test_a_looker_that_reads_no_better_is_not_used() -> None:
+    truth, first, second, _ = _case(3)
+    rng = random.Random(4)
+    weak = {i: Reading(truth[i] if rng.random() < 0.05 else _other(rng, truth[i])) for i in truth}
+
+    policy = sl.learn(truth, first, second, {"weak": weak}, min_leaf=20)
+
+    assert policy.looker is None
+    assert policy.tree.n_leaves == 1 and policy.tree.node("r").label == TRUST
+    decided = sl.decide(policy, first, second, weak)
+    assert all(row["source"] == TRUST and row["label"] == first[i].label
+               for i, row in decided.items())
+
+
+def test_a_leaf_goes_to_a_looker_only_if_the_looker_read_it() -> None:
+    truth, first, second, looker = _case(5)
+    few = dict(list(looker.items())[: len(looker) // 2])
+
+    policy = sl.learn(truth, first, second, {"half": few, "strong": looker}, min_leaf=20)
+
+    assert policy.looker == "strong"
+    for row in policy.leaves:
+        counts = row["lookers"]["half"]
+        assert counts["read"] <= row["n"]
+    alone = sl.learn(truth, first, second, {"half": few}, min_leaf=20)
+    assert alone.looker is None
+
+
+def test_the_cheaper_looker_wins_a_tie_and_a_policy_survives_being_stored() -> None:
+    truth, first, second, looker = _case(6)
+
+    policy = sl.learn(truth, first, second, {"cheap": looker, "dear": dict(looker)}, min_leaf=20)
+    stored = sl.Policy.from_dict(json.loads(json.dumps(policy.to_dict())))
+
+    assert policy.looker == "cheap"
+    assert stored.to_dict() == policy.to_dict()
+    assert sl.decide(stored, first, second, looker) == sl.decide(policy, first, second, looker)
+
+
+def test_an_image_the_looker_has_no_answer_for_keeps_the_first_answer() -> None:
+    truth, first, second, looker = _case(7)
+    policy = sl.learn(truth, first, second, {"strong": looker}, min_leaf=20)
+
+    decided = sl.decide(policy, first, second, {})
+
+    assert {row["source"] for row in decided.values()} == {TRUST, "not read"}
+    assert all(row["label"] == first[i].label for i, row in decided.items())
+    result = sl.score(policy, truth, first, second, None)
+    assert result["right"] == result["first_right"] and result["p"] == 1.0
+    assert result["not_read"] == result["looked"] > 0
+
+
+def test_cross_validation_scores_every_image_once() -> None:
+    truth, first, second, looker = _case(8)
+    requests = [sorted(truth)[k:k + 10] for k in range(0, len(truth), 10)]
+
+    report = sl.cross_validate(truth, first, second, {"strong": looker}, requests=requests,
+                               min_leaf=20)
+
+    assert report["n"] == len(truth)
+    assert report["lookers"] == ["strong"] * 5
+    assert report["right"] > report["first_right"]
+    assert report["first_right"] == sum(first[i].label == truth[i] for i in truth)
+
+
+def test_a_panel_takes_the_majority_and_stored_votes_become_readings() -> None:
+    a = {"x": Reading("1"), "y": Reading("2"), "z": Reading("3")}
+    b = {"x": Reading("1"), "y": Reading("5"), "z": Reading("4")}
+    c = {"x": Reading("7"), "y": Reading("5")}
+
+    assert sl.panel(a, b, c) == {"x": Reading("1"), "y": Reading("5")}
+    assert sl.panel(a, b)["z"] == Reading("3")
+
+    votes = [{"image_id": "x", "model_id": "m", "label": "4", "confidence": 0.8},
+             {"image_id": "x", "model_id": "m", "label": "9", "confidence": 0.9},
+             {"image_id": "y", "model_id": "other", "label": "1", "confidence": "high"},
+             {"image_id": "z", "model_id": "m", "label": None}]
+    assert sl.readings_from_votes(votes, "m") == {"x": Reading("4", 0.8)}
+    assert sl.readings_from_votes(votes)["y"] == Reading("1", None)
+
+
+def test_a_missing_score_or_second_reading_is_an_unknown_answer() -> None:
+    first = {"x": Reading("1", None), "y": Reading("2", 0.9)}
+    second = {"y": Reading("2", 0.4)}
+
+    texts, answers = sl.stored_answers(first, second, levels=[0.8], second_levels=[0.5])
+
+    assert len(texts) == 3
+    assert set(answers[("x", sl.STORED)].values()) == {"unknown"}
+    assert list(answers[("y", sl.STORED)].values()) == ["yes", "yes", "no"]

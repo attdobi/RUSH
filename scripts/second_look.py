@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Learn and score a second look from readings already paid for (no model call).
+
+A cheap reader labels every image. A trust tree, learned from that reader's
+right and wrong answers on training images, says where its answer stands and
+where a stronger reader looks again (:mod:`pipeline.tree.second_look`).
+
+    # 1. learn on training images: who looks again, and where
+    python scripts/second_look.py learn --area MNIST_Digits \\
+        --manifest <manifest.jsonl> --plan <plan.json> --role fit \\
+        --first data/runs/<run>:openai/gpt-6-luna-low \\
+        --second data/runs/<run>:anthropic/claude-haiku-5-5-low \\
+        --looker sol=data/runs/<run>:openai/gpt-6.2-sol-medium \\
+        --looker "two=data/runs/<run_a>:<model_a>+data/runs/<run_b>:<model_b>" \\
+        --out <folder>
+
+    # 2. which validation images need the second look (for --sample-ids)
+    python scripts/second_look.py pick --policy <folder>/policy.json \\
+        --plan <plan.json> --role gate --first <run>:<model> --second <run>:<model>
+
+    # 3. after the looker has read them: the policy against the first reader alone
+    python scripts/second_look.py score --area MNIST_Digits --policy <folder>/policy.json \\
+        --manifest <manifest.jsonl> --plan <plan.json> --role gate \\
+        --first <run>:<model> --second <run>:<model> --looker <run>:<model>
+
+A reading is a run folder or a ``label_votes.jsonl``, with ``:<model id>`` when
+the file holds several readers. ``+`` between readings makes a panel that
+answers with its majority. Several ``--first`` (with as many ``--second``) are
+several readings of the same images: ``score`` sums them. Name the cheaper
+looker first: it wins a tie. ``--role`` picks the plan's images: ``fit``
+(training) or ``gate`` (validation). The benchmark images are refused unless
+``--allow-benchmark`` is given.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from pipeline import experiment as exp  # noqa: E402
+from pipeline.experiment import judge_pass  # noqa: E402
+from pipeline.scoring._common import load_label_votes  # noqa: E402
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS  # noqa: E402
+from pipeline.tree import second_look as sl  # noqa: E402
+
+ROLES = {"fit": "fit_ids", "gate": "gate_ids", "benchmark": "validation_ids"}
+
+
+def reading(spec: str) -> dict[str, sl.Reading]:
+    """One reader's answers, or the majority of several joined by ``+``."""
+    parts = []
+    for part in spec.split("+"):
+        path, _, model = part.rpartition(":")
+        if "/" not in model or not path:
+            path, model = part, ""
+        file = Path(path)
+        file = file / "label_votes.jsonl" if file.is_dir() else file
+        found = sl.readings_from_votes(load_label_votes(file), model or None)
+        if not found:
+            raise SystemExit(f"no answers of {model or 'any reader'} in {file.name}")
+        parts.append(found)
+    return parts[0] if len(parts) == 1 else sl.panel(*parts)
+
+
+def _ids(args: argparse.Namespace) -> list[str]:
+    if args.role == "benchmark" and not args.allow_benchmark:
+        raise SystemExit("refusing to read benchmark images without --allow-benchmark")
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    return [str(i) for i in plan[ROLES[args.role]]]
+
+
+def _truth(args: argparse.Namespace, ids: list[str]) -> dict[str, str]:
+    task = MNIST_MULTICLASS if args.area == "MNIST_Digits" else GENAI_BINARY
+    return exp.load_truth_labels(Path(args.manifest), task=task, restrict_ids=ids)
+
+
+def _levels(text: str) -> list[float]:
+    """``0.5:0.86:0.01`` (from, to, step) or ``0.6,0.7,0.8``."""
+    if ":" in text:
+        low, high, step = (float(part) for part in text.split(":"))
+        count = int(round((high - low) / step))
+        return [round(low + k * step, 4) for k in range(count + 1)]
+    return [float(part) for part in text.split(",") if part]
+
+
+def _share(right: int, n: int) -> str:
+    return f"{right} of {n} ({100 * right / n:.2f}%)" if n else "0 of 0"
+
+
+def learn(args: argparse.Namespace) -> dict[str, Any]:
+    ids = _ids(args)
+    truth = _truth(args, ids)
+    first, second = reading(args.first[0]), reading(args.second[0]) if args.second else None
+    first = {i: first[i] for i in ids if i in first}
+    lookers = {}
+    for spec in args.looker:
+        name, _, source = spec.partition("=")
+        lookers[name] = reading(source)
+    options = dict(levels=_levels(args.levels), second_levels=_levels(args.second_levels),
+                   min_leaf=args.min_leaf, max_depth=args.max_depth,
+                   min_coverage=args.min_coverage, min_gain=args.min_gain)
+    policy = sl.learn(truth, first, second, lookers, area=args.area, **options)
+    requests = judge_pass.requests_of(ids)
+    checked = sl.cross_validate(truth, first, second, lookers, requests=requests,
+                                folds=args.folds, seed=args.seed, **options)
+    report = {"schema": "rush-second-look-learned/1", "area": args.area, "role": args.role,
+              "images": len(ids), "read_by_first": len(first),
+              "lookers": {name: len([i for i in ids if i in answers])
+                          for name, answers in lookers.items()},
+              "training": policy.training, "leaves": policy.leaves, "cross_validation": checked}
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "policy.json").write_text(json.dumps(policy.to_dict(), indent=2) + "\n", encoding="utf-8")
+    (out / "learned.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    t = policy.training
+    print(f"first reader alone: {_share(t['first_right'], t['n'])}")
+    print(f"with a second look by {policy.looker}: {_share(t['right'], t['n'])}, "
+          f"{t['looked']} images looked at again")
+    print(f"on images left out while learning: {_share(checked['right'], checked['n'])}, "
+          f"{checked['looked']} looked at again, lookers {checked['lookers']}")
+    print(policy.tree.render_markdown().split("## Leaves")[0].split("## Decision procedure")[1])
+    for row in policy.leaves:
+        print(row)
+    return report
+
+
+def pick(args: argparse.Namespace) -> list[str]:
+    policy = sl.Policy.from_dict(json.loads(Path(args.policy).read_text(encoding="utf-8")))
+    ids = _ids(args)
+    wanted: set[str] = set()
+    seconds = args.second or [None] * len(args.first)
+    for spec, other in zip(args.first, seconds, strict=True):
+        first = reading(spec)
+        decided = sl.decide(policy, {i: first[i] for i in ids if i in first},
+                            reading(other) if other else None, None)
+        wanted |= {i for i, row in decided.items() if row["source"] != sl.TRUST}
+    chosen = sorted(wanted)
+    print(f"{len(chosen)} of {len(ids)} images need the second look", file=sys.stderr)
+    print(",".join(chosen))
+    return chosen
+
+
+def score(args: argparse.Namespace) -> dict[str, Any]:
+    policy = sl.Policy.from_dict(json.loads(Path(args.policy).read_text(encoding="utf-8")))
+    ids = _ids(args)
+    truth = _truth(args, ids)
+    looker = reading(args.looker[0]) if args.looker else None
+    requests = judge_pass.requests_of(ids)
+    seconds = args.second or [None] * len(args.first)
+    readings = []
+    for spec, other in zip(args.first, seconds, strict=True):
+        first = reading(spec)
+        readings.append(sl.score(policy, truth, {i: first[i] for i in ids if i in first},
+                                 reading(other) if other else None, looker, requests=requests))
+    report = {"schema": "rush-second-look-score/1", "area": args.area, "role": args.role,
+              "looker": policy.looker, "readings": readings}
+    for n, result in enumerate(readings, 1):
+        print(f"reading {n}: first reader alone {_share(result['first_right'], result['n'])}, "
+              f"with the second look {_share(result['right'], result['n'])}; "
+              f"{result['looked']} looked at again ({result['not_read']} not read), "
+              f"{result['better']} better, {result['worse']} worse, p {result['p']}")
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"score-{args.role}.json").write_text(json.dumps(report, indent=2) + "\n",
+                                                     encoding="utf-8")
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name, run in (("learn", learn), ("pick", pick), ("score", score)):
+        p = sub.add_parser(name)
+        p.set_defaults(run=run)
+        p.add_argument("--plan", required=True)
+        p.add_argument("--role", choices=sorted(ROLES), default="fit" if name == "learn" else "gate")
+        p.add_argument("--allow-benchmark", action="store_true")
+        p.add_argument("--first", action="append", required=True)
+        p.add_argument("--second", action="append", default=[])
+        if name != "pick":
+            p.add_argument("--area", default="MNIST_Digits")
+            p.add_argument("--manifest", required=True)
+            p.add_argument("--looker", action="append", default=[])
+            p.add_argument("--out", required=name == "learn")
+        if name != "learn":
+            p.add_argument("--policy", required=True)
+        else:
+            p.add_argument("--levels", default="0.5:0.95:0.05")
+            p.add_argument("--second-levels", default="")
+            p.add_argument("--min-leaf", type=int, default=20)
+            p.add_argument("--max-depth", type=int, default=3)
+            p.add_argument("--min-coverage", type=float, default=0.98)
+            p.add_argument("--min-gain", type=int, default=1)
+            p.add_argument("--folds", type=int, default=5)
+            p.add_argument("--seed", default="0")
+    args = parser.parse_args(argv)
+    args.run(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
