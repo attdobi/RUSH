@@ -132,6 +132,21 @@ Until here every reader got the simple question. The growth experiments have sin
 - It is given twice: for all 5,000 digits, and without 410 of the 500 fives. MNIST has no unused fives left for one more set, so these 410 were training and validation digits of a test that was dropped ([the rule for graph against tree](graph-vs-tree-rule.md) has the details). No rule of the growth experiments was learned on them.
 - The networks of [the other line](digit-network.md) are not readers here. No final digit is opened before the validation test is counted.
 
+**The policy, learned on 23 December 2026 at 13:14 UTC and frozen.** `policy.json` with sha256 `752456c42caf11c47cf873346243533a6156b9b16ffd4154aa95509a0f55185c`. No validation or final answer had been opened. In words: Haiku's first answer stands when its second reading gives the same digit and the first scored itself above 0.85. Every other digit goes to GPT-6.2 Sol with the simple question, ten digits to a request. It was learned on 9,985 training digits, the sample of 10,000 without the 15 example digits in it.
+
+| | right of 9,985 training digits |
+| --- | --- |
+| Haiku with the grown rules, alone | 9,693 (97.08%) |
+| with the second look by Sol | 9,837 (98.52%), 1,888 digits looked at again (18.9%) |
+| on digits left out while learning | 9,833 (98.48%), 9,829 to 9,837 by the way the folds are dealt |
+
+- **The grown rules do nothing for Sol.** On the 1,888 doubtful digits Haiku has 1,648 right, Sol with the simple question 1,792, Sol with the rules and their example digits 1,786, and the majority of those two and Haiku 1,801. With the rules Sol reads 44 digits better and 50 worse than without them (p 0.62). The rules were grown on Haiku's mistakes.
+- **Which reader.** Against Haiku alone Sol with the simple question gains 144 digits, with the rules 138, the majority of three 153. Sol with the simple question is taken as the cheapest within 10 of the best. The question about which digit the first reader answered was offered and not used.
+- **Where Sol gains.** 85 digits on the 367 that Haiku scored 0.75 or lower, 43 on the 581 at 0.80 and 15 on the 931 at 0.85. On the 100 controls, where Haiku is trusted, Haiku has 99 right and Sol 98. So a higher level of doubt promises little.
+- **What is left.** 148 mistakes: 52 where Haiku is trusted, and 96 where Sol is wrong. On 44 doubtful digits both forms of Sol give the same wrong digit, and on 25 of those Haiku gives it too.
+- **Cost.** $0.000347 a digit, $3.47 for 10,000: Haiku twice, and Sol on 18.9% of the digits at $0.00083. The readings for learning cost $4.77 (Sol with the simple question $1.65, with the rules $3.12, on 1,993 digits each), the price test before them $0.23.
+- The figure on digits left out tests only the rule for asking. The rules and their example digits grew on training digits themselves, so Haiku may read new digits worse.
+
 ## The official test digits
 
 Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC), and then made it depend on its worth (05:19 UTC): only if the score is worth its cost, and with prompt caching and batch calls. So no test digit is read until the validation score at 280 pixels and the price are known and the owner has seen both. What follows is fixed for the case that the reading happens. The project's 1,000 benchmark digits are among the 10,000 and count as used for this line from then on.
