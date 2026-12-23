@@ -263,6 +263,7 @@ test('a final test on images that an earlier one read says so', async () => {
   const said = async (more) => (await page([grown({ verdicts: { 'tree against simple question': v } }, more), baseline])).top.innerHTML;
   assert.match(await said({}), /read 1,000 final images that no earlier step had used, 5 times with each policy\.</);
   assert.match(await said({ read_before: true }), /read 1,000 final images, 5 times with each policy\. An earlier final test had read the same images\.</);
+  assert.match(await said({ used_before: 410 }), /read 1,000 final images, 590 of them never used before, 5 times with each policy\.</);
 });
 
 test('a graph that an earlier study tested on the same images counts once, and a proven gain comes before a larger one', async () => {
@@ -327,6 +328,22 @@ test('a score that the simple question reaches when it is asked again is no clea
   const loss = { ...v(832, 0.001), right_before: 846 }, lost = (second) => study([again(flash, 1, 846), again(flash, 2, second)], { other_comparisons: { [flash]: { 'graph against simple question': loss } } });
   assert.match((await page([lost(845), baseline])).top.innerHTML, /gemini-flash got worse/);
   assert.doesNotMatch((await page([lost(830), baseline])).top.innerHTML, /got worse/);
+});
+
+test('models that took no part in the learning stand apart, below the newest test, and never lead or count', async () => {
+  const v = (right_after, p) => ({ n: 5000, readings: 1, right_before: 4600, right_after, fixed: 1, broken: 2, p });
+  const learnt = { verdicts: { 'graph against simple question': { ...v(4866, 1e-9), verdict: 'better' } } };
+  const later = { study_id: 'study-9', study: 'decisions', title: 'Two <others> walk the tree', learner: null, status: 'completed', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Read', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-1' }], read_before: true, readers_final: { primary_reader: null, verdicts: null, policies: [{ name: 'tree' }],
+      other_comparisons: { 'decisions/a': { 'tree against simple question': v(4700, 1e-9) }, 'decisions/b': { 'tree against simple question': v(4500, 0.03) } } } }] };
+  const alone = await page([grown(learnt), baseline]), both = await page([later, grown(learnt), baseline]);
+  assert.equal(both.line.innerHTML, alone.line.innerHTML);
+  assert.equal(both.card.innerHTML, alone.card.innerHTML);
+  const [, first, second] = both.top.innerHTML.split('<article>');
+  assert.match(first, /<h2>A learned graph beat the simple question<\/h2>/);
+  assert.match(second, /<h2>Two &lt;others&gt; walk the tree<\/h2>.*took no part in the learning.*The readers answered 5,000 final images\. An earlier final test had read the same images\./s);
+  assert.match(second, /read by a · Decisions API<\/b><span class="ui-chip ui-chip--good">Better<\/span>\s*<p>4,600 → 4,700 of 5,000 right/);
+  assert.match(second, /read by b · Decisions API<\/b><span class="ui-chip">No clear answer<\/span>/, 'p is shared by both comparisons');
 });
 
 test('the results report is linked on the Findings page and in the footer', () => {

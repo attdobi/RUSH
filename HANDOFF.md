@@ -887,3 +887,15 @@ Same thread and branch. **Built, not live.** The owner allowed a request (17:53 
 - **"Not read by every model"** replaces "some models have yet to read it", because the experiments have ended.
 - **Tests.** Two more in `tests/standing.test.cjs`.
 - **Left.** The owner's yes to the release, together with the two entries above.
+
+### 23 December 2026 · Used images named, readers that did not learn, and faults from the last check
+
+Same thread and branch. **Built, not live.** It goes out in one release with the three entries above.
+
+- **A corrected sentence.** The final images of round four on digits were not all new: 410 of the 5,000 had been in an earlier plan. Findings said "that no earlier step had used". It now says "5,000 final images, 4,590 of them never used before". The owner asked for exactly this (18:26 UTC). The number stands in `scripts/studies.json` under `used_before`, by plan, and `pipeline/web/studies.py` adds it to the step. No run was needed.
+- **Readers that did not learn.** A study can test a grown policy with models that took no part in the learning, such as today's reading by the Decisions APIs. Its step keeps the comparisons as `readers_final`, not `final`. `carried` in `web/study-verdicts.js` shows them on the Run page, and Findings has a part for them below the newest result. They never lead a page and never count as learning. No verdict was planned for them, so p alone decides, shared by all comparisons of the study.
+- **Faults the last check found on a phone.** In the full screen the card of a rule covered the rule itself (`clearTheCard` in `web/policy-graph.js`). After a scroll, 3 px of the dataset switch stood above the menu (`web/system.css`).
+- **Smaller ones.** The first jump on the slider marks what is new in that step. The line below the graph names a rule that got a new name, and a rule that a run left out because it started from an earlier graph. The play button has its words while a tree loads. High contrast shows which dataset is open.
+- **Known and left.** A tree in the full screen of a phone held sideways has very small letters. A choice made in the first moment after the graph appears can be lost, and Back after a switch can keep the second dataset if the first address named none. Both are on the live site too.
+- **Tests.** Added to `tests/standing.test.cjs`, `tests/studies.test.cjs`, `tests/grow-bar.test.cjs` and `tests/test_web_studies.py`.
+- **Left.** The owner's yes to the release.

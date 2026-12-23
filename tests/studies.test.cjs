@@ -363,6 +363,14 @@ test('ten digits get their comparisons without a verdict, and no comparison when
   assert.match(none.host.innerHTML, /No run kept a rule, so the final images were read with the simple question alone/);
 });
 
+test('models that took no part in the learning have verdicts without any planned one', async () => {
+  const v = (right_after, p) => ({ n: 1000, right_before: 866, right_after, readings: 1, fixed: 40, broken: 5, p });
+  const read = { primary_reader: null, verdicts: null, policies: [{ name: 'tree' }], other_comparisons: { 'decisions/a': { 'tree against simple question': v(840, 0.001) }, 'decisions/b': { 'tree against simple question': v(880, 0.04) } } };
+  const { host } = await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ title: 'Read', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], readers_final: read }] }] }, { demo: 'mnist' });
+  assert.match(host.innerHTML, /read by a · Decisions API<\/b><span class="ui-chip[^"]*">Worse<\/span>\s*<p>866 → 840 of 1,000 right/);
+  assert.match(host.innerHTML, /read by b · Decisions API<\/b><span class="ui-chip">No clear answer<\/span>/);
+});
+
 test('a tree on ten digits is shown for the readers that could read it', async () => {
   const against = { n: 1000, right_before: 866, right_after: 901, readings: 1, fixed: 40, broken: 5, p: 0.001 };
   const final = { primary_reader: luna, verdicts: null, comparisons: { 'graph against simple question': { ...against, right_before: 965 } },

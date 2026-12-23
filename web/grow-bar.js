@@ -7,10 +7,12 @@
   const PLAY = glyph('<path d="M8 5.5v13l10-6.5z"/>'), PAUSE = glyph('<path d="M9 6v12M15 6v12"/>');
   const OPEN = glyph('<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>'), CLOSE = glyph('<path d="M19 11h-6V5M13 11l6-6M5 13h6v6M11 13l-6 6"/>');
 
+  const label = (playing) => (playing ? `${PAUSE}<span>Pause</span>` : `${PLAY}<span>Watch it grow</span>`);
+
   // `what` is graph or tree. `id` names the parts, so that a test or a link can find them.
   function mount(host, { what, id, onPlay, onPick, onFull }) {
     host.classList.add('grow-bar');
-    host.innerHTML = `<button type="button" class="grow-play" id="${id}Play" aria-pressed="false"></button>
+    host.innerHTML = `<button type="button" class="grow-play" id="${id}Play" aria-pressed="false">${label(false)}</button>
       <span class="grow-track"><i aria-hidden="true"></i><input type="range" id="${id}Steps" min="0" max="1" step="1" value="0" aria-label="Step through the growth of the ${what}"></span>
       <button type="button" class="grow-full" id="${id}Full"></button>`;
     const [play, track, full] = host.children, input = track.lastElementChild;
@@ -32,7 +34,7 @@
         input.value = String(Math.max(0, index));
         input.setAttribute('aria-valuetext', name || `Step ${index + 1} of ${steps}`);
         play.setAttribute('aria-pressed', String(Boolean(playing)));
-        play.innerHTML = playing ? `${PAUSE}<span>Pause</span>` : `${PLAY}<span>Watch it grow</span>`;
+        play.innerHTML = label(playing);
       },
       full(on) {
         full.innerHTML = on ? CLOSE : OPEN;

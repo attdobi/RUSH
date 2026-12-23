@@ -196,6 +196,20 @@
   }
   const between = (v, again) => Boolean(again) && v.right_after >= Math.min(v.right_before, again.right) && v.right_after <= Math.max(v.right_before, again.right);
 
+  // Models that took no part in the learning can read a grown policy later, in a study of their own. Its
+  // step holds the comparisons as `readers_final`. They tell how far the policy carries, never whether
+  // learning works, so Findings names them apart and no headline or count takes them in. No verdict was
+  // planned for them, so p alone decides, shared by all comparisons.
+  function carried(step, results) {
+    const { readers_final: read } = step;
+    if (!read) return '';
+    const rows = Object.values(read.other_comparisons || {}).flatMap(Object.values).length;
+    const word = (v) => (!(v.p < 0.05 / rows) ? 'no answer' : v.right_after > v.right_before ? 'better' : 'worse');
+    const other_comparisons = Object.fromEntries(Object.entries(read.other_comparisons || {}).map(([reader, found]) => [reader,
+      Object.fromEntries(Object.entries(found).map(([name, v]) => [name, { ...v, verdict: v.verdict || word(v) }]))]));
+    return final({ ...step, final: { ...read, other_comparisons } }, results);
+  }
+
   // A policy can harm a model that did not learn it. That belongs beside the verdict, not in a closed part.
   function harmed(step, results) {
     if (unfinished(step) || !step.final.verdicts) return '';
@@ -253,7 +267,7 @@
     const found = compared(step);
     const { n, readings } = found.map(([, v]) => v).find((v) => v.n) || {};
     const intro = !found.length ? !unfinished(step) && 'No run kept a rule, so the final images were read with the simple question alone.'
-      : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`}${step.read_before ? '' : ' that no earlier step had used'}${
+      : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`}${step.read_before ? '' : step.used_before < n ? `, ${count(n - step.used_before)} of them never used before` : ' that no earlier step had used'}${
         readings > 1 ? `, ${count(readings)} times with each policy` : ''}.${step.read_before ? ' An earlier final test had read the same images.' : ''}`;
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
@@ -339,5 +353,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

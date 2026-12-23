@@ -5,6 +5,9 @@
     "exp-20261223T010649-4c6ab0": "The digits were so small for Haiku that it gave some of them the answer of the picture before. The run was stopped in its third step, and a new one starts with larger digits.",
     "texp-20261223T070519-c884a2": "It kept three questions in its first two steps and nothing in the next eleven. Haiku had to give a reason with every answer, and then it says yes more often, also where the answer is no. So the study was stopped, and a new one asks for yes or no alone."
   },
+  "used_before": {
+    "MNIST-20000.fourth.final.json": 410
+  },
   "growth_options": {
     "graph": ["--k-max", "60", "--writers", "12", "--pool-min-net", "3", "--draft-attempts", "3",
               "--drafter-effort", "high", "--screen-scope", "seen", "--draft-scope", "seen",

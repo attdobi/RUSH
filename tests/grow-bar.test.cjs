@@ -86,7 +86,14 @@ test('a step of the graph without a known run is told by comparing it with the o
   assert.equal(told(graph('A', 'B'), before('A'), few), 'added “B”');
   assert.equal(told(graph('A', 'C'), before('A', 'B'), few), 'added “C” and took out “B”');
   assert.equal(told(graph('A'), before('A'), few), 'left the list of rules as it was');
-  // Not loaded yet, or told by the records of a run.
+  // A rule can keep its place in the graph and get a new name.
+  const named = (...titles) => ({ nodes: titles.map((title, i) => ({ id: `r${i}`, title })) });
+  const were = (...titles) => ({ nodes: new Set(titles.map((_, i) => `r${i}`)), names: new Map(titles.map((title, i) => [`r${i}`, title])) });
+  assert.equal(told(named('A', 'New'), were('A', 'Old'), few), 'renamed “Old” to “New”');
+  assert.equal(told(named('B', 'New', 'C'), were('A', 'Old'), few), 'added “C” and renamed 2 rules');
+  // Not loaded yet, or told by the records of a run. A run that started elsewhere leaves out what went.
   assert.equal(told(graph('A'), undefined, few), '');
-  assert.equal(told({ ...graph('A', 'B'), growth: {} }, before('A'), few), '');
+  assert.equal(told({ ...graph('A', 'B'), growth: { removed: [] } }, before('A'), few), '');
+  assert.equal(told({ ...graph('A', 'B'), growth: { removed: [] } }, before('A', 'C'), few), 'took out “C”');
+  assert.equal(told({ ...graph('A', 'B'), growth: { removed: ['c'] } }, before('A', 'C'), few), '');
 });

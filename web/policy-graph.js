@@ -348,21 +348,27 @@
     const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
     const [added, edited] = [titles('added'), titles('edited')], removed = model.growth?.removed.length || 0;
     const few = (what, all) => (all.length > 2 ? `${what} ${count(all.length, 'rule')}` : all.length ? `${what} ${all.join(' and ')}` : '');
-    const step = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean).join(', ') || sinceTheStepBefore(model, versionMemo.get(memoKey(list[at - 1])), few);
+    const run = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean);
+    const step = [run.join(', '), sinceTheStepBefore(model, versionMemo.get(memoKey(list[at - 1])), few)].filter(Boolean).join(' and ');
     const total = kind => model.nodes.filter(node => node.learned === kind).length;
-    const run = [total('added') && `added ${count(total('added'), 'rule')}`, total('edited') && `reworded ${total('edited')}`].filter(Boolean).join(' and ');
-    const said = last && list.length > 1 && run ? `The run ${run}.` : step ? `This step ${step}.` : !at && list.length > 1 ? 'Where the growth begins.' : '';
+    const whole = [total('added') && `added ${count(total('added'), 'rule')}`, total('edited') && `reworded ${total('edited')}`].filter(Boolean).join(' and ');
+    const said = last && list.length > 1 && whole ? `The run ${whole}.` : step ? `This step ${step}.` : !at && list.length > 1 ? 'Where the growth begins.' : '';
     const trace = model.growth ? ` <button type="button" class="grow-trace" data-trace="${esc(model.growth.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change <span aria-hidden="true">→</span></button>` : '';
     return `${name} ${said}${trace}`;
   }
 
-  // No run is known for the older steps. There the graph is compared with the one before it.
+  // No run is known for the older steps. There the graph is compared with the one before it. A run names
+  // its own changes, but it can have started from another graph than the step before. Then the rules that
+  // are gone are named too.
   function sinceTheStepBefore(model, before, few) {
-    if (!before || model.growth) return '';
-    const here = new Set(model.nodes.map(node => node.id));
-    const added = model.nodes.filter(node => !before.nodes.has(node.id)).map(node => `“${esc(node.title)}”`);
-    const gone = [...before.names].filter(([id]) => !here.has(id)).map(([, title]) => `“${esc(title)}”`);
-    return [few('added', added), few('took out', gone)].filter(Boolean).join(' and ') || 'left the list of rules as it was';
+    if (!before) return '';
+    const here = new Set(model.nodes.map(node => node.id)), name = title => `“${esc(title)}”`;
+    const gone = [...before.names].filter(([id]) => !here.has(id)).map(([, title]) => name(title));
+    if (model.growth) return model.growth.removed.length ? '' : few('took out', gone);
+    const added = model.nodes.filter(node => !before.nodes.has(node.id)).map(node => name(node.title));
+    const renamed = model.nodes.filter(node => before.nodes.has(node.id) && before.names.get(node.id) !== node.title);
+    const names = renamed.length > 1 ? `renamed ${renamed.length} rules` : renamed.map(node => `renamed ${name(before.names.get(node.id))} to ${name(node.title)}`).join('');
+    return [[few('added', added), few('took out', gone)].filter(Boolean).join(names ? ', ' : ' and '), names].filter(Boolean).join(' and ') || 'left the list of rules as it was';
   }
 
   // The first use of the bar fetches the other steps, so that the drawing keeps up with it.
@@ -378,6 +384,9 @@
           const payload = backfillParentEdges(await graphPayload(version));
           payload.nodes?.forEach(node => { if (node.title) node.title = titled(node.title); });
           if (!versionMemo.has(memoKey(version))) buildModel(payload, DEFAULT_WIDTH);
+          const list = playList();
+          // Only now is it known what is new in the step on show.
+          if (view?.model && !view.model.growth && list[list.indexOf(currentVersion) - 1] === version) draw({ animate: false });
           renderBar();
         } catch (error) { /* The step is fetched again when it is shown. */ }
       }
@@ -2085,25 +2094,36 @@
   }
 
   // When the reader has zoomed in, bring a newly selected node back into the frame.
+  // Says whether the drawing moves for it.
   function revealNode(id) {
     const v = view;
-    if (!v?.userZoomed) return;
+    if (!v?.userZoomed) return false;
     const node = v.model?.nodes.find(item => item.id === id);
-    if (!node) return;
+    if (!node) return false;
     const t = d3.zoomTransform(v.svgNode);
     const x = t.applyX(node.x);
     const y = t.applyY(node.y);
-    if (x > 40 && x < v.width - 40 && y > 40 && y < v.height - 40) return;
+    if (x > 40 && x < v.width - 40 && y > 40 && y < v.height - 40) return false;
     smooth(v.svg, 320).call(v.zoom.translateTo, node.x, node.y);
+    return true;
   }
 
   // On a phone the card of a rule lies over the lower end of the screen, so the drawing moves up to the
-  // bar at the top, where both can be seen.
-  function clearTheCard() {
+  // bar at the top, where both can be seen. In the full screen the drawing is taller than the room above
+  // the card, so it moves until the rule itself stands clear.
+  function clearTheCard(id, moving) {
     const layout = view?.wrap.querySelector('.policy-graph-layout');
-    if (!layout || isExpanded() || !isShown(view.canvas) || getComputedStyle(layout).flexDirection !== 'column') return;
-    const top = view.canvas.getBoundingClientRect().top - window.rushGrowBar.barEnd() - 8;
-    if (Math.abs(top) > 4) window.scrollBy({ top, behavior: motionOk() ? 'smooth' : 'auto' });
+    if (!layout || !isShown(view.canvas) || getComputedStyle(layout).flexDirection !== 'column') return;
+    const canvas = view.canvas.getBoundingClientRect(), behavior = motionOk() ? 'smooth' : 'auto';
+    if (isExpanded()) {
+      const rule = view.nodes.selectAll('g.policy-node').filter(d => d.id === id).node();
+      const end = moving || !rule ? canvas.top + canvas.height / 2 + 40 : rule.getBoundingClientRect().bottom;
+      const top = end + 10 - layout.querySelector('.policy-graph-side').getBoundingClientRect().top;
+      if (top > 0) graphBlock().scrollBy({ top, behavior });
+      return;
+    }
+    const top = canvas.top - window.rushGrowBar.barEnd() - 8;
+    if (Math.abs(top) > 4) window.scrollBy({ top, behavior });
   }
 
   function applySelection(id, { keepPanel = false } = {}) {
@@ -2122,10 +2142,10 @@
       }
       return;
     }
-    revealNode(node.id);
-    if (!keepPanel) clearTheCard();
+    const moving = revealNode(node.id);
     if (keepPanel && panel?.dataset.nodeId === node.id) return;
     openPanel(node);
+    if (!keepPanel) clearTheCard(node.id, moving);
   }
 
   function renderGraph(payload, focusId = null) {

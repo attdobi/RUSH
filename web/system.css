@@ -160,6 +160,7 @@ body:is(.view-findings,.view-summary,.view-adjudicate,.view-benchmarks) .results
 .hero .demo-menu button .glyph {width:16px;height:16px}
 .hero .demo-menu button:hover {color:var(--text);background:var(--hover)}
 .hero .demo-menu button[aria-pressed=true] {background:var(--action);color:var(--on-action);font-weight:620;cursor:default}
+@media(forced-colors:active) {.hero :is(.demo-menu,.view-switcher) button[aria-pressed=true] {background:Highlight;color:HighlightText}}
 @media(max-width:1240px) {.demo-menu-name {display:none}}
 @media(max-width:620px) {
   .hero .demo-menu {gap:2px;margin-right:2px;padding:3px}
@@ -400,8 +401,7 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   .site-footer nav {gap:2px 28px}
 }
 @media(max-width:620px) {
-  html[data-theme] {--topbar-h:64px}
-  .hero .topbar {top:-52px}
+  .hero .topbar {top:-57px}
 }
 @media(pointer:coarse) {
   html[data-theme] {--control-h:44px}

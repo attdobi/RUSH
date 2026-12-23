@@ -163,6 +163,13 @@
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
   }
 
+  // Models that did not learn, reading a policy that an earlier study grew.
+  const carriedHtml = ({ record, steps }) => `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}</div>
+        <h2>${esc(record.title)}</h2></header>
+      <p>These models took no part in the learning, so this counts neither for nor against it.</p>
+      ${steps.map((s) => window.rushStudyVerdicts.carried(s, record.results)).join('')}
+      <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
+
   // What a study grew before it was stopped. It has no final test, and never will.
   const why = ({ steps }) => (new Set(steps.map((s) => s.kind)).size > 1 ? 'Nothing grew' : `The ${steps[0].kind} did not grow`);
   function stoppedHtml({ record, steps }) {
@@ -217,9 +224,11 @@
     const stopped = records.filter((r) => r.status === 'stopped').map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.growth?.steps) }))
       .filter(({ record, steps }) => steps.length && !grown.some((one) => one.record === record));
     const last = newest(grown), older = grown.filter((one) => !last.includes(one));
+    const carried = records.map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.readers_final) })).filter(({ steps }) => steps.length);
+    const [first, ...rest] = last.map((one) => growthHtml(one, records));
     fill('introStanding', lineHtml(base, last, now));
     // Older studies wait behind their titles.
-    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), ...last.map((one) => growthHtml(one, records)), base && baselineHtml(base)].filter(Boolean)
+    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), first, ...carried.map(carriedHtml), ...rest, base && baselineHtml(base)].filter(Boolean)
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
         <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join('') + asideHtml(every))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
