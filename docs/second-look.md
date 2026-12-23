@@ -148,6 +148,17 @@ Until here every reader got the simple question. The growth experiments have sin
 - **Cost.** $0.000347 a digit, $3.47 for 10,000: Haiku twice, and Sol on 18.9% of the digits at $0.00083. The readings for learning cost $4.77 (Sol with the simple question $1.65, with the rules $3.12, on 1,993 digits each), the price test before them $0.23.
 - The figure on digits left out tests only the rule for asking. The rules and their example digits grew on training digits themselves, so Haiku may read new digits worse.
 
+## Photos: the learned rule is the fixed one
+
+The growth experiments have the best photo result so far with a fixed rule ([EXPERIMENTS.md](../EXPERIMENTS.md#a-third-look-where-two-readings-disagree--23-december-2026)): Haiku reads each photo twice, once with the photo first and once with the question first, and Claude Opus 5.6 decides where the two answers differ. That gave 3,476 of 3,500 final photos (99.3%). To see whether a learned rule adds to it, the second look was learned on the stored readings of the 2,880 training photos of that test (23 December 2026, 13:55 UTC). No model was called and no validation or final photo was used.
+
+- **The learned tree is that fixed rule.** It has one question, whether the second reading gives the same answer. With either order as the first reader it ends at 2,862 of 2,880 training photos (99.38%), the same on photos left out while learning. With the photo first, recall goes from 96.8% to 99.6% and the false positive rate from 0.6% to 0.8%. With the question first, recall stays at 99.6% and the false positive rate falls from 2.2% to 0.8%.
+- **18 mistakes are left:** 4 of the 65 photos that Opus reads, and 14 on which both orders give the same wrong answer (8 real photos called AI, 6 AI photos called real).
+- **Haiku's scores do not give those 14 away at a useful price.** They lean that way, but a stronger reader would have to read 480 more photos, 17% of all against the 2.3% it reads now, to reach 8 of the 14, and 1,720 to reach all of them.
+- **What this cannot tell.** Opus has read only the 65 photos, so nobody knows whether it would get the 14 right. A test would need photos that nothing was chosen on, and the balanced final photos are used up.
+
+So the fixed rule stands as it is for these photos, and no paid reading was made for this.
+
 ## The official test digits
 
 Written down on 23 December 2026 at 05:08 UTC, before any language model read an official test digit for this. The owner allowed one score of this line on the official 10,000 MNIST test digits (decision card, 23 December 2026, 05:06 UTC), and then made it depend on its worth (05:19 UTC): only if the score is worth its cost, and with prompt caching and batch calls. So no test digit is read until the validation score at 280 pixels and the price are known and the owner has seen both. What follows is fixed for the case that the reading happens. The project's 1,000 benchmark digits are among the 10,000 and count as used for this line from then on.
