@@ -993,3 +993,34 @@ def test_experiment_status_tracks_newest_child(tmp_path: Path) -> None:
     _write_json(runs_root / "_jobs" / f"{job_id}.json", job_state)
     done = RunRegistry(tmp_path).status(job_id)
     assert done["run_id"] == first
+
+
+def test_a_study_never_takes_the_pass_of_another_study(monkeypatch, tmp_path: Path) -> None:
+    """Studies of two datasets can run at once with the same judges. When one dies, the pass that the
+    other is paying for must stay open."""
+    runs_root = tmp_path / "data" / "runs"
+    job_id, other = "job-20261223T000226-abcd1234", "20261223T000300-aaaaaaaa"
+    models = ["anthropic/claude-haiku-5-5-low", "openai/gpt-6-luna-low"]
+    _write_json(runs_root / other / "run_manifest.json", {
+        "run_id": other, "started_at": "2026-12-23T00:03:00Z", "split": "dev_golden",
+        "area": "Generative_AI", "models": [{"model_id": model} for model in models]})
+    _write_json(runs_root / "_jobs" / f"{job_id}.json", {
+        "job_id": job_id, "kind": "study", "study": "mnist-growth", "run_id": None, "pid": 4242, "argv": [],
+        "started_at": "2026-12-23T00:02:26Z", "finished_at": None, "returncode": None,
+        "models": models, "area": None, "split": "dev_golden"})
+    monkeypatch.setattr(run_registry_mod, "_process_is_alive", lambda pid: False)
+
+    assert RunRegistry(tmp_path).list_jobs(running_only=True) == []
+
+    job = json.loads((runs_root / "_jobs" / f"{job_id}.json").read_text())
+    assert (job["status"], job["run_id"]) == ("aborted", None)
+    assert "finished_at" not in json.loads((runs_root / other / "run_manifest.json").read_text())
+
+
+def test_ended_jobs_are_not_searched_for_again(monkeypatch, tmp_path: Path) -> None:
+    job_id = "job-20261223T000226-abcd1234"
+    _write_json(tmp_path / "data/runs/_jobs" / f"{job_id}.json", {
+        "job_id": job_id, "kind": "run", "run_id": None, "pid": 4242, "argv": [], "models": [],
+        "started_at": "2026-12-23T00:02:26Z", "finished_at": "2026-12-23T00:02:30Z", "returncode": 1})
+    monkeypatch.setattr(RunRegistry, "_infer_run_id_for_job", lambda *_: pytest.fail("searched again"))
+    assert [job["job_id"] for job in RunRegistry(tmp_path).list_jobs()] == [job_id]

@@ -973,7 +973,8 @@ class RunRegistry:
         existing = state.get("run_id")
         if isinstance(existing, str):
             return existing
-        if not self.runs_root.exists():
+        # A study keeps its own list of passes. A guess could name a run of the other dataset's study.
+        if state.get("kind") == "study" or not self.runs_root.exists():
             return None
 
         requested_models = sorted(state.get("models") or [])
@@ -1014,7 +1015,8 @@ class RunRegistry:
     def find_job(self, token: str) -> dict[str, Any] | None:
         if token.startswith("job-"):
             state = self._read_state(token)
-            if state:
+            # An ended job was searched for when it ended. The study page asks for all jobs every few seconds.
+            if state and not state.get("finished_at"):
                 self._infer_run_id_for_job(state)
                 state = self._read_state(token)
             return state or None
