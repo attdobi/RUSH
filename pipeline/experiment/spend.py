@@ -37,8 +37,9 @@ _ROUNDING_USD = 1e-6
 _AGENT_ROW = re.compile(r"^k(\d+)-(drafter|gate)-\d+$")
 _AGENT = {"drafter": ("training", "drafter"), "gate": ("validation", "gate_reviewer")}
 # Labels of passes in ``judge_requests``, for runs that stopped mid-step.
-_PASS_LABEL = re.compile(r"^k(\d+) (train|draft screen|gate re-ask)")
-_PASS_STAGE = {"train": "training", "draft screen": "draft_check", "gate re-ask": "recheck"}
+_PASS_LABEL = re.compile(r"^k(\d+) (train|rule|draft screen|gate re-ask)")
+_PASS_STAGE = {"train": "training", "rule": "draft_check", "draft screen": "draft_check",
+               "gate re-ask": "recheck"}
 _TREE_STAGE = {"fit": "training", "candidates": "draft_check", "drafter": "training",
                "validation": "benchmark", "repeat": "benchmark"}
 _EFFORT = re.compile(r"-(low|medium|high|xhigh)$")

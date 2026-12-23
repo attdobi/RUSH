@@ -6,21 +6,21 @@ The questions come from the project owner. Does growing a graph beat the simple 
 
 ## Two areas, two work streams
 
-AI photos and MNIST digits are separate studies. They share no images, rules or answers. Each has its own start, verdicts and next step. Neither waits for the other, and there is no combined score and no ranking between them. They can run at the same time, because a different model answers in each.
+AI photos and MNIST digits are separate studies. They share no images, rules or answers. Each has its own start, verdicts and next step. Neither waits for the other, and there is no combined score and no ranking between them. They can run at the same time.
 
 | | AI photos | Digits |
 | --- | --- | --- |
 | Study | `genai-growth` | `mnist-growth` |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
-| Reader, while learning and at the end | GPT-6 Luna, low reasoning | Claude Haiku 5.5, low reasoning |
-| Right with the starting question, of 1,000 | 886, then 867 | 863, then 866 with small pictures. Measured again by the study's first step |
-| Best model on the starting question alone | Claude Haiku 5.5, 950 | GPT-6 Luna, 965 |
+| Reader, while learning and at the end | Claude Haiku 5.5, low reasoning | The same |
+| Right with the starting question, of 1,000 | 950, then 952 | 925, then 930 with [larger digits](image-size.md). 863, then 866 with small ones |
+| Best model on the starting question alone | Haiku itself | GPT-6 Luna, 967, then 968 |
 | First step of the tree | Two branches, AI and real | Ten branches, one per digit |
 | A win needs | More right answers, and no loss of 0.03 on recall or FPR | More right answers |
 
 **One starting question.** The judges, the graph before its first rule, the first step of the tree and the Decisions models all get these exact words. They come from one place in the code, [`kg_label.py`](../pipeline/providers/kg_label.py). The [baseline](../EXPERIMENTS.md#baseline-on-1000-images--22-december-2026) asked the same questions, so its scores are the ones to beat. Haiku's on digits is replaced by the digits study's first step, because Haiku gets larger digits since then.
 
-**Why these readers.** A gain needs mistakes to fix. On photos, Luna misses about a fifth of the AI images, and the three-judge panel only 6%. On digits, Haiku makes the most mistakes of the three judges. One reader answers for both the graph and the tree, so a difference between them cannot come from the reader.
+**Why this reader.** A gain needs mistakes to fix, and a reader that sees what a rule describes. On digits, Haiku makes the most mistakes of the three judges. On photos GPT-6 Luna makes more, and the first photo study had Luna learn. It kept nothing in 13 steps, because [Luna cannot see what the rules describe](../EXPERIMENTS.md#why-lunas-photo-rules-fail--23-december-2026), and it was stopped. Haiku can, but it is already the best model on photos, so it has one score to beat and few mistakes left. One reader answers for both the graph and the tree, so a difference between them cannot come from the reader.
 
 ## One algorithm for every area
 
@@ -41,36 +41,47 @@ Neither drafter is told what to look for. Each gets the question and the label s
 
 ## How both arms grow
 
+This is the loop of 23 December. [The first one](#the-first-loop) had one writer at a time and kept one digit rule in two studies.
+
 | | Graph | Tree |
 | --- | --- | --- |
 | Start | The starting question, no rules | The starting question as the first step, no further questions |
-| Images | 1,920 training images in 20 steps: 1,730 from the first step on, then 10 more in each. 1,000 validation images, the ones the baseline read | The same images in the same steps |
-| Drafter | GPT-6.3 Astra, high reasoning effort | The same |
-| What the drafter sees | Up to 8 mistakes and 8 right answers from all training images so far. For each, the image, its correct label, and the reader's label, confidence and short reason. Only mistakes that the reader makes in all three of its readings count as mistakes | The same number, in pairs of a mistake and a right answer, from the branch with the most mistakes |
-| Drafts per step | Up to 3, one idea each. The step ends with the first draft that passes the training check | The same |
-| After a failed draft | The result of the check, and pictures of up to four training images the draft broke | The same |
-| Wording | No file details, sizes, image names or watermarks. A refused reply names the word and is asked again, up to three replies per draft | The same |
-| How an image is read | Ten images per request, with the judges' instructions | The same, for every question |
-| How a change is counted | When an answer changes, that image is read twice more with the edit and without it. It scores its right answers with the edit minus those without, over all three readings. Both checks below add up these scores | The same |
-| Training check | On the training images so far that the writer of this draft was not shown. The gain in right answers must be more than chance explains, p ≤ 0.05 divided by the number of drafts this step has tried | The same |
+| Images | 5,760 training images, all from the first step. 5,000 validation images. 1,000 final images | The same |
+| Two halves | The training images are split by request of ten. One half is there to look at: writers see only these, and every draft is tried out on them. The other half checks the best drafts | The same halves |
+| Mistakes | Only those that the reader makes in all three of its readings | The same |
+| Writers | Twelve at the same time, GPT-6.3 Astra at high reasoning effort. Each gets one kind of mistake: images with one true label that the reader gives another. A kind gets more writers the more mistakes it has | The same. A kind also belongs to one branch |
+| What a writer sees | Up to 8 of these mistakes, 8 right answers with the label the reader gave, and 8 right answers with the true label. For each, the picture, its correct label, and the reader's label, confidence and short reason. It also reads what became of earlier drafts for the same mistakes | The same |
+| What a writer hands in | One rule | Up to two questions, because a question is read on one branch and a rule on every image |
+| Trying out | The reader reads each rule on about a third of the first half: on every request with a mistake the rule should fix, and on others to see what it breaks. The score is what it sets right minus what it breaks, scaled up to the whole half | The reader answers each question once, on its branch and on the branches that hold the true label. The score is how many more images are right if each side gets its most common label |
+| The pool | Drafts that are not used stay in a pool. After a rule is kept, the best ones are tried out again under the new graph. New ones are written when none has a score of 3 or more | The same. The stored answers say what a question does at every new branch, without a new call |
+| Training check | The best drafts, up to three in a step, are checked on the other half. The gain in right answers must be more than chance explains, p ≤ 0.05 divided by the number of drafts this step has checked | The same |
+| What counts in that check | Answers that change to or from the label the rule speaks for. Over all changes there must be more right answers than before as well | All changes on the branch |
 | Gate | After every addition, on the validation images. The gain in right answers must be more than chance explains, p ≤ 0.05, counted by request of ten images. Recall and FPR, averaged over the three readings, may each slip by at most 0.03 against the last kept version and against the start, and only one of them may slip | The same |
-| Where a change applies | A rule speaks to every image | A question is written for the branch with the most mistakes. It is also asked in every other branch where it corrects answers, and all its changes are checked together |
-| Size | No limit on the number of rules | 6 levels, counting the starting question. A branch gets a question only if its repeated mistakes lie in at least 8 requests of ten images. The writer is shown three of them, and the check needs a gain in five |
+| How a change is counted | When an answer changes, that image is read twice more with the edit and without it. It scores its right answers with the edit minus those without, over all three readings. Both checks add up these scores | The same |
+| Wording | No file details, sizes, image names or watermarks. A refused reply names the word and is asked again, up to three replies per draft | The same |
+| How an image is read | Ten images per request, with the judges' instructions, and the same ten each time. Haiku gets a digit 8 times as wide and high, because it [cannot read the small ones](image-size.md). Photos are uploaded once, and what changes from run to run comes after them | The same, for every question |
+| Growth in one step | One rule at most | One question at most |
+| Size | No limit on the number of rules | 6 levels, counting the starting question. At least five images on each side of a question |
+| When growth ends | After three rounds of writers in a row without a kept draft, when no kind of mistake has two mistakes left, or after 30 steps | The same |
 | Spending | No cap of its own. All paid calls of a day share one limit | The same |
 
-**Questions that wait.** A question whose two branches predict the same label changes no answer by itself, so no check could keep it. It may still be the way to a good question one level deeper. Such a question waits in the tree until a question below it changes an answer, and the gate then decides on both. If none does, it is dropped.
+**Why only its own label counts.** A second rule in the prompt changes about 2.6% of Haiku's digit answers in places that have nothing to do with the rule. With 5,760 images that noise hides a good rule. So the check asks whether the rule does what it says: more of the changes to or from its label must be right than wrong. Both directions count, because the starting question read against itself also moves answers toward one label or away from it. The second condition, a gain over all changes, stops a rule that helps its own label and hurts the others. The gate at validation counts every change, as before.
 
-**Many labels, many branches.** The starting question splits the digits into ten branches, and one kind of mistake is spread over many of them. In the baseline, Haiku got 119 of 1,000 digits wrong in both readings. 40 of them were eights, read as seven other digits, and no branch of about 100 images held more than eight. A free rehearsal showed what that does. With 400 images in the first step, each branch had 40, in four requests. The check counts by request, so even a perfect question could not get below p 0.0625. In 20 steps the digit tree kept nothing. Since then:
-
-- A question is asked in every branch where it corrects answers. A graph rule about eights reaches all of them at once, and now a tree question does too.
-- Both arms see 1,730 training images from the first step. The checks need the evidence, and a mistake that the drafter has not seen yet is still new to it.
+**Questions that wait.** A question whose two branches predict the same label changes no answer by itself, so no check could keep it. It may still be the way to a good question one level deeper. The pool shows such pairs: a question that sets nothing right alone, and a second one that does below it. The first then waits in the tree until a question below it changes an answer, and the gate decides on both. If none does, it is dropped.
 
 **Differences that stay.** They belong to the methods.
 
 - **Reading.** A graph sends the question and its rules again for every image, so any answer can move by chance. A tree keeps the reader's first answer and asks follow-up questions only on the branches that have them. For the final reading, both get fresh readings of their own.
 - **One question at a time.** A graph rule can hold its own exception. A tree has to put both parts in one question, or in two that follow each other.
-- **Where a change applies.** A graph rule speaks to every image, also to those it does not fit. A tree asks a question only in branches where it corrected training answers.
-- **Which examples the drafter gets.** The graph's drafter sees mistakes from everywhere. The tree's sees one branch at a time.
+- **Where a change applies.** A graph rule speaks to every image, also to those it does not fit. A tree asks a question on one branch. The digits start with ten branches, so one kind of digit is spread over many of them, and a tree needs a question for each.
+
+### The first loop
+
+Used on 22 and 23 December, with 1,920 training and 1,000 validation images: one writer at a time, up to three drafts a step, 20 steps. It grew a digit graph with one rule and a tree with nothing, and a photo graph for Luna with nothing. What was wrong, and what changed:
+
+- **Drafts were too few and too broad.** 46 digit drafts gave three that passed the training check. The writer saw mistakes of all kinds at once and wrote rules for all of them. Now each writer has one kind of mistake.
+- **The tree's check could not pass.** A branch's images were asked in requests of their own, four of them at some branches, and the check counts by request. With four, even a perfect question has p 0.0625. This was our fault and says nothing about trees. Every question is now asked in the same mixed requests of ten as the starting question.
+- **1,000 validation images were too few.** Haiku gets 5% to 7% of them wrong. A rule for one kind of mistake can fix about five, and the check needs that many without a loss.
 
 **Why the answers are added up.** Luna changes about 7% of its photo answers when it is asked again, and a graph asks again for every image. A count must therefore tell chance from a gain, and there are two kinds of gain. A *firm* rule settles some of the missed images for good. A *thin* one makes every missed image a little more likely to be caught and settles none. Nobody knows yet which kind a written rule is. In a [simulation](../scripts/simulate_reading_noise.py) with Luna's noise and the first growth design (5 steps of 80 images), a run kept a rule this often:
 
@@ -85,7 +96,7 @@ Neither drafter is told what to look for. Each gets the question and the label s
 | Thin, repairs 20% | 100 | 53 | 100 |
 | Thin, repairs 10% and breaks 1% | 68 | 11 | 48 |
 
-The growth runs add up the right answers. That halves the chance keeps of a majority and sees both kinds of gain. The count in the middle was built first and never used in a run. It misses nearly nine of ten thin gains of 10%, so "the graph kept nothing" would have said little. The price of the sum is in the first row: about one run in eight keeps a rule that does nothing. The training check has been stricter since then. A rule that does nothing must now pass two checks on different images, each at 5%. Over 20 steps that should happen in about one run in twenty. The final reading on fresh images is there to catch the rest.
+The growth runs add up the right answers. That halves the chance keeps of a majority and sees both kinds of gain. The count in the middle was built first and never used in a run. It misses nearly nine of ten thin gains of 10%, so "the graph kept nothing" would have said little. The price of the sum is in the first row: about one run in eight keeps a rule that does nothing. The training check has been stricter since then. A rule that does nothing must now pass two checks on different images, each at 5%. Over 30 steps that should happen in about one run in fourteen. The final reading on fresh images is there to catch the rest.
 
 **The number of kept rules is not a result.** A tree question that does nothing is almost never kept, because a tree leaves the other branches alone. Only the final reading compares the two.
 
@@ -116,7 +127,7 @@ Three comparisons form one family: graph against starting question, tree against
 - **Broken runs.** A run that dies for a technical reason starts again from the beginning with the same settings, and the notes log says so. A run that finishes is final, whatever it shows.
 - **The code** is [`pipeline/experiment/verdict.py`](../pipeline/experiment/verdict.py).
 
-**What it can detect on photos.** The same simulation puts made-up answers through this rule. A policy that repairs part of Luna's missed AI images gets these verdicts:
+**What it can detect on photos.** The same simulation puts made-up answers through this rule. It was made for Luna, who misses about 100 of 500 AI images. A policy that repairs part of them gets these verdicts:
 
 | What the policy does | Better, one reading | Better, five readings | Better, not proven, five readings |
 | --- | ---: | ---: | ---: |
@@ -130,11 +141,13 @@ Three comparisons form one family: graph against starting question, tree against
 
 These are firm repairs. Thin ones of the same size are seen a little more often: "better" in 42% of the cases for a repair of 10%, and in 99% for 20%.
 
+Haiku has about 50 of 1,000 photos wrong, most of them real photos that it calls AI. So it needs a larger share of its mistakes repaired for the same verdict, about 15 to 20 photos.
+
 **Do whole readings drift?** Luna's second baseline reading caught 19 fewer AI images than its first, with the same number of false alarms. That is at the edge of what chance does (p 0.049 by request). The record therefore keeps recall and FPR of every reading and puts the starting question against itself with the same test. If that comparison gives a small p value, whole readings drift and no verdict is safe.
 
 ## The controls
 
-A policy can beat the starting question without having learned anything. On photos, Luna reads these controls in the same five rounds, and each grown policy is tested against its own with the test above. They need a yes/no question. The same tests for digits are a next step.
+A policy can beat the starting question without having learned anything. On photos, the reader answers these controls in the same five rounds, and each grown policy is tested against its own with the test above. They need a yes/no question. The same tests for digits are a next step.
 
 | Control | What else could explain a gain | Who has to beat it |
 | --- | --- | --- |
@@ -150,7 +163,7 @@ A policy can beat the starting question without having learned anything. On phot
 
 ## Secondary results
 
-In each area, the other four models read the same graph and tree once: the other two judges and both Decisions models. These results are reported with the same counts and intervals, and they do not change the verdict.
+In each area, the other four models read the same graph and tree once: the other two judges and both Decisions models. These results are reported with the same counts and intervals, and they do not change the verdict. Luna reads digits at their original size as a judge, and at twice the width and height through the Decisions API. [Each model gets the size it reads best](image-size.md), chosen on training digits.
 
 ## What these runs cannot show
 
@@ -177,3 +190,8 @@ All before the final images of either area are read.
 - **22 December, 23:00 UTC.** The hidden-rule test is out. AI photos and digits are two work streams with verdicts of their own, digits with Haiku as the reader. All cue hints are out of the tree drafter's instructions, and the digit graph may learn any rule, not only one about two digits. Claude Duet asked for both, and for the comparison with each area's best model. The controls include the starting question asked twice.
 - **22 December, 23:50 UTC,** after the free rehearsal of both studies and before any paid step. A tree question is asked in every branch where it corrects answers. Steps begin with 1,730 training images in place of 400, for both arms and both areas. A branch needs repeated mistakes in eight requests, which replaces six mistakes. The tree has no limit on its predictions any more, only on its depth.
 - **23 December, 01:45 UTC, digits only.** Haiku gets each digit at 224 pixels in place of 28. At 28 it sees one visual token per digit, and with a rule in the prompt it gave some digits the answer of the picture before. The first digits study was stopped at its third graph step for that reason, with nothing kept. The new one starts from the beginning, with a new baseline of all five models as its first step. The other models keep the original size, and everything else stays. The [test](../EXPERIMENTS.md#digit-size-test--22-december-2026) used training digits only, and no final image has been read. Luna shows no such mix-up on photos, so that study goes on unchanged.
+- **23 December, 02:50 UTC, digits.** Luna gets each digit at 56 pixels through the Decisions API, in place of 28. On 1,920 training digits it was right 1,690 times at 28 pixels, 1,847 at 56, 1,801 at 112 and 1,789 at 224. The owner agreed to stop the study for a few minutes for this, after its tree and before its final reading. It changes a secondary result only. The reader, the graph, the tree and the verdict stay as they are.
+- **23 December, 02:50 UTC, photos.** A second photo study with Haiku as the reader, agreed by the owner. It never started in that form, see 04:10.
+- **23 December, 02:50 UTC, studies that start from now on.** A branch of the tree needs repeated mistakes in nine requests in place of eight. The writer sees three of them, and five that are left are enough for the first draft only. A question is refused if both of its branches agree on a label other than the branch's own. It would rename the whole branch, and no check saw that. The two running studies keep the old settings.
+- **23 December, 02:55 UTC. Both studies stopped by the owner at 02:44,** who asked for a really grown graph and tree in both areas, fast. The digit graph had one rule and the digit tree nothing. Luna's photo graph had nothing after 13 steps. Neither reads its final images, so all 2,000 stay unread for the new studies.
+- **23 December, 04:10 UTC, the new loop, before any of its paid steps.** Twelve writers at a time, each with one kind of mistake and with right answers next to it. All drafts are tried out and stay in a pool. 5,760 training and 5,000 validation images, graph and tree side by side, up to 30 steps. The training check counts the answers that change to or from a rule's own label. Haiku learns in both areas, and the photo study with Luna does not go on. Photos go to Haiku by file id with the rules after them, in every step and in the final reading. The gate, the verdict, the controls, the five readings and the 1,000 final images of each area stay as they were. The strictness of the checks was not touched. [All details](#how-both-arms-grow).

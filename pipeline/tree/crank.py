@@ -44,6 +44,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
 from pipeline.experiment.spend import Spend, own_rows, tree_stage, with_effort
+from pipeline.providers import anthropic_files
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, question_pool, trace
 from pipeline.tree.answers import (
@@ -2838,6 +2839,7 @@ class TreeCrank:
             "seed": cfg.seed,
             "config": asdict(cfg),
             "judge_models": list(cfg.models),
+            **anthropic_files.on_record(),
             "drafter_model": cfg.drafter_model,
             "k_max": cfg.k_max,
             "batch_n": cfg.batch_n,

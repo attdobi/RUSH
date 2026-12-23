@@ -87,9 +87,8 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
     monkeypatch.setattr(run_registry.RunRegistry, "list_jobs", lambda self, running_only=False: jobs)
     monkeypatch.setattr(studies, "ready", lambda study: True)
     listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
-    photos = ("genai-growth", "genai-growth-haiku")
-    assert listed == {"baseline": True, **dict.fromkeys(photos, True), "mnist-growth": False}
-    for study in (*photos, "baseline"):
+    assert listed == {"baseline": True, "genai-growth": True, "mnist-growth": False}
+    for study in ("genai-growth", "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     assert _start(web_server, study="mnist-growth", allow_spend=True)[0] == 202 and len(launched) == 1
 
@@ -334,7 +333,7 @@ def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(we
     judged, final = "20261222T000000-abcdef12", "final-20261222T000000-abcdef"
     # The stopped hidden-rule study is no longer listed. Its records stay readable.
     step = dict(area="Flagged_Digits", plan="Flags-simple.final.json", status="completed")
-    shutil.copy(plans / "GenAI-1920.final.json", plans / step["plan"])
+    shutil.copy(plans / "GenAI-5760.final.json", plans / step["plan"])
     _record(tmp_path, 1, status="completed", stop_reason=None, steps=[
         {**step, "records": [dict(kind="judges", id=judged)]}, {**step, "records": [dict(kind="final", id=final)]}])
     (plans / "m.jsonl").write_text("".join(json.dumps(dict(

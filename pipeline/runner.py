@@ -47,7 +47,7 @@ from .label_cache import (
     required_samples,
     serve_payload,
 )
-from .providers import kg_label
+from .providers import anthropic_files, kg_label
 from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.batch_results import ask_again
@@ -584,6 +584,7 @@ def _initial_manifest(
             "format": IMAGE_PREP_FORMAT,
             "quality": IMAGE_PREP_QUALITY,
             "helper_module": IMAGE_PREP_HELPER,
+            **anthropic_files.on_record(),
         },
         "totals": {
             "expected_calls": expected_calls,
