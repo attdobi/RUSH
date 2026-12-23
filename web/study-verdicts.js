@@ -30,12 +30,16 @@
   // [comparison, numbers, reader]. The first digit studies got no verdicts. A tree there had other
   // readers than the primary one, so their comparisons stand beside the primary reader's and every
   // row names its reader.
-  function compared({ final }) {
+  function compared(step) {
+    const { final } = step;
     if (!final) return [];
-    if (final.verdicts) return Object.entries(final.verdicts);
+    if (final.verdicts) return Object.entries(final.verdicts).filter(([, v]) => heard(step, v));
     const own = Object.entries(final.comparisons || {}).map(([name, v]) => [name, v, final.primary_reader]), read = new Set(own.map(([name]) => name));
-    return [...own, ...others(final).filter(([name]) => name.endsWith(SIMPLE) && !read.has(name))];
+    return [...own, ...others(final).filter(([name]) => name.endsWith(SIMPLE) && !read.has(name))].filter(([, v]) => heard(step, v));
   }
+  // Answers that a test never asked for are no wrong answers. Until it is finished, a comparison
+  // needs nine of ten answers on both sides, and one without any answer never counts.
+  const heard = (step, { n, missing_before: a = 0, missing_after: b = 0 }) => !n || Math.max(a, b) < (unfinished(step) ? n / 10 : n);
   const others = ({ other_comparisons: more }) => Object.entries(more || {}).flatMap(([reader, rows]) => Object.entries(rows).map(([name, v]) => [name, v, reader]));
   // The simple question should not differ from itself. If it does, whole readings drift.
   const drifts = (step) => step.final?.same_question_twice?.p <= 0.05;
@@ -125,7 +129,7 @@
   // Learning is worth it only if it does better than simply choosing the best model.
   function bestStart(step) {
     const { best_start: id, against_best_start: found, primary_reader: learner } = step.final;
-    const rows = Object.entries(found || {});
+    const rows = Object.entries(found || {}).filter(([, v]) => heard(step, v));
     if (!rows.length) return '';
     const [[, { right_before: right, n, readings }]] = rows;
     return `<h4>Against the best model without any learning</h4>
@@ -147,7 +151,7 @@
   function checks(step) {
     const { comparisons, controls_against_simple: alone, same_question_twice: twice, cutoff, written } = step.final;
     const said = (name) => (written?.[name] ? `“${esc(written[name])}”` : '');
-    const tried = Object.entries(CONTROLS).filter(([name]) => alone?.[name]).map(([name, short]) => rowHtml(
+    const tried = Object.entries(CONTROLS).filter(([name]) => alone?.[name] && heard(step, alone[name])).map(([name, short]) => rowHtml(
       name !== TUNED ? capital(short) : cutoff.cutoff === 0.5 ? 'A tuned cutoff, which stayed at 0.5' : `A cutoff of ${Number(cutoff.cutoff.toFixed(3))} in place of 0.5`, alone[name], [said(name),
         Object.entries(rivals(step.final, name)).map(([arm, v]) => `${capital(arm)} against it: ${WORDS[v.verdict][0].toLowerCase()}, ${chance(v.p_adjusted)}.`).join(' ')]));
     const told = Object.entries(comparisons || {}).find(([name]) => name.startsWith('the true rule'));
@@ -165,7 +169,7 @@
     const { final } = step;
     const shown = new Set(compared(step).map(([name, , reader = final.primary_reader]) => `${reader} ${name}`));
     const rows = [...Object.entries(final.comparisons || {}).map(([name, v]) => [name, v, final.primary_reader]), ...others(final)]
-      .filter(([name, , reader]) => !shown.has(`${reader} ${name}`) && !name.startsWith('the true rule') && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)));
+      .filter(([name, v, reader]) => heard(step, v) && !shown.has(`${reader} ${name}`) && !name.startsWith('the true rule') && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)));
     if (!rows.length) return '';
     return fold('others', step, 'Other readers and policies', `<div class="study-table"><table><caption>Each policy against the simple question, read once. No verdict was planned for these.</caption>
         <thead><tr><th scope="col">Reader and policy</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th></tr></thead>
@@ -180,7 +184,7 @@
     if (!step.final) return '';
     const found = compared(step);
     const { n, readings } = found.map(([, v]) => v).find((v) => v.n) || {};
-    const intro = !found.length ? 'No run kept a rule, so the final images were read with the simple question alone.'
+    const intro = !found.length ? !unfinished(step) && 'No run kept a rule, so the final images were read with the simple question alone.'
       : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`}${step.read_before ? '' : ' that no earlier step had used'}${
         readings > 1 ? `, ${count(readings)} times with each policy` : ''}.${step.read_before ? ' An earlier final test had read the same images.' : ''}`;
     const checked = checks(step);
@@ -229,7 +233,10 @@
     const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
       .sort(([a, x], [b, y]) => (b === here) - (a === here) || (y === 'final') - (x === 'final'));
     return sets.map(([area, images]) => {
-      const found = results.filter((r) => r.area === area && (r.images || 'validation') === images);
+      const mine = results.filter((r) => r.area === area && (r.images || 'validation') === images);
+      // A policy that nobody has read yet has no score.
+      const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
+      if (!found.length) return '';
       const policies = [...new Set(found.map((r) => r.policy))];
       const several = policies.length > 1;
       const ranged = found.some((r) => r.fpr_range);
@@ -246,7 +253,8 @@
       return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
         ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
-        found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}</div>`;
+        found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${
+        unread.length ? `<p>Not read on these images: ${unread.map(esc).join(', ')}.</p>` : ''}</div>`;
     }).join('');
   }
 

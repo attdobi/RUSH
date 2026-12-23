@@ -104,6 +104,14 @@ test('calls whose cost was not recorded are named beside the total', () => {
   assert.doesNotMatch(html(row('own-machine', { input_tokens: 500 })), /Not in this total/, 'a model that is free of charge has tokens');
 });
 
+test('a final test has its own line in the spending by step', () => {
+  const window = {};
+  runInNewContext(source('spend.js'), { window, Intl });
+  const row = (step, stage, cost_usd) => ({ step, stage, role: 'judge', model_id: 'one', calls: 1, input_tokens: 1, output_tokens: 1, cost_usd });
+  const html = window.rushSpend.html({ total_usd: 20, unattributed_usd: 0, rows: [row(0, 'final', 15.66), row(0, 'start', 3.62), row(1, 'training', 0.72)] });
+  assert.match(html, /Start<\/th><td>\$3\.62<.*Step 1<\/th><td>\$0\.72<.*Final test<\/th><td>\$15\.66</s);
+});
+
 test('closing the password dialog spends nothing', async () => {
   const { posts, click } = await page({ running: false, studies: [study], records: [] }, { code: '' });
   await click('[data-start-study]', { startStudy: 'one' });

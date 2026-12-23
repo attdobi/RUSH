@@ -207,6 +207,16 @@ test('a final test that stopped part of the way proves nothing', async () => {
   assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);
 });
 
+test('a policy that nobody has read yet has no score', async () => {
+  const v = { verdict: 'better', n: 5000, readings: 1, right_before: 4703, right_after: 4755, fixed: 104, broken: 52, missing_before: 0, missing_after: 0 };
+  const unread = { ...v, verdict: undefined, right_after: 0, fixed: 0, broken: 4703, missing_after: 5000, p: 1e-9 }, some = { ...v, right_after: 2800, missing_after: 2000, p: 1e-9 };
+  const open = { ...grown({ verdicts: { 'graph against simple question': v }, comparisons: { 'old tree against simple question': unread },
+    other_comparisons: { other: { 'old tree against simple question': unread, 'graph against simple question': some, 'tree against simple question': { ...v, p: 0.2 } } } }, { status: 'stopped' }), status: 'stopped' };
+  const { top } = await page([open, baseline]);
+  assert.match(top.innerHTML, /Other readers and policies.*<th scope="row">Tree<\/th><td>4,703 → 4,755</s);
+  assert.doesNotMatch(top.innerHTML, /→ 0|Old tree|2,800/);
+});
+
 test('a study that was stopped before its final test still shows what it grew', async () => {
   const stopped = { study_id: 'study-9', study: 'old', title: 'A <first> round', status: 'stopped', started_at: '2026-12-23T01:00:00Z', results: [], steps: [
     { title: 'Graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', growth: { steps: 5, kept: 0 } }, { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'waiting' }] };

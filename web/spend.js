@@ -62,14 +62,16 @@
     const table = new Map();
     for (const row of block.rows || []) {
       if (!amount(row.cost_usd)) continue;
-      const line = table.get(row.step) || {};
+      // A final test is no step of a run. Its rows carry step 0, like the start.
+      const step = row.stage === 'final' ? Infinity : Number(row.step);
+      const line = table.get(step) || {};
       line[row.role] = (line[row.role] || 0) + row.cost_usd;
-      table.set(row.step, line);
+      table.set(step, line);
     }
     if (table.size < 2) return '';
     const cell = (n) => `<td>${n ? money(n, total) : '—'}</td>`;
     const body = [...table].sort((a, b) => a[0] - b[0]).map(([step, line]) => `<tr>
-      <th scope="row">${Number(step) === 0 ? 'Start' : `Step ${esc(step)}`}</th>${names.map((r) => cell(line[r])).join('')}
+      <th scope="row">${step === 0 ? 'Start' : step === Infinity ? 'Final test' : `Step ${esc(step)}`}</th>${names.map((r) => cell(line[r])).join('')}
       ${names.length > 1 ? cell(names.reduce((sum, r) => sum + (line[r] || 0), 0)) : ''}</tr>`).join('');
     return `<details class="spend-steps"><summary data-keep="spend">Spending by step</summary>
       <table><thead><tr><th scope="col">Step</th>${names.map((r) => `<th scope="col">${esc(roleName(r))}</th>`).join('')}

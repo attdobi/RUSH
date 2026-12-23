@@ -216,7 +216,7 @@
     // A rule written for one kind of mistake is judged on the images that changed to or from that answer.
     const about = text.match(/^of those that changed to or from (\S+), (\d+) and (\d+), ([+-]\d+)(?:, (more than|could be) chance on the images its writer was not shown)?(?: \(p (\d*\.?\d+)(?:(?:, limit| >) (\d*\.?\d+))?\))?$/);
     if (about) {
-      const [, label, better, worse, gain, sure, p, limit] = about, answer = { gen_ai: 'AI', not_gen_ai: 'real photo' }[label] || label.replace(/_/g, ' ');
+      const [, label, better, worse, gain, sure, p, limit] = about, answer = answerWord(label);
       const odds = p && `p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${limit ? `, limit ${+Number(limit).toFixed(4)}` : ''}`;
       return `Of the images whose answer changed to or from “${answer}”, ${better} got better and ${worse} worse, ${gain} right answers${sure || !odds ? '' : ` (${odds})`}.${
         sure ? ` On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (${odds}).` : ''}`;
@@ -293,8 +293,12 @@
       const neg = Object.keys(by).filter((key) => key !== pos).reduce((sum, key) => ({ good: sum.good + row(key).good, bad: sum.bad + row(key).bad }), { good: 0, bad: 0 });
       split = { pos: row(pos), neg };
     }
-    return { good: f.good, bad: f.bad, p, alpha, checked, ok, split, sum: summed(f) ? f : null };
+    // A rule for one kind of answer is tested on the images that changed to or from that answer. Its
+    // p value then says nothing about the others, where more can be lost than was gained.
+    const about = typeof f.about?.label === 'string' && f.about.good + f.about.bad < f.good + f.bad ? f.about.label : null;
+    return { good: f.good, bad: f.bad, p, alpha, checked, ok, split, about, lost: summed(f) && f.gain <= 0, sum: summed(f) ? f : null };
   }
+  const answerWord = (label) => ({ gen_ai: 'AI', not_gen_ai: 'real photo' }[label] || label.replace(/_/g, ' '));
   const pText = (v) => (v < 0.0001 ? 'below 0.0001' : String(+v.toFixed(4)));
   function flipsKv(g, esc = String) {
     const f = flipFacts(g);
@@ -309,11 +313,12 @@
     const badSub = f.split ? sub([kind(f.split.pos.bad, kinds.missed), kind(f.split.neg.bad, kinds.flagged)]) : '';
     const need = f.checked && f.alpha !== null ? `, needs ${pText(f.alpha)} or less` : '';
     const verdict = !f.checked ? '<span class="audit-ok">not checked</span>'
+      : f.ok && f.lost ? '<span class="audit-ok is-bad" title="Over all images it gained no right answers">no gain over all images</span>'
       : f.ok === true ? '<span class="audit-ok is-ok" title="More went right than chance would give">passes</span>'
         : f.ok === false ? '<span class="audit-ok is-bad" title="As many could have gone right by chance">could be chance</span>' : '';
     if (f.sum) {
       const how = `Each changed image was asked ${f.sum.readings} times before and after. The gate adds up the right answers gained or lost in each request and asks whether chance alone could give that.`;
-      return `<span class="audit-kv" title="${esc(how)}"><i>Images it changed</i><b>${f.good} right more often${goodSub}</b><b>${f.bad} right less often${badSub}</b><small>${esc(gained(f.sum))}${f.sum.requests ? `, in ${n(f.sum.requests, 'request', 'requests')}` : ''}. ${f.p !== null ? `p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
+      return `<span class="audit-kv" title="${esc(how)}"><i>Images it changed</i><b>${f.good} right more often${goodSub}</b><b>${f.bad} right less often${badSub}</b><small>${esc(gained(f.sum))}${f.sum.requests ? `, in ${n(f.sum.requests, 'request', 'requests')}` : ''}. ${f.p !== null ? `p ${esc(pText(f.p))}${f.about ? ` for the ${f.sum.about.good + f.sum.about.bad} that changed to or from “${esc(answerWord(f.about))}”` : ''}${esc(need)} ` : ''}${verdict}</small></span>`;
     }
     const title = `The validation images whose answer this edit changed. A one-sided sign test asks whether more went from wrong to right than a coin flip would give${f.checked && f.alpha !== null ? `; the gate needs p of ${pText(f.alpha)} or less (four fixed and none broken give 0.0625, three and none 0.125)` : '; this run did not require it'}.`;
     return `<span class="audit-kv" title="${esc(title)}"><i>Images it changed</i><b>${f.good} wrong → right${goodSub}</b><b>${f.bad} right → wrong${badSub}</b><small>${f.p !== null ? `sign test p ${esc(pText(f.p))}${esc(need)} ` : ''}${verdict}</small></span>`;
@@ -508,7 +513,7 @@
     const cells = {
       policy: `<span class="audit-stop ${stop}" aria-hidden="true"></span><b>${esc(a.policyName(version))}</b>${!base && !kept ? '<small>same</small>' : ''}`,
       size: `<b data-audit-size="tokens" data-version="${esc(version)}">…</b><small data-audit-size="delta" data-version="${esc(version)}" data-prev="${esc(index ? a.versionInForceAfter(cycles[index - 1].k) : '')}"></small>`,
-      evidence: base ? '<small>before any edit</small>' : (batch && wrong !== null ? `<b>${esc(wrong)}</b><small>of ${esc(batch)}</small>` : '<small>—</small>'),
+      evidence: base ? '<small>before any edit</small>' : (batch && wrong !== null ? `<b>${esc(wrong)}</b><small>${c.repeated_mistakes ? `in all ${esc(c.repeated_mistakes.readings)} readings` : `of ${esc(batch)}`}</small>` : '<small>—</small>'),
       gate: base ? '<small>—</small>' : `<b class="audit-decision ${decisionCls}">${esc(decision)}</b><small>${esc(gate.decided_by ? a.DECIDED_BY[gate.decided_by] || '' : failed?.short || '')}</small>`,
       cost: base ? baseCost(a, exp, cycles) : `<b>${typeof c.cost_usd === 'number' ? fmtUsd(c.cost_usd) : '—'}</b>`
     };
@@ -1712,6 +1717,9 @@
     const batch = (c.train_ids || []).length;
     const wrong = c.n_misaligned ?? (Array.isArray(c.anchors) && c.anchors.length ? c.anchors.length : null);
     const aligned = c.aligned_anchors || [];
+    // The mistakes to learn from can come from a part of the batch. The rest only checks the drafts.
+    const [alone, ...more] = Object.values(c.metrics?.train || {});
+    const partly = c.repeated_mistakes && alone && !more.length && (1 - alone.accuracy) * alone.n > c.repeated_mistakes.wrong_once * 1.2;
     const drafter = exp.drafter_model ? a.modelHtml(a.withEffort(exp.drafter_model, exp.drafter_effort)) : 'The drafter';
     const thought = c.drafter?.reasoning_tokens;
     const proposed = c.n_changes_proposed ?? (c.edit_summary || []).length;
@@ -1730,8 +1738,8 @@
       </ol>`;
     }
     return `${head}<ol class="audit-steps">
-      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.`}`, '')}
-      ${step(2, 'evidence', 'Evidence', `The wrong answers the edit had to fix${stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
+      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.${partly ? ' They come from the part of the batch that the writers learn from. The other images only check the drafts.' : ''}`}`, '')}
+      ${step(2, 'evidence', 'Evidence', exp.pool?.length && !stored ? 'No draft did well enough to be checked, so there is no writer to look at.' : `${exp.pool?.length ? 'What the writer of the first draft to be checked had seen: images that were read wrong at that time. A rule kept since then may have put some of them right' : 'The wrong answers the edit had to fix'}${!exp.pool?.length && stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
         `<div class="audit-anchors" data-audit-anchors><p class="hint">Loading the evidence…</p></div>
          ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
       ${c.status === 'stopped' && !(c.edit_summary || []).length

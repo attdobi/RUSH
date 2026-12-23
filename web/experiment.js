@@ -2550,7 +2550,7 @@
       return { c, stage, good: Number(flips.good) || 0, bad: Number(flips.bad) || 0, p: flips.sign_p ?? flips.p_value ?? null,
         first: first ? { good: Number(first.good) || 0, bad: Number(first.bad) || 0, p: first.sign_p ?? null } : null,
         asked: Array.isArray(c.gate_reask?.ids) ? c.gate_reask.ids.length : null, repeats: c.gate_reask?.repeats ?? null,
-        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok, words: turned(flips), gain: flips.gain, readings: flips.readings };
+        alpha: flipAlpha(c), ok: c.gate?.rule?.flip_ok, words: turned(flips), gain: flips.gain, partly: flips.about && flips.about.good + flips.about.bad < flips.good + flips.bad, readings: flips.readings };
     }).filter(Boolean);
     let flipsHtml = '';
     if (rows.length) {
@@ -2564,30 +2564,32 @@
       const firstTotal = rows.reduce((sum, r) => sum + (r.first ? r.first.good + r.first.bad : 0), 0);
       const afterTotal = rows.reduce((sum, r) => sum + (r.first ? r.good + r.bad : 0), 0);
       const reasked = rows.some((r) => r.first);
-      const passed = rows.filter((r) => typeof r.p === 'number' && r.p <= r.alpha).length;
+      // A rule for one kind of answer has a p value for that answer alone. Over all images it can still lose.
+      const verdict = (r) => (typeof r.p !== 'number' ? null : r.gain <= 0 ? 'no gain' : r.p <= r.alpha ? 'passes' : 'chance');
+      const passed = rows.filter((r) => verdict(r) === 'passes').length;
       const summed = typeof rows[0].gain === 'number';
       const insight = reasked && firstTotal > afterTotal
         ? ` Asking the judges again about the images an edit changed removed ${firstTotal - afterTotal} of ${firstTotal} first-reading changes: that part was reading noise, not the edit.`
         : '';
       const rowHtml = rows.map((r) => {
-        const pass = typeof r.p === 'number' ? r.p <= r.alpha : null;
+        const said = verdict(r), pass = said && said === 'passes';
         const ks = stackOf(r.c);
         const others = ks && ks.length > 1 ? ks.filter((k) => k !== r.c.k) : [];
         const label = `${cycleName(r.c.k)}${others.length ? ` (the stack of iterations ${listK(ks)})` : ''}: ${r.good} validation ${r.good === 1 ? 'image' : 'images'} ${r.words[0]} and ${r.bad} ${r.words[1]}`
-          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, ${summed ? '' : 'sign test '}p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
+          + `${r.first ? ` after asking again (first reading ${r.first.good} and ${r.first.bad})` : ''}, ${summed ? '' : 'sign test '}p ${fmtP(r.p)}, ${pass === null ? 'no test recorded' : said === 'no gain' ? 'but no gain over all images' : pass ? `passes at ${Number(r.alpha).toFixed(2)}` : `within chance at ${Number(r.alpha).toFixed(2)}`}.`;
         return `<button type="button" class="hx-flip-row" data-why-k="${r.c.k}" aria-label="${esc(label)}" title="${esc(label)}">
             <span class="hx-flip-k">${esc(cycleName(r.c.k))}${others.length ? `<small>with ${esc(others.join(', '))}</small>` : ''}</span>
             <span class="hx-flip-bars" aria-hidden="true">
               <span class="hx-flip-side is-bad">${r.first ? `<i class="is-first" style="width:${pct(r.first.bad)}"></i>` : ''}<i class="is-now" style="width:${pct(r.bad)}"></i><em style="right:${pct(r.bad)}">${esc(r.bad)}</em>${firstLabel(r.first?.bad, r.bad, 'right')}</span>
               <span class="hx-flip-side is-good">${r.first ? `<i class="is-first" style="width:${pct(r.first.good)}"></i>` : ''}<i class="is-now" style="width:${pct(r.good)}"></i><em style="left:${pct(r.good)}">${esc(r.good)}</em>${firstLabel(r.first?.good, r.good, 'left')}</span>
             </span>
-            <span class="hx-flip-p ${pass ? 'is-pass' : pass === false ? 'is-fail' : ''}">p ${esc(fmtP(r.p))}<small>${pass === null ? '' : pass ? 'passes' : 'chance'}</small></span>
+            <span class="hx-flip-p ${pass ? 'is-pass' : pass === false ? 'is-fail' : ''}">p ${esc(fmtP(r.p))}<small>${said || ''}</small></span>
           </button>`;
       }).join('');
       flipsHtml = `<div class="hx-flips">
           <h4>The flip check</h4>
           <p class="hx-why-sub">For each edit${gates.length ? ' or stack of edits' : ''} the gate saw: ${summed
-            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when it gains more right answers than chance would give (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).`
+            ? `validation images right less often (left) and more often (right) over ${esc(rows[0].readings)} readings. An edit passes when it gains more right answers than chance would give (p ${esc(Number(rows[0].alpha).toFixed(2))} or less).${rows.some((r) => r.partly) ? ' The p value of a rule for one kind of answer covers only the images that changed to or from that answer.' : ''}`
             : `validation images it turned wrong (left) and turned right (right). An edit passes when more turn right than wrong beyond chance (one-sided sign test at p ${esc(Number(rows[0].alpha).toFixed(2))}).`} ${passed} of ${rows.length} passed.${esc(insight)}</p>
           <div class="hx-flip-axis" aria-hidden="true"><span>${summed ? 'right less often' : 'turned wrong'}</span><span>${summed ? 'right more often' : 'turned right'}</span></div>
           <div class="hx-flip-rows">${rowHtml}</div>

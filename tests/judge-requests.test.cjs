@@ -193,6 +193,9 @@ test('the audit words follow how the run counted, also when no draft reached the
   assert.match(box, /9 right more often.*8 caught more often · 1 flagged less often.*2 right less often.*1 missed more often · 1 flagged more often/);
   assert.match(box, /11 right answers gained over 3 readings, in 7 requests. p 0.012, needs 0.05 or less/);
   assert.doesNotMatch(box, /sign test/);
+  const aimed = view.flipsKv({...gate, flips: {...gate.flips, good: 68, bad: 79, gain: -25, sign_p: .0002, about: {label: '0', good: 12, bad: 0, gain: 24}}});
+  assert.match(aimed, /p 0\.0002 for the 12 that changed to or from “0”, needs 0\.05 or less .*no gain over all images</);
+  assert.doesNotMatch(aimed, />passes</);
   assert.match(view.flipsKv({...gate, flips: {good: 9, bad: 2, sign_p: .03}}), /9 wrong → right.*sign test p 0.03/);
 
   const why = reason => view.failure({error: `no draft passed the training screen in 3 attempt(s): ${reason}`});
