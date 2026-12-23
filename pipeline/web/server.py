@@ -133,7 +133,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     def send_head(self):  # noqa: ANN201 - inherited API
         """A run's stored files can name folders of this host. Those leave as every API reply does."""
         path = Path(self.translate_path(self.path))
-        if not (path.suffix in (".json", ".jsonl") and path.is_file() and path.is_relative_to(self.repo_root / "data/runs")):
+        if not (path.suffix.lower() in (".json", ".jsonl") and path.is_file() and path.is_relative_to(self.repo_root / "data/runs")):
             return super().send_head()
         raw = public_text(self, path.read_text(encoding="utf-8")).encode()
         self.send_response(200)
