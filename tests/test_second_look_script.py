@@ -52,6 +52,22 @@ def test_a_sample_of_the_plan_is_drawn_by_its_seed(tmp_path: Path) -> None:
         chosen(201)
 
 
+def test_listed_images_are_left_out_after_the_sample_is_drawn(tmp_path: Path) -> None:
+    ids = [f"img-{k:03d}" for k in range(200)]
+    plan = _plan(tmp_path / "plan.json", ids)
+
+    def chosen(leave_out: list[str]) -> list[str]:
+        return script._ids(argparse.Namespace(plan=plan, role="fit", allow_benchmark=False,
+                                              sample=50, sample_seed="0", leave_out=leave_out))
+
+    sample = chosen([])
+    shown = tmp_path / "shown.txt"
+    # Two of the sample, one image outside it, and a comment.
+    shown.write_text(f"# the examples\n{sample[0]}, {sample[7]}\nimg-999\n", encoding="utf-8")
+
+    assert chosen([str(shown)]) == [i for i in sample if i not in {sample[0], sample[7]}]
+
+
 def test_the_table_of_doubt_counts_the_mistakes_each_level_holds(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     ids = [f"img-{k:02d}" for k in range(20)]

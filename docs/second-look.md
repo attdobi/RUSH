@@ -35,6 +35,7 @@ Three more things for large sets and for a reader that was read several times:
 - `&` between readings makes one reader that answers only where all of them give the same answer. As `--second` it lets the policy trust the first reader only when every other cheap reading agrees with it (`--second "<run_b>:<model>&<run_c>:<model>"`).
 - `--sample N` (with `--sample-seed`) makes `doubt` and `learn` work on N of the plan's images, drawn by seed, when the stronger readers can read only a part of a large training set.
 - `doubt --table 0.5:0.95:0.05 --manifest <manifest.jsonl>` prints, for training images, how many images each level of doubt takes and how many of the first reader's mistakes it holds. It writes nothing.
+- `--leave-out <file>` takes the images listed in a text file out of `doubt` and `learn`, after the sample is drawn. It is for rules that show the readers labelled example images in their prompt: a reader that is shown an image with its label has not read it, so such an image teaches the policy nothing.
 
 ## What was measured on digits
 

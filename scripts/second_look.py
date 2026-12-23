@@ -35,6 +35,9 @@ trust the first reader only when every other cheap reading agrees with it.
 ``--sample N`` learns on N of the plan's images, drawn by ``--sample-seed``,
 when the stronger readers can read only a part of a large training set.
 ``doubt --table 0.5:0.95:0.05`` prints what each level of doubt would take.
+``--leave-out <file>`` takes the images listed in a text file out of ``doubt``
+and ``learn``, after the sample is drawn: a labelled example that the readers
+are shown in their prompt has not been read by them.
 Several ``--first`` (with as many ``--second``) are
 several readings of the same images: ``score`` prints each and their sum. It
 takes one ``--looker`` for all of them, or one for each ``--first`` when the
@@ -98,6 +101,22 @@ def _ids(args: argparse.Namespace) -> list[str]:
         if take > len(ids):
             raise SystemExit(f"the plan has only {len(ids)} images for a sample of {take}")
         ids = sorted(random.Random(f"{args.sample_seed}:sample").sample(sorted(ids), take))
+    closed = _listed(getattr(args, "leave_out", None) or [])
+    if closed:
+        kept = [i for i in ids if i not in closed]
+        print(f"{len(ids) - len(kept)} of the {len(closed)} listed images left out",
+              file=sys.stderr)
+        args.left_out, ids = len(ids) - len(kept), kept
+    return ids
+
+
+def _listed(paths: list[str]) -> set[str]:
+    """The image ids in text files: separated by spaces, commas or new lines."""
+    ids: set[str] = set()
+    for path in paths:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if not line.lstrip().startswith("#"):
+                ids.update(line.replace(",", " ").split())
     return ids
 
 
@@ -132,7 +151,7 @@ def doubt(args: argparse.Namespace) -> dict[str, Any]:
     chosen = sl.doubtful(first, second, level=args.level, controls=args.controls,
                          seed=args.seed)
     report = {"schema": "rush-second-look-doubt/1", "role": args.role, "images": len(ids),
-              "read_by_first": len(first), **chosen}
+              "left_out": getattr(args, "left_out", 0), "read_by_first": len(first), **chosen}
     line = (f"{len(chosen['doubtful'])} of {len(first)} images are doubtful (score "
             f"{args.level:.2f} or lower, or the second reader differs), "
             f"{len(chosen['controls'])} controls drawn from the rest")
@@ -190,7 +209,8 @@ def learn(args: argparse.Namespace) -> dict[str, Any]:
     checked = sl.cross_validate(truth, first, second, lookers, requests=requests,
                                 folds=args.folds, seed=args.seed, **options)
     report = {"schema": "rush-second-look-learned/1", "area": args.area, "role": args.role,
-              "images": len(ids), "read_by_first": len(first),
+              "images": len(ids), "left_out": getattr(args, "left_out", 0),
+              "read_by_first": len(first),
               "lookers": {name: len([i for i in ids if i in answers])
                           for name, answers in lookers.items()},
               "training": policy.training, "leaves": policy.leaves, "cross_validation": checked}
@@ -299,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--sample", type=int, default=0,
                            help="work on this many of the plan's images, drawn by --sample-seed")
             p.add_argument("--sample-seed", default="0")
+            p.add_argument("--leave-out", action="append", default=[],
+                           help="a text file of image ids to take out, after the sample is "
+                                "drawn: the labelled examples shown in the readers' prompt")
         if name == "doubt":
             p.add_argument("--level", type=float, default=0.86)
             p.add_argument("--controls", type=int, default=100)
