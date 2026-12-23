@@ -131,6 +131,23 @@ The policies helped Haiku on digits. Do they help other labelers too? And what d
 
 The three split on one digit in ten and one photo in four. A vote cannot flag an image that all three get wrong alike: 33 and 30 of 5,000 digits, 5 and 6 of 999 photos. The same shows on [339 validation digits that Haiku missed in one reading](#the-second-round--23-december-2026): the vote repairs 47% of these mistakes, and 92% lie in split votes.
 
+**A vote also loses right answers.** The 339 digits were picked because Haiku missed them, so they cannot show that side. The full final tests can. For each labeler and each reading of the simple question: its mistakes, how many of them the vote corrects, and how many of its right answers the vote loses. Here the vote takes one reading of each labeler. The [exact counts](#exact-counts-for-each-labeler) give the mean over Haiku's five readings, so they differ by a few images.
+
+| Simple question | Reading | Vote right | Haiku: mistakes, corrected, lost | Luna: mistakes, corrected, lost | Gemini: mistakes, corrected, lost |
+| --- | ---: | ---: | --- | --- | --- |
+| Digits, test 1, 5,000 digits | 1 | 4,789 | 307, 122, 26 | 308, 146, 49 | 233, 72, 50 |
+| | 2 | 4,802 | 303, 131, 26 | 289, 133, 42 | 228, 77, 47 |
+| Digits, test 2, 5,000 others | 1 | 4,795 | 297, 124, 32 | 292, 138, 51 | 244, 88, 49 |
+| | 2 | 4,792 | 299, 126, 35 | 291, 132, 49 | 252, 90, 46 |
+| AI photos, test 1, 999 photos | 1 | 940 | 36, 14, 37 | 134, 90, 15 | 148, 91, 2 |
+| | 2 | 950 | 34, 14, 29 | 117, 81, 13 | 140, 93, 2 |
+| AI photos, test 2, the same 999 | 1 | 941 | 41, 19, 36 | 111, 69, 16 | 153, 95, 0 |
+| | 2 | 948 | 40, 21, 32 | 126, 89, 14 | 135, 86, 2 |
+
+- **On digits the vote helps every labeler.** It corrects about 40% of Haiku's mistakes and loses about one in 160 of Haiku's right answers.
+- **On photos it helps Luna and Gemini, and it costs Haiku** more right answers than it gives back.
+- **Images without a majority count as lost.** They are a third to a half of the losses. A person or a stronger model could still decide them.
+
 ### What it cost
 
 | | Digits: image answers | Digits: cost | AI photos: image answers | AI photos: cost |
@@ -300,7 +317,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **The photo rule** speaks for a real photo when a close portrait shows matching reflections in both eyes and the skin differs a little from side to side.
 - **The digit rule:** "Favor 8 when the stroke rounds the bottom and returns toward the waist along a distinct second side, even if the lower loop is narrow, slanted or filled in, or the upper loop is open. Keep 9 when a single descending stroke ends freely, even if it hooks left."
 - **The digit tree's questions,** asked one below the other of digits that were read as 9: does the stroke below the middle end in a single free tip? If not, is there a closed loop in the lower half? If so, is there a second patch of dark background, completely enclosed, below the upper loop? Then it is an 8.
-- **The 339 digits that Haiku got wrong in its first reading** were read by the two other judges as well, with the simple question at 28 pixels. Haiku had seen them at 224. **A majority vote repairs almost half of these mistakes, and disagreement points to most of the others.** Luna is right on 216 and Gemini on 209. On 158 (47%) both are, so the vote corrects Haiku. On 312 (92%) at least one of the two gives another digit than Haiku, so the split vote flags the digit. On 27 all three give the same wrong digit, so a vote cannot flag those. The digits were picked because Haiku missed them, so this does not compare the judges.
+- **The 339 digits that Haiku got wrong in its first reading** were read by the two other judges as well, with the simple question at 28 pixels. Haiku had seen them at 224. **A majority vote repairs almost half of these mistakes, and disagreement points to most of the others.** Luna is right on 216 and Gemini on 209. On 158 (47%) both are, so the vote corrects Haiku. On 312 (92%) at least one of the two gives another digit than Haiku, so the split vote flags the digit. On 27 all three give the same wrong digit, so a vote cannot flag those. The digits were picked because Haiku missed them. So this does not compare the judges, and it cannot show where a vote overrules Haiku although it was right. [The full final tests can](#what-the-labels-of-luna-and-gemini-taught-us).
   - [All 339 digits as a table](docs/data/hard-digits-339.csv) (CSV): one row for each digit with its true label and, for each of the three judges, the answer, the confidence, the reason, the size of the picture and the run it comes from.
   - 68 of them had been read in the baseline, whose first reading the table takes. The owner asked for the other 271 on 23 December, as examples for a review. Of those GPT-6 Luna got 166 right (`20261223T161204-01d5b824`, $0.02) and Gemini 3.5 Flash-Lite 167 (`20261223T163637-0011ff5f`, $0.13), both 122, neither 60, and on 20 all three give the same wrong digit.
 - **The photo tree lost its best question to a reading fault.** 37 of 55 answers that counted as worse were photos that Haiku had left out. Without them the question about small marks on the skin was 41 better and 18 worse (p 0.002).
