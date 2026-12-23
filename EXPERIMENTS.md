@@ -75,9 +75,41 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **The digit tree's questions,** asked one below the other of digits that were read as 9: does the stroke below the middle end in a single free tip? If not, is there a closed loop in the lower half? If so, is there a second patch of dark background, completely enclosed, below the upper loop? Then it is an 8.
 - **The photo tree lost its best question to a reading fault.** 37 of 55 answers that counted as worse were photos that Haiku had left out. Without them the question about small marks on the skin was 41 better and 18 worse (p 0.002).
 
-**Third round, `genai-growth-3` and `mnist-growth-3`,** with those faults fixed, digits at 280 pixels and 20,000 of them to learn from (`study-20261223T055407-a77cdb` and `study-20261223T054448-eba98c`). The simple question gets 4,820, 4,824 and 4,835 of 5,000 validation photos right, and 9,366, 9,368 and 9,355 of 10,000 validation digits. Graph and tree grow in both areas since 06:07 UTC. The results will stand here.
-
 **20 minutes of digit growth before that do not count.** They were stopped because refused questions came back in the tree and used up its steps ([the entry of 06:07 UTC](docs/graph-vs-tree-rule.md#changes-to-this-page)). By then the graph had two rules after four steps, 9,355 to 9,489 right on validation, for $15.05. The tree had four kept changes after eleven steps, 9,366 to 9,445, for $9.64. Both records stay readable.
+
+### The third round, AI photos · 23 December 2026
+
+`genai-growth-3`, record `study-20261223T055407-a77cdb`, with [those faults fixed](docs/graph-vs-tree-rule.md#the-second-loop). Haiku learned from 5,760 training photos, 5,000 validation photos decided what stays, and 1,000 fresh photos were read once at the end. $72.61, finished 07:08 UTC.
+
+**No proven gain. The graph kept one rule, and the tree kept nothing.** On the final photos, five readings each:
+
+| Haiku with | Right of 1,000 | Recall (95% range) | False alarms (95% range) |
+| --- | ---: | ---: | ---: |
+| the simple question | 962 | 98.5% (97.0 to 99.3) | 6.2% (4.4 to 8.7) |
+| **the graph, one rule** | **965** | 97.9% (96.3 to 98.9) | 5.0% (3.4 to 7.2) |
+| *Control:* the simple question again | 962 | 98.6% (97.1 to 99.3) | 6.1% (4.3 to 8.6) |
+| *Control:* a neutral rule | 960 | 98.4% (96.9 to 99.2) | 6.5% (4.6 to 9.0) |
+| *Control:* a lower cutoff, 0.65 | 963 | 97.9% (96.2 to 98.8) | 5.4% (3.7 to 7.7) |
+| *Control:* asked twice, one yes is enough | 961 | 99.1% (97.8 to 99.6) | 6.9% (5.0 to 9.5) |
+
+- **Graph against simple question: no answer.** 34 photos are right more often and 22 less often (p 0.43). False alarms fall by 1.2 points (0.0 to 2.4) and recall by 0.6 (from 0.3 up to 1.5 down). A lower cutoff does nearly the same (p 0.60), so this may be no more than a shift between the two rates.
+- **The rule:** "In tight headshots showing little below the chin, favor not_gen_ai despite smooth skin, symmetry or background blur when both eyes reflect light in corresponding positions and retain distinct, slightly different lashes or lid folds. Do not extend this preference to wider staged portraits or when iris edges, eyelids or glasses rims visibly melt together."
+- **It does what it says:** 24 real photos are right more often and 10 less often. It costs 12 AI photos and wins 10. The second round had found nearly the same rule from a separate start.
+- **It speaks to Haiku only.** Read once by the other models, it costs each of them recall: Luna 77.2% to 69.2%, Gemini 3.5 Flash-Lite 83.8% to 80.6%, Gemini Decision 2 78.8% to 74.0%, Luna through the Decisions API 71.6% to 51.8%.
+
+| Source | Simple question: right, recall, false alarms | Graph |
+| --- | ---: | ---: |
+| Midjourney, 334 photos | 314.4, 97.2%, 9.0% | 316.2, 95.7%, 6.3% |
+| Stable Diffusion 1.4, 334 | 331.2, 98.3%, 0.0% | 330.4, 98.2%, 0.4% |
+| WFIR portraits, 332 | 316.0, 100.0%, 9.6% | 318.2, 99.9%, 8.2% |
+
+**On validation** the graph went from 4,825 to 4,838 right of 5,000, false alarms from 5.0% to 4.6%, recall from 98.0% to 98.1%. The rule came in its second step, after 9 minutes. Graph and tree took seven steps each and ended after five rounds of twelve writers without a kept draft, in 29 and 35 minutes. The tree's writers had handed in 120 questions. All were asked in mixed requests, which [turned out to be the wrong way](#asking-a-trees-question-branch-by-branch--23-december-2026).
+
+**Costs:** simple question $3.17, graph $31.06, tree $35.12, final reading $3.25. By model: Astra as writer $40.04, Haiku $30.47, Gemini 3.5 Flash-Lite $1.32, Luna $0.53, Gemini Decision 2 $0.24. Reading 1,000 photos costs $0.045 with the simple question and $0.055 with the graph.
+
+### The third round, digits · 23 December 2026
+
+`mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones for the end. The graph has ended with two rules, 9,372 to 9,456 right on validation. The tree still grows. The results will stand here.
 
 ## Digit size test · 22 December 2026
 
