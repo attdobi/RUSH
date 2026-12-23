@@ -298,7 +298,7 @@ class AnthropicClient(LabelClient):
             image, source = self._picture(r, uploads)
             prepared.append(image)
             pictures += [{"type": "text", "text": batch_caption(i)}, {"type": "image", "source": source}]
-        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version)
+        system, text = batch_prompt(ontology, first.policy_markdown, first.prompt_version, images=len(requests))
         if uploads is None:
             # Keep the instructions and policy before the variable image IDs.
             blocks = [self._policy_block(text), *pictures]

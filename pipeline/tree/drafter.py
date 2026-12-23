@@ -54,7 +54,7 @@ QUESTION_DRAFTER_SYSTEM_PROMPT = (
     f"- Ask about visible evidence only. {NAMING_LABELS} Never ask for the "
     "label itself or for a judgment that restates it.\n"
     "- Answerable with yes or no from the image alone. End it with a "
-    "question mark.\n"
+    "question mark. If it does not apply to an image, the reader answers no.\n"
     "- One condition, or at most two joined by and/or. No vague words "
     "(somewhat, unusual, suspicious, natural-looking) without saying what to "
     "look for.\n"

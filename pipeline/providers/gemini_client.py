@@ -402,7 +402,8 @@ class GeminiClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version)
+        system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version,
+                                                images=len(requests))
         text = f"{system_prompt}\n\n{user_text}"
         parts: list[dict[str, Any]] = [{"text": text}]
         for idx, prepared in enumerate(prepared_images, start=1):

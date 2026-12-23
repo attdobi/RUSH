@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from pipeline.experiment.start_flag import AREA, ROOT
+from pipeline.manifest import load_policy_markdown
 from pipeline.providers import kg_label
 from pipeline.providers.batch_results import batch_prompt
 from pipeline.providers.ontology import QUESTION_AREA, get_ontology
@@ -68,6 +70,25 @@ def test_the_request_is_the_judges_own_with_the_question_as_the_policy():
     same = system.partition("Each item has exactly")[0]
     assert user == QUESTION.text and same.endswith("in input order. ")
     assert short == same + "Each item has exactly two fields. Copy image_id exactly. Return label."
+
+
+def test_a_question_that_fits_one_image_is_still_asked_for_all_of_them(tmp_path):
+    """Haiku answered "In a person's smile, ..." for the one photo with a smile and left out nine."""
+    images = _images(tmp_path, 10)
+    api = FakeOpenAI(_item)
+    router = RegistryRouter(LUNA, client=api)
+    for n in (10, 1):
+        router.ask_group(ImageGroup(images[:n]), QUESTION)
+    ten, one = (request["messages"][1]["content"][0]["text"] for request in api.requests)
+    assert ten == (QUESTION.text + "\n\nAnswer this for each of the 10 images, img001 to img010, one item per image. "
+                   "If it does not apply to an image, the answer is no.")
+    assert one == QUESTION.text + "\n\nIf this does not apply to the image, the answer is no."
+    # With uploaded photos the question and this line come after them. The photos stay in the cache.
+    assert kg_label.around_photos(ten, QUESTION_AREA) == ("", ten)
+    # The simple question of an area is asked as it always was.
+    for area, question in (("MNIST_Digits", kg_label.MNIST_QUESTION), ("Generative_AI", kg_label.GENAI_QUESTION)):
+        policy = load_policy_markdown(Path(__file__).resolve().parents[1] / "policy-graph" / area / "v0.0")
+        assert batch_prompt(get_ontology(area), policy, kg_label.BRIEF, images=10)[1] == question
 
 
 def test_answers_that_only_rank_questions_are_labels_alone(tmp_path):

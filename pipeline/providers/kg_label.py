@@ -56,6 +56,18 @@ def around_photos(text: str, area: str) -> tuple[str, str]:
     return question, "Rules\n" + learned if rules else ""
 
 
+def question_for_each(question: str, images: int) -> str:
+    """A tree's question for a request with so many images.
+
+    The question often fits only one of ten photos ("In a person's smile, ..."). Without the
+    line below it, Haiku then answered for that photo alone and left out the other nine.
+    """
+    if images == 1:
+        return question + "\n\nIf this does not apply to the image, the answer is no."
+    return question + (f"\n\nAnswer this for each of the {images} images, img001 to img{images:03d}, one item "
+                       "per image. If it does not apply to an image, the answer is no.")
+
+
 def learned_rules(policy: str, area: str) -> list[str]:
     """The decision text of every rule in a graph grown from ``v0.0``, in reading order."""
     if area == "MNIST_Digits":

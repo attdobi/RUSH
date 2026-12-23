@@ -21,10 +21,15 @@ def batch_caption(position: int) -> str:
     return f"IMAGE {position} image_id={_image_alias(position)}"
 
 
-def batch_prompt(ontology, policy, prompt_version=None):
-    """Retain the area-specific rubric and describe the same envelope to all judges."""
+def batch_prompt(ontology, policy, prompt_version=None, *, images=None):
+    """Retain the area-specific rubric and describe the same envelope to all judges.
+
+    ``images`` is how many the request holds. Only a tree's question names the number.
+    """
     if prompt_version in kg_label.VERSIONS:
         if prompt_version != kg_label.VERSION:
+            if images and ontology.area == "Tree_Question":
+                policy = kg_label.question_for_each(policy, images)
             return kg_label.brief_prompt(policy, area=ontology.area,
                                          label_only=prompt_version == kg_label.LABEL_ONLY)
         if ontology.area != "Generative_AI":

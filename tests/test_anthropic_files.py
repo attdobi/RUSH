@@ -98,7 +98,7 @@ def test_the_rules_come_after_the_photos_and_the_question_before_them(photos, tm
 def test_a_tree_asks_its_question_after_the_photos(photos):
     question = "Do both eyes show the same small lights?"
     _, blocks = photos.ask(question, area="Tree_Question")
-    assert _kinds(blocks)[-1] == question and _kinds(blocks)[0].startswith("IMAGE 1")
+    assert _kinds(blocks)[-1] == kg_label.question_for_each(question, 3) and _kinds(blocks)[0].startswith("IMAGE 1")
 
 
 def test_other_studies_send_their_pictures_as_before(photos, tmp_path):
