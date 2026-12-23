@@ -783,6 +783,8 @@ class TreeCrank:
         self._pool: dict[str, question_pool.Drafted] = {}
         self._pool_answers = AnswerStore(self.out_dir / "answers.pool.jsonl") if config.writers else None
         self._pool_tried: set[tuple[str, str]] = set()
+        # What a question set right at a branch when it was refused there, alone or below another.
+        self._pool_refused: dict[tuple[str, str], float] = {}
         self._refusals: Counter[str] = Counter()
         self._pool_says: dict[str, dict[tuple[str, str], str]] = {}
         self._look: frozenset[str] = frozenset()
@@ -2123,7 +2125,8 @@ class TreeCrank:
                                               if s.image_id in self._look])
              for leaf in self.working.leaves()},
             self._pool_says, classes=self.task.classes, min_leaf=cfg.min_leaf * len(cfg.models),
-            max_depth=cfg.max_depth, skip=self._pool_tried,
+            max_depth=cfg.max_depth, skip=self._pool_tried, refused=self._pool_refused,
+            min_more=cfg.pool_min_net,
             on_path={leaf.node_id: [str(node.question_id) for node, _ in
                                     self.working.path_to(leaf.node_id)]
                      for leaf in self.working.leaves()})
@@ -2321,6 +2324,11 @@ class TreeCrank:
         attempts = [] if place.then is None else self._try_pair(place, rest, k=k, j=j)
         if not attempts or attempts[-1]["status"] != "accepted":
             attempts.append(self._try_question(place, rest, k=k, j=j))
+        # All that a pair sets right counts for its second question. The first changes nothing alone.
+        decided = attempts[-1] if place.then is None else attempts[0]
+        if decided["status"] not in ("accepted", "stacked"):
+            at = place.leaf_id, (place.then or place.drafted).question_id
+            self._pool_refused[at] = max(place.net, self._pool_refused.get(at, 0.0))
         return attempts
 
     def _try_pair(self, place: question_pool.Place, rest: Sequence[growth.Sample], *, k: int, j: int
@@ -2332,6 +2340,8 @@ class TreeCrank:
         does change answers on this half, or leaves too few images on one side.
         """
         one, leaf_id = place.drafted, place.leaf_id
+        self._phase(f"cycle {k}/{self.config.k_max}: checking two questions at {leaf_id} as one change, "
+                    f"on {len(rest)} training images that no writer saw")
         self._ask_question(Question(one.question_id, one.question), [s.pair for s in rest],
                            phase="candidates", k=k)
         first = self._score(one.question, one.rationale, leaf_id, rest, n_candidates=1, alpha=0.0, k=k,
@@ -2383,11 +2393,12 @@ class TreeCrank:
                     f"{len(rest)} training images that no writer saw")
         pairs = [s.pair for s in rest]
         self._ask_question(Question(one.question_id, one.question), pairs, phase="candidates", k=k)
+        waiting_above = sum(leaf_id.startswith(f"{node}.") for node in self._waiting)
         evals, qualities = self._evaluate(
             [(one.question, one.rationale)], leaf_id, rest,
             [i for i in self._seen if i not in self._look],
             seen_before={}, seen_by_writer={one.question: frozenset()}, k=k, first=j + 1,
-            may_wait=under is None)
+            may_wait=under is None and waiting_above < question_pool.MAX_WAITING)
         if under is None:
             self._pool_tried.add((leaf_id, one.question_id))
         self._settle(record, evals, qualities, k=k, j=j, pairs=pairs, carried=[])
