@@ -314,9 +314,9 @@ def test_a_rule_can_come_with_pictures_and_some_rules_need_no_writer(wide):
     # Two mistakes with their true label and two right answers, all from the half that writers may see.
     look, truth = question_pool.half_to_look_at(steps[0]["train_ids"]), wide["truth"]
     for name, row in pool.items():
-        # The last one is a set. It shows only mistakes, two of each kind, and there is one kind here.
+        # The last one is a set. It shows only mistakes, twelve in all, and there is one kind of them here.
         both = [] if name == "k1-e2" else ["no_flag", "no_flag"]
-        assert sorted(e["label"] for e in row["examples"]) == ["flag", "flag", *both]
+        assert sorted(e["label"] for e in row["examples"]) == ["flag"] * (2 if both else 12) + both
         assert (row["label"], row["true"]) == (("no_flag", "flag") if both else ("several", "several"))
         assert all(truth[e["image_id"]] == e["label"] and e["image_id"] in look for e in row["examples"])
         assert not {e["image_id"] for e in row["examples"]} & set(row["trial"]["fixed_ids"])

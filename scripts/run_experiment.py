@@ -1545,7 +1545,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
-        **anthropic_files.on_record(),
+        **anthropic_files.on_record(), **kg_label.order_on_record(),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,

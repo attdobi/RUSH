@@ -415,7 +415,7 @@ class GeminiClient(LabelClient):
             return {"inline_data": {"mime_type": prepared.mime_type, "data": prepared.to_base64()}}
 
         parts: list[dict[str, Any]] = in_order(
-            first, words(f"{system_prompt}\n\n{user_text}"),
+            first, words, f"{system_prompt}\n\n{user_text}",
             example_pieces(first, words, lambda r: shown(prepare_example(
                 r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality))),
             [piece for idx, prepared in enumerate(prepared_images, start=1)

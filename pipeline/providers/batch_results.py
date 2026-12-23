@@ -36,9 +36,18 @@ def example_pieces(first: LabelRequest, text: Callable[[str], Any], picture: Cal
     return [*pieces, text(kg_label.AFTER_EXAMPLES)]
 
 
-def in_order(first: LabelRequest, words: Any, examples: Sequence[Any], pictures: Sequence[Any]) -> list[Any]:
-    """The examples stand right before the pictures. ``words`` is the question with a policy's rules."""
-    return [*examples, *pictures, words] if first.pictures_first else [words, *examples, *pictures]
+def in_order(first: LabelRequest, words: Callable[[str], Any], text: str, examples: Sequence[Any],
+             pictures: Sequence[Any]) -> list[Any]:
+    """The examples stand right before the pictures. ``text`` is the question with a policy's rules.
+
+    ``words`` makes one piece of the request out of a text.
+    """
+    if not first.pictures_first:
+        return [words(text), *examples, *pictures]
+    rules = ""
+    if kg_label.one_image_order(first.area) == kg_label.RULES_FIRST:
+        text, rules = kg_label.around_photos(text, first.area)
+    return [*([words(rules)] if rules else []), *examples, *pictures, words(text)]
 
 
 def batch_prompt(ontology, policy, prompt_version=None, *, images=None, examples=False):

@@ -1,6 +1,7 @@
 """Labeled pictures that come with a rule: in the policy, in every provider's request, in the runner. No paid calls."""
 import json
 import shutil
+from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -94,6 +95,39 @@ def test_every_provider_shows_the_examples_right_before_the_images(tmp_path, mon
     params = send.call_args.kwargs
     assert _said(model, params) == [*images, question] if last else [question, *images]
     assert kg_label.NO_EXAMPLES in json.dumps(params, default=str)
+
+
+@pytest.mark.parametrize("model", [LUNA, FLASH, HAIKU])
+def test_a_study_can_put_the_rules_or_the_question_in_front_of_a_single_image(tmp_path, monkeypatch, model):
+    policy = load_policy_markdown(_grown(tmp_path / "p", []))
+    question, rules = kg_label.around_photos(kg_label.brief_prompt(policy, area=AREA)[1], AREA)
+    image = ["IMAGE 1 image_id=img001", "picture"]
+    client, send = _mock_client(model, {"items": [
+        {"image_id": "img001", "label": "8", "conf_score": .9, "reasoning": "A loop."}]})
+    (asked,) = _requests(tmp_path, model, 1, MNIST_ONTOLOGY)
+
+    def sent(order, policy=policy, area=AREA):
+        monkeypatch.setenv(kg_label.ORDER_VAR, order)
+        first = runner.picture_first(1, BRIEF, area)
+        client.batch_label([replace(asked, prompt_version=BRIEF, policy_markdown=policy, pictures_first=first)])
+        return _said(model, send.call_args.kwargs)
+
+    assert rules.startswith("Rules\n- ") and sent("") == [*image, f"{question}\n\n{rules}"]
+    assert sent(kg_label.RULES_FIRST) == [rules, *image, question]
+    assert sent(kg_label.QUESTION_FIRST) == [f"{question}\n\n{rules}", *image]
+    # The simple question stays what it was before the first rule.
+    plain = load_policy_markdown(START)
+    assert sent(kg_label.RULES_FIRST, plain) == sent("", plain) == [*image, question]
+    with pytest.raises(ValueError, match="ONE_IMAGE_ORDER"):
+        sent("image last")
+
+
+def test_the_order_is_for_single_images_and_leaves_the_questions_of_a_tree_alone(monkeypatch):
+    assert kg_label.order_on_record() == {} and runner.picture_first(1, BRIEF, AREA)
+    monkeypatch.setenv(kg_label.ORDER_VAR, kg_label.QUESTION_FIRST)
+    assert kg_label.order_on_record() == {"one_image_order": "question, rules, image"}
+    assert not runner.picture_first(1, BRIEF, AREA) and not runner.picture_first(10, BRIEF, AREA)
+    assert runner.picture_first(1, BRIEF, QUESTION_AREA) and kg_label.one_image_order(QUESTION_AREA) is None
 
 
 def test_a_question_of_a_tree_names_the_correct_answer():
@@ -196,6 +230,14 @@ def test_a_set_shows_mistakes_of_several_kinds():
     assert len(rule_pool.a_set(kinds[-1:], 1, 1, 3, seed="1").examples) == 2
 
 
+def test_a_set_is_as_large_with_two_labels():
+    kinds = [Kind(said, said, true, tuple(f"{true}{n}" for n in range(many)))
+             for said, true, many in (("not_gen_ai", "gen_ai", 90), ("gen_ai", "not_gen_ai", 20))]
+    rule = rule_pool.a_set(kinds, 1, 1, 2, seed="1")
+    assert Counter(label for label, _ in rule.examples) == {"gen_ai": 6, "not_gen_ai": 6}
+    assert len({i for _, i in rule.examples}) == 12 and all(i.startswith(label) for label, i in rule.examples)
+
+
 def test_all_that_a_set_changes_counts_when_it_is_tried_out():
     truth = dict(a="8", b="7", c="9", d="1", e="1")
     before = [dict(a="9", b="1", c="9", d="1", e="1")] * 2
@@ -227,8 +269,19 @@ def test_a_rule_by_example_shows_and_says_nothing(tmp_path):
     # Two rules of the graph, and the prompt is the bare question. The pictures stand in front of the image.
     assert kg_label.learned_rules(policy, AREA) == [kg_label.BY_EXAMPLE] * 2
     assert kg_label.brief_prompt(policy, area=AREA)[1] == kg_label.MNIST_QUESTION
-    assert 4 < len(kg_label.example_pictures(policy)) <= 8
+    # Four of the pair, then six and the only three of the set. A picture that both show is sent once.
+    assert 9 <= len(kg_label.example_pictures(policy)) <= 13
     assert kg_label.task_with_rules("Q?", [kg_label.BY_EXAMPLE, "Say 8."]) == "Q?\n\nRules\n- Say 8."
+
+
+def test_only_the_file_of_an_example_picture_may_carry_the_name_of_an_image():
+    rule = rule_pool.by_example(SHEET, 1, 1, 2, TRUTH, seed="1")
+    shown = [(label, f"data/images/dev_golden_{n}.jpg") for n, (label, _) in enumerate(rule.examples)]
+    files, _, _ = RuleWriter(AREA).place(rule.doc, base_dir=START, examples=shown)
+    assert validate_candidate(base_dir=START, files=files, removed=[]) == []
+    (name, node), = files.items()
+    for named in (node + "\nLike dev_golden_0 in the examples.\n", node.replace("  - 8 data/images/", "  - ", 1)):
+        assert validate_candidate(base_dir=START, files={name: named}, removed=[]) == ["judge_metadata"]
 
 
 def test_a_trial_leaves_out_the_pictures_that_the_rule_itself_shows():

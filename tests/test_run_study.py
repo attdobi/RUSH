@@ -735,6 +735,17 @@ def test_a_study_uploads_the_photos_of_a_step_before_it(runner, monkeypatch):
     assert job._examples() == {"RUSH_ANTHROPIC_EXAMPLES": index.replace("anthropic", "anthropic-examples")}
 
 
+def test_every_worker_of_a_study_hears_of_its_order(runner, monkeypatch, capfd):
+    from pipeline.providers import kg_label
+    monkeypatch.setenv(kg_label.ORDER_VAR, kg_label.QUESTION_FIRST)
+    told = [run_study.sys.executable, "-c", f"import os; print(repr(os.environ[{kg_label.ORDER_VAR!r}]))"]
+    # One that names none has the usual order, whatever the shell says that started it.
+    for study, order in ((runner.study, ""), ({**runner.study, "order": kg_label.RULES_FIRST}, kg_label.RULES_FIRST)):
+        job = run_study.Runner(study, plans=runner.plans, live=False)
+        assert job._call(told) == 0 and capfd.readouterr().out.strip() == repr(order)
+        assert job.state.get("one_image_order", "") == order
+
+
 def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
@@ -852,6 +863,8 @@ def test_every_listed_study_is_runnable():
     from scripts import run_experiment, run_final_reading, run_tree_experiment
     for study in _listed():
         assert study["estimate_usd"] > 0 and "cap_usd" not in study
+        assert "order" not in study or (study["per_request"] == 1 and study["order"] in (
+            "rules, image, question", "question, rules, image"))
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
         for step in study["steps"]:
             here = {name: source for name, source in step.get("policies", {}).items()
@@ -959,6 +972,20 @@ def test_round_four_differs_from_round_three_only_in_what_a_request_shows():
         assert {key: trees[1][key] for key in trees[1] if trees[1][key] != trees[0][key]} == tree_change
         # Both arms start from the same readings of the same question.
         assert new["graph"]["plan"] == new["tree"]["plan"] == new["start"]["plan"] and new["tree"]["side_by_side"]
+
+
+def test_newer_photos_are_read_as_in_round_four():
+    """Only the photos and the pace differ."""
+    studies = {study["id"]: study for study in _listed()}
+    old, new = studies["genai-round-4"], studies["genai-pairs"]
+    assert (old["at_once"], new["at_once"]) == (96, 64) and old["per_request"] == new["per_request"] == 1
+    before, after = ([{key: value for key, value in step.items() if key not in ("plan", "title", "at_once")}
+                      for step in study["steps"]] for study in (old, new))
+    assert before == after[:4]
+    # Once the final photos are read, the same policies read photos of generators that nobody learned from.
+    assert after[4] == after[3] and len(after) == 5
+    assert [step["plan"].removeprefix("GenAI-pairs.") for step in new["steps"]] == [
+        *["validation.json"] * 3, "final.json", "unseen.final.json"]
 
 
 def test_the_later_tree_differs_only_in_how_it_asks():

@@ -54,14 +54,15 @@ def photos(tmp_path, monkeypatch):
                               cache_creation_input_tokens=3000)))
     client = build_client(HAIKU, client=SimpleNamespace(messages=SimpleNamespace(create=send)))
 
-    def ask(policy, area="Generative_AI", on=True, examples=()):
+    def ask(policy, area="Generative_AI", on=True, examples=(), pictures_first=False):
         if on:
             monkeypatch.setenv(files.FILES_VAR, str(index))
         else:
             monkeypatch.delenv(files.FILES_VAR, raising=False)
         got = client.batch_label([LabelRequest(
             image_path=path, image_id=path.stem, area=area, policy_markdown=policy, policy_graph_version="v",
-            prompt_version=kg_label.BRIEF, model_id=HAIKU, examples=examples) for path in paths])
+            prompt_version=kg_label.BRIEF, model_id=HAIKU, examples=examples, pictures_first=pictures_first)
+            for path in paths])
         return got, send.call_args.kwargs["messages"][0]["content"]
 
     return SimpleNamespace(ask=ask, index=index, paths=paths)
@@ -94,6 +95,20 @@ def test_the_rules_come_after_the_photos_and_the_question_before_them(photos, tm
     _, plain = photos.ask(_policy(tmp_path))
     assert plain == blocks[:-1]
     assert [r.label for r in got] == ["gen_ai", "not_gen_ai", "gen_ai"]
+
+
+def test_a_single_photo_is_only_kept_when_no_rules_stand_before_it(photos, tmp_path, monkeypatch):
+    photos.paths[:] = photos.paths[:1]
+    rules, caption = f"Rules\n- {RULE}", "IMAGE 1 image_id=img001"
+    for order, first, expected in (
+            (kg_label.RULES_FIRST, True, [rules, caption, "file", kg_label.GENAI_QUESTION]),
+            (kg_label.QUESTION_FIRST, False, [f"{kg_label.GENAI_QUESTION}\n\n{rules}", caption, "file"])):
+        monkeypatch.setenv(kg_label.ORDER_VAR, order)
+        _, blocks = photos.ask(_policy(tmp_path / order, RULE), pictures_first=first)
+        assert _kinds(blocks) == expected
+        _, plain = photos.ask(_policy(tmp_path / order), pictures_first=first)
+        marks = [next(b.get("cache_control") for b in sent if b["type"] == "image") for sent in (blocks, plain)]
+        assert marks == [None, files.CACHE]
 
 
 def test_only_the_example_pictures_of_a_graph_can_go_by_file_id(photos, tmp_path, monkeypatch):

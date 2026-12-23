@@ -309,9 +309,13 @@ def _build_request(
     )
 
 
-def picture_first(per_request: int, prompt_version: str) -> bool:
-    """An image that is read alone stands in front of the question. The older prompts keep their order."""
-    return per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
+def picture_first(per_request: int, prompt_version: str, area: str) -> bool:
+    """An image that is read alone stands in front of the question, unless the study says otherwise.
+
+    The older prompts keep their order.
+    """
+    return (per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
+            and kg_label.one_image_order(area) != kg_label.QUESTION_FIRST)
 
 
 def _policy_examples(policy_markdown: str, prompt_version: str) -> tuple[tuple[str, Path], ...]:
@@ -1288,7 +1292,7 @@ def run_labeling(
                 area=run_area,
                 examples=policy_examples,
                 pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
-                                             prompt_version),
+                                             prompt_version, run_area),
             )
             for sample, model_spec in live_pairs
         ]

@@ -1,5 +1,6 @@
 """GenAI label-only and brief bulk prompts for every area. Keep the original prompt bytes stable."""
 import json
+import os
 import re
 from collections.abc import Iterable
 from functools import lru_cache
@@ -29,6 +30,10 @@ NO_EXAMPLES = "Never infer class balance or use other images as examples."
 ONLY_MARKED = "Never infer class balance. Use only the images marked EXAMPLE as examples."
 BEFORE_EXAMPLES = "Examples that people have labeled. Do not return items for them."
 AFTER_EXAMPLES = "Now the images to classify:"
+# The parts of a request with one image, in another order than image, question, rules. A study sets it for
+# all of its runs, so that a policy is tried out, checked and read in the form it grew in.
+ORDER_VAR = "RUSH_ONE_IMAGE_ORDER"
+RULES_FIRST, QUESTION_FIRST = "rules, image, question", "question, rules, image"
 # The whole text of a rule that only shows. Its pictures are in the prompt, so this line is not.
 BY_EXAMPLE = "Compare the image with the labeled examples of this rule."
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
@@ -53,6 +58,22 @@ def task_with_rules(question: str, rules: list[str]) -> str:
     """The initial user prompt is the question alone. Preserve it across additions."""
     told = [rule for rule in rules if rule != BY_EXAMPLE]
     return question if not told else question + "\n\nRules\n" + "\n".join("- " + r for r in told)
+
+
+def one_image_order(area: str) -> str | None:
+    """How this study lays out a request with one image, if not as image, question, rules.
+
+    A tree's own questions keep their place: they are what grows, not what the images are read with.
+    """
+    order = os.environ.get(ORDER_VAR) or None
+    if order not in (None, RULES_FIRST, QUESTION_FIRST):
+        raise ValueError(f"{ORDER_VAR} is {RULES_FIRST!r} or {QUESTION_FIRST!r}, not {order!r}")
+    return None if area == "Tree_Question" else order
+
+
+def order_on_record() -> dict[str, str]:
+    """What the record of a run says about it. Nothing for the usual order."""
+    return {"one_image_order": order} if (order := one_image_order("")) else {}
 
 
 def around_photos(text: str, area: str) -> tuple[str, str]:

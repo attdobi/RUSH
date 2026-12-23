@@ -192,6 +192,35 @@
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
                      "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
+    },
+    {
+      "id": "genai-pairs",
+      "title": "AI photos of newer generators, one photo per request",
+      "asks": "Every AI photo was made after a real one, by one of five newer generators. Does growing a graph help Haiku there? Does a tree? Which one is better, and does it hold for generators it never learned from?",
+      "estimate_usd": 90,
+      "uploads": true,
+      "at_once": 64,
+      "per_request": 1,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on the training and the validation photos",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "graph",
+         "title": "Haiku and twelve writers grow a graph", "models": ["anthropic/claude-haiku-5-5-low"]},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-pairs.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree at the same time", "models": ["anthropic/claude-haiku-5-5-low"],
+         "start": "start", "side_by_side": true, "options": ["--short-answers", "--question-shape", "branch"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.final.json",
+         "title": "All five models read the final photos",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls",
+                     "--side-by-side"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-pairs.unseen.final.json",
+         "title": "All five models read photos of two generators that nobody learned from",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls",
+                     "--side-by-side"]}
+      ]
     }
   ]
 }

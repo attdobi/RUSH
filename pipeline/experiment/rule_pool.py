@@ -127,12 +127,14 @@ def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) 
     """A rule without a writer that shows mistakes of several kinds, each with its true label.
 
     A kind with more mistakes is drawn more often, so that sets differ and the common mistakes are in most.
+    With fewer kinds than a set has room for, as with two labels, each one shows more of its mistakes.
     """
     rng = random.Random(seed)
     left, drawn = list(kinds), []
     while left and len(drawn) < KINDS_IN_A_SET:
         drawn.append(rng.choices(left, [len(kind.mistakes) for kind in left])[0])
         left.remove(drawn[-1])
+    of_each = of_each * KINDS_IN_A_SET // max(1, len(drawn))
     shown = [(kind.true, i) for kind in drawn for i in rng.sample(kind.mistakes, min(of_each, len(kind.mistakes)))]
     rng.shuffle(shown)
     doc = {"summary": "Shows labeled images of several kinds that were misread",
