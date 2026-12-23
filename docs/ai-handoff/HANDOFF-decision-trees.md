@@ -291,3 +291,47 @@ Attila (16:11 UTC) is switching this work to an Opus 5.5 session once the techni
 - Deeper MNIST tree, approved by the project owner for 20 December Pacific: inputs committed in `ffeaf9a`, a seed tree that asks the plain question as nine yes/no steps (`data/seed-trees/MNIST_Digits.direct-question.tree.json`) and a plan with 500 training, 1,000 validation and the same 200 benchmark images (`data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`, fingerprint `48974d51ee60`). Run at PR 10 `88397fb` with `--models decisions/gemini-decision-2 --ask-scope tree --k-max 15 --batch-n 40 --splits-per-cycle 2 --candidates 6 --screen-min-yes 6 --max-depth 12 --max-leaves 30 --leaf-priority impurity --candidate-batching per_image --drafter-feedback on --examples-mode contrast --validation-final --drafter-model openai/gpt-6.3-astra-medium --max-cost-usd 14` (pass the drafter: the runner's default at `88397fb` is `openai/gpt-5.5`; a first start without it, `texp-20261221T043133-5fd584`, was stopped after $0.47 and its record still reads running). Live run: `texp-20261221T043529-a24860`, runner cap $12.90. No `--allow-label-questions`: the seed's digit questions load as the root, the drafter must add visual rules. Dry run with simulated answers: 3 cycles, 5 splits, no errors. Estimate: $23.5 worst case assumed, so the cap binds; expected $8 to $12.
 - Chat judges with no policy (runs `20261221T042653-41a64db9`, `20261221T042849-2a14a703`, $0.40): GenAI Gemini 162, Luna 167; MNIST Gemini 187, Luna 194. In the table, the figure and chapter 4.
 - Deeper tree result: 0 splits accepted in 15 cycles, $3.07, 567 s, 0 errors; start tree = final tree, 91.5% on 1,000 validation, 177 of 200 benchmark (one-question zero-shot on the same API: 185). Why and what next: story chapter 5. The stopped false start `texp-20261221T043133-5fd584` is not a result.
+
+## Update, 23 December 2026: the story checked against the run records, and paired tests
+
+Branch `claude/story-check-20261221`, cut from `claude/project-thread-8i5h30` (PR 16) at `cdef3d3`. Made by the experiment session on the RUSH machine; free, no model call for the checks.
+
+**What was done**
+
+- `scripts/paired_rows.py` with `tests/test_paired_rows.py`, and its output `docs/data/paired-tests.md` and `.json`: 57 pairs of rows on the same 200 benchmark images, exact two-sided sign test on the images where two rows differ, totals only. All 30 rows' totals were recounted from the run records and equal the checked table. The script needs the run folders (`data/runs/`, `data/zero-shot/`, `data/tree-experiments/`), which are not in git.
+- `docs/tree-vs-graph-story.md` checked against the run records. Four independent checkers covered the opening, chapters 1 to 4 and the zero-shot page; a usage limit stopped the checkers for chapter 5, the models and methodology sections, the figures and data file, and the completeness review, and it stopped the independent recheck. The experiment session rechecked every correction below against the records itself, and chapter 5 against its own measurement of the run.
+- Models table: the model ids, endpoints and reasoning settings were read from the usage each call returned, and the seven linked provider pages were fetched on 21 December.
+
+**Corrections made to the story (23)**
+
+1. Opening: the comparison JSON backs the right-of-200, cost and time figures, not every figure.
+2. Opening: the graph is no longer called hand-written (the round-one findings call it AI-drafted; no record settles it); the judges' images per call are stated.
+3. Opening: three gates were in use, not one. The two kept GenAI tree splits passed a macro-F1 gate and the kept graph edit a recall and false positive rate gate with a 5% relative tolerance and no flip check; the 0.03 gate with the sign test applies to runs started from 06:34 UTC on 20 December. Also: the benchmark was read once per run, so v0.1 was read four times on GenAI and three times on MNIST, and "best" picks are by benchmark count.
+4. Chapter 1: the compiled tree reads 156 to 157, not 157 to 158 (an image with no answer counts as wrong); the grown tree is that tree plus two splits and reads below its start; MNIST is now compared reader by reader (graph 185 and 192 to 194, merged tree 153 and 134).
+5. Chapter 2: the kept graph edit lowered both single readers on the benchmark (173 to 170, 150 to 146); only the both-agree count stayed at 138.
+6. Chapter 2: both kept tree splits came under the older gate and are refused by a replay of the later one; the run under the later gate kept none.
+7. Chapter 2: "ruled out" is now "suggests", and the fix names training images and the drafter as well (38 of 42 GenAI questions died at the training screen).
+8. Chapter 3: a Decisions API takes all tree questions in one call; only one-question-per-call walks ask the path alone.
+9. Chapter 3: a tree walked by a Decisions API costs $0.07 to $0.16 per 1,000 images, not $0.14 to $0.16; the graph and chat-walk costs are given per reader, with the MNIST chat-walk figures marked as estimates.
+10. Chapter 3: Google's Decisions API walks the MNIST trees much better than OpenAI's; on the GenAI trees the two are close (114 against 105, 117 against 124).
+11. Chapter 3: "match on 96 to 100% of images" reworded; 96 to 100 was a count of images per question.
+12. Chapter 4: the two questions are quoted as recorded.
+13. Chapter 4 table: the MNIST 120 is at the plain rule, not at a validation cut, and the row is for trees grown from labels.
+14. Chapter 4: the plain question through a Decisions API is cheap, not the cheapest in every case (Luna asked the same question as a chat judge costs $0.08 on MNIST against Google's $0.13).
+15. Chapter 4: the first GenAI graph reading grouped images by id, so it is not the same call shape as the one-question run.
+16. Chapter 4: the graph adds 11 to 12 for Gemini, all from fewer false positives, while recall drops from 0.88 to 0.83.
+17. Chapter 4: the leftover labeler instructions tell the judge to use only the supplied policy and carry v0.1 node ids and digit confusion pairs.
+18. Chapter 4: 186 needs the labeled validation images to set its cut; at the plain rule it is 174, below the routed sub-graph (177).
+19. Chapter 5: $10.46 of the approved $14 was left, not $9.80.
+20. Chapter 5: leaves held 9 to 59 training images with 1 to 12 off-class images.
+21. Chapter 5: the forest took 32 to 42 minutes per tree (the five ran one after another).
+22. Models: Google's model page for Gemini Decision 2 is linked; "replaces Gemini Decision 1" became "Google's latest decision model; Decision 1 is still offered".
+23. Models: an "as run" paragraph from the usage records; the image-token figures are marked as derived.
+
+**What is left**
+
+- `docs/zero-shot-baseline.md` on this branch is the older page. `main` now holds a rewritten page that already fixes the threshold comparison, so it was left alone here; PR 16 will conflict with `main` on that page and on `scripts/run_zero_shot_baseline.py`.
+- The same claims as corrections 4, 5 and 9 are on `main`: `docs/FINDINGS-round-one.md` ("157 to 158"; seed tree through the Decisions API "$0.15 to $0.18", measured $0.15 to $0.16) and `docs/RESULTS-2026-12-22.md` ("did not move the benchmark", "157 to 158").
+- Raised by one checker and not settled: who wrote graph v0.1; whether OpenAI's 1.25 times cache-write price is listed or assumed; the exact ranges of the MNIST per-question cuts (61 to 65, 66 to 68 and 42 against "at most about 62, 68 and 42").
+- Not checked by an independent agent: chapter 5, the models and methodology sections, both figures against the data file, and a review of which tests the story leaves out (the routed sub-graph run, the batch-size grid, the third-judge test, the stored gate replays and the Luna reasoning-off checks are candidates).
+

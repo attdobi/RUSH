@@ -1,0 +1,1307 @@
+{
+ "what": "Paired comparisons on the same 200 benchmark images per area; exact two-sided sign test on the images where the two rows differ. Totals only.",
+ "conventions": {
+  "no_label": "counts as wrong",
+  "b_minus_a": "right answers of the second row minus the first",
+  "approx_95_range_of_b_minus_a": "normal approximation for paired counts, in images",
+  "many_tests": "57 comparisons are listed; with that many, one or two p values under 0.05 are expected by chance alone, so read single borderline results with care"
+ },
+ "row_checks": [
+  {
+   "row": "genai gemini plain question (chat)",
+   "n_images": 200,
+   "right_recounted": 162,
+   "right_in_checked_table": 162,
+   "agree": true
+  },
+  {
+   "row": "genai luna plain question (chat)",
+   "n_images": 200,
+   "right_recounted": 167,
+   "right_in_checked_table": 167,
+   "agree": true
+  },
+  {
+   "row": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "right_recounted": 173,
+   "right_in_checked_table": 173,
+   "agree": true
+  },
+  {
+   "row": "genai luna graph v0.1 reading 1",
+   "n_images": 200,
+   "right_recounted": 150,
+   "right_in_checked_table": 150,
+   "agree": true
+  },
+  {
+   "row": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "right_recounted": 174,
+   "right_in_checked_table": 174,
+   "agree": true
+  },
+  {
+   "row": "genai luna graph v0.1 reading 2",
+   "n_images": 200,
+   "right_recounted": 144,
+   "right_in_checked_table": 144,
+   "agree": true
+  },
+  {
+   "row": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "right_recounted": 173,
+   "right_in_checked_table": 173,
+   "agree": true
+  },
+  {
+   "row": "genai luna graph v0.1 reading 3",
+   "n_images": 200,
+   "right_recounted": 137,
+   "right_in_checked_table": 137,
+   "agree": true
+  },
+  {
+   "row": "genai google decisions plain question",
+   "n_images": 200,
+   "right_recounted": 172,
+   "right_in_checked_table": 172,
+   "agree": true
+  },
+  {
+   "row": "genai openai decisions plain question",
+   "n_images": 200,
+   "right_recounted": 174,
+   "right_in_checked_table": 174,
+   "agree": true
+  },
+  {
+   "row": "genai openai decisions plain question, validation cut",
+   "n_images": 200,
+   "right_recounted": 186,
+   "right_in_checked_table": 186,
+   "agree": true
+  },
+  {
+   "row": "genai google decisions plain question, validation cut",
+   "n_images": 200,
+   "right_recounted": 171,
+   "right_in_checked_table": 171,
+   "agree": true
+  },
+  {
+   "row": "genai gemini seed tree t0 (run 043111)",
+   "n_images": 200,
+   "right_recounted": 157,
+   "right_in_checked_table": 157,
+   "agree": true
+  },
+  {
+   "row": "genai gemini grown tree t2 (run 043111)",
+   "n_images": 200,
+   "right_recounted": 151,
+   "right_in_checked_table": 151,
+   "agree": true
+  },
+  {
+   "row": "genai luna seed tree t0 (run 043111)",
+   "n_images": 200,
+   "right_recounted": 108,
+   "right_in_checked_table": 108,
+   "agree": true
+  },
+  {
+   "row": "genai luna grown tree t2 (run 043111)",
+   "n_images": 200,
+   "right_recounted": 119,
+   "right_in_checked_table": 119,
+   "agree": true
+  },
+  {
+   "row": "genai google decisions seed tree t0",
+   "n_images": 200,
+   "right_recounted": 114,
+   "right_in_checked_table": 114,
+   "agree": true
+  },
+  {
+   "row": "mnist gemini plain question (chat)",
+   "n_images": 200,
+   "right_recounted": 187,
+   "right_in_checked_table": 187,
+   "agree": true
+  },
+  {
+   "row": "mnist luna plain question (chat)",
+   "n_images": 200,
+   "right_recounted": 194,
+   "right_in_checked_table": 194,
+   "agree": true
+  },
+  {
+   "row": "mnist gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "right_recounted": 185,
+   "right_in_checked_table": 185,
+   "agree": true
+  },
+  {
+   "row": "mnist luna graph v0.1 reading 1",
+   "n_images": 200,
+   "right_recounted": 194,
+   "right_in_checked_table": 194,
+   "agree": true
+  },
+  {
+   "row": "mnist gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "right_recounted": 185,
+   "right_in_checked_table": 185,
+   "agree": true
+  },
+  {
+   "row": "mnist luna graph v0.1 reading 2",
+   "n_images": 200,
+   "right_recounted": 194,
+   "right_in_checked_table": 194,
+   "agree": true
+  },
+  {
+   "row": "mnist gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "right_recounted": 185,
+   "right_in_checked_table": 185,
+   "agree": true
+  },
+  {
+   "row": "mnist luna graph v0.1 reading 3",
+   "n_images": 200,
+   "right_recounted": 192,
+   "right_in_checked_table": 192,
+   "agree": true
+  },
+  {
+   "row": "mnist google decisions plain question",
+   "n_images": 200,
+   "right_recounted": 185,
+   "right_in_checked_table": 185,
+   "agree": true
+  },
+  {
+   "row": "mnist openai decisions plain question",
+   "n_images": 200,
+   "right_recounted": 169,
+   "right_in_checked_table": 169,
+   "agree": true
+  },
+  {
+   "row": "mnist google decisions direct-question chain t0",
+   "n_images": 200,
+   "right_recounted": 177,
+   "right_in_checked_table": 177,
+   "agree": true
+  },
+  {
+   "row": "mnist google decisions merged tree (Astra merge)",
+   "n_images": 200,
+   "right_recounted": 120,
+   "right_in_checked_table": 120,
+   "agree": true
+  },
+  {
+   "row": "mnist openai decisions merged tree (Astra merge)",
+   "n_images": 200,
+   "right_recounted": 34,
+   "right_in_checked_table": 34,
+   "agree": true
+  }
+ ],
+ "rows_disagreeing_with_the_checked_table": [],
+ "pairs": [
+  {
+   "comparison": "GenAI, gemini: plain question -> graph v0.1 (reading 1)",
+   "a": "genai gemini plain question (chat)",
+   "b": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 162,
+   "b_right": 173,
+   "both_right": 153,
+   "neither_right": 18,
+   "a_right_b_wrong": 9,
+   "b_right_a_wrong": 20,
+   "b_minus_a": 11,
+   "approx_95_range_of_b_minus_a": [
+    0.6,
+    21.4
+   ],
+   "sign_test_p_two_sided": 0.0614,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, gemini: plain question -> graph v0.1 (reading 1)",
+   "a": "mnist gemini plain question (chat)",
+   "b": "mnist gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 187,
+   "b_right": 185,
+   "both_right": 183,
+   "neither_right": 11,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 2,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -6.8,
+    2.8
+   ],
+   "sign_test_p_two_sided": 0.6875,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: plain question -> graph v0.1 (reading 2)",
+   "a": "genai gemini plain question (chat)",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 162,
+   "b_right": 174,
+   "both_right": 154,
+   "neither_right": 18,
+   "a_right_b_wrong": 8,
+   "b_right_a_wrong": 20,
+   "b_minus_a": 12,
+   "approx_95_range_of_b_minus_a": [
+    1.8,
+    22.2
+   ],
+   "sign_test_p_two_sided": 0.0357,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, gemini: plain question -> graph v0.1 (reading 2)",
+   "a": "mnist gemini plain question (chat)",
+   "b": "mnist gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 187,
+   "b_right": 185,
+   "both_right": 183,
+   "neither_right": 11,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 2,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -6.8,
+    2.8
+   ],
+   "sign_test_p_two_sided": 0.6875,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: plain question -> graph v0.1 (reading 3)",
+   "a": "genai gemini plain question (chat)",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 162,
+   "b_right": 173,
+   "both_right": 153,
+   "neither_right": 18,
+   "a_right_b_wrong": 9,
+   "b_right_a_wrong": 20,
+   "b_minus_a": 11,
+   "approx_95_range_of_b_minus_a": [
+    0.6,
+    21.4
+   ],
+   "sign_test_p_two_sided": 0.0614,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, gemini: plain question -> graph v0.1 (reading 3)",
+   "a": "mnist gemini plain question (chat)",
+   "b": "mnist gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 187,
+   "b_right": 185,
+   "both_right": 183,
+   "neither_right": 11,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 2,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -6.8,
+    2.8
+   ],
+   "sign_test_p_two_sided": 0.6875,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, luna: plain question -> graph v0.1 (reading 1)",
+   "a": "genai luna plain question (chat)",
+   "b": "genai luna graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 167,
+   "b_right": 150,
+   "both_right": 140,
+   "neither_right": 23,
+   "a_right_b_wrong": 27,
+   "b_right_a_wrong": 10,
+   "b_minus_a": -17,
+   "approx_95_range_of_b_minus_a": [
+    -28.7,
+    -5.3
+   ],
+   "sign_test_p_two_sided": 0.0076,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, luna: plain question -> graph v0.1 (reading 1)",
+   "a": "mnist luna plain question (chat)",
+   "b": "mnist luna graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 194,
+   "both_right": 192,
+   "neither_right": 4,
+   "a_right_b_wrong": 2,
+   "b_right_a_wrong": 2,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    -3.9,
+    3.9
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, luna: plain question -> graph v0.1 (reading 2)",
+   "a": "genai luna plain question (chat)",
+   "b": "genai luna graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 167,
+   "b_right": 144,
+   "both_right": 140,
+   "neither_right": 29,
+   "a_right_b_wrong": 27,
+   "b_right_a_wrong": 4,
+   "b_minus_a": -23,
+   "approx_95_range_of_b_minus_a": [
+    -33.4,
+    -12.6
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, luna: plain question -> graph v0.1 (reading 2)",
+   "a": "mnist luna plain question (chat)",
+   "b": "mnist luna graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 194,
+   "both_right": 191,
+   "neither_right": 3,
+   "a_right_b_wrong": 3,
+   "b_right_a_wrong": 3,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    -4.8,
+    4.8
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, luna: plain question -> graph v0.1 (reading 3)",
+   "a": "genai luna plain question (chat)",
+   "b": "genai luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 167,
+   "b_right": 137,
+   "both_right": 135,
+   "neither_right": 31,
+   "a_right_b_wrong": 32,
+   "b_right_a_wrong": 2,
+   "b_minus_a": -30,
+   "approx_95_range_of_b_minus_a": [
+    -40.6,
+    -19.4
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST, luna: plain question -> graph v0.1 (reading 3)",
+   "a": "mnist luna plain question (chat)",
+   "b": "mnist luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 192,
+   "both_right": 190,
+   "neither_right": 4,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 2,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -6.8,
+    2.8
+   ],
+   "sign_test_p_two_sided": 0.6875,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: graph v0.1 reading 1 -> reading 2 (repeat, noise)",
+   "a": "genai gemini graph v0.1 reading 1",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 173,
+   "b_right": 174,
+   "both_right": 173,
+   "neither_right": 26,
+   "a_right_b_wrong": 0,
+   "b_right_a_wrong": 1,
+   "b_minus_a": 1,
+   "approx_95_range_of_b_minus_a": [
+    -1.0,
+    3.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI, gemini: graph v0.1 reading 1 -> reading 3 (repeat, noise)",
+   "a": "genai gemini graph v0.1 reading 1",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 173,
+   "b_right": 173,
+   "both_right": 173,
+   "neither_right": 27,
+   "a_right_b_wrong": 0,
+   "b_right_a_wrong": 0,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    0.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI, gemini: graph v0.1 reading 2 -> reading 3 (repeat, noise)",
+   "a": "genai gemini graph v0.1 reading 2",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 174,
+   "b_right": 173,
+   "both_right": 173,
+   "neither_right": 26,
+   "a_right_b_wrong": 1,
+   "b_right_a_wrong": 0,
+   "b_minus_a": -1,
+   "approx_95_range_of_b_minus_a": [
+    -3.0,
+    1.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI, luna: graph v0.1 reading 1 -> reading 2 (repeat, noise)",
+   "a": "genai luna graph v0.1 reading 1",
+   "b": "genai luna graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 150,
+   "b_right": 144,
+   "both_right": 135,
+   "neither_right": 41,
+   "a_right_b_wrong": 15,
+   "b_right_a_wrong": 9,
+   "b_minus_a": -6,
+   "approx_95_range_of_b_minus_a": [
+    -15.6,
+    3.6
+   ],
+   "sign_test_p_two_sided": 0.3075,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI, luna: graph v0.1 reading 1 -> reading 3 (repeat, noise)",
+   "a": "genai luna graph v0.1 reading 1",
+   "b": "genai luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 150,
+   "b_right": 137,
+   "both_right": 131,
+   "neither_right": 44,
+   "a_right_b_wrong": 19,
+   "b_right_a_wrong": 6,
+   "b_minus_a": -13,
+   "approx_95_range_of_b_minus_a": [
+    -22.6,
+    -3.4
+   ],
+   "sign_test_p_two_sided": 0.0146,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI, luna: graph v0.1 reading 2 -> reading 3 (repeat, noise)",
+   "a": "genai luna graph v0.1 reading 2",
+   "b": "genai luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 144,
+   "b_right": 137,
+   "both_right": 132,
+   "neither_right": 51,
+   "a_right_b_wrong": 12,
+   "b_right_a_wrong": 5,
+   "b_minus_a": -7,
+   "approx_95_range_of_b_minus_a": [
+    -15.0,
+    1.0
+   ],
+   "sign_test_p_two_sided": 0.1435,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, gemini: graph v0.1 reading 1 -> reading 2 (repeat, noise)",
+   "a": "mnist gemini graph v0.1 reading 1",
+   "b": "mnist gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 185,
+   "both_right": 185,
+   "neither_right": 15,
+   "a_right_b_wrong": 0,
+   "b_right_a_wrong": 0,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    0.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, gemini: graph v0.1 reading 1 -> reading 3 (repeat, noise)",
+   "a": "mnist gemini graph v0.1 reading 1",
+   "b": "mnist gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 185,
+   "both_right": 185,
+   "neither_right": 15,
+   "a_right_b_wrong": 0,
+   "b_right_a_wrong": 0,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    0.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, gemini: graph v0.1 reading 2 -> reading 3 (repeat, noise)",
+   "a": "mnist gemini graph v0.1 reading 2",
+   "b": "mnist gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 185,
+   "both_right": 185,
+   "neither_right": 15,
+   "a_right_b_wrong": 0,
+   "b_right_a_wrong": 0,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    0.0
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, luna: graph v0.1 reading 1 -> reading 2 (repeat, noise)",
+   "a": "mnist luna graph v0.1 reading 1",
+   "b": "mnist luna graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 194,
+   "both_right": 193,
+   "neither_right": 5,
+   "a_right_b_wrong": 1,
+   "b_right_a_wrong": 1,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    -2.8,
+    2.8
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, luna: graph v0.1 reading 1 -> reading 3 (repeat, noise)",
+   "a": "mnist luna graph v0.1 reading 1",
+   "b": "mnist luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 192,
+   "both_right": 191,
+   "neither_right": 5,
+   "a_right_b_wrong": 3,
+   "b_right_a_wrong": 1,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -5.9,
+    1.9
+   ],
+   "sign_test_p_two_sided": 0.625,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "MNIST, luna: graph v0.1 reading 2 -> reading 3 (repeat, noise)",
+   "a": "mnist luna graph v0.1 reading 2",
+   "b": "mnist luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 194,
+   "b_right": 192,
+   "both_right": 192,
+   "neither_right": 6,
+   "a_right_b_wrong": 2,
+   "b_right_a_wrong": 0,
+   "b_minus_a": -2,
+   "approx_95_range_of_b_minus_a": [
+    -4.8,
+    0.8
+   ],
+   "sign_test_p_two_sided": 0.5,
+   "note": "same policy text and reader; the three readings came from three separate runs whose call settings differ (see the table's notes)"
+  },
+  {
+   "comparison": "GenAI: Google Decisions plain question -> gemini graph v0.1 (reading 1)",
+   "a": "genai google decisions plain question",
+   "b": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 172,
+   "b_right": 173,
+   "both_right": 157,
+   "neither_right": 12,
+   "a_right_b_wrong": 15,
+   "b_right_a_wrong": 16,
+   "b_minus_a": 1,
+   "approx_95_range_of_b_minus_a": [
+    -9.9,
+    11.9
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question -> gemini graph v0.1 (reading 1)",
+   "a": "genai openai decisions plain question",
+   "b": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 174,
+   "b_right": 173,
+   "both_right": 155,
+   "neither_right": 8,
+   "a_right_b_wrong": 19,
+   "b_right_a_wrong": 18,
+   "b_minus_a": -1,
+   "approx_95_range_of_b_minus_a": [
+    -12.9,
+    10.9
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question at the validation cut -> gemini graph v0.1 (reading 1)",
+   "a": "genai openai decisions plain question, validation cut",
+   "b": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 186,
+   "b_right": 173,
+   "both_right": 162,
+   "neither_right": 3,
+   "a_right_b_wrong": 24,
+   "b_right_a_wrong": 11,
+   "b_minus_a": -13,
+   "approx_95_range_of_b_minus_a": [
+    -24.5,
+    -1.5
+   ],
+   "sign_test_p_two_sided": 0.041,
+   "note": "the cut was picked on 100 validation images, then applied unchanged"
+  },
+  {
+   "comparison": "MNIST: Google Decisions plain question -> luna graph v0.1 (reading 1)",
+   "a": "mnist google decisions plain question",
+   "b": "mnist luna graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 194,
+   "both_right": 181,
+   "neither_right": 2,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 13,
+   "b_minus_a": 9,
+   "approx_95_range_of_b_minus_a": [
+    1.0,
+    17.0
+   ],
+   "sign_test_p_two_sided": 0.049,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: Google Decisions plain question -> gemini graph v0.1 (reading 2)",
+   "a": "genai google decisions plain question",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 172,
+   "b_right": 174,
+   "both_right": 157,
+   "neither_right": 11,
+   "a_right_b_wrong": 15,
+   "b_right_a_wrong": 17,
+   "b_minus_a": 2,
+   "approx_95_range_of_b_minus_a": [
+    -9.1,
+    13.1
+   ],
+   "sign_test_p_two_sided": 0.8601,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question -> gemini graph v0.1 (reading 2)",
+   "a": "genai openai decisions plain question",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 174,
+   "b_right": 174,
+   "both_right": 156,
+   "neither_right": 8,
+   "a_right_b_wrong": 18,
+   "b_right_a_wrong": 18,
+   "b_minus_a": 0,
+   "approx_95_range_of_b_minus_a": [
+    -11.8,
+    11.8
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question at the validation cut -> gemini graph v0.1 (reading 2)",
+   "a": "genai openai decisions plain question, validation cut",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 186,
+   "b_right": 174,
+   "both_right": 163,
+   "neither_right": 3,
+   "a_right_b_wrong": 23,
+   "b_right_a_wrong": 11,
+   "b_minus_a": -12,
+   "approx_95_range_of_b_minus_a": [
+    -23.3,
+    -0.7
+   ],
+   "sign_test_p_two_sided": 0.0576,
+   "note": "the cut was picked on 100 validation images, then applied unchanged"
+  },
+  {
+   "comparison": "MNIST: Google Decisions plain question -> luna graph v0.1 (reading 2)",
+   "a": "mnist google decisions plain question",
+   "b": "mnist luna graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 194,
+   "both_right": 181,
+   "neither_right": 2,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 13,
+   "b_minus_a": 9,
+   "approx_95_range_of_b_minus_a": [
+    1.0,
+    17.0
+   ],
+   "sign_test_p_two_sided": 0.049,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: Google Decisions plain question -> gemini graph v0.1 (reading 3)",
+   "a": "genai google decisions plain question",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 172,
+   "b_right": 173,
+   "both_right": 157,
+   "neither_right": 12,
+   "a_right_b_wrong": 15,
+   "b_right_a_wrong": 16,
+   "b_minus_a": 1,
+   "approx_95_range_of_b_minus_a": [
+    -9.9,
+    11.9
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question -> gemini graph v0.1 (reading 3)",
+   "a": "genai openai decisions plain question",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 174,
+   "b_right": 173,
+   "both_right": 155,
+   "neither_right": 8,
+   "a_right_b_wrong": 19,
+   "b_right_a_wrong": 18,
+   "b_minus_a": -1,
+   "approx_95_range_of_b_minus_a": [
+    -12.9,
+    10.9
+   ],
+   "sign_test_p_two_sided": 1.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question at the validation cut -> gemini graph v0.1 (reading 3)",
+   "a": "genai openai decisions plain question, validation cut",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 186,
+   "b_right": 173,
+   "both_right": 162,
+   "neither_right": 3,
+   "a_right_b_wrong": 24,
+   "b_right_a_wrong": 11,
+   "b_minus_a": -13,
+   "approx_95_range_of_b_minus_a": [
+    -24.5,
+    -1.5
+   ],
+   "sign_test_p_two_sided": 0.041,
+   "note": "the cut was picked on 100 validation images, then applied unchanged"
+  },
+  {
+   "comparison": "MNIST: Google Decisions plain question -> luna graph v0.1 (reading 3)",
+   "a": "mnist google decisions plain question",
+   "b": "mnist luna graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 192,
+   "both_right": 181,
+   "neither_right": 4,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 11,
+   "b_minus_a": 7,
+   "approx_95_range_of_b_minus_a": [
+    -0.5,
+    14.5
+   ],
+   "sign_test_p_two_sided": 0.1185,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: OpenAI Decisions plain question -> the same at the validation cut",
+   "a": "genai openai decisions plain question",
+   "b": "genai openai decisions plain question, validation cut",
+   "n_images": 200,
+   "a_right": 174,
+   "b_right": 186,
+   "both_right": 161,
+   "neither_right": 1,
+   "a_right_b_wrong": 13,
+   "b_right_a_wrong": 25,
+   "b_minus_a": 12,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    24.0
+   ],
+   "sign_test_p_two_sided": 0.073,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: luna plain question (chat) -> OpenAI Decisions plain question (same model family, other API)",
+   "a": "genai luna plain question (chat)",
+   "b": "genai openai decisions plain question",
+   "n_images": 200,
+   "a_right": 167,
+   "b_right": 174,
+   "both_right": 157,
+   "neither_right": 16,
+   "a_right_b_wrong": 10,
+   "b_right_a_wrong": 17,
+   "b_minus_a": 7,
+   "approx_95_range_of_b_minus_a": [
+    -3.1,
+    17.1
+   ],
+   "sign_test_p_two_sided": 0.2478,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: gemini plain question (chat) -> Google Decisions plain question",
+   "a": "genai gemini plain question (chat)",
+   "b": "genai google decisions plain question",
+   "n_images": 200,
+   "a_right": 162,
+   "b_right": 172,
+   "both_right": 150,
+   "neither_right": 16,
+   "a_right_b_wrong": 12,
+   "b_right_a_wrong": 22,
+   "b_minus_a": 10,
+   "approx_95_range_of_b_minus_a": [
+    -1.3,
+    21.3
+   ],
+   "sign_test_p_two_sided": 0.1214,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: gemini plain question (chat) -> luna plain question (chat)",
+   "a": "genai gemini plain question (chat)",
+   "b": "genai luna plain question (chat)",
+   "n_images": 200,
+   "a_right": 162,
+   "b_right": 167,
+   "both_right": 139,
+   "neither_right": 10,
+   "a_right_b_wrong": 23,
+   "b_right_a_wrong": 28,
+   "b_minus_a": 5,
+   "approx_95_range_of_b_minus_a": [
+    -9.0,
+    19.0
+   ],
+   "sign_test_p_two_sided": 0.5758,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: seed tree t0 -> plain question",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai gemini plain question (chat)",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 162,
+   "both_right": 134,
+   "neither_right": 15,
+   "a_right_b_wrong": 23,
+   "b_right_a_wrong": 28,
+   "b_minus_a": 5,
+   "approx_95_range_of_b_minus_a": [
+    -9.0,
+    19.0
+   ],
+   "sign_test_p_two_sided": 0.5758,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: seed tree t0 -> graph v0.1 (reading 1)",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai gemini graph v0.1 reading 1",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 173,
+   "both_right": 149,
+   "neither_right": 19,
+   "a_right_b_wrong": 8,
+   "b_right_a_wrong": 24,
+   "b_minus_a": 16,
+   "approx_95_range_of_b_minus_a": [
+    5.1,
+    26.9
+   ],
+   "sign_test_p_two_sided": 0.007,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: seed tree t0 -> graph v0.1 (reading 2)",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai gemini graph v0.1 reading 2",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 174,
+   "both_right": 149,
+   "neither_right": 18,
+   "a_right_b_wrong": 8,
+   "b_right_a_wrong": 25,
+   "b_minus_a": 17,
+   "approx_95_range_of_b_minus_a": [
+    6.0,
+    28.0
+   ],
+   "sign_test_p_two_sided": 0.0046,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: seed tree t0 -> graph v0.1 (reading 3)",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai gemini graph v0.1 reading 3",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 173,
+   "both_right": 149,
+   "neither_right": 19,
+   "a_right_b_wrong": 8,
+   "b_right_a_wrong": 24,
+   "b_minus_a": 16,
+   "approx_95_range_of_b_minus_a": [
+    5.1,
+    26.9
+   ],
+   "sign_test_p_two_sided": 0.007,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: gemini seed tree t0 -> Google Decisions plain question",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai google decisions plain question",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 172,
+   "both_right": 148,
+   "neither_right": 19,
+   "a_right_b_wrong": 9,
+   "b_right_a_wrong": 24,
+   "b_minus_a": 15,
+   "approx_95_range_of_b_minus_a": [
+    3.9,
+    26.1
+   ],
+   "sign_test_p_two_sided": 0.0135,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: gemini seed tree t0 -> OpenAI Decisions plain question",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai openai decisions plain question",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 174,
+   "both_right": 148,
+   "neither_right": 17,
+   "a_right_b_wrong": 9,
+   "b_right_a_wrong": 26,
+   "b_minus_a": 17,
+   "approx_95_range_of_b_minus_a": [
+    5.6,
+    28.4
+   ],
+   "sign_test_p_two_sided": 0.006,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: gemini seed tree t0 -> luna plain question (chat)",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai luna plain question (chat)",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 167,
+   "both_right": 138,
+   "neither_right": 14,
+   "a_right_b_wrong": 19,
+   "b_right_a_wrong": 29,
+   "b_minus_a": 10,
+   "approx_95_range_of_b_minus_a": [
+    -3.5,
+    23.5
+   ],
+   "sign_test_p_two_sided": 0.1934,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, gemini: seed tree t0 -> grown tree t2",
+   "a": "genai gemini seed tree t0 (run 043111)",
+   "b": "genai gemini grown tree t2 (run 043111)",
+   "n_images": 200,
+   "a_right": 157,
+   "b_right": 151,
+   "both_right": 124,
+   "neither_right": 16,
+   "a_right_b_wrong": 33,
+   "b_right_a_wrong": 27,
+   "b_minus_a": -6,
+   "approx_95_range_of_b_minus_a": [
+    -21.2,
+    9.2
+   ],
+   "sign_test_p_two_sided": 0.519,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, luna: seed tree t0 -> grown tree t2",
+   "a": "genai luna seed tree t0 (run 043111)",
+   "b": "genai luna grown tree t2 (run 043111)",
+   "n_images": 200,
+   "a_right": 108,
+   "b_right": 119,
+   "both_right": 87,
+   "neither_right": 60,
+   "a_right_b_wrong": 21,
+   "b_right_a_wrong": 32,
+   "b_minus_a": 11,
+   "approx_95_range_of_b_minus_a": [
+    -3.2,
+    25.2
+   ],
+   "sign_test_p_two_sided": 0.169,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI, luna: seed tree t0 -> plain question",
+   "a": "genai luna seed tree t0 (run 043111)",
+   "b": "genai luna plain question (chat)",
+   "n_images": 200,
+   "a_right": 108,
+   "b_right": 167,
+   "both_right": 104,
+   "neither_right": 29,
+   "a_right_b_wrong": 4,
+   "b_right_a_wrong": 63,
+   "b_minus_a": 59,
+   "approx_95_range_of_b_minus_a": [
+    45.2,
+    72.8
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "GenAI: Google Decisions seed tree t0 -> Google Decisions plain question",
+   "a": "genai google decisions seed tree t0",
+   "b": "genai google decisions plain question",
+   "n_images": 200,
+   "a_right": 114,
+   "b_right": 172,
+   "both_right": 108,
+   "neither_right": 22,
+   "a_right_b_wrong": 6,
+   "b_right_a_wrong": 64,
+   "b_minus_a": 58,
+   "approx_95_range_of_b_minus_a": [
+    43.7,
+    72.3
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: Google Decisions direct-question chain (9 yes/no steps) -> Google Decisions plain question (one call)",
+   "a": "mnist google decisions direct-question chain t0",
+   "b": "mnist google decisions plain question",
+   "n_images": 200,
+   "a_right": 177,
+   "b_right": 185,
+   "both_right": 174,
+   "neither_right": 12,
+   "a_right_b_wrong": 3,
+   "b_right_a_wrong": 11,
+   "b_minus_a": 8,
+   "approx_95_range_of_b_minus_a": [
+    0.8,
+    15.2
+   ],
+   "sign_test_p_two_sided": 0.0574,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: Google Decisions merged tree -> Google Decisions plain question",
+   "a": "mnist google decisions merged tree (Astra merge)",
+   "b": "mnist google decisions plain question",
+   "n_images": 200,
+   "a_right": 120,
+   "b_right": 185,
+   "both_right": 118,
+   "neither_right": 13,
+   "a_right_b_wrong": 2,
+   "b_right_a_wrong": 67,
+   "b_minus_a": 65,
+   "approx_95_range_of_b_minus_a": [
+    51.4,
+    78.6
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: OpenAI Decisions plain question -> Google Decisions plain question",
+   "a": "mnist openai decisions plain question",
+   "b": "mnist google decisions plain question",
+   "n_images": 200,
+   "a_right": 169,
+   "b_right": 185,
+   "both_right": 159,
+   "neither_right": 5,
+   "a_right_b_wrong": 10,
+   "b_right_a_wrong": 26,
+   "b_minus_a": 16,
+   "approx_95_range_of_b_minus_a": [
+    4.5,
+    27.5
+   ],
+   "sign_test_p_two_sided": 0.0113,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: OpenAI Decisions merged tree -> OpenAI Decisions plain question",
+   "a": "mnist openai decisions merged tree (Astra merge)",
+   "b": "mnist openai decisions plain question",
+   "n_images": 200,
+   "a_right": 34,
+   "b_right": 169,
+   "both_right": 28,
+   "neither_right": 25,
+   "a_right_b_wrong": 6,
+   "b_right_a_wrong": 141,
+   "b_minus_a": 135,
+   "approx_95_range_of_b_minus_a": [
+    120.3,
+    149.7
+   ],
+   "sign_test_p_two_sided": 0.0,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: Google Decisions plain question -> luna plain question (chat)",
+   "a": "mnist google decisions plain question",
+   "b": "mnist luna plain question (chat)",
+   "n_images": 200,
+   "a_right": 185,
+   "b_right": 194,
+   "both_right": 183,
+   "neither_right": 4,
+   "a_right_b_wrong": 2,
+   "b_right_a_wrong": 11,
+   "b_minus_a": 9,
+   "approx_95_range_of_b_minus_a": [
+    2.0,
+    16.0
+   ],
+   "sign_test_p_two_sided": 0.0225,
+   "note": ""
+  },
+  {
+   "comparison": "MNIST: gemini plain question (chat) -> luna plain question (chat)",
+   "a": "mnist gemini plain question (chat)",
+   "b": "mnist luna plain question (chat)",
+   "n_images": 200,
+   "a_right": 187,
+   "b_right": 194,
+   "both_right": 184,
+   "neither_right": 3,
+   "a_right_b_wrong": 3,
+   "b_right_a_wrong": 10,
+   "b_minus_a": 7,
+   "approx_95_range_of_b_minus_a": [
+    0.0,
+    14.0
+   ],
+   "sign_test_p_two_sided": 0.0923,
+   "note": ""
+  }
+ ]
+}

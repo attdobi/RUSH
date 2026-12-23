@@ -1,6 +1,6 @@
 # The story so far: what does a written policy add over the model's own judgment?
 
-*Started 21 December 2026. One document that ties the tree versus graph tests into one line of argument: each test below says what question it answered, what it ruled out, and why the next test followed. Numbers come from stored run records; the table behind every figure is [`docs/data/tree-vs-graph.comparison.json`](data/tree-vs-graph.comparison.json).*
+*Started 21 December 2026. One document that ties the tree versus graph tests into one line of argument: each test below says what question it answered, what it ruled out, and why the next test followed. Numbers come from stored run records; the table behind the right-of-200, cost and time figures is [`docs/data/tree-vs-graph.comparison.json`](data/tree-vs-graph.comparison.json), and the paired tests are in [`docs/data/paired-tests.md`](data/paired-tests.md). The gate, noise and drafter counts of chapter 2 come straight from the run records.*
 
 ## The question
 
@@ -8,16 +8,16 @@ RUSH asks whether an AI labeler can learn a small, readable policy from a few ex
 
 The two ways of writing a policy we compare:
 
-- **Knowledge graph:** a hand-written policy (v0.1) of rules, which a learning loop edits. A chat judge (Gemini 3.1 Flash-Lite or Luna low) reads the whole policy with each image.
+- **Knowledge graph:** a policy of rules written before any learning run (v0.1), which a learning loop edits. A chat judge (Gemini 3.1 Flash-Lite or Luna low) reads the whole policy in each call (Gemini one image per call, Luna ten).
 - **Decision tree:** yes/no questions grown from labeled images by a drafter (Astra), one split at a time, walked per image by a judge or a Decisions API.
 
-Every edit to either one has to pass the same gate on validation images: recall or false positive rate must improve and the other may get worse by at most 0.03. Nothing is chosen on the 200 benchmark images; they are read once per frozen policy.
+Since the runs started at 06:34 UTC on 20 December, every edit to either one has to pass the same gate on validation images: recall or false positive rate must improve, the other may get worse by at most 0.03, and the images the edit flips must lean the right way (one-sided sign test, p at most 0.10, after two re-asks). The three edits kept before that passed older gates: the two GenAI tree splits a macro-F1 gate, the one graph edit a recall and false positive rate gate with a 5% relative tolerance and no flip check. No edit, split or cut is chosen on the 200 benchmark images. Each run reads them once per frozen policy after learning stops, so the unchanged v0.1 graph was read four times on GenAI and three times on MNIST. Where this document calls a tree "best" or quotes one reader, that pick is by benchmark count.
 
 ## Chapter 1. Graph against tree (19 and 20 December)
 
 *Question:* does the graph beat a tree on the same images?
 
-*Result:* yes, clearly. On GenAI (is this image AI-generated?) the hand-written graph read by Gemini got 173 to 174 of 200 right, the tree compiled from the same v0.1 text 157 to 158, and the best tree grown from labels 151. On MNIST the graph read by Luna got 194, the best tree (an Astra merge of five grown trees) 153.
+*Result:* yes, clearly. On GenAI (is this image AI-generated?) the v0.1 graph read by Gemini got 173 to 174 of 200 right, the 4-question tree compiled from the same v0.1 text 156 to 157 (two readings by Gemini), and that tree with two splits grown from labels 151, below its own start. On MNIST the graph got 185 read by Gemini and 192 to 194 read by Luna; the best tree (an Astra merge of five grown trees) got 153 read by Gemini and 134 read by Luna.
 
 *What it left open:* whether the graph wins because of what it says (priors) or how it is read (one call with the whole text, against one question at a time). That is hypothesis H3 in the priors document.
 
@@ -25,29 +25,29 @@ Every edit to either one has to pass the same gate on validation images: recall 
 
 *Question:* do the learning loops improve the policy?
 
-*Result:* barely. Six graph learning runs tried 26 cycles and kept 1 edit, which did not move the benchmark. Two GenAI tree runs kept 2 splits in 10 cycles. The MNIST forest grew five trees of 1 to 4 splits each (12 splits in 39 cycles, $9.85, 3.5 hours).
+*Result:* barely. Six graph learning runs tried 26 cycles and kept 1 edit, which did not help on the benchmark (Gemini 173 to 170, Luna 150 to 146, both judges agreeing and right 138 before and after). Two GenAI tree runs kept 2 splits in 10 cycles, both in the first run under the older macro-F1 gate; replayed under the later gate, both are refused. The second run, under the later gate, kept none: its one candidate raised recall from 0.07 to 0.87 and the false positive rate from 0.00 to 0.41. The MNIST forest grew five trees of 1 to 4 splits each (12 splits in 39 cycles, $9.85, 3.5 hours).
 
 *Why:* the gate is right to refuse. With 100 to 200 validation images, one edit changes a handful of labels, and two identical readings of the same 200 GenAI images by Luna differ on 23 labels (Gemini on 0). The gate cannot tell a small real gain from that noise. The drafter is the second limit: on GenAI fewer than 1 in 10 drafted questions survive the screen on training images.
 
-*What it ruled out:* that more cycles on the same small sets will help. The fix is more validation images, a steadier reader, or both.
+*What it suggests* (no run tested it directly): more cycles on the same small sets will not help. The fix is more training and validation images, a steadier reader and a better-briefed drafter: 38 of the 42 questions drafted for the GenAI trees died at the screen on training images.
 
 ![Cost and time of each learning run](figures/tree-vs-graph-growing.png)
 
 ## Chapter 3. Cost and speed of labeling (21 December, early)
 
-*Question:* once built, is a tree cheaper to use? A tree asks only the questions on an image's path, and Decisions APIs answer yes/no questions for input tokens only.
+*Question:* once built, is a tree cheaper to use? A tree walked one question per call asks only the questions on an image's path, and a Decisions API takes all of a tree's questions in one call per image, for input tokens only.
 
-*Result:* not cheaper than the graph. Walked by a Decisions API, a tree costs $0.14 to $0.16 per 1,000 images; Luna reading the whole MNIST graph, 10 images a call, costs $0.14. Walked by chat judges a tree is the most expensive and slowest option ($1.0 to $1.7 per 1,000, 5 to 12 minutes for 200 images), because each image takes several calls. Details: [speed-tree-vs-graph.md](speed-tree-vs-graph.md).
+*Result:* cheaper only through a Decisions API, and not against the cheapest graph reading. Walked by a Decisions API, a tree costs $0.07 to $0.16 per 1,000 images. A graph reading costs $0.14 (Luna on MNIST, 10 images a call), $0.29 (Luna on GenAI) and $1.2 to $1.3 (Gemini, one image a call). Walked by chat judges one question per call, a tree is the slowest option, and on GenAI it costs more than the graph for the same reader (Gemini $1.66 to $2.11 against $1.31, Luna $0.73 to $1.01 against $0.29 per 1,000 images; 9 to 12 minutes for 200 images against 1 to 2), because each image takes 4 to 5 calls. The MNIST chat-judge walks were never run alone, so their cost ($0.27 to $1.04) is an estimate. Why tree calls are slow: [speed-tree-vs-graph.md](speed-tree-vs-graph.md).
 
-Google's Decisions API (Gemini Decision 2, added 21 December) walks the trees much better than OpenAI's: 120 against 34 of 200 on the MNIST merged tree.
+Google's Decisions API (Gemini Decision 2, added 21 December) walks the MNIST trees much better than OpenAI's: 120 against 34 of 200 on the merged tree, 107 against 48 and 69 against 12 on the other two. On the GenAI trees the two are close at the plain rule (114 against 105 on the seed tree, 117 against 124 on the grown one).
 
-*Why OpenAI's Decisions API walks the MNIST trees so badly* (checked from stored answers, no new calls; an independent check reproduced the numbers). The call is built as in OpenAI's guide, the image is sent and billed (the bill moves by one token per 32-pixel patch; a 28-pixel digit is about one token at OpenAI and about 1,100 at Google), and all 1,500 calls returned without error. The same call names the digit right on 80 of 100 validation images when asked the direct question, but walks the merged tree right on only 15 of the same 100. The failure is the trees' compound shape questions: over those questions OpenAI's answers are right on 326 of 500 question-image pairs, below always answering "no" (340), against Google's 437. Three shape questions get "yes" on 75 to 94% of all digits (Google: 5 to 9%), 13 to 16% of its answers sit between 0.4 and 0.6 (Google 1%), and two near-duplicate wordings agree on only 30 of 100 images. Per-question cuts picked on validation do not rescue MNIST (34, 48 and 12 of 200 rise to at most about 62, 68 and 42), but they do rescue GenAI for both APIs (post hoc: OpenAI 105 to 163, Google 114 to 171). On GenAI, OpenAI's Decisions answers match Luna's chat answers on 96 to 100% of images, so its weak plain-rule walk is Luna's caution, not a broken call. Untested differences, each a small paid check: the Decisions call sends no image detail setting where the chat path sends "high"; its input text has no hint that the image is a handwritten digit; and the digit is not enlarged. Lesson for tree growth: a reader that is good at the direct question can still be poor at the tree's narrow questions, so pick the reader by its answers to those questions (Gemini Decision 2 for chapter 5).
+*Why OpenAI's Decisions API walks the MNIST trees so badly* (checked from stored answers, no new calls; an independent check reproduced the numbers). The call is built as in OpenAI's guide, the image is sent and billed (the bill moves by one token per 32-pixel patch; a 28-pixel digit is about one token at OpenAI and about 1,100 at Google), and all 1,500 calls returned without error. The same call names the digit right on 80 of 100 validation images when asked the direct question, but walks the merged tree right on only 15 of the same 100. The failure is the trees' compound shape questions: over those questions OpenAI's answers are right on 326 of 500 question-image pairs, below always answering "no" (340), against Google's 437. Three shape questions get "yes" on 75 to 94% of all digits (Google: 5 to 9%), 13 to 16% of its answers sit between 0.4 and 0.6 (Google 1%), and two near-duplicate wordings agree on only 30 of 100 images. Per-question cuts picked on validation do not rescue MNIST (34, 48 and 12 of 200 rise to at most about 62, 68 and 42), but they do rescue GenAI for both APIs (post hoc: OpenAI 105 to 163, Google 114 to 171). On GenAI, OpenAI's Decisions answers match Luna's chat answers on nearly every validation image for each of the four seed-tree questions, and the two walks land together (105 against 108 of 200), so its weak plain-rule walk is Luna's caution, not a broken call. Untested differences, each a small paid check: the Decisions call sends no image detail setting where the chat path sends "high"; its input text has no hint that the image is a handwritten digit; and the digit is not enlarged. Lesson for tree growth: a reader that is good at the direct question can still be poor at the tree's narrow questions, so pick the reader by its answers to those questions (Gemini Decision 2 for chapter 5).
 
 The validation-picked cut of the GenAI seed tree walk was picked on a 20-point grid of cuts; picked over every possible cut, Google's walk would reach 156 (derived, not in a run record).
 
 ## Chapter 4. The control we should have run first: one plain question (21 December)
 
-*Question:* how good is the model with no policy at all? Asked once per image, "Is this image AI-generated rather than a real photograph?" or "Which handwritten digit, 0 to 9?", with the API's confidence. Method and records: [zero-shot-baseline.md](zero-shot-baseline.md).
+*Question:* how good is the model with no policy at all? Asked once per image, "Is this image AI-generated (made by a generative image model) rather than a real photograph?" or "Which handwritten digit, 0 to 9, does the image show?", with the Decisions API's probability. Method and records: [zero-shot-baseline.md](zero-shot-baseline.md).
 
 *Result:* asked through a Decisions API, the plain question beats every tree and ties the graph (paired tests below).
 
@@ -60,21 +60,21 @@ The validation-picked cut of the GenAI seed tree walk was picked on a 20-point g
 | Graph v0.1, read by Gemini | 174 (three readings: 174, 173, 173) | 185 (three times) |
 | Graph v0.1, read by Luna | 144 (150, 144, 137; a fourth reading in a routing run, 131) | 194 (194, 194, 192) |
 | Best tree, chat judge | 157 | 153 |
-| Best tree, Decisions API (at the validation cut) | 152 | 120 |
+| Best tree grown from labels, Decisions API | 152 (one cut picked on validation) | 120 (plain 0.5 rule; ten classes have no cut) |
 
-Asked through a Decisions API, the plain question also costs least: $0.02 to $0.13 per 1,000 images and 3 to 7 seconds for 200 images.
+Asked through a Decisions API, the plain question is also cheap: $0.02 to $0.13 per 1,000 images and 3 to 7 seconds for 200 images. It is the cheapest row of each area with OpenAI's API ($0.11 on GenAI, $0.02 on MNIST); on MNIST Google's $0.13 is above Luna asked the same question as a chat judge ($0.08).
 
 ![Quality, cost and time per method](figures/tree-vs-graph-labeling.png)
 
-*The fair test of the graph:* the same chat judges, in the same call shapes as the graph readings, with the policy text replaced by the one question (21 December, 04:27 to 04:30 UTC, $0.40; runs `20261221T042653-41a64db9` and `20261221T042849-2a14a703`). Same reader, with and without the graph:
+*The fair test of the graph:* the same chat judges, in the same call shapes as the graph readings (except the first GenAI graph reading, Luna's 150, which grouped images by id), with the policy text replaced by the one question (21 December, 04:27 to 04:30 UTC, $0.40; runs `20261221T042653-41a64db9` and `20261221T042849-2a14a703`). Same reader, with and without the graph:
 
-- **GenAI, Gemini:** the graph adds about 11 right answers (173 to 174 against 162), mostly by cutting false positives (FPR 0.09 against 0.25). Paired: 20 images gained, 8 or 9 lost, p 0.036 to 0.061 over the three graph readings. Likely real, not settled.
+- **GenAI, Gemini:** the graph adds 11 to 12 right answers (173 to 174 against 162), all of it by cutting false positives (FPR 0.09 against 0.25); recall drops from 0.88 to 0.83. Paired: 20 images gained, 8 or 9 lost, p 0.036 to 0.061 over the three graph readings. Likely real, not settled.
 - **GenAI, Luna:** the graph costs 17 to 36 right answers (131 to 150 against 167). Reading the policy, Luna calls far fewer images AI (recall 0.45 against 0.70). Paired: 27 to 32 lost, 2 to 10 gained, p 0.008 down to under 0.0001. Settled.
 - **MNIST, both:** no detectable difference (Gemini 185 against 187, Luna 192 to 194 against 194). Paired: 2 to 4 images flip each way, p 0.69 to 1.0.
 
-One caveat: with the policy removed, the judge prompt still carries the rest of the labeler instructions (about 4,600 characters on GenAI, 3,800 on MNIST, including MNIST stroke hints), so this isolates the policy text, not the whole prompt.
+One caveat: with the policy removed, the judge prompt still carries the rest of the labeler instructions (about 4,600 characters on GenAI, 3,800 on MNIST). They tell the judge to use only the supplied policy and they carry hints tied to v0.1: some of its node ids, MNIST stroke hints and digit confusion pairs. So this isolates the policy text, not the whole prompt.
 
-*What it changes:* the bar for any policy is the model's own judgment, not the other policy. On these two areas the model already knows the label's meaning: what a digit is, and roughly what an AI image looks like. A written policy can only add what the model does not already know, and it can also take away: the same v0.1 text probably helps Gemini and clearly hurts Luna on GenAI. The best GenAI number so far needs no policy at all (OpenAI's Decisions API, 186 at the cut picked on validation), though its lead over Gemini reading the graph (173 to 174) is borderline: 23 or 24 images gained against 11 lost, p 0.041 to 0.058.
+*What it changes:* the bar for any policy is the model's own judgment, not the other policy. On these two areas the model already knows the label's meaning: what a digit is, and roughly what an AI image looks like. A written policy can only add what the model does not already know, and it can also take away: the same v0.1 text probably helps Gemini and clearly hurts Luna on GenAI. The best GenAI number so far uses no policy text (OpenAI's Decisions API, 186 at a cut that needs the 100 labeled validation images; 174 at the plain rule, level with Gemini reading the graph and below the routed sub-graph read by Gemini, 177), though its lead over Gemini reading the graph (173 to 174) is borderline: 23 or 24 images gained against 11 lost, p 0.041 to 0.058.
 
 *How it fits the bet:* the plain question is the model's built-in prior. The graph is a written prior, the tree is rules learned from labels. Chapter 4 says that, on these areas, the built-in prior is already strong, and a tree grown from labels throws much of it away (one narrow question per step, hard yes/no at each step).
 
@@ -86,18 +86,18 @@ One caveat: with the policy removed, the judge prompt still carries the rest of 
 
 *Result* (04:35 to 04:45 UTC, 9.5 minutes, $3.07, 9,910 calls, 0 errors): **no split was accepted in 15 cycles, so the final tree is the start tree.** Reading the 1,000 validation images it is right on 91.5% (macro-F1 0.915); on the 200 benchmark images it gets 177, eight fewer than the same API asked "which digit?" once (185). Splitting the direct question into nine yes/no steps seems to cost accuracy (11 images lost, 3 gained, p 0.057: suggestive, not settled).
 
-Size was not the limit this time: all 500 training images were used, every gate read 1,000 images, and $9.80 of the $14 was left. What stopped growth:
+Size was not the limit this time: all 500 training images were used, every gate read 1,000 images, and $10.46 of the approved $14 was left (both starts counted). What stopped growth:
 
-- The start tree is right so often that a leaf holds only 2 to 12 wrong training images among 12 to 59. Of 189 candidate readings, 61 would not change any label and 57 would leave a side with fewer than 3 images; 26 more failed the chance test, 24 gained too little and 12 had too few yes answers.
+- The start tree is right so often that a leaf holds only 1 to 12 wrong training images among 9 to 59. Of 189 candidate readings, 61 would not change any label and 57 would leave a side with fewer than 3 images; 26 more failed the chance test, 24 gained too little and 12 had too few yes answers.
 - 9 candidates passed the training checks and went to the gate in 7 decisions. In 6 of the 7, the new shape question moved about as many validation images the wrong way as the right way (for example +13 / -12 at the leaf for 2, +0 / -4 at the leaf for 4). The one that looked real, at the leaf for 1 ("Does the digit consist of a single unbranched stroke that runs from top to bottom without reversing its vertical direction?"), fixed 5 images and broke 1, a sign-test p of 0.109 against the 0.10 bar.
 
-*What it means:* the answer to "a larger run or a better drafter?" is neither, on this reader. Starting from the model's own judgment, there is little left that a narrow visual rule can fix, and the rules the drafter writes are read less reliably than the direct question they are meant to correct. A tree only grows deep when it starts without the answer (the forest of chapter 2), and then it is deep but well below the one question (153 against 185). For the bet, this is the stove story seen from the other side: on MNIST the model's built-in prior already is the fundamental rule, and rules learned from a handful of examples are the "blue ring" that does not generalize. It also shows what the Decisions API does for speed: 15 cycles on 1,000 validation images in under 10 minutes, against about 32 minutes per tree for the chat-judge forest.
+*What it means:* the answer to "a larger run or a better drafter?" is neither, on this reader. Starting from the model's own judgment, there is little left that a narrow visual rule can fix, and the rules the drafter writes are read less reliably than the direct question they are meant to correct. A tree only grows deep when it starts without the answer (the forest of chapter 2), and then it is deep but well below the one question (153 against 185). For the bet, this is the stove story seen from the other side: on MNIST the model's built-in prior already is the fundamental rule, and rules learned from a handful of examples are the "blue ring" that does not generalize. It also shows what the Decisions API does for speed: 15 cycles on 1,000 validation images in under 10 minutes, against 32 to 42 minutes per tree for the chat-judge forest.
 
 One open choice: the gate's flip check (good flips must outnumber bad ones at p 0.10) refused the +5 / -1 candidate by a hair. A looser level such as 0.2 would have let it in; that trades safety for growth and is the project owner's call.
 
 ## Paired tests: which claims hold
 
-Each comparison counts the benchmark images one row gets right and the other wrong (exact two-sided sign test; computed on the Mac mini from stored answers, 21 December).
+Each comparison counts the benchmark images one row gets right and the other wrong (exact two-sided sign test; computed by `scripts/paired_rows.py` from stored answers, 21 December; all 57 pairs in [`docs/data/paired-tests.md`](data/paired-tests.md)).
 
 | Claim | Images gained / lost | p | Reading |
 |---|---|---|---|
@@ -124,13 +124,15 @@ Checked on 21 December 2026 against each provider's own page.
 
 | Role in the tables | Model id | Provider page | Newest of its kind? |
 |---|---|---|---|
-| Google Decisions API reader | `gemini-decision-2` (Gemini Decision 2, released 15 December 2026) | [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/), [API docs](https://aistudio.google.com/docs/decisions-api); no model card published | Yes; replaces Gemini Decision 1 |
+| Google Decisions API reader | `gemini-decision-2` (Gemini Decision 2, released 15 December 2026) | [launch post](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/), [model page](https://aistudio.google.com/docs/models/gemini-decision-2), [API docs](https://aistudio.google.com/docs/decisions-api); no model card published | Yes: Google calls it its latest decision model. Gemini Decision 1 is still offered |
 | OpenAI Decisions API reader | `gpt-6-luna` through `POST /v1/decisions` | [Decisions guide](https://developers.openai.com/api/docs/guides/decisions), [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; the only model the API accepts, one snapshot |
 | Chat judge | `gemini-3.1-flash-lite` (Gemini 3.1 Flash-Lite) | [model card](https://deepmind.google/models/model-cards/gemini-3-1-flash-lite/) (published 3 March 2026) | No: [Gemini 3.5 Flash-Lite](https://deepmind.google/models/model-cards/gemini-3-5-flash-lite/) is newer; the project uses 3.1 by the owner's choice (20 December 2026) |
 | Chat judge | `gpt-6-luna`, reasoning effort low | [model page](https://developers.openai.com/api/docs/models/gpt-6-luna) | Yes; marked "Latest" |
-| Drafter (writes tree questions and graph edits) | `gpt-6.3-astra`, reasoning effort medium | [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | Yes; marked "Latest" |
+| Drafter (writes tree questions and graph edits; also merged the MNIST forest, that one call at reasoning effort high) | `gpt-6.3-astra`, reasoning effort medium | [model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | Yes; marked "Latest" |
 
-Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about one image token and Google as about 1,100 (chapter 3).
+As run, from the usage each call returned: every API reported back the model id it was sent, with no dated snapshot (`gemini-3.1-flash-lite`, `gpt-6-luna`, `gpt-6.3-astra`). The Gemini chat judge was called with no thinking setting and was billed no thinking tokens on any of its 24,998 logged calls. Luna as chat judge went through Chat Completions at reasoning effort low and was billed reasoning tokens on 17,052 of its 19,028 logged calls. OpenAI's Decisions requests hold only the model, the input (text and image) and the questions. The OpenAI model pages link no model card or system card, so the model pages are the links given.
+
+Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about one image token and Google as about 1,100 (derived from how each bills image patches, not read from a bill; chapter 3).
 
 ## Methodology
 
@@ -157,3 +159,4 @@ Image sizes differ by provider: a 28-pixel MNIST digit reaches OpenAI as about o
 - 2026-12-21: chat judges with no policy added to chapter 4 and the figure; Models section with each provider's page.
 - 2026-12-21: chapter 5 result (no split in 15 cycles; 177 of 200), its row in both figures; chapter 3 diagnosis of OpenAI's Decisions walks; noise range.
 - 2026-12-21: paired tests section; claims in chapters 4 and 5 qualified by them; Luna's fourth graph reading (131).
+- 2026-12-23: numbers checked against the run records by four independent checkers (chapters 1 to 4), the rest by the experiment session alone; 23 corrections, listed in `docs/ai-handoff/HANDOFF-decision-trees.md`. Paired-test script and results added (`scripts/paired_rows.py`, `docs/data/paired-tests.md`). Models table rechecked against the run records and the seven provider pages.
