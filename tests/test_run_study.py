@@ -1344,6 +1344,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.

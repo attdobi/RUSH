@@ -346,6 +346,7 @@
       "asks": "A Decisions API answers small questions, and a tree asks small questions. Do OpenAI’s and Google’s get more digits right with the tree of round four than with the simple question?",
       "fewer_labelers": "The owner’s word, 23 December 2026: only the Decisions APIs of OpenAI and Google read here, one time.",
       "estimate_usd": 2.5,
+      "waits_for": "the owner’s word. It ran on 23 December 2026, and the owner wanted it one time",
       "max_usd": 10,
       "per_request": 1,
       "steps": [
