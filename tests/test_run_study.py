@@ -632,6 +632,10 @@ def test_every_listed_study_is_runnable():
                 assert args.readings == 5 and [args.primary] == earlier["graph"]["models"]
                 assert args.reading_id == "final-1"
                 assert args.best_start in set(PANEL) - {args.primary}
+                # The site takes the first graph step of a group for the grown graph. A step that only
+                # reads the simple question needs a group of its own.
+                first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
+                assert first is earlier[step["policies"]["graph"]]
 
 
 def test_both_areas_grow_with_the_same_settings():

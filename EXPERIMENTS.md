@@ -22,20 +22,40 @@ Single rates are from the first reading.
 - **Answers move by chance.** Luna changed 73 of its 1,000 photo answers when it was asked again, 27 for the better and 46 for the worse. All of the imbalance was on AI images. The changes came in clusters: some requests of ten images had several, most had none or one. The final test of the growth studies is built around this ([how the winner is decided](docs/graph-vs-tree-rule.md)).
 - **There is something to learn for Luna.** It got 87 photos wrong both times, 72 of them AI images it missed. The three-judge majority got 40 wrong both times.
 - **Two photos have no Gemini answer.** Google refuses them. They count as wrong for Gemini.
-
 - **The Decisions models read the digits with other words,** "Which handwritten digit, 0 to 9, does the image show?". The digits study asks them again with the judges' question, on the same 1,000 digits.
+- **Haiku read the digits at 28 pixels here,** alone and in the panel. It now gets them at 224 ([why](#digit-size-test--22-december-2026)), so compare later digit runs with the new baseline that the digits study measures first.
 
 These are validation images, so later runs will choose rules on them. They are not a final test.
 
-## The two growth studies · agreed on 22 December 2026, not run yet
+## The two growth studies · started on 22 December 2026
 
 **AI photos and digits are separate studies,** each with its own result and next step. Each grows one graph and one tree from the simple question, with the same loop, and ends with 1,000 images that no step has used. [How the winner is decided](docs/graph-vs-tree-rule.md) was written before either ran.
 
 | | AI photos, `genai-growth` | Digits, `mnist-growth` |
 | --- | --- | --- |
 | Who learns | GPT-6 Luna | Claude Haiku 5.5 |
-| Right with the simple question, of 1,000 validation images | 886 | 863 |
+| Right with the simple question, of 1,000 validation images | 886 | 863 with small pictures. Measured again first |
 | Best model with the simple question | Haiku, 950 | Luna, 965 |
+| State | Running since 01:04 UTC on 23 December, `study-20261223T010407-cec4bb` | First try stopped, `study-20261223T010408-e5fcc9`, $1.48. Starts again with larger digits for Haiku |
+
+## Digit size test · 22 December 2026
+
+**Haiku could not see the digits properly, and that broke the first digits study.** Each digit went out at its native 28 x 28 pixels. Claude cuts an image into blocks of that size, so a digit was one single visual token, and [its guide](https://platform.claude.com/docs/en/build-with-claude/vision) warns of mistakes below 200 pixels. With a rule in the prompt, Haiku also gave some digits the answer of the picture before them: in 19 to 56 of 174 requests, and never with the simple question alone. All seven drafts were refused, partly for that reason. The study was stopped at growth step 3 of 20.
+
+Haiku read the 1,920 training digits again, with the simple question and with two rules that the study had refused:
+
+| Picture | Simple question | With the rule about eights (first draft) | With the worst rule (third draft) |
+|---|---:|---:|---:|
+| 28 pixels, as in the study | 1,623 to 1,646 right | not read on all 1,920 | not read on all 1,920 |
+| 28 pixels, with an end mark after each picture | 1,634 | 1,649 (+54 / -39) | 1,620 (+33 / -47) |
+| **224 pixels, now the standard for Haiku** | **1,792** | **1,819 (+39 / -12)** | 1,796 (+24 / -20) |
+| 224 pixels, with an end mark | 1,801, then 1,802 | 1,816 (+32 / -17) | 1,800 (+21 / -22) |
+
+- **Size is the fix.** Haiku goes from 85% to 93% right. An end mark also stops the mix-up, but adds nothing at 224 pixels, so the request stays as it was.
+- **There is still something to learn.** 108 digits are wrong in both readings at 224 pixels, and 52 of them are eights. The refused rule about eights now helps. One reading is no proof, so the study has to find that out by itself.
+- **Luna keeps the original size.** With the simple question it got 1,867 right at 28 pixels and 1,820 at 224. So only Claude gets enlarged pictures. Gemini and the Decisions models were not tested, and nothing changes for them.
+- **Luna does not mix up neighboring photos.** Of its 66 newly wrong photo answers under a first draft, 55% matched the photo before. Chance gives 48%, and two readings of the simple question gave 50% and 51%.
+- **Cost.** $0.94 for the test and $1.48 for the stopped study. The test used training digits only.
 
 ## Question format check · 22 December 2026
 

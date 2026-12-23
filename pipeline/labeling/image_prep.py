@@ -5,6 +5,7 @@ through :func:`prepare_image` before building a request payload. This is the
 single chokepoint for:
 
 * deterministic resizing (longest edge ≤ 1024 px, LANCZOS, aspect-preserved);
+* enlarging a tiny picture for a provider whose models cannot read it (``min_edge``);
 * deterministic re-encoding to JPEG (quality ~85, RGB, no EXIF);
 * a content-addressable sha256 of the bytes that actually go on the wire;
 * persistable metadata that X2 can drop into every label record so we can
@@ -27,6 +28,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Final
@@ -114,13 +116,15 @@ def prepare_image_bytes(
     *,
     source_path: str | None = None,
     max_size: tuple[int, int] = (MAX_LONGEST_EDGE_PX, MAX_LONGEST_EDGE_PX),
+    min_edge: int = 0,
     jpeg_quality: int = JPEG_QUALITY,
 ) -> PreparedImage:
     """Same as :func:`prepare_image` but takes an in-memory blob.
 
     Useful for tests and for any future code path that already has bytes in
     hand (e.g. fetched from object storage). ``source_path`` is metadata
-    only — never read from.
+    only — never read from. A picture whose longest edge is below ``min_edge``
+    is enlarged by the smallest whole factor that reaches it.
     """
     if not raw_bytes:
         raise ValueError("raw_bytes is empty")
@@ -129,6 +133,9 @@ def prepare_image_bytes(
         # Convert to RGB so JPEG encoding is well-defined for PNG/RGBA inputs.
         # PIL's ``thumbnail`` mutates in-place and preserves aspect ratio.
         img = img.convert("RGB")
+        factor = math.ceil(min_edge / max(img.size))
+        if factor > 1:
+            img = img.resize((img.width * factor, img.height * factor), Resampling.LANCZOS)
         img.thumbnail(max_size, resample=Resampling.LANCZOS)
         out = io.BytesIO()
         img.save(out, format=OUTPUT_FORMAT, quality=jpeg_quality, optimize=True)
@@ -151,11 +158,12 @@ def prepare_image_for_labeling(
     image_path: str | Path,
     *,
     max_size: tuple[int, int] = (MAX_LONGEST_EDGE_PX, MAX_LONGEST_EDGE_PX),
+    min_edge: int = 0,
     jpeg_quality: int = JPEG_QUALITY,
 ) -> PreparedImage:
     """Canonical entry point for provider clients.
 
-    Thin wrapper that exposes ``max_size`` and ``jpeg_quality`` knobs for
+    Thin wrapper that exposes the size and ``jpeg_quality`` knobs for
     parity with the spec in ``docs/EXECUTION-PLAN-bulk-labeling-v1.md``
     (Pista correction). Provider clients (OpenAI, Anthropic, Gemini) MUST
     call this function — never read or encode original image bytes
@@ -170,6 +178,7 @@ def prepare_image_for_labeling(
         raw,
         source_path=str(path),
         max_size=max_size,
+        min_edge=min_edge,
         jpeg_quality=jpeg_quality,
     )
 
