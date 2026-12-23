@@ -66,6 +66,7 @@ def _write_tree_run(root: Path, run_id: str, *, area: str = "Generative_AI",
         "current_tree": {"version": "t1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "b"},
         "grown_tree": {"version": "k1", "n_leaves": 2, "n_questions": 1, "max_depth": 1, "fingerprint": "c"},
         "growth_stopped": "No leaf had enough mistakes left.",
+        "pool": [{"question_id": "q_1", "question": "Is it round?", "step": 1, "status": "ranked", "tried": []}],
         "config": {"k_max": 1, "models": ["openai/gpt-6-luna-low"], "init_tree": "/Users/someone/seed.json",
                    "carry_over": 1, "refine_rounds": 2, "gate_objective": "recall_fpr",
                    "gate_rel_tol": 0.05, "gate_abs_tol": 0.0, "gate_min_items": 1,
@@ -150,6 +151,7 @@ def test_detail_returns_accepted_trees_and_hides_local_details(tmp_path: Path) -
     # Kept versions first, then the working tree of each iteration that added a question.
     assert list(body["trees"]) == ["t0", "t1", "k1"]
     assert body["experiment"]["growth_stopped"] == "No leaf had enough mistakes left."
+    assert [draft["question"] for draft in body["experiment"]["pool"]] == ["Is it round?"]
     assert body["experiment"]["grown_tree"]["version"] == "k1"
     assert body["trees"]["t1"]["nodes"][0]["question"] == "Is the text garbled?"
 

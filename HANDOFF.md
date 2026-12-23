@@ -577,13 +577,25 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **In the same release:** the numbers to beat are the two that `docs/graph-vs-tree-rule.md` names, no longer the vote of the three judges: the learning model's own score with the simple question, and the area's best model with it. `GET /api/studies` names each study's `learner` (from `--primary` of its final step), and `rushStudyFormat.toBeat` picks the numbers for Overview, Results and Prompt lab. An area can have several studies that differ in the learner. Then each result stands under its learner's name, and a learner that is also the best model has one number. The vote stays in the tables.
 - **Not seen yet:** a finished record of either study. The pages were checked on rehearsal records with made-up answers.
 
+### 23 December 2026 · A night stage for the graph, the tree and a growing run
+
+Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-thread-l1blvu`. Built and tested, not live yet. The owner asked for a livelier graph and left the choice of look to us.
+
+- `web/graph-glow.js` paints on one canvas behind each drawing, and `web/graph-glow.css` holds the stage and its colours, the same in both page themes. `policy-graph.js` and `tree-view.js` call it after each draw. Without the file, or with less motion asked for on the device, the drawings stand still and lose nothing.
+- **Graph:** lights travel along the links from the main question outward. A rule that the run added glows, a rule that it reworded has a ring, and the legend counts both. The marks come from the same records as the growth steps (`learnedSoFar` in `policy-graph.js`), so they follow the version on screen.
+- **Tree:** each light takes one branch after another down to an answer. Where the run counted its training answers, a branch gets as many lights as its share. The lights are not images. With a path selected, they take only that path.
+- **A growing run** (`web/growth-map.js`) reads the second round's `pool`: every draft of the twelve writers is a dot, bigger the more mistakes it fixed when it was tried out, and the best ones stand next to the question. A kept draft stands at the iteration that kept it. While a run grows, this drawing stays above the graph or tree that it has so far. The tree API now passes `pool` on.
+- A tree that leans to one side now runs from top to bottom also on a phone, so the photo tree fits. It asks the real width of the tree, not the number of its ends.
+- Labels in the graph no longer cover a node, and stay outside a node's ring.
+- Checked in Chromium only. Safari was not available here, so avoid SVG filters and paints named in style sheets, which it handles badly.
+
 ### 23 December 2026 · A run is drawn from its first minute
 
-Claude (cloud thread "Check and polish RUSH website"). Built on a branch of its own after `87472c4`, not in that release and not live. Needs pictures and the owner's yes first.
+Claude (cloud thread "Check and polish RUSH website"). Built after `87472c4`, goes live with the night stage above.
 
 - `web/growth-map.js` draws a current run that has kept nothing: the question, one direction per iteration, one dot per draft. It reads `cycles[k].draft_screen.screens` for a graph and `cycles[k].splits[].candidates` for a tree. A dot counts as kept only when its iteration or split was accepted. `web/lab-experiments.js` shows it above the question and the scores, and reads the record again when an iteration is done.
 - A tree that has not started shows its question alone. A run stopped after it kept rules shows them as solid dots.
-- Tested with 24 drafts a step, on a phone and on a desktop. Drafts that were only ranked need a state of their own once the run records name them.
+- Tested with 24 drafts a step, on a phone and on a desktop.
 - `ruleWords` in `web/audit.js` now also words the training check on images the writer was not shown.
 - The pages take the learner's name from the study record (`learner`, else the model that answered the training images), no longer from the study's present definition. A study can get another learner later, and its old records then carried the wrong name.
 

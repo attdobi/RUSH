@@ -165,7 +165,8 @@
     // A run that learned nothing still has its steps, and a tree its start and the questions it tried.
     lab.toggleAttribute('data-lab-nothing', missing && !(shown?.[kind] && mode !== 'graph' && runOf(shown[kind])));
     empty.hidden = !missing;
-    renderGrowth(kind, missing && mode !== 'history');
+    // While a run grows, its drafts stay in view above the graph or tree that it has so far.
+    renderGrowth(kind, mode !== 'history' && (missing || (['graph', 'tree'].includes(mode) && r?.state === 'growing')));
     // A tree that learned nothing has no diagram worth drawing, so its page opens on the questions it tried.
     const tried = mode === 'tree' && r?.state === 'nothing';
     lab.toggleAttribute('data-tree-nothing', tried);

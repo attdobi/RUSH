@@ -38,6 +38,40 @@ test('a question counts as kept only when its split was accepted', () => {
   assert.deepEqual(plain(treeSteps(null)), []);
 });
 
+// Twelve writers a step: a pool of drafts, of which a step checks the best, also from an earlier step.
+const pooled = (id, step, status, tried, trial) => ({ rule_id: id, title: `Check ${id}`, rule: `${id} rule`, step, status, tried, trial: { fixed: 2, broke: 1, n_images: 240, ...trial } });
+test('a pooled draft stands where it was written, and a kept one where it was kept', () => {
+  const steps = plain(graphSteps({
+    pool: [pooled('a', 1, 'ranked', []), pooled('b', 1, 'kept', [{ step: 2, outcome: 'kept' }]), pooled('c', 1, 'refused in training', [{ step: 1, outcome: 'refused in training' }]),
+      pooled('d', 1, 'refused at validation', [{ step: 3, outcome: 'refused at validation' }], { broke: 0 })],
+    cycles: [{ k: 0 }, { k: 1, status: 'skipped', draft_screen: { screens: [{ rule_id: 'c', reason: 'could be chance' }] } }, { k: 2, status: 'accepted' },
+      { k: 3, status: 'skipped', gate: { rule: { reason: 'no gain' } } }, { k: 4, status: 'running' }] }));
+  assert.deepEqual(steps.map((s) => s.drafts.map((d) => [d.title, d.kept, d.passed, d.checked])), [
+    [['Check a', false, false, false], ['Check c', false, false, true], ['Check d', false, true, true]], [['Check b', true, true, true]], [], []]);
+  const [a, c, d] = steps[0].drafts;
+  assert.equal(a.tryout, 'Tried out on 240 training images: 2 mistakes fixed, 1 right answer lost.');
+  assert.match(a.why, /other drafts did better/);
+  assert.match(c.why, /could be chance\.$/);
+  assert.match(d.why, /no gain\.$/);
+  assert.equal(steps[1].drafts[0].why, 'Written in iteration 1.');
+  assert.equal(steps[2].note, 'The run checked “Check d” from iteration 1: refused at validation.');
+  assert.equal(steps[3].note, 'Drafting now.');
+});
+
+test('a pooled question counts as kept when one branch kept it, whatever came later', () => {
+  const [step] = plain(treeSteps({ pool: [{ question_id: 'q', question: 'Q?', step: 1, net: 15, status: 'refused in training', tried: [{ step: 1, outcome: 'kept' }, { step: 5, outcome: 'refused in training' }] }],
+    cycles: [{ k: 1, status: 'accepted' }] }));
+  assert.deepEqual([step.drafts[0].text, step.drafts[0].kept, step.drafts[0].tryout], ['Q?', true, 'Tried out on training images: 15 more answers right than before.']);
+});
+
+test('the best drafts of a pool are placed next to the question', () => {
+  const steps = [{ k: 1, drafts: Array.from({ length: 12 }, (_, j) => ({ text: 'x', fixed: j, kept: j === 3, passed: j === 3 })) }];
+  const { dots, cx, cy } = layout(steps, 30, 358, 358), away = dots.map((d) => Math.hypot(d.x - cx, d.y - cy));
+  assert.equal(away.indexOf(Math.min(...away)), 3);
+  assert.ok(away[11] < away[0]);
+  assert.deepEqual(plain(dots.map((d) => d.j)), Array.from({ length: 12 }, (_, j) => j));
+});
+
 test('every dot stays on the stage and apart from the others, on a phone and with 24 drafts a step', () => {
   for (const [width, height, each, least] of [[350, 358, 3, 9], [820, 520, 3, 9], [350, 358, 24, 3], [820, 520, 24, 3]]) {
     const steps = Array.from({ length: 20 }, (_, i) => ({ k: i + 1, drafts: Array.from({ length: each }, () => ({ text: 'x' })) }));
