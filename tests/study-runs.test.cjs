@@ -119,6 +119,23 @@ test('a run in progress or cut short does not read as finished', async () => {
   rows.filter((html) => /Still running/.test(html)).forEach((html) => assert.doesNotMatch(html, /Kept no/));
 });
 
+test('the tree readings of a final test belong to their study', async () => {
+  const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };
+  let ready;
+  const walk = 'texp-20261223T071500-abcdef', lone = 'texp-20261223T071600-abcdef';
+  const study = { study_id: 'study-20261223T070000-abcdef', title: 'A study', status: 'completed', started_at: '2026-12-23T07:00:00Z', steps: [
+    { area: 'Generative_AI', kind: 'final', status: 'completed', cost_usd: 2, records: [{ kind: 'final', id: 'final-1' }], reads: [walk] }] };
+  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), ...scoped(), rushAreaQuery: (area) => `area=${area}`,
+    rushApiGetJson: async (path) => ({ experiments: path.startsWith('/api/tree-experiments') ? [walk, lone].map((id) => ({ experiment_id: id, area: 'Generative_AI', started_at: '2026-12-23T07:15:00Z', status: 'completed', k_max: 0, cost_usd_total: 0.5 })) : [] }),
+    rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve({ records: [study], studies: [] }) };
+  const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [] };
+  runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => ({ ...list, runs: [], trees: [] }) }) });
+  await window.rushStudyRuns;
+  await ready();
+  assert.match(host.innerHTML, /2 runs, \$2\.50 in total/);
+  assert.doesNotMatch(host.innerHTML, new RegExp(walk));
+});
+
 test('the run pickers say where runs without a full record are', async () => {
   const note = { hidden: true, innerHTML: '' };
   const host = { hidden: true, innerHTML: '', querySelectorAll: () => [], addEventListener() {} };

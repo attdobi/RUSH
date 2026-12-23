@@ -52,7 +52,11 @@ def study(tmp_path):
         "cycles": [{"k": 0, "status": "baseline"},
                    {"k": 1, "status": "stacked", "splits": [asked("Is it D?", "stacked", _check(0, 0, 0, True))]},
                    {"k": 2, "status": "accepted", "gate": GATE,
-                    "splits": [asked("Is it E?", "accepted", _check(9, 1, 20, True))]}]})
+                    "splits": [asked("Is it E?", "accepted", _check(9, 1, 20, True))]},
+                   {"k": 3, "status": "skipped", "splits": [
+                       asked("Is it G?", "no_valid_split", _check(3, 3, 0, False), from_pool={
+                           "after": {"question": "Is it F?", "answer": "no", "leaf_id": "r", "question_id": "q"}}),
+                       asked("Is it F?", "no_valid_split", None, from_pool={"then": "Is it G?"})]}]})
     reading = fr.summarize(TRUTH, [
         *[(fr.SIMPLE, LUNA, _answers(30))] * 2, *[(fr.SIMPLE_AGAIN, LUNA, _answers(31))] * 2,
         *[(fr.GRAPH, LUNA, _answers(4))] * 2, *[(fr.NEUTRAL, LUNA, _answers(29))] * 2,
@@ -89,7 +93,10 @@ def test_every_draft_says_what_it_was_and_how_far_it_got(study):
         "| 1 | Is it D? (at r.n) | passed (+0 / -0, +0 answers, p 0.010 of 0.050) |  |  |  |  "
         "| waits for a question below it |",
         "| 2 | Is it E? (at r.n) | passed (+9 / -1, +20 answers, p 0.010 of 0.050) | +31 / -4, +61 answers | 0.003 "
-        "| 80.0% to 86.0% | 4.0% to 5.0% | kept |"]
+        "| 80.0% to 86.0% | 4.0% to 5.0% | kept |",
+        "| 3 | Is it F? If no: Is it G? (at r.n) | failed (+3 / -3, +0 answers, p 0.400 of 0.050) |  |  |  |  "
+        "| not kept |",
+        "| 3 | Is it F? (at r.n) |  |  |  |  |  | not kept |"]
 
 
 def test_growth_says_how_large_it_got_and_why_it_stopped(study):
@@ -131,3 +138,73 @@ def test_digits_are_compared_on_right_answers_alone():
     text = "".join(report.final({"primary_reader": HAIKU, "best_start": LUNA, **reading}))
     line = next(line for line in text.splitlines() if line.startswith("| graph against simple question | claude"))
     assert line.startswith("| graph against simple question | claude-haiku-5-5-low | +10 / -0 | +10 |  |  | ")
+
+
+def test_a_tree_costs_its_first_answer_and_the_questions_it_needs():
+    run = lambda policy, kind, cost, reader=HAIKU: {  # noqa: E731
+        "policy": policy, "kind": kind, "readers": [reader], "ids": [policy], "cost_usd": cost}
+    text = report.use({"primary_reader": HAIKU, "results": [{"n": 2000}], "runs": [
+        run(fr.SIMPLE, "judges", .2), run(fr.SIMPLE, "judges", .4), run(fr.SIMPLE_AGAIN, "judges", .2),
+        run(fr.GRAPH, "judges", .5), run(fr.TREE, "tree", .1), run(fr.TREE, "tree", 9, reader=LUNA)]},
+        questions_of=lambda _: (500, 1000))     # Half of the images in its requests only fill them up.
+    assert text.splitlines()[2:] == ["| simple question | 1.00 | $0.150 |", "| graph | 1.00 | $0.250 |",
+                                     "| tree | 1.25 | $0.125 |"]
+
+
+def test_a_tree_with_a_second_reader_pays_for_it_where_it_asks():
+    run = lambda policy, kind, cost, reader=HAIKU, **more: {  # noqa: E731
+        "policy": policy, "kind": kind, "readers": [reader], "ids": [policy], "cost_usd": cost, **more}
+    text = report.use({"primary_reader": HAIKU, "second_reader": LUNA, "results": [{"n": 2000}], "runs": [
+        run(fr.SIMPLE, "judges", 8, LUNA), run(fr.SIMPLE_AGAIN, "judges", 0, taken_from="final-1"),
+        run(fr.TREE, "tree", 0)]}, questions_of=lambda _: (0, 0),
+        cost_of=lambda run: .2 if run.get("taken_from") else run["cost_usd"], second_of=lambda _: 500)
+    # 1,000 first answers cost $0.10. A quarter of the images then goes to the second reader, at $4 per 1,000.
+    assert text.splitlines()[2:] == ["| tree | 1.25 | $1.100 |"]
+
+
+@pytest.mark.parametrize("shape, held", [("alone", 60), ("branch", 600), ("judge", 600)])
+def test_the_images_in_a_trees_requests_follow_from_its_shape(shape, held):
+    asked = {"ledger_total": {"gate": {"questions": 55, "calls": 60}}, "config": {"question_shape": shape}}
+    assert report.questions(asked) == (55, held)
+
+
+def test_a_tree_that_splits_only_by_how_sure_the_first_answer_was_asks_nobody():
+    assert report.questions({"ledger_total": {"cost_usd": 0}, "config": {"question_shape": "alone"}}) == (0, 0)
+    text = report.use({"primary_reader": HAIKU, "results": [{"n": 2000}], "runs": [
+        {"policy": policy, "kind": kind, "readers": [HAIKU], "ids": ["x"], "cost_usd": cost}
+        for policy, kind, cost in ((fr.SIMPLE_AGAIN, "judges", .2), (fr.TREE, "tree", 0))]}, lambda _: (0, 0))
+    assert text.splitlines()[2:] == ["| tree | 1.00 | $0.100 |"]
+
+
+def test_digits_are_counted_by_label_and_by_kind_of_mistake():
+    column = lambda policy, labels, reader=HAIKU: {  # noqa: E731
+        "policy": policy, "reader": reader, "answers": labels}
+    by_label, mistakes = report.where(HAIKU, {"truth": ["8", "8", "9", "3"], "columns": [
+        column(fr.SIMPLE, ["9", "9", "9", "3"]), column(fr.SIMPLE, ["8", "9", "9", None]),
+        column(fr.GRAPH, ["8", "8", "8", "3"]), column(fr.GRAPH, ["8", "8", "9", "3"]),
+        column(fr.SIMPLE, ["1", "1", "1", "1"], reader=LUNA), column(fr.NEUTRAL, ["1", "1", "1", "1"])]},
+        groups=["8", "8", "9", "3"])
+    assert by_label.splitlines() == ["| Images | Number | simple question | graph |", "| --- | --- | --- | --- |",
+                                     "| 3 | 1 | 0.5 | 1.0 |", "| 8 | 2 | 0.5 | 2.0 |", "| 9 | 1 | 1.0 | 0.5 |"]
+    assert mistakes.splitlines()[2:] == ["| 8 read as 9 | 1.5 | 0.0 |", "| 9 read as 8 | 0.0 | 0.5 |"]
+
+
+def test_the_course_of_growth_can_be_drawn():
+    def grew(**counted):
+        kept = {"k": 1, "started_at": "2026-12-23T06:00:00Z", "closed_at": "2026-12-23T06:03:30+00:00",
+                "draft_screen": {"screens": [{"pass": False}, {"pass": True, "learned": [{"rule": "Look at C."}]}]},
+                "gate": {**GATE, "comparison": counted}}
+        refused = {"k": 2, "started_at": "2026-12-23T06:03:30Z", "closed_at": "2026-12-23T06:10:00Z",
+                   "gate": {**kept["gate"], "decision": "skip"}, "draft_screen": kept["draft_screen"]}
+        return report.growth_points("graph", {"cycles": [{"k": 0}, kept, refused, {"k": 3, "status": "open"}]})
+
+    photos = grew(rates_basis="positive class gen_ai", recall_unit=1 / 50, fpr_unit=1 / 100)
+    assert (photos["minutes"], photos["steps"]) == (10, 3)
+    (one,) = photos["kept"]
+    assert (one["minute"], one["change"], one["fpr_after"]) == (3.5, "Look at C.", .05)
+    assert (one["right_before"], one["right_after"]) == (40 + 96, 43 + 95)
+    # Digits have one rate per digit. The mean of their recalls is the share of right answers.
+    (one,) = grew(rates_basis="macro", recall_unit=1 / 1000, fpr_unit=1 / 9000)["kept"]
+    assert (one["right_before"], one["right_after"]) == (800, 860)
+    assert report.growth_points("tree", {"cycles": [{"k": 0}]}) == {
+        "minutes": 0, "steps": 0, "stopped": None, "kept": []}

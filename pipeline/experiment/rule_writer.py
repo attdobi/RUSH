@@ -9,10 +9,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 import json
 from pathlib import Path
+import re
 
 from pipeline import rule_focus
 from pipeline.experiment import start_digits, start_empty, start_flag
-from pipeline.providers.kg_label import task_of
+from pipeline.providers.kg_label import task_of, with_examples
 from pipeline.scoring.tasks import task_for_area
 
 ROOTS = {
@@ -83,6 +84,9 @@ class RuleWriter:
             raise ValueError(REPAIR)
         ids = {i for i in reserved if isinstance(i, str) and i}
         problem = start_empty.reply_problem(doc, LIMITS, reserved=ids)
+        if not problem and len(named := re.split(r"[\s,/]+(?:and |or )?", doc["favors"].strip())) > 1 and (
+                set(named) <= set(self.task.classes)):
+            doc["favors"] = SEVERAL     # "8, 9"
         if not problem and doc["favors"].strip() not in (*self.task.classes, SEVERAL):
             problem = f"favors must be {SEVERAL} or one of {', '.join(self.task.classes)}"
         if not problem and not doc["title"].strip()[0].isalnum():
@@ -91,13 +95,19 @@ class RuleWriter:
             raise ValueError(f"{problem}. {REPAIR}")
         return {key: doc[key].strip() for key in LIMITS}
 
-    def place(self, doc: dict[str, str], *, base_dir: Path, reserved: Iterable[str] = ()
-              ) -> tuple[dict[str, str], list[str], dict]:
-        """The rule as the next node of the policy in ``base_dir``."""
-        return start_empty.add_rule(
+    def place(self, doc: dict[str, str], *, base_dir: Path, reserved: Iterable[str] = (),
+              examples: Iterable[tuple[str, str]] = ()) -> tuple[dict[str, str], list[str], dict]:
+        """The rule as the next node of the policy in ``base_dir``.
+
+        ``examples`` are the labels and files of the pictures that the judges see with it. The
+        program picks them, so they join the node after the writer's words have been checked.
+        """
+        files, removed, about = start_empty.add_rule(
             base_dir=base_dir, prefix=self.prefix, area=self.area, summary=doc["summary"],
             title=doc["title"], rule=doc["rule"], polarity=self._polarity(doc["favors"]),
             reserved={i for i in reserved if isinstance(i, str) and i})
+        examples = list(examples)
+        return {name: with_examples(node, examples) for name, node in files.items()}, removed, about
 
     def parse(self, raw: str, *, base_dir: Path, reserved: Iterable[str] = ()
               ) -> tuple[dict[str, str], list[str], dict]:

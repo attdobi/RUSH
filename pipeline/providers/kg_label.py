@@ -1,11 +1,16 @@
 """GenAI label-only and brief bulk prompts for every area. Keep the original prompt bytes stable."""
 import json
+import os
 import re
+from collections.abc import Iterable
 from functools import lru_cache
 
 VERSION = "kg-label-v1"
 BRIEF = "kg-brief-v1"
-VERSIONS = (VERSION, BRIEF)
+# The brief prompt without the score and the reason. An answer is a quarter as long, and a model's
+# output limit sets the pace of a growth run. Only for readings that rank drafts, never for a check.
+LABEL_ONLY = "kg-brief-label-v1"
+VERSIONS = (VERSION, BRIEF, LABEL_ONLY)
 MAX_REASON_TOKENS = 25
 # What every run starts from: the judges, a graph before its first rule, the first
 # step of a tree, and the Decisions models (``decisions.zero_shot_question``).
@@ -19,6 +24,18 @@ LABELS = {
     "Flagged_Digits": "Use flag for yes and no_flag for no.",
     "Tree_Question": "Use yes or no as the label.",
 }
+# Labeled training images in front of the ones to judge. Without them a judge must not learn from
+# the other images of its request.
+NO_EXAMPLES = "Never infer class balance or use other images as examples."
+ONLY_MARKED = "Never infer class balance. Use only the images marked EXAMPLE as examples."
+BEFORE_EXAMPLES = "Examples that people have labeled. Do not return items for them."
+AFTER_EXAMPLES = "Now the images to classify:"
+# The parts of a request with one image, in another order than image, question, rules. A study sets it for
+# all of its runs, so that a policy is tried out, checked and read in the form it grew in.
+ORDER_VAR = "RUSH_ONE_IMAGE_ORDER"
+RULES_FIRST, QUESTION_FIRST = "rules, image, question", "question, rules, image"
+# The whole text of a rule that only shows. Its pictures are in the prompt, so this line is not.
+BY_EXAMPLE = "Compare the image with the labeled examples of this rule."
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
 COMPACT = (
     'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
@@ -39,7 +56,24 @@ def task_of(area: str) -> str:
 
 def task_with_rules(question: str, rules: list[str]) -> str:
     """The initial user prompt is the question alone. Preserve it across additions."""
-    return question if not rules else question + "\n\nRules\n" + "\n".join("- " + r for r in rules)
+    told = [rule for rule in rules if rule != BY_EXAMPLE]
+    return question if not told else question + "\n\nRules\n" + "\n".join("- " + r for r in told)
+
+
+def one_image_order(area: str) -> str | None:
+    """How this study lays out a request with one image, if not as image, question, rules.
+
+    A tree's own questions keep their place: they are what grows, not what the images are read with.
+    """
+    order = os.environ.get(ORDER_VAR) or None
+    if order not in (None, RULES_FIRST, QUESTION_FIRST):
+        raise ValueError(f"{ORDER_VAR} is {RULES_FIRST!r} or {QUESTION_FIRST!r}, not {order!r}")
+    return None if area == "Tree_Question" else order
+
+
+def order_on_record() -> dict[str, str]:
+    """What the record of a run says about it. Nothing for the usual order."""
+    return {"one_image_order": order} if (order := one_image_order("")) else {}
 
 
 def around_photos(text: str, area: str) -> tuple[str, str]:
@@ -51,6 +85,53 @@ def around_photos(text: str, area: str) -> tuple[str, str]:
         return "", text
     question, rules, learned = text.partition("\n\nRules\n")
     return question, "Rules\n" + learned if rules else ""
+
+
+def example_pictures(policy: str) -> tuple[tuple[str, str], ...]:
+    """The labeled training images that a graph's rules come with, in reading order.
+
+    A rule lists them in its header under ``canonical_examples``, each as the correct label and the
+    file, seen from the repository. An image of two rules is shown once.
+    """
+    found: dict[str, str] = {}
+    for listed in re.findall(r"^canonical_examples:\n((?:  - .+\n)+)", policy, re.M):
+        for line in listed.splitlines():
+            label, _, path = line.removeprefix("  - ").partition(" ")
+            if not path or found.setdefault(path, label) != label:
+                raise ValueError("Every example picture needs one label and its file")
+    return tuple((label, path) for path, label in found.items())
+
+
+def name_examples_by_label(policy: str) -> str:
+    """The policy as a drafter sees it: how many pictures of which label a rule has, and no file."""
+    return re.sub(r"^canonical_examples:\n((?:  - .+\n)+)", lambda listed: "canonical_examples: [" + ", ".join(
+        line.split()[1] for line in listed[1].splitlines()) + "]\n", policy, flags=re.M)
+
+
+def with_examples(node: str, examples: Iterable[tuple[str, str]]) -> str:
+    """The Markdown of a rule, with these labels and files as its example pictures."""
+    listed = "".join(f"\n  - {label} {path}" for label, path in examples)
+    if node.count("\ncanonical_examples: []\n") != 1:
+        raise ValueError("The rule has no empty list of examples")
+    return node.replace("\ncanonical_examples: []\n", f"\ncanonical_examples:{listed}\n") if listed else node
+
+
+def example_caption(answer: str, area: str) -> str:
+    """What stands above an example picture."""
+    return (f"EXAMPLE, the correct answer is {answer}:" if area == "Tree_Question"
+            else f"EXAMPLE, correct label {answer}:")
+
+
+def question_for_each(question: str, images: int) -> str:
+    """A tree's question for a request with so many images.
+
+    The question often fits only one of ten photos ("In a person's smile, ..."). Without the
+    line below it, Haiku then answered for that photo alone and left out the other nine.
+    """
+    if images == 1:
+        return question + "\n\nIf this does not apply to the image, the answer is no."
+    return question + (f"\n\nAnswer this for each of the {images} images, img001 to img{images:03d}, one item "
+                       "per image. If it does not apply to an image, the answer is no.")
 
 
 def learned_rules(policy: str, area: str) -> list[str]:
@@ -137,8 +218,12 @@ def _mnist_rules(policy: str) -> list[str]:
     return rules
 
 
-def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
-    """Ask for one short piece of visible evidence after the chosen class."""
+def brief_prompt(policy: str, *, area: str | None = None, label_only: bool = False,
+                 examples: bool = False) -> tuple[str, str]:
+    """Ask for one short piece of visible evidence after the chosen class, or for the class alone.
+
+    ``examples``: the request also holds pictures marked as examples.
+    """
     digits = area == "MNIST_Digits" or (area is None and _MNIST_ROOT in policy)
     if not digits and _MNIST_ROOT in policy:
         raise ValueError("MNIST policy requires the MNIST_Digits area")
@@ -146,7 +231,7 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
     labels = LABELS.get("MNIST_Digits" if digits else area, LABELS["Generative_AI"])
     system = (
         f'Classify each image independently. Choose the label first. {labels} '
-        'Never infer class balance or use other images as examples. '
+        f'{ONLY_MARKED if examples else NO_EXAMPLES} '
         'Return only JSON with an items array in input order. Each item has exactly four fields. '
         'Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your '
         'confidence in the chosen label), then reasoning (one brief observable cue supporting '
@@ -154,6 +239,9 @@ def brief_prompt(policy: str, *, area: str | None = None) -> tuple[str, str]:
         'Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. '
         'No reasoning steps, quotes or node IDs are needed.'
     )
+    if label_only:
+        start, _, _ = system.partition('Each item has exactly')
+        system = start + 'Each item has exactly two fields. Copy image_id exactly. Return label.'
     if question:
         # A tree has no graph rules. The rest is the wording every judge gets.
         return system.replace(', linked to a relevant knowledge graph rule when applicable', ''), policy

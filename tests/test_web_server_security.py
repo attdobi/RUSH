@@ -8,7 +8,8 @@ from urllib.parse import quote
 
 import pytest
 
-from pipeline.web import handlers_dq, study_images
+from pipeline.thumbnails import thumbnail_rel_path_for_source
+from pipeline.web import covers, handlers_dq, study_images
 from pipeline.web.server import create_server
 
 
@@ -142,7 +143,7 @@ def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_
     # A file system may take other spellings for the same name, so each one exists here.
     spellings = ("fin1k_0001.jpg", "FIN1K_0001.jpg", "\ufb01n1k_0001.jpg", "Val1k_0001.jpg", "notes.jpg")
     images = {photos: ("val1k_0001.jpg", *spellings), training: ("trn2k_1520.jpg", "Trn2k_0001.jpg"),
-              digits: ("val1k_0001.png", "fin1k_0001.png"),
+              digits: ("val1k_0001.png", "fin1k_0001.png", "fin1k_10001.png", "trn2k_10001.png"),
               flags: ("hr1_training_001.png", "hr3_validation_500.png", "hr3_final_001.png", "hr3_reserve_001.png")}
     for url, names in images.items():
         folder = tmp_path / url.strip("/")
@@ -159,22 +160,67 @@ def test_study_images_are_served_but_final_ones_only_after_their_reading(secure_
     def served():
         return [name for url, names in images.items() for name in names if is_served(url + quote(name))]
 
-    always = ["val1k_0001.jpg", "trn2k_1520.jpg", "val1k_0001.png", "hr1_training_001.png", "hr3_validation_500.png"]
+    always = ["val1k_0001.jpg", "trn2k_1520.jpg", "val1k_0001.png", "trn2k_10001.png", "hr1_training_001.png", "hr3_validation_500.png"]
     assert served() == always
     for name in ("%66in1k_0001.jpg", "val1k_0002.jpg", "", "x/val1k_0001.jpg"):
         assert not is_served(photos + name), name
     folder = tmp_path / "data/final-readings/final-20261222T000000-abcdef"
     folder.mkdir(parents=True)
-    (folder / "answers.json").write_text(json.dumps(dict(images=["fin1k_0001"])))
+    (folder / "answers.json").write_text(json.dumps(dict(images=["fin1k_0001", "fin1k_10001"])))
     for live, status in ((True, "stopped"), (False, "completed"), (True, "completed")):
         (folder / "final.json").write_text(json.dumps(dict(area="MNIST_Digits", live=live, status=status)))
         study_images._images_of.cache_clear()
         # The same ID in another dataset is another image, and stays closed.
-        opened = ["fin1k_0001.png"] if live and status == "completed" else []
+        opened = ["fin1k_0001.png", "fin1k_10001.png"] if live and status == "completed" else []
         assert sorted(served()) == sorted([*always, *opened])
 
 
-def test_a_pass_over_final_images_opens_with_its_reading(secure_web_server, tmp_path: Path, monkeypatch) -> None:
+def test_a_photo_on_the_private_list_leaves_only_blurred(secure_web_server, tmp_path: Path) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    photos, digits, older = (f"data/images/{name}/" for name in (
+        "genai-classification/study-training", "mnist-classification/study-1000", "genai-classification/source-datasets/set"))
+    thumbnail = thumbnail_rel_path_for_source(older + "a.jpg").as_posix()
+    files = [photos + "trn2k_0001.jpg", photos + "trn2k_0002.jpg", digits + "trn2k_0001.png", older + "a.jpg", older + "b.jpg", thumbnail]
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        # Fine stripes, so that a blurred copy cannot look like the photo.
+        Image.effect_mandelbrot((90, 60), (-3, -2.5, 2, 2.5), 100).convert("RGB").save(tmp_path / name)
+    manifest = tmp_path / "data/images/genai-classification/manifests/combined_labels.portable.jsonl"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("\n".join(json.dumps(dict(sample_id=one, repo_rel_path=f"{older}{one}.jpg", split="dev_golden")) for one in "ab"))
+
+    def blurred():
+        out = []
+        for name in files:
+            status, body, headers = _request(secure_web_server, "GET", "/" + name)
+            assert status == 200 and int(headers["content-length"]) == len(body)
+            assert _request(secure_web_server, "HEAD", "/" + name)[2]["content-length"] == str(len(body))
+            if body != (tmp_path / name).read_bytes():
+                assert Image.open(BytesIO(body)).size == (320, 213)
+                out.append(name)
+        return out
+
+    assert blurred() == []
+    (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "a", "gone"])))
+    assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
+    # An older photo that no id leads to stands there by its path.
+    (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "gone"], files=[older + "a.jpg"])))
+    assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
+    # The folders of the source files and of their thumbnails also hold the photos that a study was drawn
+    # from, final ones among them.
+    (tmp_path / older / "c.jpg").write_bytes(b"image")
+    assert [_request(secure_web_server, "GET", f"/{older}{name}")[0] for name in ("b.jpg", "c.jpg", "B.jpg", "")] == [200, 404, 404, 404]
+    small = thumbnail_rel_path_for_source(older + "c.jpg").as_posix()
+    (tmp_path / small).write_bytes(b"image")
+    assert _request(secure_web_server, "GET", "/" + small)[0] == 404
+
+
+@pytest.mark.parametrize("finals", [["fin1k_0001", "fin1k_0002"], ["fin1k_10001", "fin1k_10002"]])
+def test_a_pass_over_final_images_opens_with_its_reading(
+        secure_web_server, tmp_path: Path, monkeypatch, finals: list[str]) -> None:
     """Its files name the label of each image, and scoring it on request would publish them too."""
     monkeypatch.setattr(handlers_dq, "RUNS_ROOT", tmp_path / "data/runs")
     monkeypatch.setattr(handlers_dq, "_auto_score_run", lambda run_id: pytest.fail("scored"))
@@ -183,7 +229,7 @@ def test_a_pass_over_final_images_opens_with_its_reading(secure_web_server, tmp_
     for name in ("label_votes.jsonl", "llm_outputs.jsonl", "scoring/misalignment.json", "scoring/decision_quality.json"):
         (run / name).write_text("{}")
     (run / "run_manifest.json").write_text(json.dumps(dict(
-        run_id=run.name, area="MNIST_Digits", policy_graph_version="MNIST_Digits.v0.0", sample_ids=["fin1k_0001", "fin1k_0002"])))
+        run_id=run.name, area="MNIST_Digits", policy_graph_version="MNIST_Digits.v0.0", sample_ids=finals)))
 
     def answers():
         files = {_request(secure_web_server, method, f"/data/runs/{run.name}/{name}")[0] for method in ("GET", "HEAD")
@@ -197,7 +243,7 @@ def test_a_pass_over_final_images_opens_with_its_reading(secure_web_server, tmp_
     assert status == 404 and b"opens when its final reading is complete" in body
     folder = tmp_path / "data/final-readings/final-20261222T000000-abcdef"
     folder.mkdir(parents=True)
-    (folder / "answers.json").write_text(json.dumps(dict(images=["fin1k_0001", "fin1k_0002"])))
+    (folder / "answers.json").write_text(json.dumps(dict(images=finals)))
     for status, expected in (("stopped", ({404}, 0, 0)), ("completed", ({200}, 1, 1))):
         (folder / "final.json").write_text(json.dumps(dict(area="MNIST_Digits", live=True, status=status)))
         study_images._images_of.cache_clear()

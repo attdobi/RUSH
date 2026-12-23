@@ -46,9 +46,9 @@ def _requests(tmp_path, model, count, ontology=GENAI_ONTOLOGY):
     return requests
 
 
-def _sent(model, request):
-    """The picture as this provider gets it. Only Claude gets a tiny one enlarged."""
-    return prepare_image_for_labeling(request.image_path, min_edge=200 if model == HAIKU else 0)
+def _sent(request):
+    """The picture as every provider gets it."""
+    return prepare_image_for_labeling(request.image_path)
 
 
 def _item(request, i):
@@ -134,7 +134,7 @@ def test_one_sdk_call_joins_reordered_items_to_the_right_images(
 ):
     monkeypatch.setenv("RUSH_ANTHROPIC_PROMPT_CACHE", "on")
     requests = _requests(tmp_path, model, size, ontology)
-    prepared = [_sent(model, r) for r in requests]
+    prepared = [_sent(r) for r in requests]
     items = [_item(r, i) for i, r in enumerate(requests)]
     client, send = _mock_client(
         model, {"items": items[::-1]}, echo=prepared[0].to_base64(),
@@ -242,7 +242,7 @@ def test_partial_duplicate_foreign_and_invalid_items_never_shift_answers(model, 
         else:
             assert r.label == "abstain" and r.confidence is None
             assert r.error == ("invalid_batch_label" if i in (3, 5, 9) else "batch_id_mismatch")
-        assert r.prepared_image_sha256 == _sent(model, requests[i]).sha256
+        assert r.prepared_image_sha256 == _sent(requests[i]).sha256
     _assert_accounting(model, results)
 
 
@@ -311,8 +311,19 @@ def test_provider_failure_does_not_persist_the_request_or_exception_text(model, 
         assert "private-source-" not in payload and "base64," not in payload
 
 
+@pytest.mark.parametrize("name", ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"])
+def test_every_hosted_gpt_6_model_marks_the_end_of_what_requests_share(tmp_path, name):
+    requests = _requests(tmp_path, LUNA, 2)
+    client, send = _mock_client(LUNA, {"items": [_item(r, i) for i, r in enumerate(requests)]})
+    client.config = replace(client.config, model_name=name)
+    client.batch_label(requests)
+    params = send.call_args.kwargs
+    assert params["extra_body"]["prompt_cache_options"] == {"mode": "explicit"}
+    assert [n for n, block in enumerate(_blocks(LUNA, params)) if "prompt_cache_breakpoint" in block] == [0]
+
+
 @pytest.mark.parametrize("name,url", [("gpt-5.5", None), ("gpt-6-luna", "http://localhost")])
-def test_luna_cache_breakpoint_excludes_other_models_and_custom_endpoints(tmp_path, name, url):
+def test_cache_breakpoint_excludes_older_models_and_custom_endpoints(tmp_path, name, url):
     requests = _requests(tmp_path, LUNA, 2)
     client, send = _mock_client(LUNA, {"items": [_item(r, i) for i, r in enumerate(requests)]})
     client.config = replace(client.config, model_name=name, base_url=url)
@@ -514,6 +525,48 @@ def test_brief_kg_wire_and_vote_contract(tmp_path, reader, size, monkeypatch, on
         for data in (record, out):
             assert data["confidence"] == row["conf_score"] and data["justification"] == row["reasoning"]
             assert not {"difficulty", "l2_label", "is_boundary", "policy_citations"} & data.keys()
+
+
+@pytest.mark.parametrize("ontology", [GENAI_ONTOLOGY, MNIST_ONTOLOGY], ids=["genai", "mnist"])
+@pytest.mark.parametrize("reader", [LUNA, "google/gemini-3.5-flash-lite", HAIKU])
+def test_the_label_alone_is_asked_and_stored_without_a_made_up_score(tmp_path, reader, ontology):
+    """Readings that only rank drafts. The same pictures and question, a quarter of the answer."""
+    from pathlib import Path
+    from pipeline.manifest import SampleRecord, load_policy_markdown
+    from pipeline.providers import kg_label
+    from pipeline.runner import run_labeling
+
+    policy = Path(__file__).resolve().parents[1] / "policy-graph" / ontology.area / "v0.0"
+    samples = [SampleRecord(req.image_id, str(req.image_path), "dev_golden", "a", ontology.l1_classes[i % 2],
+                            "test", f"{i:064x}", "test")
+               for i, req in enumerate(_requests(tmp_path, reader, 10, ontology))]
+    rows = [{"image_id": f"img{i + 1:03d}", "label": ontology.l1_classes[i % 2]} for i in range(10)]
+
+    def read(items, version):
+        client, send = _mock_client(reader, {"items": items})
+        done = run_labeling(models=[reader], samples=samples, runs_root=tmp_path / "runs", area=ontology.area,
+                            policy_graph_dir=policy, policy_graph_version=f"{ontology.area}.v0.0", batch_size=10,
+                            prompt_version=version, client_factory=lambda _: client, dry_run=False)
+        return done, send
+
+    done, send = read(rows[::-1], kg_label.LABEL_ONLY)
+    send.assert_called_once()
+    system, user = kg_label.brief_prompt(load_policy_markdown(policy), area=ontology.area, label_only=True)
+    long, same = kg_label.brief_prompt(load_policy_markdown(policy), area=ontology.area)
+    assert user == same and system.partition("Each item has")[0] == long.partition("Each item has")[0]
+    sent = json.dumps(send.call_args.kwargs, ensure_ascii=False)
+    assert json.dumps(user, ensure_ascii=False)[1:-1] in sent and "two fields" in sent
+    assert "conf_score" not in sent and "reasoning" not in system
+    votes, outputs = ([json.loads(line) for line in path.read_text().splitlines()]
+                      for path in (done.paths.label_votes, done.paths.llm_outputs))
+    assert done.completed_calls == len(votes) == len(outputs) == 10 and done.errored_calls == 0
+    for vote in [*votes, *(o["output"] for o in outputs)]:
+        assert vote["confidence"] is None and not vote.get("justification")
+        assert vote["prompt_version"] == kg_label.LABEL_ONLY
+    assert sorted(v["label"] for v in votes) == sorted(r["label"] for r in rows)
+    # An answer in the other form is no answer.
+    done, _ = read([{**r, "conf_score": .9, "reasoning": "A cue."} for r in rows], kg_label.LABEL_ONLY)
+    assert done.errored_calls == 10
 
 
 def test_brief_length_and_confidence_are_persisted_with_no_verdict_cache(tmp_path, monkeypatch):

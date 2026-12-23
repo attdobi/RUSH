@@ -188,6 +188,8 @@ html[data-theme] main #experiment #labPromptVersion {min-width:112px}
 }
 #lab-prompt .lab-prompt-stats:empty {display:none}
 #lab-prompt .lab-prompt-ask {padding:0 24px 4px}
+#labPromptPictures {padding:0 24px 16px}
+#labPromptPictures:empty {display:none}
 #lab-prompt .lab-prompt-ask[hidden] {display:none}
 #lab-prompt .lab-prompt-ask blockquote {margin:0;padding:2px 0 2px 16px;border-left:3px solid var(--nav-ink);font-size:18px;font-weight:600;line-height:1.35;color:var(--text)}
 #lab-prompt .lab-prompt-ask p {margin:8px 0 0;color:var(--muted)}
@@ -366,6 +368,8 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-controls {width:100%;max-width:none;display:block}
   #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-version-stepper {display:flex}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphVersion {width:100%;padding-right:25px}
+  /* The step's name wraps beside the buttons instead of running under them. */
+  #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphNextNote {min-width:0;flex:1 1 0;white-space:normal;font-size:14px;line-height:1.2}
   #policyEvolution .policy-graph-block:not(.is-expanded) #policyGraphSvgWrap .policy-graph-canvas {grid-row:1}
 }
 
@@ -388,6 +392,7 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 #policyEvolution > .lab-nothing[hidden] {display:none}
 .lab-nothing h3 {margin:0;font-size:20px}
 .lab-nothing p {margin:0;max-width:720px;line-height:1.55;text-wrap:pretty}
+.lab-nothing .lab-ways {display:flex;flex-wrap:wrap;gap:10px}
 .lab-nothing blockquote {margin:0;padding:4px 0 4px 16px;border-left:3px solid var(--nav-ink);font-size:18px;font-weight:560}
 .lab-nothing .ui-btn {height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;line-height:1.35}
 .lab-scores {display:grid;gap:9px;width:100%;max-width:560px;margin:0}
@@ -438,16 +443,21 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 .gm-key i {width:11px;height:11px;border-radius:50%;background:color-mix(in srgb,var(--muted) 32%,var(--panel));border:1.5px solid color-mix(in srgb,var(--muted) 55%,transparent)}
 .gm-key i.is-passed {background:color-mix(in srgb,var(--gold) 34%,var(--panel));border-color:var(--gold)}
 .gm-key i.is-kept {background:color-mix(in srgb,var(--green) 34%,var(--panel));border-color:var(--green)}
+.gm-title {margin:26px 0 10px;font-size:20px}
+/* From a picked draft to the one it came from, and to those that came from it. */
+.gm-kin {fill:none;stroke:var(--nav-ink);stroke-width:2;stroke-dasharray:1 5;stroke-linecap:round;pointer-events:none}
+.gm-dot.is-kin {stroke:var(--nav-ink);stroke-width:2.6}
 .gm-said {margin:12px 0 0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);min-height:92px}
 .gm-said p {margin:0;line-height:1.5}
 .gm-said h4 {margin:6px 0 2px;font-size:18px}
 .gm-said .gm-rule {font-size:16.5px;font-weight:560}
 .gm-said .gm-why {margin-top:8px;color:var(--muted)}
 @media (min-width:1000px) {
-  .lab-growth:not([hidden]) {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 22px}
-  .gm-stage {grid-row:1/3}
-  .gm-key {margin-top:4px}
-  .gm-said {align-self:start}
+  .lab-growth:not([hidden]) {display:grid;grid-template:'title title' auto 'stage key' auto 'stage said' 1fr/minmax(0,1.55fr) minmax(0,1fr);gap:0 22px}
+  .gm-title {grid-area:title}
+  .gm-stage {grid-area:stage}
+  .gm-key {grid-area:key;margin-top:4px}
+  .gm-said {grid-area:said;align-self:start}
 }
 @media (prefers-reduced-motion:no-preference) {
   .gm-dot {animation:gm-in .5s var(--ease,ease) both;animation-delay:var(--gm-delay,0ms);transform-box:fill-box;transform-origin:center}
@@ -457,3 +467,14 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 @keyframes gm-in {from {opacity:0;transform:scale(.2)}}
 @keyframes gm-spark {to {stroke-dashoffset:-170}}
 @keyframes gm-now {50% {opacity:.25}}
+
+/* Every draft of one iteration, in the step by step pages. */
+.gm-list {margin:0}
+.gm-list summary {padding:10px 0;font-weight:600;color:var(--nav-ink);cursor:pointer}
+.gm-list ol {display:grid;gap:12px;margin:4px 0 0;padding:0;list-style:none}
+.gm-list li {display:grid;gap:2px;padding:0 0 0 12px;border-left:2px solid var(--line)}
+.gm-list li.is-kept {border-color:var(--good-ink)}
+.gm-list li > small {font:600 12px/1.4 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.gm-list li.is-kept > small {color:var(--good-ink)}
+.gm-list p {margin:0;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.gm-list .gm-why, .gm-none {color:var(--muted);font-size:14px}

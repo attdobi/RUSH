@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -44,6 +45,21 @@ class JudgePass:
     missing: dict[str, list[str]] = field(default_factory=dict)
 
 
+class Listed:
+    """These images for ``--sample-ids``. A long list goes into a file: Linux takes 128 KB for one argument.
+
+    The file is gone once nothing holds this object any more.
+    """
+
+    def __init__(self, ids: Iterable[str]):
+        self.argument = ",".join(ids)
+        if len(self.argument) > 100_000:
+            self._file = tempfile.NamedTemporaryFile("w", suffix=".ids", encoding="utf-8")
+            self._file.write(self.argument)
+            self._file.flush()
+            self.argument = "@" + self._file.name
+
+
 def wait(seconds: float, stopped: Callable[[], bool]) -> None:
     """A pause that ends as soon as the run is stopped."""
     until = time.monotonic() + seconds
@@ -75,19 +91,19 @@ def vote_files(root: Path, run_ids: Sequence[str]) -> list[Path]:
     return [path for path in paths if path.is_file()]
 
 
-def requests(records: Sequence[SampleRecord]) -> list[list[str]]:
+def requests(records: Sequence[SampleRecord], per_request: int = PER_REQUEST) -> list[list[str]]:
     """The images that share a request when judges read these records in one pass."""
-    return [[r.sample_id for r in group] for group in _chunked(_mixed_order(list(records)), PER_REQUEST)]
+    return [[r.sample_id for r in group] for group in _chunked(_mixed_order(list(records)), per_request)]
 
 
-def requests_of(ids: Iterable[str]) -> list[list[str]]:
+def requests_of(ids: Iterable[str], per_request: int = PER_REQUEST) -> list[list[str]]:
     """The same for images known by id alone. Their order in a pass depends on nothing else."""
-    return requests([SimpleNamespace(sample_id=i) for i in ids])
+    return requests([SimpleNamespace(sample_id=i) for i in ids], per_request)
 
 
 def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: ScoringTask,
         models: Sequence[str], ids: Sequence[str], manifest: Path, version: str = "v0.0",
-        folder: Path | None = None, concurrency: int = 8, stage: str = "start",
+        folder: Path | None = None, concurrency: int = 8, per_request: int = PER_REQUEST, stage: str = "start",
         paid: Sequence[str] = (), into: JudgePass | None = None,
         stopped: Callable[[], bool] = lambda: False) -> JudgePass:
     """``call`` runs one worker. ``missing`` lists the images each judge still has no label for.
@@ -109,14 +125,14 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
     for tries, pause in enumerate((*PAUSES_S, None), 1):
         charged, refused = set(), False
         for readers, images in todo:
-            run_id = mint_run_id()
+            run_id, listed = mint_run_id(), Listed(images)
             run = root / "data" / "runs" / run_id
             out.run_ids.append(run_id)
             try:
                 call([SCRIPT, "--area", area, "--models", ",".join(readers),
                       *policy, "--manifest", str(manifest),
-                      "--sample-ids", ",".join(images), "--prompt-version", BRIEF,
-                      "--batch-size", str(PER_REQUEST), "--concurrency", str(concurrency),
+                      "--sample-ids", listed.argument, "--prompt-version", BRIEF,
+                      "--batch-size", str(per_request), "--concurrency", str(concurrency),
                       "--run-id", run_id, *paid])
             finally:
                 for row in judge_rows(run):

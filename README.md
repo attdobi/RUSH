@@ -1,10 +1,17 @@
 # RUSH
 
-**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
+**Every new run starts from the simple question.** Step 0 measures that question on the run’s fixed development validation images. Run history compares it with the last retained policy. [Current experiments](EXPERIMENTS.md) · [Earlier results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Growth protocol](docs/standard-growth.md) · [Handoff](HANDOFF.md)
 
 **[MNIST tree growth](docs/standard-growth.md#mnist-tree-growth)** starts with one direct digit question. In **Prompt lab → Tree**, walk all ten answers or inspect a recorded tree. Learned yes/no splits refine individual branches. The preview carries no measured scores.
 
 **[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
+
+**What growing brought, 23 December 2026.** Digits and AI photos are two separate studies.
+
+- **Digits:** a grown graph and a grown tree both beat the simple question, and the graph wins. Claude Haiku 5.5 gets 4,866 of 5,000 test digits right with the graph, 4,804 with the tree and 4,673 with the question alone. The graph holds one rule and 27 labeled digits, mostly Haiku's own mistakes. With rules in words alone, graph and tree tie.
+- **AI photos:** growing helps on photos of newer generators, where Claude Sonnet 5.6 learns: 1,413 of 1,500 right with the graph, 1,427 with the tree, 1,359 with the question alone. On older generators nothing is proven.
+
+[All final tests in one table](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md)
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
 
@@ -16,7 +23,7 @@ RUSH helps reviewers decide whether an AI judge made a mistake, a reference labe
 
 Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages cells, so you never need to test the neighbor's stove, turn your hand or try a campfire. RUSH tests whether an AI labeler can learn the same way: a few examples, strong prior knowledge, and a rule that holds on images it has never seen.
 
-**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. Neither has beaten the simple question yet.
+**[Priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md)** explains the idea. It lists the project's hypotheses, including why a knowledge graph may beat a decision tree, next to what the results show so far. Since 23 December both beat the simple question on digits and on photos of newer generators. On digits the graph also beats the tree, because it can show examples. Whether priors play a part is still open.
 
 ## Which prompt are the judges using?
 
@@ -108,7 +115,7 @@ The graph drafter receives up to ten misaligned training examples and five corre
 
 **Images per API request.** Hosted graph studies use ten images per judge request. A training batch may span several requests. Rechecks preserve the original groups. The [fixed-policy comparison](docs/image-batching.md) found that twenty cost 22% less but the majority caught fewer AI images in both rounds.
 
-**Picture size.** An MNIST digit is one single token for Haiku and for Luna. Haiku needs it enlarged, Luna does not. [Tokens and test results for every model](docs/image-size.md), and what to check before adding one.
+**Picture size.** An MNIST digit has 28 x 28 pixels, which is one single token for some models. Every model gets it at 280 x 280, a fixed rule for all our MNIST work. [Why, and what it does to each model](docs/image-size.md).
 
 ### The gate: recall and FPR, not F1
 
@@ -284,7 +291,7 @@ The [GenAI schedule comparison](docs/kg-schedules.md) tests four steps of 20 tra
 
 OpenAI, Gemini and Anthropic standard KG judges each send one policy followed by image blocks with temporary IDs. The model returns one JSON item per image. A missing, duplicate or invalid answer is recorded as an error for the affected image. A failed batch never fans out into individual retries. A short final group may be smaller than the limit. A one-item recheck can still require one image. The ledger prices each request once at its full context tier and allocates usage across the images, including paid failures. Keep unanswered counts beside quality metrics. See [the image selection and gate logic](docs/drafter-and-gate.md).
 
-Grouped requests to hosted [OpenAI Luna](https://developers.openai.com/api/docs/guides/prompt-caching) mark the end of the shared policy explicitly. [Gemini](https://ai.google.dev/gemini-api/docs/caching) can reuse matching prefixes automatically. The [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) judge requests a cache breakpoint on the shared instructions and policy by default. Set `--anthropic-prompt-cache off` to omit it. Cache hits depend on provider eligibility. No asynchronous provider batch job or discount is assumed. Inspect reported usage and actual request counts under **Run history → Judge requests, prompt caching and cost**. The [price notes](docs/model-check.md) explain context tiers.
+Requests to hosted [OpenAI GPT-6 judges](https://developers.openai.com/api/docs/guides/prompt-caching) mark the end of the shared policy explicitly. [Gemini](https://ai.google.dev/gemini-api/docs/caching) can reuse matching prefixes automatically. The [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) judge requests a cache breakpoint on the shared instructions and policy by default. Set `--anthropic-prompt-cache off` to omit it. Cache hits depend on provider eligibility. No asynchronous provider batch job or discount is assumed. Inspect reported usage and actual request counts under **Run history → Judge requests, prompt caching and cost**. The [price notes](docs/model-check.md) explain context tiers.
 
 ### Label cache
 

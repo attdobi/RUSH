@@ -9,6 +9,10 @@ in front of the photos, where every judge has it.
 ``RUSH_ANTHROPIC_FILES`` names the index of the uploads and turns this on, for a whole study and
 never for a part of it: with another order Haiku gives some other answers. A photo without a valid
 upload is sent in full, in the same place. ``scripts/upload_photos.py`` writes the index.
+
+``RUSH_ANTHROPIC_EXAMPLES`` names an index of its own for the example pictures of a graph. Digits are
+small enough to be sent in full, but 48 examples in front of each one filled the upload line. Nothing
+else about a request changes with it.
 """
 from __future__ import annotations
 
@@ -24,8 +28,12 @@ from typing import Any
 from pipeline.labeling.image_prep import OUTPUT_MIME_TYPE, PreparedImage
 
 FILES_VAR = "RUSH_ANTHROPIC_FILES"
+EXAMPLES_VAR = "RUSH_ANTHROPIC_EXAMPLES"
+# Set to 1 for a reading that nobody repeats. Its photos then get no place in the cache.
+ONCE_VAR = "RUSH_ANTHROPIC_ONCE"
 SCHEMA = "rush.uploads/1"
 BY_FILE_ID = "by file id, with a graph's rules or a tree's question after the photos"
+EXAMPLES_BY_FILE_ID = "by file id, the images to label in full"
 # How long an upload lasts, and how much of that must be left for it to be used.
 LIFETIME_S = 172_800
 MARGIN_S = 900
@@ -33,6 +41,11 @@ MARGIN_S = 900
 # twice the input price once, and every reading after that a tenth.
 CACHE = {"type": "ephemeral", "ttl": "1h"}
 CACHE_WRITE_FACTOR = 2.0
+
+
+def read_again() -> bool:
+    """Whether these photos will be read more than once, so that storing them in the cache pays off."""
+    return os.environ.get(ONCE_VAR) != "1"
 
 
 def fingerprint(raw: bytes) -> str:
@@ -84,11 +97,18 @@ def in_use() -> Uploads | None:
     return _read(path) if path else None
 
 
+def for_examples() -> Uploads | None:
+    """The index that has a graph's example pictures: their own, or the one of all photos."""
+    path = os.environ.get(EXAMPLES_VAR)
+    return _read(path) if path else in_use()
+
+
 def on_record() -> dict[str, str]:
     """What the record of a run says about this. Nothing when photos are sent in full."""
-    return {"claude_photos": BY_FILE_ID} if os.environ.get(FILES_VAR) else {}
+    return {**({"claude_photos": BY_FILE_ID} if os.environ.get(FILES_VAR) else {}),
+            **({"claude_examples": EXAMPLES_BY_FILE_ID} if os.environ.get(EXAMPLES_VAR) else {})}
 
 
-def settings(*, max_size: tuple[int, int], min_edge: int, jpeg_quality: int) -> dict[str, Any]:
+def settings(*, max_size: tuple[int, int], jpeg_quality: int) -> dict[str, Any]:
     """How a photo was made ready. An upload made another way is another picture."""
-    return {"max_size": list(max_size), "min_edge": min_edge, "jpeg_quality": jpeg_quality}
+    return {"max_size": list(max_size), "jpeg_quality": jpeg_quality}

@@ -238,7 +238,7 @@
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
             <h3 id="labPromptTitle">What the judges are asked</h3>
-            <p>Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
+            <p id="labPromptHow">Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick" data-only="archive"><span class="ui-kicker">Graph</span>
@@ -257,6 +257,7 @@
           </div>
         </div>
         <pre id="labPromptText" tabindex="0" aria-label="Compiled policy text" hidden><code></code></pre>
+        <div id="labPromptPictures"></div>
         <dl class="lab-prompt-stats" id="labPromptStats" aria-live="polite"></dl>
         <div class="ui-empty lab-prompt-empty" id="labPromptEmpty" hidden></div>
       </div>`;
@@ -305,7 +306,7 @@
     empty.innerHTML = `${ICONS.doc}<strong>${esc(title)}</strong><p>${esc(body)}</p>`;
     empty.hidden = false;
     byId('labPromptText').hidden = true;
-    byId('labPromptStats').innerHTML = '';
+    byId('labPromptStats').innerHTML = byId('labPromptPictures').innerHTML = '';
     byId('labPromptAsk').hidden = true;
     byId('labPromptNote').textContent = '';
     byId('labPromptCopy').disabled = true;
@@ -323,8 +324,14 @@
   };
   const grownFromQuestion = files => /^version: \w+\.v0\.0$/m.test(files.body);
 
+  window.addEventListener('rush-lab-experiment', () => { if (state.mode === 'prompt' && state.prompt.built) loadPrompt(); });
+
   async function loadPrompt() {
-    const version = graphVersion?.value || '';
+    // The graph on show can be another experiment's when this one grew only a tree.
+    const treeOnly = window.rushLabAlone === 'tree', below = window.rushLabAlone === 'below';
+    byId('labPromptHow').textContent = below ? 'This run starts from the question and the rules of a graph that an earlier run grew. Each question that passes the checks is asked after them, about the images it is meant for.'
+      : 'Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.';
+    const version = treeOnly ? 'v0.0' : graphVersion?.value || '';
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
     if (!window.RUSH_API?.available) {
@@ -370,17 +377,22 @@
     byId('labPromptStats').innerHTML = forms.map(form => row(FORMS[form].name, texts[form],
       form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
       + `<div class="lab-prompt-stat"><dt>Files</dt><dd><strong>${count(full.files)}</strong><span>the question and ${count(full.files - 1)} rule${full.files === 2 ? '' : 's'}</span></dd></div>`;
+    // The judges also see the pictures of its rules, in this order, right before the image to judge.
+    byId('labPromptPictures').innerHTML = window.rushStudyFormat.picturesHtml(window.rushStudyFormat.picturesIn(full.body)).replace('with this rule', 'before the image to judge');
     // The question comes first. The instructions around it are the same for every run.
     const asks = render === 'judge' ? window.rushStudyFormat.questionIn(shown.body) : '';
     byId('labPromptAsk').hidden = !asks;
-    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${full.files > 1 ? `<p>and ${full.files - 1} learned rule${full.files === 2 ? '' : 's'}, at the end of the text below.</p>` : ''}` : '';
+    const wordless = window.rushStudyFormat.wordless(full.body), written = full.files - 1 - wordless;
+    const learned = [written > 0 && `and ${written} learned rule${written === 1 ? '' : 's'}, at the end of the text below`,
+      wordless && `and ${wordless} learned rule${wordless === 1 ? '' : 's'} without words, only the pictures below the text`].filter(Boolean);
+    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${learned.length ? `<p>${learned.join(', ')}.</p>` : ''}` : '';
     const pre = byId('labPromptText');
     pre.querySelector('code').textContent = shown.body;
     pre.hidden = false;
     pre.scrollTop = 0;
     byId('labPromptEmpty').hidden = true;
     state.prompt.shown = shown.body;
-    note.textContent = render === 'judge' ? 'The whole text a judge gets with the images:' : `Showing ${FORMS[render].note}.`;
+    note.textContent = render === 'judge' ? `The whole text a judge gets with the images${treeOnly || below ? ' first. The questions of the tree come after it, one at a time' : ''}:` : `Showing ${FORMS[render].note}.`;
     byId('labPromptCopy').disabled = false;
     const download = byId('labPromptDownload');
     download.href = renderUrl(version, render);

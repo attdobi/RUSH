@@ -90,6 +90,7 @@ class _FakeHandler:
     """Just enough of the request handler for send_json."""
 
     def __init__(self, repo_root: Path) -> None:
+        self.headers: dict[str, str] = {}
         import io
 
         self.repo_root = repo_root

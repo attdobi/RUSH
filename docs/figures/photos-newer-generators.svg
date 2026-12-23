@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" role="img" aria-labelledby="title desc">
+<title id="title">Newer AI photos: what growing brought, and what asking a larger model brings</title>
+<desc id="desc">False alarms and missed AI photos. Sonnet with the simple question: 0.9% and 17.9%. Sonnet's graph: 1.9% and 9.7%. Sonnet's tree: 3.2% and 6.5%. The tree that may ask Opus: 4.3% and 3.2%. Opus with the simple question: 1.2% and 7.3%.</desc>
+<rect width="960" height="480" fill="#f9f8f4" rx="14"/>
+<g font-family="system-ui,sans-serif" fill="#222435">
+<text x="30" y="42" font-size="22" font-weight="700">Newer AI photos: what growing brought, and what asking a larger model brings</text>
+<text x="30" y="68" font-size="15" fill="#5c6072">1,500 final photos of five generators that no model had read before. Bottom left is better.</text>
+<path d="M76 416.0H920" stroke="#d5d5d2"/><text x="66" y="420.5" font-size="13" fill="#5c6072" text-anchor="end">0%</text>
+<path d="M76 338.0H920" stroke="#d5d5d2"/><text x="66" y="342.5" font-size="13" fill="#5c6072" text-anchor="end">5%</text>
+<path d="M76 260.0H920" stroke="#d5d5d2"/><text x="66" y="264.5" font-size="13" fill="#5c6072" text-anchor="end">10%</text>
+<path d="M76 182.0H920" stroke="#d5d5d2"/><text x="66" y="186.5" font-size="13" fill="#5c6072" text-anchor="end">15%</text>
+<path d="M76 104.0H920" stroke="#d5d5d2"/><text x="66" y="108.5" font-size="13" fill="#5c6072" text-anchor="end">20%</text>
+<text x="76.0" y="438" font-size="13" fill="#5c6072" text-anchor="middle">0%</text>
+<text x="216.7" y="438" font-size="13" fill="#5c6072" text-anchor="middle">1%</text>
+<text x="357.3" y="438" font-size="13" fill="#5c6072" text-anchor="middle">2%</text>
+<text x="498.0" y="438" font-size="13" fill="#5c6072" text-anchor="middle">3%</text>
+<text x="638.7" y="438" font-size="13" fill="#5c6072" text-anchor="middle">4%</text>
+<text x="779.3" y="438" font-size="13" fill="#5c6072" text-anchor="middle">5%</text>
+<text x="920.0" y="438" font-size="13" fill="#5c6072" text-anchor="middle">6%</text>
+<text x="76" y="460" font-size="13" fill="#5c6072">Real photos called AI (false alarms)</text>
+<text x="76" y="92" font-size="13" fill="#5c6072">AI photos missed</text>
+<path d="M202.6 136.8L343.3 264.7" stroke="#257de0" stroke-width="2" opacity=".55"/>
+<path d="M202.6 136.8L526.1 314.6" stroke="#c2571a" stroke-width="2" opacity=".55"/>
+<path d="M526.1 314.6L680.9 366.1" stroke="#c2571a" stroke-width="2" opacity=".55"/>
+<circle cx="202.6" cy="136.8" r="7" fill="#5c6072" stroke="#f9f8f4" stroke-width="2"/>
+<text x="218.6" y="118.8" font-size="15" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">Sonnet, the simple question</text>
+<text x="218.6" y="136.8" font-size="13" fill="#5c6072" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">1,359 right, the start of graph and tree</text>
+<circle cx="343.3" cy="264.7" r="7" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<text x="329.3" y="267.7" font-size="15" font-weight="650" text-anchor="end" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">Sonnet&#x27;s graph</text>
+<text x="329.3" y="285.7" font-size="13" fill="#5c6072" text-anchor="end" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">1,413 right, one rule</text>
+<circle cx="526.1" cy="314.6" r="7" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="538.1" y="286.6" font-size="15" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">Sonnet&#x27;s tree</text>
+<text x="538.1" y="304.6" font-size="13" fill="#5c6072" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">1,427 right, one question</text>
+<circle cx="680.9" cy="366.1" r="7" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="696.9" y="358.1" font-size="15" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">The tree that may ask Opus</text>
+<text x="696.9" y="376.1" font-size="13" fill="#5c6072" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">1,444 right, two questions</text>
+<circle cx="244.8" cy="302.1" r="7" fill="#0f8f6b" stroke="#f9f8f4" stroke-width="2"/>
+<text x="230.8" y="328.1" font-size="15" font-weight="650" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">Opus, the simple question</text>
+<text x="230.8" y="346.1" font-size="13" fill="#5c6072" text-anchor="start" paint-order="stroke" stroke="#f9f8f4" stroke-width="5">1,436 right, nothing learned</text>
+</g>
+</svg>

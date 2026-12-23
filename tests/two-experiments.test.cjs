@@ -20,20 +20,46 @@ const grew = (area, id, kept, extra = {}) => ({ study_id: id, study: id, status:
   { title: 'Grow', area, kind: 'graph', status: 'completed', records: [{ kind: 'graph', id: `exp-${id}` }],
     growth: { steps: 20, kept, before: { luna: { right: 965, n: 1000 } }, after: { luna: { right: 978, n: 1000 } } }, ...extra }] });
 
-async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', mode = 'graph' } = {}) {
+async function lab(records, { studies = [], area = 'MNIST_Digits', search = '', mode = 'graph', more = {} } = {}) {
   const element = () => ({ innerHTML: '', hidden: true, dataset: { labMode: mode }, flags: {}, options: [], value: '', dispatchEvent() {},
     toggleAttribute(name, on) { this.flags[name] = on; }, addEventListener(name, run) { this[name] = run; }, querySelectorAll: () => [], contains: () => false });
   const parts = { labExperiment: element(), labNothing: element(), policyEvolution: element(), experimentSelect: element(), tvArchive: {} };
   const opened = [], events = {};
   const window = { location: { search, href: '' }, rushArchive: false, rushStudies: Promise.resolve({ records, studies }), addEventListener: (name, run) => { events[name] = run; },
-    rushActiveDemo: () => ({ policyGraph: { area } }), rushAreaQuery: (id) => `area=${id}`, rushTreeView: { open: (...asked) => opened.push(asked) } };
-  const scope = { window, Intl, URLSearchParams, Event: class {}, MutationObserver: class { observe() {} }, document: { getElementById: (id) => parts[id] },
+    rushActiveDemo: () => ({ policyGraph: { area } }), rushAreaQuery: (id) => `area=${id}`, rushTreeView: { open: (...asked) => opened.push(asked) }, ...more.window };
+  Object.assign(parts.policyEvolution, more.lab);
+  const scope = { window, Intl, URLSearchParams, Event: class {}, MutationObserver: class { observe() {} }, document: { getElementById: (id) => parts[id], ...more.document },
     fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nQuestion\n\nWhat is it, ${/area=(\w+)/.exec(url)[1]}?\n\nRules\n- One.` }) };
   for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
   const first = await window.rushLabExperiment;
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened, change: (detail) => events['rush-studies-changed']({ detail }) };
+  return { first, host: parts.labExperiment, card: parts.labNothing, window, parts, opened, change: (detail) => events['rush-studies-changed']({ detail }), pick: (id) => events['rush-run-changed']({ detail: { run: { id } } }) };
 }
+
+test('a run that began better than the earlier test of all judges says so first', async () => {
+  const run = { ...grew('MNIST_Digits', 'round', 0), learner: haiku, per_request: 1 };
+  run.steps[0].growth.before = { [haiku]: { right: 1960, n: 2000 } };
+  const { card } = await lab([run, { ...baseline, per_request: 10 }], { studies: learners });
+  assert.match(card.innerHTML, /haiku got <b>1,960<\/b> of 2,000 validation digits right in this run, one at a time\. An earlier test asked every judge, on 1,000 digits and 10 at a time:.*<b>863<\/b> of 1,000/s);
+});
+
+test('example pictures are read from the header of a rule and shown with their labels', () => {
+  const window = {};
+  runInNewContext(source('study-format.js'), { window, Intl });
+  const { picturesIn, picturesHtml, inWords, titled, wordless } = window.rushStudyFormat;
+  const file = '---\ntitle: A\ncanonical_examples:\n  - 8 data/a.png\n  - gen_ai data/b c.jpg\n---\n# A\n  - 9 no/picture.png\n';
+  const found = picturesIn(`${file}${file}---\ncanonical_examples: []\n---\n`);
+  assert.equal(JSON.stringify(found), '[{"label":"8","src":"data/a.png"},{"label":"gen_ai","src":"data/b c.jpg"}]', 'an image of two rules is shown once');
+  assert.match(picturesHtml(found), /2 example pictures.*path=data%2Fa\.png".*<b>8<\/b>.*path=data%2Fb%20c\.jpg".*<b>AI<\/b>/);
+  assert.match(picturesHtml([{ label: '<3', src: null }]), /An example picture.*<li><i><\/i><b>&lt;3<\/b>/);
+  assert.equal(picturesHtml(picturesIn('# no header')) + picturesHtml(undefined), '');
+  // The judges do not get the sentence that stands for a rule without words.
+  const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source('../pipeline/providers/kg_label.py'))[1];
+  assert.equal(inWords(`# A ${alone}`), '# A It has no words. The judges see only its pictures.');
+  assert.equal(titled('Shows labeled images of not_gen_ai and gen_ai, which are easily confused'), 'Shows labeled AI images and real photos, which are easily confused');
+  assert.deepEqual(['gen_ai or not_gen_ai by example', 'not_gen_ai unless at least 60% sure', '4 or 9 by example', undefined].map(titled), ['AI image or real photo by example', 'Real photo unless at least 60% sure', '4 or 9 by example', '']);
+  assert.deepEqual([inWords('A bar is a 7.'), inWords(undefined), wordless(`${alone}\n${alone}`), wordless('A bar')], ['A bar is a 7.', undefined, 2, 0]);
+});
 
 test('only the archive and the side test leave the current experiments', () => {
   const at = (search) => { const { rushArchive, rushSideTest } = scoped(search); return [!!rushArchive, !!rushSideTest]; };
@@ -53,7 +79,7 @@ test('an address for another scope drops the run it was opened with', () => {
 });
 
 test('Prompt lab opens on the full graph and tree of its dataset, and a current run only when asked', () => {
-  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'fexp-mnist5-20261220T234013']]) {
+  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'texp-20261223T095940-f4b462']]) {
     for (const hash of ['#lab', '#policy-tree', '#lab-traces', '#lab-drafter']) {
       const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}`, hash);
       assert.deepEqual([shown.graph, shown.tree, rushArchive], [graph, tree, true], `${demo} ${hash}`);
@@ -69,20 +95,37 @@ test('Prompt lab opens on the full graph and tree of its dataset, and a current 
 });
 
 test('the example says in one line what the run learned and leads to the newest run', async () => {
-  const mode = { labMode: 'graph' }, link = { hash: '#lab' };
-  const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener(name, fn) { this.click = fn; } };
-  const parts = { labExperiment: host, policyEvolution: { dataset: mode, addEventListener() {} } };
-  const running = { ...grew('Generative_AI', 'study-2', 0), steps: [{ area: 'Generative_AI', kind: 'tree', status: 'waiting' }], status: 'running' };
-  const window = { ...scoped('?demo=genai', '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [running] }), rushActiveDemo: () => ({ policyGraph: { area: 'Generative_AI' } }) };
+  const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener() {} };
+  const parts = { labExperiment: host, policyEvolution: { dataset: { labMode: 'graph' }, addEventListener() {} } };
+  const running = (id, steps) => ({ ...grew('Generative_AI', id, 0), steps: steps.map((step) => ({ area: 'Generative_AI', status: 'waiting', ...step })), status: 'running' });
+  const both = running('study-2', [{ kind: 'graph' }, { kind: 'tree' }]);
+  const onlyTree = running('study-3', [{ kind: 'judges' }, { kind: 'tree', status: 'running', progress: { done: 3, of: 20, learned: [{}] } }]);
+  const events = {}, window = { ...scoped('?demo=genai', '#lab'), addEventListener: (name, run) => { events[name] = run; }, rushStudies: Promise.resolve({ records: [both, baseline] }), rushActiveDemo: () => ({ policyGraph: { area: 'Generative_AI' } }) };
   const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] } };
   for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
   await new Promise((done) => setTimeout(done));
   assert.equal(host.hidden, false);
   assert.match(host.innerHTML, /Example from an earlier run, [A-Z][a-z]+ \d+:<\/b> 16 rules from an AI draft; the run added 1 and reworded 3\./);
-  assert.match(host.innerHTML, /href="\?[^"]*now=1#lab">Newest run, running now/);
-  mode.labMode = 'tree';
-  host.click({ target: { closest: () => link } });
-  assert.equal(link.hash, '#policy-tree');
+  assert.match(host.innerHTML, /data-made="graph" href="\?[^"]*now=1#lab">Newest run, running now .*data-made="tree" href="\?[^"]*now=1#policy-tree">Newest run, running now/);
+  // A newer study that grows only a tree is the newest one on the Tree tab alone.
+  events['rush-studies-changed']({ detail: { records: [onlyTree, { ...both, status: 'completed' }] } });
+  assert.match(host.innerHTML, /#lab">Newest run <.*#policy-tree">Newest run, growing now: iteration 3 of 20, 1 question kept so far </);
+  // One that learned nothing has no drawing to open.
+  const over = (id, kept) => ({ ...grew('Generative_AI', id, 0), steps: ['graph', 'tree'].map((kind) => ({ area: 'Generative_AI', kind, status: 'completed', growth: { steps: 5, kept } })) });
+  const nothing = { ...over('study-5', 0), steps: over('study-5', 0).steps.slice(1), status: 'stopped' };
+  const learned = over('study-4', 2);
+  events['rush-studies-changed']({ detail: { records: [nothing, learned] } });
+  assert.match(host.innerHTML, /#lab">Newest run <.*#policy-tree">Newest run that learned something </);
+  // The link names a win that the final test proved.
+  learned.steps.push({ area: 'Generative_AI', kind: 'final', status: 'completed', final: { verdicts: {
+    'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 }, 'tree against simple question': { verdict: 'better, not proven', right_before: 4673, right_after: 4700, n: 5000 } } } });
+  events['rush-studies-changed']({ detail: { records: [learned] } });
+  assert.match(host.innerHTML, /#lab">Newest run: 4,673 → 4,866 of 5,000 right <.*#policy-tree">Newest run </);
+  // A newer study that grows only a graph is the newest one on the Graph tab alone. One that only read the question is none.
+  const onlyGraph = { ...over('study-6', 1), steps: over('study-6', 1).steps.slice(0, 1) }, reads = running('study-7', [{ kind: 'graph', status: 'completed' }]);
+  onlyGraph.steps.push({ area: 'Generative_AI', kind: 'final', status: 'completed', final: { verdicts: { 'graph against simple question': { verdict: 'better', right_before: 2276, right_after: 2409, n: 2500 } } } });
+  events['rush-studies-changed']({ detail: { records: [reads, onlyGraph, learned] } });
+  assert.match(host.innerHTML, /#lab">Newest run: 2,276 → 2,409 of 2,500 right <.*#policy-tree">Newest run </);
 });
 
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
@@ -104,21 +147,147 @@ test('the lab opens on the newest experiment that grew something, and lists only
   assert.equal(first.graph, 'exp-digits');
   assert.match(host.innerHTML, /<select.*Learned rules · Dec 23 · 965 → 978 of 1,000 right<.*The simple question alone · Dec 22 · 863 of 1,000 right</s);
   assert.doesNotMatch(host.innerHTML, /photos|exp-digits/);
-  assert.match(host.innerHTML, /<a href="#findings">Full result </);
+  assert.match(host.innerHTML, /<a href="#loop">Steps and cost </, 'Findings shows a study from its final reading on');
   assert.equal(card.hidden, true);
   host.change({ target: { value: 'study-1|MNIST_Digits|' } });
   assert.equal(card.hidden, false);
   assert.deepEqual(opened, [[null]]);
 });
 
+test('the picker says whose number it shows when a graph and a tree were grown', async () => {
+  const picked = async (right) => {
+    const both = grew('MNIST_Digits', 'both', 1);
+    both.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-both' }],
+      growth: { steps: 9, kept: 1, before: { luna: { right: 965, n: 1000 } }, after: { luna: { right, n: 1000 } } } });
+    return (await lab([both, baseline])).host.innerHTML;
+  };
+  assert.match(await picked(985), /965 → 985 of 1,000 right with the tree</);
+  assert.match(await picked(970), /965 → 978 of 1,000 right with the graph</);
+  assert.match(await picked(978), /965 → 978 of 1,000 right</);
+});
+
+test('a study that grows only a tree is told apart, and its Graph tab leads to a learned graph', async () => {
+  const digits = grew('MNIST_Digits', 'digits', 2);
+  digits.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-digits' }], growth: { steps: 9, kept: 0 } });
+  const tree = { study_id: 'tree', study: 'tree', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Judges', area: 'MNIST_Digits', kind: 'judges', status: 'completed' },
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'running', records: [], run_id: 'texp-tree', progress: { id: 'texp-tree', done: 2, of: 20, learned: [{ text: 'A loop?' }] } }] };
+  const at = (hash, search = '?now=1') => lab([tree, digits, baseline], { search, more: { window: { location: { search, hash, href: '' } } } });
+  assert.deepEqual({ ...(await at('#lab')).first }, { graph: 'exp-digits', tree: 'texp-digits' }, 'the Graph tab opens on the newest study with a graph');
+  const { first, host, card } = await at('#policy-tree');
+  assert.deepEqual({ ...first }, { graph: null, tree: 'texp-tree' });
+  assert.match(host.innerHTML, /selected>Learned tree · Dec 23 · growing now<.*>Learned rules · Dec 23 · 965 → 978 of 1,000 right</s);
+  assert.match(card.innerHTML, /<h3>This experiment grows only a tree<\/h3>.*href="#policy-tree">See its tree<.*data-lab-open="digits\|MNIST_Digits\|">See a learned graph, Dec 23</s);
+  assert.doesNotMatch(card.innerHTML, /planned|blockquote/);
+  assert.equal((await at('#lab', '?tree=texp-tree')).first.tree, 'texp-tree', 'an address with a run still opens the experiment of that run');
+});
+
+test('a tree that starts from the answers of an earlier graph is shown with that graph', async () => {
+  const digits = grew('MNIST_Digits', 'digits', 2);
+  digits.steps[0].growth.learned = [{ text: 'A.' }, { text: 'B.' }];
+  digits.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-digits' }], growth: { steps: 9, kept: 0 } });
+  const both = { study_id: 'both', study: 'both', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Judges', area: 'MNIST_Digits', kind: 'judges', status: 'completed', policy: 'exp-digits' },
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'running', records: [], run_id: 'texp-both', progress: { id: 'texp-both', done: 0, of: 20, learned: [] } }] };
+  const at = (hash, search, mode) => lab([both, digits, baseline], { search, mode, more: { window: { location: { search, hash, href: '' } } } });
+  const { first, host, card, pick } = await at('#policy-tree', '?now=1', 'tree');
+  assert.deepEqual({ ...first }, { graph: 'exp-digits', tree: 'texp-both' });
+  assert.match(host.innerHTML, /selected>Learned graph and tree together · Dec 23 · growing now</);
+  assert.match(host.innerHTML, /<b>Graph:<\/b> grown by an earlier experiment\. The tree starts from its answers\. <b>Tree:<\/b> growing now/);
+  assert.match(card.innerHTML, /the judges get this question and the graph’s 2 rules:<\/p><blockquote>/);
+  assert.doesNotMatch(card.innerHTML, /With this question alone|only this question/);
+  // Another experiment's page leads to the graph itself, not to this pair.
+  const only = { study_id: 'only', study: 'only', status: 'completed', started_at: '2026-12-23T20:00:00Z', results: [], steps: [
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-only' }], growth: { steps: 9, kept: 1 } }] };
+  const other = await lab([both, only, digits, baseline], { search: '?tree=texp-only', mode: 'graph', more: { window: { location: { search: '?tree=texp-only', hash: '#lab-graph', href: '' } } } });
+  assert.match(other.card.innerHTML, /href="[^"]*run=exp-digits#lab"[^>]*>See a learned graph/);
+  pick('exp-digits');
+  assert.match(host.innerHTML, /selected>Learned graph and tree together/, 'the graph on show is its own, so the page stays');
+  for (const [hash, search] of [['#lab', '?now=1'], ['#lab', '?run=exp-digits']])
+    assert.equal((await at(hash, search, 'graph')).first.tree, 'texp-digits', 'a graph is shown with the experiment that grew it');
+});
+
+test('numbers of a final test count only when the test is finished', async () => {
+  const study = (status) => { const one = grew('MNIST_Digits', 'digits', 2);
+    one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status, final: { primary_reader: 'luna', verdicts: { 'graph against simple question': { right_before: 4703, right_after: 4755, n: 5000, verdict: 'better' } } } }); return one; };
+  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (verdict) => verdict, unfinished: ({ status }) => status === 'stopped' } } } })).host.innerHTML;
+  const done = await shown('completed'), open = await shown('stopped');
+  assert.match(done, /4,703 → 4,755 of 5,000 right.*from 4,703 to 4,755 of 5,000 new digits right \(better\)\./s);
+  assert.match(open, /965 → 978 of 1,000 right.*from 965 to 978 of 1,000 validation digits right\. Its final test is not finished\./s);
+  assert.doesNotMatch(open, /4,703|better/);
+});
+
+test('a tree that was stopped with questions in it does not claim that the judges get none', async () => {
+  const stopped = { study_id: 'old', study: 'old', status: 'stopped', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'stopped', records: [{ kind: 'tree', id: 'texp-old' }], growth: { steps: 14, kept: 3 }, remarks: { tree: 'A better try followed.' } }] };
+  const { card } = await lab([stopped, baseline], { mode: 'tree' });
+  assert.equal(card.innerHTML, '<h3>This tree was stopped early</h3><p>A better try followed. What it had learned by then is below.</p>');
+});
+
+test('a study that has yet to begin its graph stays on show, and its graph is followed from its start', async () => {
+  const older = grew('MNIST_Digits', 'digits', 2);
+  const begun = (status, records) => ({ study_id: 'new', study: 'new', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Judges', area: 'MNIST_Digits', kind: 'judges', status: records.length ? 'completed' : 'running' }, { title: 'Grow', area: 'MNIST_Digits', kind: 'graph', status, records }, { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'waiting' }] });
+  const { first, host, window, change, pick } = await lab([begun('waiting', []), older, baseline]);
+  const followed = [];
+  let listed = true;
+  window.rushFollowRun = async (id) => { followed.push(id); return listed; };
+  const shown = () => /value="([^"|]+)[^"]*" selected/.exec(host.innerHTML)[1];
+  assert.equal(first.graph, null);
+  pick('exp-digits');
+  assert.equal(shown(), 'new', 'the run that the page opens on is not a choice of the visitor');
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-new' }]), older, baseline] });
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-new' }]), older, baseline] });
+  assert.deepEqual(followed, ['exp-new']);
+  change({ records: [begun('running', [{ kind: 'graph', id: 'exp-again' }]), older, baseline] });
+  assert.deepEqual(followed, ['exp-new', 'exp-again'], 'a study that goes on grows its graph anew');
+  const running = (id) => change({ records: [begun('running', [{ kind: 'graph', id }]), older, baseline] });
+  pick('exp-again');
+  pick('exp-first-try');
+  running('exp-third');
+  assert.equal(followed.length, 2, 'a run that the visitor picked, and that no experiment shows, stays');
+  pick('exp-third');
+  listed = false;
+  running('exp-again');
+  await new Promise((done) => setImmediate(done));
+  listed = true;
+  running('exp-again');
+  await new Promise((done) => setImmediate(done));
+  running('exp-again');
+  assert.deepEqual(followed.slice(2), ['exp-again', 'exp-again'], 'asked for again until it is listed');
+  pick('exp-again');
+  pick('exp-digits');
+  assert.equal(shown(), 'digits', 'a run picked later moves the lab');
+});
+
+test('the map of all tries stays on the page below a graph that has been grown', async () => {
+  const mounted = [], growth = {}, block = { after(el) { this.nextElementSibling = el; } };
+  const map = { graphSteps: () => [{ k: 1, drafts: [] }, { k: 2, drafts: [] }], mount: (host, given) => mounted.push([host, given]) };
+  const more = { document: { createElement: () => growth }, lab: { querySelector: (at) => (at === '.policy-graph-block' ? block : null) },
+    window: { rushGrowthMap: map, rushApiGetJson: async () => ({ k_max: 60 }) } };
+  await lab([grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.equal(growth.hidden, false);
+  assert.equal(block.nextElementSibling, growth);
+  const [host, given] = mounted.at(-1);
+  assert.deepEqual([host === growth, given.titled, given.state, given.steps.length], [true, true, 'over', 2]);
+});
+
 test('two studies of one dataset are told apart by the model that learns', async () => {
   // The record says who learned. Its study can have another learner by now.
   const studies = learners;
   const byHaiku = { ...grew('MNIST_Digits', 'digits', 2), study: 'digits-growth', learner: haiku }, byLuna = { ...grew('MNIST_Digits', 'other', 0), study: 'digits-growth', learner: 'openai/luna' };
-  const { host, card } = await lab([byLuna, byHaiku, baseline], { studies });
+  const { host, card } = await lab([byLuna, byHaiku, baseline], { studies, search: '?run=exp-other' });
+  assert.equal((await lab([byLuna, byHaiku, baseline], { studies })).first.graph, 'exp-digits', 'the lab opens on the run that learned something');
   assert.match(host.innerHTML, /luna’s rules · Dec 23 · nothing learned<.*haiku’s rules · Dec 23 · 965 → 978 of 1,000 right</s);
   assert.match(card.innerHTML, /luna, the model that learns, and the best one<.*<b>965<\/b>.*haiku<.*<b>863<\/b>.*See a learned graph: haiku’s rules/s);
   assert.match((await lab([byHaiku, baseline], { studies })).host.innerHTML, /Learned rules · Dec 23/);
+  // A study in which a larger model labels comes last and says what it is. The lab does not open on it.
+  const bySonnet = { ...grew('MNIST_Digits', 'larger', 2), learner: 'anthropic/claude-sonnet-5-6-low' }, larger = [bySonnet, byHaiku, baseline];
+  const { first, window } = await lab(larger, { studies });
+  assert.equal(first.graph, 'exp-digits');
+  // The Run page's own picker puts it last by the same mark.
+  assert.deepEqual(['exp-larger', 'exp-digits'].map((id) => window.rushLabNames(id).side), [true, false]);
+  assert.match((await lab(larger, { studies, search: '?run=exp-larger' })).host.innerHTML, /Learned rules · .*The simple question alone.*Side test: claude-sonnet-5-6-low’s rules.*<b>Side test, outside the agreed experiment:<\/b> claude-sonnet-5-6-low labels in place of the cheap models\./s);
 });
 
 test('a graph that learned nothing says so in place of a diagram', async () => {

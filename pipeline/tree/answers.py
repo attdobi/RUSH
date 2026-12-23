@@ -43,11 +43,12 @@ import threading
 import time
 from collections import Counter, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
+from pipeline.providers.batch_results import NO_USABLE_ANSWER
 from pipeline.providers.decisions import DecisionsClient, _distribution, zero_shot_question
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
@@ -145,11 +146,15 @@ class ImageGroup:
     """Images that share one request, and are sent in the order ``sent``.
 
     ``fillers`` are the ones that complete the request. Their answers are not kept.
+    ``label_only`` leaves out the score and the reason. ``pictures_first`` puts the question
+    after the images.
     """
 
     images: tuple[ImageRef, ...]
     fillers: tuple[ImageRef, ...] = ()
     order: tuple[ImageRef, ...] = ()
+    label_only: bool = False
+    pictures_first: bool = False
 
     @property
     def sent(self) -> tuple[ImageRef, ...]:
@@ -158,6 +163,12 @@ class ImageGroup:
     @property
     def key(self) -> str:
         return "|".join(image.key for image in self.sent)
+
+    def for_the_unread(self, errors: Mapping[str, str]) -> ImageGroup | None:
+        """The same request for the images whose answer could not be read. The other answers stand."""
+        unread = tuple(i for i in self.images if errors.get(i.image_id) in NO_USABLE_ANSWER)
+        return replace(self, images=unread, order=self.sent, fillers=tuple(
+            i for i in self.sent if i not in unread)) if unread else None
 
 
 @dataclass
@@ -705,9 +716,7 @@ class RegistryRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(
-                image.path, max_size=image.max_image_size,
-                min_edge=self._label_client.min_image_edge)
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             do_call, label = self._request(
                 prepared, render_questions_block(questions),
                 router_ontology(image.max_image_size),
@@ -772,11 +781,11 @@ class RegistryRouter:
 
         The request is the one judges get for a policy (``kg-brief-v1``), with the
         question in the policy's place: an answer, a confidence and a short
-        reason per image. Luna reads an image worse when it comes alone.
+        reason per image, or the answer alone. Luna reads an image worse when it comes alone.
         """
         from pipeline.providers.base import LabelRequest
         from pipeline.providers.batch_results import ask_again, refused
-        from pipeline.providers.kg_label import BRIEF
+        from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
         from pipeline.providers.ontology import QUESTION_AREA
 
         if question.options:
@@ -786,8 +795,10 @@ class RegistryRouter:
         try:
             requests = [LabelRequest(
                 image_path=image.path, image_id=image.image_id, policy_markdown=question.text,
-                policy_graph_version="question", prompt_version=BRIEF, model_id=self.model_id,
-                area=QUESTION_AREA, max_image_size=image.max_image_size) for image in images]
+                policy_graph_version="question", model_id=self.model_id,
+                prompt_version=LABEL_ONLY if group.label_only else BRIEF, area=QUESTION_AREA,
+                pictures_first=group.pictures_first, max_image_size=image.max_image_size)
+                for image in images]
             client = self._label_client
             responses, replaced = ask_again(client, requests, client.batch_label(requests))
         except Exception as exc:  # noqa: BLE001 - a router never raises
@@ -1035,8 +1046,7 @@ class DecisionsRouter:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
-                                                  min_edge=self._digit_client.spec["min_image_edge"])
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             response = self._create(self.build_payload(prepared.to_data_url(), questions))
         except BaseException as exc:  # noqa: BLE001 - a router never raises
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -1229,8 +1239,7 @@ class GeminiDecisionsRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
-                                                  min_edge=self._digit_client.spec["min_image_edge"])
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             payload = self.build_payload(
                 base64.b64encode(prepared.bytes_).decode("ascii"), prepared.mime_type, questions)
 
@@ -1352,6 +1361,9 @@ RATE_LIMIT_PAUSES_S: tuple[float, ...] = (30.0, 60.0, 120.0)
 RATE_LIMIT_RESET_AFTER = 200
 # A call that failed on a rate limit is asked again up to this many times.
 RATE_LIMIT_RETRIES = 5
+# So is a request whose reply gave some image no usable answer. An image without an answer
+# counts as wrong, whatever the question is worth.
+UNREAD_RETRIES = 3
 # Billing, credit and permission refusals. OpenAI's out-of-credit error
 # comes as a 429 with type insufficient_quota, so these are read first.
 _BILLING_TEXT = re.compile(

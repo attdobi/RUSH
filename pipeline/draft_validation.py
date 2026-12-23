@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import re
 
+from pipeline.providers.kg_label import name_examples_by_label
 
 ERROR_HINTS = {
     "unsafe_file": "Use a single plain .md filename per node, without directories or repeated edits.",
@@ -240,7 +241,8 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
             errors.add("invalid_frontmatter")
         if "<!--" in text or re.search(r"^\s*\[//\]:", text, re.MULTILINE):
             errors.add("hidden_comment")
-        if _DIAGNOSTICS.search(text):
+        # The program lists a rule's example pictures itself, and their files may carry any name.
+        if _DIAGNOSTICS.search(name_examples_by_label(text)):
             errors.add("judge_metadata")
         if m.get("id") != key or area not in {"Generative_AI", "MNIST_Digits", "Flagged_Digits"}:
             errors.add("node_identity")

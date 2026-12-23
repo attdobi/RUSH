@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 364" role="img" aria-labelledby="title desc">
-<title id="title">Each model has its own best size for a small digit</title>
-<desc id="desc">Claude Haiku 5.5, judge: 85.1 percent at 28 pixels, 94.0 percent at 56 pixels, 93.8 percent at 112 pixels, 93.6 percent at 224 pixels, 93.8 percent at 448 pixels. RUSH sends 224 pixels. GPT-6 Luna, judge: 97.2 percent at 28 pixels, 94.8 percent at 224 pixels. RUSH sends 28 pixels. GPT-6 Luna, Decisions API: 88.0 percent at 28 pixels, 96.2 percent at 56 pixels, 93.8 percent at 112 pixels, 93.2 percent at 224 pixels. RUSH sends 56 pixels. Gemini Decision 2, Decisions API: 94.3 percent at 28 pixels, 95.0 percent at 224 pixels. RUSH sends 28 pixels.</desc>
+<title id="title">Every model gets the digits at 280 x 280</title>
+<desc id="desc">Claude Haiku 5.5, judge: 85.1 percent at 28 pixels, 94.0 percent at 56 pixels, 93.8 percent at 112 pixels, 93.6 percent at 224 pixels, 93.9 percent at 280 pixels. GPT-6 Luna, judge: 97.2 percent at 28 pixels, 96.5 percent at 56 pixels, 95.4 percent at 112 pixels, 94.8 percent at 224 pixels, 93.3 percent at 280 pixels. Gemini 3.5 Flash-Lite, judge: 94.9 percent at 28 pixels, 95.7 percent at 56 pixels, 95.7 percent at 112 pixels, 94.7 percent at 224 pixels, 94.8 percent at 280 pixels. GPT-6 Luna, Decisions API: 88.0 percent at 28 pixels, 96.2 percent at 56 pixels, 93.8 percent at 112 pixels, 93.2 percent at 224 pixels, 91.6 percent at 280 pixels. Gemini Decision 2, Decisions API: 94.3 percent at 28 pixels, 95.0 percent at 224 pixels, 94.6 percent at 280 pixels.</desc>
 <rect width="900" height="364" fill="#f9f8f4" rx="14"/>
 <g font-family="system-ui,sans-serif" fill="#222435">
-<text x="30" y="42" font-size="22" font-weight="700">Each model has its own best size for a small digit</text>
+<text x="30" y="42" font-size="22" font-weight="700">Every model gets the digits at 280 x 280</text>
 <text x="30" y="68" font-size="15" fill="#5c6072">Right answers on the same 1,920 training digits, with the simple question.</text>
 <text x="52" y="277.5" font-size="13" fill="#5c6072" text-anchor="end">85%</text>
 <text x="52" y="232.5" font-size="13" fill="#5c6072" text-anchor="end">90%</text>
@@ -11,71 +11,97 @@
 <text x="52" y="142.5" font-size="13" fill="#5c6072" text-anchor="end">100%</text>
 <text x="62" y="100" font-size="14" font-weight="650">Claude Haiku 5.5</text>
 <text x="62" y="118" font-size="13" fill="#5c6072">judge</text>
-<path d="M62 273.0H249" stroke="#d5d5d2"/>
-<path d="M62 228.0H249" stroke="#d5d5d2"/>
-<path d="M62 183.0H249" stroke="#d5d5d2"/>
-<path d="M62 138.0H249" stroke="#d5d5d2"/>
-<path d="M78.0 271.8L116.8 191.9L155.5 193.8L194.2 195.7L233.0 193.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 273.0H208" stroke="#d5d5d2"/>
+<path d="M62 228.0H208" stroke="#d5d5d2"/>
+<path d="M62 183.0H208" stroke="#d5d5d2"/>
+<path d="M62 138.0H208" stroke="#d5d5d2"/>
+<path d="M78.0 271.8L106.5 191.9L135.0 193.8L163.5 195.7L192.0 192.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="78.0" cy="271.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
 <text x="78.0" y="292.8" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">85%</text>
-<circle cx="116.8" cy="191.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<circle cx="155.5" cy="193.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<circle cx="194.2" cy="195.7" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
-<text x="194.2" y="183.7" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
-<circle cx="233.0" cy="193.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="106.5" cy="191.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="135.0" cy="193.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="163.5" cy="195.7" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="192.0" cy="192.6" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="192.0" y="180.6" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
 <text x="78.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
-<text x="116.8" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
-<text x="155.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
-<text x="194.2" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
-<text x="233.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">448</text>
-<text x="269" y="100" font-size="14" font-weight="650">GPT-6 Luna</text>
-<text x="269" y="118" font-size="13" fill="#5c6072">judge</text>
-<path d="M269 273.0H456" stroke="#d5d5d2"/>
-<path d="M269 228.0H456" stroke="#d5d5d2"/>
-<path d="M269 183.0H456" stroke="#d5d5d2"/>
-<path d="M269 138.0H456" stroke="#d5d5d2"/>
-<path d="M285.0 162.8L401.2 184.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="285.0" cy="162.8" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
-<text x="285.0" y="150.8" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">97%</text>
-<circle cx="401.2" cy="184.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<text x="285.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
-<text x="323.8" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
-<text x="362.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
-<text x="401.2" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
-<text x="440.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">448</text>
-<text x="476" y="100" font-size="14" font-weight="650">GPT-6 Luna</text>
-<text x="476" y="118" font-size="13" fill="#5c6072">Decisions API</text>
-<path d="M476 273.0H663" stroke="#d5d5d2"/>
-<path d="M476 228.0H663" stroke="#d5d5d2"/>
-<path d="M476 183.0H663" stroke="#d5d5d2"/>
-<path d="M476 138.0H663" stroke="#d5d5d2"/>
-<path d="M492.0 245.8L530.8 172.2L569.5 193.8L608.2 199.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="492.0" cy="245.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<text x="492.0" y="266.8" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">88%</text>
-<circle cx="530.8" cy="172.2" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
-<text x="530.8" y="160.2" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">96%</text>
-<circle cx="569.5" cy="193.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<circle cx="608.2" cy="199.4" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<text x="492.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
-<text x="530.8" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
-<text x="569.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
-<text x="608.2" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
-<text x="647.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">448</text>
-<text x="683" y="100" font-size="14" font-weight="650">Gemini Decision 2</text>
-<text x="683" y="118" font-size="13" fill="#5c6072">Decisions API</text>
-<path d="M683 273.0H870" stroke="#d5d5d2"/>
-<path d="M683 228.0H870" stroke="#d5d5d2"/>
-<path d="M683 183.0H870" stroke="#d5d5d2"/>
-<path d="M683 138.0H870" stroke="#d5d5d2"/>
-<path d="M699.0 189.6L815.2 183.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="699.0" cy="189.6" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
-<text x="699.0" y="177.6" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
-<circle cx="815.2" cy="183.0" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
-<text x="699.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
-<text x="737.8" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
-<text x="776.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
-<text x="815.2" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
-<text x="854.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">448</text>
+<text x="106.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
+<text x="135.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
+<text x="163.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
+<text x="192.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">280</text>
+<text x="228" y="100" font-size="14" font-weight="650">GPT-6 Luna</text>
+<text x="228" y="118" font-size="13" fill="#5c6072">judge</text>
+<path d="M228 273.0H374" stroke="#d5d5d2"/>
+<path d="M228 228.0H374" stroke="#d5d5d2"/>
+<path d="M228 183.0H374" stroke="#d5d5d2"/>
+<path d="M228 138.0H374" stroke="#d5d5d2"/>
+<path d="M244.0 162.8L272.5 169.9L301.0 179.2L329.5 184.9L358.0 198.7" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="244.0" cy="162.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<text x="244.0" y="150.8" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">97%</text>
+<circle cx="272.5" cy="169.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="301.0" cy="179.2" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="329.5" cy="184.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="358.0" cy="198.7" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="358.0" y="186.7" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">93%</text>
+<text x="244.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
+<text x="272.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
+<text x="301.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
+<text x="329.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
+<text x="358.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">280</text>
+<text x="394" y="100" font-size="14" font-weight="650">Gemini 3.5 Flash-Lite</text>
+<text x="394" y="118" font-size="13" fill="#5c6072">judge</text>
+<path d="M394 273.0H540" stroke="#d5d5d2"/>
+<path d="M394 228.0H540" stroke="#d5d5d2"/>
+<path d="M394 183.0H540" stroke="#d5d5d2"/>
+<path d="M394 138.0H540" stroke="#d5d5d2"/>
+<path d="M410.0 183.5L438.5 176.9L467.0 176.9L495.5 185.8L524.0 184.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="410.0" cy="183.5" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<text x="410.0" y="204.5" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">95%</text>
+<circle cx="438.5" cy="176.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="467.0" cy="176.9" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="495.5" cy="185.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="524.0" cy="184.4" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="524.0" y="172.4" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">95%</text>
+<text x="410.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
+<text x="438.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
+<text x="467.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
+<text x="495.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
+<text x="524.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">280</text>
+<text x="560" y="100" font-size="14" font-weight="650">GPT-6 Luna</text>
+<text x="560" y="118" font-size="13" fill="#5c6072">Decisions API</text>
+<path d="M560 273.0H706" stroke="#d5d5d2"/>
+<path d="M560 228.0H706" stroke="#d5d5d2"/>
+<path d="M560 183.0H706" stroke="#d5d5d2"/>
+<path d="M560 138.0H706" stroke="#d5d5d2"/>
+<path d="M576.0 245.8L604.5 172.2L633.0 193.8L661.5 199.4L690.0 213.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="576.0" cy="245.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<text x="576.0" y="266.8" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">88%</text>
+<circle cx="604.5" cy="172.2" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="633.0" cy="193.8" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="661.5" cy="199.4" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="690.0" cy="213.9" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="690.0" y="201.9" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">92%</text>
+<text x="576.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
+<text x="604.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
+<text x="633.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
+<text x="661.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
+<text x="690.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">280</text>
+<text x="726" y="100" font-size="14" font-weight="650">Gemini Decision 2</text>
+<text x="726" y="118" font-size="13" fill="#5c6072">Decisions API</text>
+<path d="M726 273.0H872" stroke="#d5d5d2"/>
+<path d="M726 228.0H872" stroke="#d5d5d2"/>
+<path d="M726 183.0H872" stroke="#d5d5d2"/>
+<path d="M726 138.0H872" stroke="#d5d5d2"/>
+<path d="M742.0 189.6L827.5 183.0L856.0 186.8" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="742.0" cy="189.6" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<text x="742.0" y="210.6" font-size="13" font-weight="400" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">94%</text>
+<circle cx="827.5" cy="183.0" r="4" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="856.0" cy="186.8" r="6" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<text x="856.0" y="174.8" font-size="13" font-weight="650" text-anchor="middle" stroke="#f9f8f4" stroke-width="4" paint-order="stroke">95%</text>
+<text x="742.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">28</text>
+<text x="770.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">56</text>
+<text x="799.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">112</text>
+<text x="827.5" y="320" font-size="12" fill="#5c6072" text-anchor="middle">224</text>
+<text x="856.0" y="320" font-size="12" fill="#5c6072" text-anchor="middle">280</text>
 <text x="62" y="344" font-size="13" fill="#5c6072">Width and height of the digit as it is sent, in pixels</text>
 <circle cx="628" cy="339.5" r="6" fill="#c2571a"/><text x="640" y="344" font-size="13" fill="#5c6072">The size RUSH sends</text>
 <circle cx="788" cy="339.5" r="4" fill="#257de0"/><text x="798" y="344" font-size="13" fill="#5c6072">Other sizes</text>

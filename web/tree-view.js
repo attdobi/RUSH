@@ -418,6 +418,8 @@
 
   // The versions that validation kept, without the working trees between them.
   const keptVersions = () => state.versions.filter(v => !v.working);
+  // How many different questions the run added. Validation can keep several of them in one check.
+  const learnedCount = () => { const [first, last] = [keptVersions()[0], keptVersions().at(-1)]; return first ? Math.max(0, last.tree.different - first.tree.different) : 0; };
   const isStacked = () => state.versions.some(v => v.working);
 
   // ---- many trees, merged ------------------------------------------------------
@@ -724,7 +726,8 @@
     if (token !== state.token) return;
     state.published = studyTrees(study);
     const exposed = id => state.published.some(item => item.id === id);
-    const scoped = id => window.rushIsArchived(id) === window.rushArchive;
+    // The example that the lab opens with can come from either side.
+    const scoped = id => window.rushLabExample?.tree === id || window.rushIsArchived(id) === window.rushArchive;
     runs = runs.filter(run => !exposed(run.experiment_id) && scoped(run.experiment_id));
     forests = forests.filter(forest => scoped(forest.forest_id));
     state.runs = runs;
@@ -763,7 +766,8 @@
     images.reset(null);
     let ok = false;
     const item = state.published.find(r=>r.id===runId);
-    els.archive.open=false;
+    // A growing tree is read again after each question it keeps. What the visitor has open stays open.
+    if (!runId || runId !== state.runId) els.archive.open=false;
     if (item) {
       useStudy(item);
       renderAll();
@@ -883,7 +887,8 @@
     els.runNote.textContent = state.example
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
-        splits.length ? `${kept} of ${plural(splits.length, 'question')} kept` : '',
+        experiment?.pool?.length ? `${plural(experiment.pool.length, 'question')} written, checked ${plural(splits.length, 'time')}`
+          : splits.length ? `${kept} of ${plural(splits.length, 'question')} kept` : '',
         (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'judge') : '',
         experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation images` : '',
         experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark (test) images` : '',
@@ -1077,7 +1082,7 @@
     if (isStartingTree(version)) {
       const kept = run.n_accepted;
       const outcome = kept === 0 ? (run.status === 'completed' ? 'No new question was kept.' : 'No new question kept so far.')
-        : isNum(kept) ? `This run went on to keep ${plural(kept, 'question')}.` : '';
+        : isNum(kept) ? `This run went on to keep ${plural(learnedCount() || kept, 'question')}.` : '';
       return [outcome, size].filter(Boolean).join(' ');
     }
     const number = state.qNumber.get(version.split);
@@ -1221,8 +1226,9 @@
   function liftNode(id) {
     const at = state.lastPos.get(id);
     const { canvas } = els;
+    if (!at || canvas.hidden) return;
     const card = els.panel.getBoundingClientRect();
-    if (!at || canvas.hidden || card.left > canvas.getBoundingClientRect().left + 40) return;
+    if (card.left > canvas.getBoundingClientRect().left + 40) return;
     const y = els.svg.getBoundingClientRect().top + at.y;
     const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
     if (y < top + 40 || y > card.top - 40) window.scrollBy({ top: y - (top + card.top) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
@@ -1364,7 +1370,7 @@
     }));
     const widest = Math.max(...widths.values());
     const minGap = Math.max(MIN_DX, widest + 14);
-    const pad = Math.max(PAD, widest / 2 + 8);
+    let pad = Math.max(PAD, widest / 2 + 8);
     // A tree that leans to one side is far narrower than all its ends side by side, so ask its real
     // width. Growth keeps one direction from the first frame to the last.
     const spread = (top) => {
@@ -1390,14 +1396,25 @@
       // The digit tree has short Q1–Q10 labels. Keep the terminal digits in
       // view on phones while leaving a gap around each 44px touch target.
       const spacing = area() === 'MNIST_Digits' && !state.folded.size ? 10 : deep > 6 ? 26 : 30;
-      const step = Math.max(widest + spacing, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
+      let step = Math.max(widest + spacing, Math.min(132, (width - pad * 2) / Math.max(1, deep)));
+      // Six levels of short labels fit on a phone when the nodes are a little narrower. Their touch
+      // targets still stand side by side. What is left goes to the first level, which writes the
+      // answer beside each branch.
+      const room = width - 48;
+      let lead = 0;
+      if (pad + deep * step + pad > width && room >= deep * 44 && widest <= 48 && !state.folded.size) {
+        lead = Math.min(12, room - deep * 44);
+        step = (room - lead) / deep;
+        pad = 24;
+        widths.forEach((w, id) => widths.set(id, Math.min(w, step - 8)));
+      }
       d3.tree().nodeSize([ROW, step]).separation(() => 1)(root);
       let min = Infinity;
       let max = -Infinity;
       root.each(d => { min = Math.min(min, d.x); max = Math.max(max, d.x); });
-      root.each(d => { d.px = pad + d.y; d.py = 30 + d.x - min; });
+      root.each(d => { d.px = pad + d.y + (d.depth ? lead : 0); d.py = 30 + d.x - min; });
       const right = state.folded.size ? pad + 44 : pad;
-      size = { width: Math.max(width, pad + deep * step + right), height: 30 + (max - min) + 30 };
+      size = { width: Math.max(width, pad + lead + deep * step + right), height: 30 + (max - min) + 30 };
     }
     const nodes = root.descendants().map(d => {
       const node = d.data;
@@ -1848,8 +1865,10 @@
     if (root.options && current().tree.questions === 1 && !els.canvas.hidden) {
       return '<p class="tv-hint">Choose a digit to see its path. A learned split can add a yes or no question to that path.</p>';
     }
-    return `<span class="tv-kicker">Q${state.qNumber.get(root.id)} · First question</span>
-      <h4>${esc(root.question)}</h4>
+    // A tree can start from the answers that the judges gave with the rules of a grown graph.
+    const rules = state.detail?.experiment?.start_policy?.rules || [];
+    return `<span class="tv-kicker">Q${state.qNumber.get(root.id)} · ${rules.length ? `The graph’s answer, with ${plural(rules.length, 'rule')}` : 'First question'}</span>
+      <h4>${esc(root.question)}</h4>${rules.length ? `<ul class="tv-start-rules">${rules.map(rule => `<li>${esc(rule)}</li>`).join('')}</ul>` : ''}
       ${nextChoices(root)}`;
   }
 
@@ -1867,8 +1886,10 @@
   function renderPanel() {
     if (!els) return;
     const tree = current().tree;
+    const image = state.trace ? null : images.card();
+    // On a phone the card lies over the tree only for what the visitor chose.
+    els.panel.classList.toggle('is-chosen', !!(state.trace || image || state.selected));
     if (state.trace) { els.panel.innerHTML = tracePanel(); return; }
-    const image = images.card();
     if (image) { els.panel.innerHTML = image; return; }
     const node = state.selected ? tree.nodes.get(state.selected) : null;
     if (!node) {
@@ -2008,6 +2029,7 @@
     if (state.selected && unfoldTo(state.selected)) renderTree(true);
     renderPanel();
     paint();
+    if (state.selected) liftNode(state.selected);
   }
 
   // ---- render: convergence ----------------------------------------------------
@@ -2025,6 +2047,7 @@
   function convergenceSentence(experiment) {
     const { quiet, total } = trailingQuietCycles(experiment);
     if (!total) return 'No learning iteration has finished yet.';
+    if (experiment.status === 'running') return 'The tree is still growing.';
     if (experiment.status !== 'completed') return 'The run did not complete, so this record stops early.';
     if (experiment.growth_stopped) return String(experiment.growth_stopped);
     if (quiet === total) return `No split passed the gate in any of the ${plural(total, 'iteration')}.`;
@@ -2240,7 +2263,7 @@
     els.convergence.innerHTML = `${head(flagged)}
       <p class="tv-card-lede">${esc(convergenceSentence(experiment))}</p>
       <div class="tv-tiles">
-        ${tile('Questions kept', accepted, attempts ? `of ${attempts} tried` : '')}
+        ${tile('Questions kept', experiment.pool?.length ? learnedCount() : accepted, experiment.pool?.length ? `of ${experiment.pool.length} written` : attempts ? `of ${attempts} tried` : '')}
         ${tile('Final tree', plural(final.leaves, 'leaf', 'leaves'), `depth ${final.depth}`)}
         ${tile('F1 on validation', isNum(summary.gate_macro_f1_final) ? pct(summary.gate_macro_f1_final) : 'Not recorded', isNum(summary.gate_macro_f1_start) ? `from ${pct(summary.gate_macro_f1_start)}` : '')}
         ${tile('Last question kept', lastCycle ? `Iteration ${lastCycle}` : 'None', cyclesDone ? `of ${plural(cyclesDone, 'iteration')}` : '')}
@@ -2493,5 +2516,5 @@
     if (grown || state.runId !== runId) selectRun(runId);
   }
 
-  window.rushTreeView = { setActive, open, state, iterations, showVersion: (index) => { stopPlay(); showVersion(index); } };
+  window.rushTreeView = { setActive, open, state, iterations, learnedCount, showVersion: (index) => { stopPlay(); showVersion(index); } };
 })();

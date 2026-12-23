@@ -5,7 +5,7 @@ through :func:`prepare_image` before building a request payload. This is the
 single chokepoint for:
 
 * deterministic resizing (longest edge ≤ 1024 px, LANCZOS, aspect-preserved);
-* enlarging a tiny picture for a provider whose models cannot read it (``min_edge``);
+* enlarging MNIST digits, which are too small for some models as they are (``DIGIT_SENT_PX``);
 * deterministic re-encoding to JPEG (quality ~85, RGB, no EXIF);
 * a content-addressable sha256 of the bytes that actually go on the wire;
 * persistable metadata that X2 can drop into every label record so we can
@@ -28,8 +28,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
-import math
 from dataclasses import asdict, dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Final
 
@@ -42,6 +42,11 @@ MAX_LONGEST_EDGE_PX: Final[int] = 1024
 JPEG_QUALITY: Final[int] = 85
 OUTPUT_MIME_TYPE: Final[str] = "image/jpeg"
 OUTPUT_FORMAT: Final[str] = "JPEG"
+# An MNIST digit is 28 x 28 pixels, and some models see that as one single block. Every model gets
+# digits ten times as wide and high. The project owner set this once for all our MNIST work, after
+# the checks in docs/image-size.md. No other picture is enlarged.
+DIGIT_PX: Final[int] = 28
+DIGIT_SENT_PX: Final[int] = 280
 
 
 @dataclass(frozen=True)
@@ -116,15 +121,15 @@ def prepare_image_bytes(
     *,
     source_path: str | None = None,
     max_size: tuple[int, int] = (MAX_LONGEST_EDGE_PX, MAX_LONGEST_EDGE_PX),
-    min_edge: int = 0,
     jpeg_quality: int = JPEG_QUALITY,
+    digits_as_they_are: bool = False,
 ) -> PreparedImage:
     """Same as :func:`prepare_image` but takes an in-memory blob.
 
     Useful for tests and for any future code path that already has bytes in
     hand (e.g. fetched from object storage). ``source_path`` is metadata
-    only — never read from. A picture whose longest edge is below ``min_edge``
-    is enlarged by the smallest whole factor that reaches it.
+    only — never read from. ``digits_as_they_are`` is for checking the records
+    of runs from before 23 December 2026, which sent digits at 28 pixels.
     """
     if not raw_bytes:
         raise ValueError("raw_bytes is empty")
@@ -133,9 +138,8 @@ def prepare_image_bytes(
         # Convert to RGB so JPEG encoding is well-defined for PNG/RGBA inputs.
         # PIL's ``thumbnail`` mutates in-place and preserves aspect ratio.
         img = img.convert("RGB")
-        factor = math.ceil(min_edge / max(img.size))
-        if factor > 1:
-            img = img.resize((img.width * factor, img.height * factor), Resampling.LANCZOS)
+        if img.size == (DIGIT_PX, DIGIT_PX) and not digits_as_they_are:
+            img = img.resize((DIGIT_SENT_PX, DIGIT_SENT_PX), Resampling.LANCZOS)
         img.thumbnail(max_size, resample=Resampling.LANCZOS)
         out = io.BytesIO()
         img.save(out, format=OUTPUT_FORMAT, quality=jpeg_quality, optimize=True)
@@ -158,8 +162,8 @@ def prepare_image_for_labeling(
     image_path: str | Path,
     *,
     max_size: tuple[int, int] = (MAX_LONGEST_EDGE_PX, MAX_LONGEST_EDGE_PX),
-    min_edge: int = 0,
     jpeg_quality: int = JPEG_QUALITY,
+    digits_as_they_are: bool = False,
 ) -> PreparedImage:
     """Canonical entry point for provider clients.
 
@@ -178,17 +182,24 @@ def prepare_image_for_labeling(
         raw,
         source_path=str(path),
         max_size=max_size,
-        min_edge=min_edge,
         jpeg_quality=jpeg_quality,
+        digits_as_they_are=digits_as_they_are,
     )
 
 
+# An example picture goes out with thousands of requests, so it is made ready only once.
+prepare_example = lru_cache(maxsize=512)(prepare_image_for_labeling)
+
+
 __all__ = [
+    "DIGIT_PX",
+    "DIGIT_SENT_PX",
     "MAX_LONGEST_EDGE_PX",
     "JPEG_QUALITY",
     "OUTPUT_MIME_TYPE",
     "OUTPUT_FORMAT",
     "PreparedImage",
+    "prepare_example",
     "prepare_image",
     "prepare_image_bytes",
     "prepare_image_for_labeling",

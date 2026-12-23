@@ -12,7 +12,8 @@ The kinds of step:
 * ``judges``  judges answer the simple question on the training and validation images, as often as
               ``readings`` says
 * ``graph``   a graph run. ``--k-max 0`` only scores the start
-* ``tree``    a tree run. It can start from the answers of earlier steps
+* ``tree``    a tree run. Like a graph with one image per request, it can ``start`` from the answers of
+              an earlier step, so that nothing is asked and paid for twice
 * ``direct``  the Decisions models answer the simple question
 * ``final``   every reader answers the final images under each grown policy
 
@@ -25,11 +26,20 @@ step before it. The first step that fails or stops ends the study, once the step
 beside it is done, and finished steps keep their records.
 ``--resume`` goes on with a study that stopped or whose runner was killed:
 finished steps stand, and the interrupted one starts again. Its first try stays
-on the record with what it cost.
+on the record with what it cost. A final reading takes over what its first try had
+finished and reads only the rest.
 A stop signal is passed on to the running steps, so Cancel works.
+``--end-growth`` lets a study that was stopped while it grew go on without the rest of the growth:
+what the graph and the tree have kept so far stands, and ``--resume`` starts the next step.
+
+``per_request`` is how many images a judge gets in one request, ten if a study does not say.
+It holds for the simple question and for a graph, from the first reading to the final one.
+With one image per request, ``order`` says how its parts follow each other, if not image,
+question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study as well.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
+With ``example_uploads`` that holds for the example pictures of a graph alone.
 
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
@@ -59,12 +69,12 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.code_version import code_commit  # noqa: E402
-from pipeline.experiment import daily_limit, final_reading, judge_pass  # noqa: E402
+from pipeline.experiment import daily_limit, final_reading, grown_graph, judge_pass  # noqa: E402
 from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
-from pipeline.providers import anthropic_files  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
@@ -101,6 +111,13 @@ def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _write(path: Path, state: dict) -> None:
+    """Whoever reads the record meanwhile sees the old one or the new one, never half of it."""
+    draft = path.with_suffix(".tmp")
+    draft.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
+    draft.replace(path)
+
+
 def _has_runner(folder: Path) -> bool:
     """Whether the runner of a study is still there. A killed one leaves its process number behind."""
     try:
@@ -127,10 +144,35 @@ def load_study(key: str, path: Path = STUDIES) -> dict:
             for step in study["steps"]:
                 if step["kind"] in ("graph", "tree") and "id" in step:
                     step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
-                if "at_once" in study:
-                    step["at_once"] = study["at_once"]
+                step.update({key: study[key] for key in ("at_once", "per_request") if key in study})
             return study
     raise KeyError(key)
+
+
+def earlier_run(source: str) -> Path | None:
+    """The record of a policy that grew in an earlier study. None if a step of this one is meant."""
+    for prefix, folder in (("exp-", exp.experiments_root), ("texp-", tree_experiments_root)):
+        if source.startswith(prefix):
+            return folder(ROOT) / source / "experiment.json"
+    return None
+
+
+def earlier_step(name: str, *, live: bool) -> dict | None:
+    """The record of a step that an earlier study has finished, by ``study/step`` as in ``studies.json``.
+
+    The newest study with that step completed counts. None if a step of this study is meant.
+    """
+    key, _, wanted = name.rpartition("/")
+    if not key:
+        return None
+    at, listed = next((i, s) for i, s in enumerate(load_study(key)["steps"]) if s.get("id") == wanted)
+    for path in sorted((ROOT / "data" / "studies").glob("study-*/study.json"), reverse=True):
+        state = _read(path)
+        if state["study"] == key and state["live"] == live and len(state["steps"]) > at:
+            step = state["steps"][at]
+            if step["status"] == "completed" and all(step[k] == listed[k] for k in STEP_IDENTITY):
+                return {**step, "study_id": state["study_id"]}
+    raise ValueError(f"no study here has completed {name}")
 
 
 def plan_files(folder: Path, step: dict) -> tuple[Path, Path]:
@@ -164,6 +206,10 @@ def _at_once(step: dict) -> int:
     return step.get("at_once") or judge_pass.at_once(_readers(step))
 
 
+def _per_request(step: dict) -> int:
+    return step.get("per_request", judge_pass.PER_REQUEST)
+
+
 def _paid(live: bool) -> list[str]:
     return ["--live", "--allow-spend"] if live else []
 
@@ -174,32 +220,41 @@ def _worker(name: str, step: dict, plan: Path, manifest: Path) -> list[str]:
 
 
 def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
-                  archives: list[Path]) -> list[str]:
+                  archives: list[Path], start: list[list[Path]] = ()) -> list[str]:
     """The site's standard graph settings. The step's own options come last and win."""
     argv = [*_worker("run_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--policy-version", "v0.0",
             "--experiment-id", key, "--concurrency", str(_at_once(step)),
             "--max-cost-usd", f"{budget:.4f}"]
-    for name, value in standard.worker_options(20).items():
+    options = {**standard.worker_options(20), "batch_size": _per_request(step)}
+    if options["batch_size"] == 1:
+        del options["gate_reask_original_groups"]    # An image that is read alone has no group to go back to.
+    for name, value in options.items():
         argv.append("--" + name.replace("_", "-"))
         if value is not True:
             argv.append(str(value))
     for folder in archives:
         argv += ["--count-runs-in", str(folder)]
+    for paths in start:
+        argv += ["--start-answers", *map(str, paths)]
     return argv + step.get("options", []) + _paid(live)
 
 
 def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
-                 evidence: list[Path], start: list[Path], again: list[list[Path]] = ()) -> list[str]:
+                 evidence: list[Path], start: list[Path], again: list[list[Path]] = (),
+                 policy: str | None = None, second: list[Path] = ()) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
-            "--concurrency", str(_at_once(step)),
+            "--concurrency", str(_at_once(step)), "--per-request", str(_per_request(step)),
             "--max-cost-usd", f"{budget:.4f}"]
-    for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start)):
+    for flag, paths in (("--judge-evidence", evidence), ("--root-answers", start),
+                        ("--second-reader-votes", second)):
         for path in paths:
             argv += [flag, str(path)]
     for paths in again:
         argv += ["--root-answers-again", *map(str, paths)]
+    if policy:
+        argv += ["--start-policy", policy]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -211,8 +266,14 @@ def direct_command(step: dict, plan: Path, manifest: Path, *, budget: float, liv
 
 
 def final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str],
-                  tune: list[Path], budget: float, live: bool) -> list[str]:
-    argv = [*_worker("run_final_reading.py", step, plan, manifest), "--reading-id", key]
+                  tune: list[Path], budget: float, live: bool, stopped: str | None = None,
+                  answers_from: str | None = None) -> list[str]:
+    argv = [*_worker("run_final_reading.py", step, plan, manifest), "--reading-id", key,
+            "--per-request", str(_per_request(step))]
+    if stopped:
+        argv += ["--go-on-from", stopped]
+    if answers_from:
+        argv += ["--answers-from", answers_from]
     for name, run in policies.items():
         argv += ["--policy", f"{name}={run}"]
     for path in tune:
@@ -337,6 +398,8 @@ def _reader_of(folder: Path) -> str:
 
 # What says that a stored step is the step the study still lists.
 STEP_IDENTITY = ("title", "kind", "area", "plan")
+# Where a step names another one whose answers it uses. ``study/step`` is a step of an earlier study.
+USES_ANSWERS = ("start", "second_reader", "tune", "answers_from")
 
 
 def side_by_side(jobs: list[Callable[[], object]]) -> list:
@@ -364,8 +427,10 @@ class Runner:
             "stop_reason": None,
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
+            **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
+            **({"one_image_order": study["order"]} if "order" in study else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
-            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side") if key in s},
+            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
                       for s in study["steps"]],
         }
@@ -429,10 +494,7 @@ class Runner:
             self.state["cost_usd_total"] = round(sum(one["cost_usd"] for one in tries), 6)
             self.state["spend"] = total.block(self.state["cost_usd_total"])
             self.folder.mkdir(parents=True, exist_ok=True)
-            path = self.folder / "study.json"
-            draft = path.with_suffix(".tmp")
-            draft.write_text(json.dumps(self.state, indent=1) + "\n", encoding="utf-8")
-            draft.replace(path)
+            _write(self.folder / "study.json", self.state)
 
     def _add_results(self, step: dict, rows: list[dict]) -> None:
         index = self.study["steps"].index(step)
@@ -483,7 +545,8 @@ class Runner:
         if self.stopping or self.at_limit:
             raise StudyStopped(self._early())
         child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 text=True, bufsize=1, env={**os.environ, **self._photos()})
+                                 text=True, bufsize=1, env={**os.environ, **self._photos(), **self._examples(),
+                                                            **self._order()})
         self.children.add(child)
         if self.stopping or self.at_limit:
             self._end_children()
@@ -498,6 +561,15 @@ class Runner:
         """How the workers send photos to Anthropic: by file id, if this study uploads them."""
         index = ROOT / "data" / "uploads" / "anthropic.json"
         return {anthropic_files.FILES_VAR: str(index)} if self.study.get("uploads") else {}
+
+    def _examples(self) -> dict[str, str]:
+        """The same for the example pictures of a graph, which its own runs upload (``example_uploads``)."""
+        index = ROOT / "data" / "uploads" / "anthropic-examples.json"
+        return {anthropic_files.EXAMPLES_VAR: str(index)} if self.study.get("example_uploads") else {}
+
+    def _order(self) -> dict[str, str]:
+        """How requests with one image are laid out. A study that does not say has the usual order."""
+        return {kg_label.ORDER_VAR: self.study.get("order", "")}
 
     def _upload(self, step: dict) -> None:
         """The photos of this step, without those that are there already."""
@@ -536,16 +608,31 @@ class Runner:
             if record["status"] == "completed" and any(record[k] != v for k, v in images.items()):
                 raise ValueError(f"{plan.name} has changed since this study began")
             record.update(images)
+            for use in USES_ANSWERS:
+                if earlier := earlier_step(step.get(use, ""), live=self.live):
+                    # A final reading checks for itself that the images are the same.
+                    if use in ("start", "second_reader") and any(earlier[k] != v for k, v in images.items()):
+                        raise ValueError(f"{step[use]} answered about other images than {plan.name}")
+                    record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
+            if "policy" in step:
+                grown_graph.load_start(ROOT, step["policy"], step["area"])
+            for source in step.get("policies", {}).values():
+                if (path := earlier_run(source)) and not path.is_file():
+                    raise ValueError(f"{source} is not here")
+                if source.startswith("exp-"):
+                    grown_graph.load(ROOT, source, step["area"])
 
     # ---- one method per kind of step ---------------------------------------
 
     def _record_of(self, name: str) -> dict:
-        """The finished step another step builds on, by its id in ``studies.json``."""
+        """The finished step another step builds on, by its id in ``studies.json``. See :func:`earlier_step`."""
+        if earlier := earlier_step(name, live=self.live):
+            return earlier
         at = next(i for i, s in enumerate(self.study["steps"]) if s.get("id") == name)
         return self.state["steps"][at]
 
     def _first_answers(self, name: str, images: str | None = None) -> list[list[Path]]:
-        """What a judges' step recorded on the simple question, by reading. ``images`` picks one set."""
+        """What a judges' step recorded, by reading. ``images`` picks one set."""
         readings: dict[int, list[str]] = {}
         for record in self._record_of(name)["records"]:
             if images in (None, record["images"]):
@@ -568,7 +655,7 @@ class Runner:
                 state["spend"] = rebuild_spend(path.parent, ROOT / "data" / "runs")
             state.update(status="stopped", stop_reason=reason, finished_at=_now(),
                          cost_usd_total=state["spend"]["total_usd"])
-            path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8")
+            _write(path, state)
         return state
 
     def _grown(self, step: dict, record: dict, key: str) -> dict | None:
@@ -589,6 +676,7 @@ class Runner:
     def _judges(self, step: dict, budget: float, record: dict) -> int:
         """Judges answer the simple question on the training and the validation images.
 
+        If the step names a ``policy``, a graph that grew in an earlier study, they answer with its rules.
         The two sets never share a run: the drafter may learn from one only. A second and third
         reading tell a change that repeats from chance. They wait for the first one, which fills
         the provider's cache.
@@ -596,6 +684,7 @@ class Runner:
         plan, manifest = self._files(step)
         doc, models, spend = load_split_plan(plan), _readers(step), Spend()
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
+        version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
 
         def read(reading: int, name: str, at_once: int) -> bool:
             got = judge_pass.JudgePass()
@@ -610,7 +699,8 @@ class Runner:
 
             try:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
-                               models=models, ids=images[name], manifest=manifest, concurrency=at_once,
+                               models=models, ids=images[name], manifest=manifest, version=version,
+                               concurrency=at_once, per_request=_per_request(step),
                                stage=name, paid=_paid(self.live), into=got,
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
@@ -635,8 +725,9 @@ class Runner:
 
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, exp.mint_experiment_id())
+        start = self._first_answers(step["start"]) if "start" in step else []
         code = self._call(graph_command(step, *self._files(step), key=key, budget=budget,
-                                        live=self.live, archives=self.archives))
+                                        live=self.live, archives=self.archives, start=start))
         state = self._grown(step, record, key)
         if state is None:
             return code or 1
@@ -646,13 +737,17 @@ class Runner:
 
     def _tree(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, mint_tree_experiment_id())
-        evidence = start = again = ()
+        evidence = start = again = second = ()
+        policy = None
         if name := step.get("start"):
             evidence, *_ = self._first_answers(name, "training")
             start, *again = self._first_answers(name)
+            policy = self._record_of(name).get("policy")
+        if name := step.get("second_reader"):
+            second, *_ = self._first_answers(name)
         code = self._call(tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
-            evidence=evidence, start=start, again=again))
+            evidence=evidence, start=start, again=again, policy=policy, second=second))
         return code if self._grown(step, record, key) else code or 1
 
     def _note_direct(self, step: dict, record: dict, before: set[str]) -> list[Path]:
@@ -673,11 +768,13 @@ class Runner:
 
     def _final(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, final_reading.mint_reading_id())
-        policies = {name: self._record_of(source)["records"][0]["id"]
+        policies = {name: source if earlier_run(source) else self._record_of(source)["records"][0]["id"]
                     for name, source in step["policies"].items()}
+        tries = [run["id"] for one in record.get("earlier_tries", []) for run in one["records"]]
         code = self._call(final_command(
-            step, *self._files(step), key=key, policies=policies,
+            step, *self._files(step), key=key, policies=policies, stopped=tries[-1] if tries else None,
             tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
+            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None,
             budget=budget, live=self.live))
         state = self._ended("final", key, self._early())
         if state is None:
@@ -757,6 +854,38 @@ class Runner:
         return 0 if self.state["status"] == "completed" else 1
 
 
+def end_growth(study_id: str) -> int:
+    """Count the growth steps a study was stopped in as done, with what each run had kept by then.
+
+    A tree writes its last tree when its growth ends. One whose worker was stopped has none, so
+    let a tree end by itself first.
+    """
+    path, ended = ROOT / "data" / "studies" / study_id / "study.json", []
+    try:
+        state = _read(path)
+        steps = [s for s in state["steps"] if s["kind"] in ("graph", "tree") and s["status"] == "stopped"]
+        if state["status"] != "stopped" or not steps:
+            raise ValueError(f"{study_id} was not stopped while a graph or a tree grew")
+        for step in steps:
+            record = earlier_run(key := step["records"][0]["id"])
+            run = _read(record)
+            grown_graph.must_have_ended(key, run, step["area"])
+            if step["kind"] == "tree" and not (record.parent / "tree.final.json").is_file():
+                raise ValueError(f"{key} was stopped before it could write its last tree")
+            ended.append((step, record, run))
+    except (OSError, ValueError) as exc:
+        print(f"[study] nothing was changed: {exc}", file=sys.stderr)
+        return 2
+    for step, record, run in ended:
+        k = len(run["cycles"]) - 1
+        run.setdefault("growth_stopped", f"Growth was ended by hand in iteration {k}, to go on with the study.")
+        _write(record, run)
+        step.update(status="completed", growth_ended={"at": _now(), "in_step": k})
+        print(f"[study] {step['title']}: ended in iteration {k}. What it had kept stands.")
+    _write(path, state)
+    return 0
+
+
 def set_daily_limit(usd: float, *, only_today: bool) -> int:
     today = date.today()
     try:
@@ -779,6 +908,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count-runs-in", type=Path, action="append", default=[])
     parser.add_argument("--resume", metavar="STUDY_ID",
                         help="Go on with a stopped record of this study.")
+    parser.add_argument("--end-growth", metavar="STUDY_ID",
+                        help="Only let a study that was stopped while it grew go on without the rest of "
+                             "the growth. --resume then starts the next step.")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--allow-spend", action="store_true")
     parser.add_argument("--set-daily-limit", type=float, metavar="USD",
@@ -788,6 +920,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.set_daily_limit is not None:
         return set_daily_limit(args.set_daily_limit, only_today=args.only_today)
+    if args.end_growth:
+        return end_growth(args.end_growth)
     if not args.study:
         parser.error("name a --study")
     if args.live != args.allow_spend:

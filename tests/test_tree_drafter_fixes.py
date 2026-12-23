@@ -214,7 +214,7 @@ def test_ask_questions_skips_what_the_store_already_holds(tmp_path: Path) -> Non
     ids = sorted(plan["fit_ids"])[:4]
     pairs = [(i, m) for i in ids for m in MODELS]
     q_good, q_noise = (Question(question_id(q), q) for q in (GOOD, NOISE))
-    crank._ask_question(q_good, pairs[:3], phase="candidates", k=1)
+    crank._ask_question(q_good, pairs[:3], "r", phase="candidates", k=1)
     before = sum(r.n_calls for r in routers)
     crank._ask_questions([q_good, q_noise, q_noise], pairs, phase="candidates", k=1)
     assert sum(r.n_calls for r in routers) - before == len(pairs)

@@ -39,14 +39,14 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Collection, Mapping, Sequence
+from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
-from pipeline.experiment.spend import Spend, own_rows, tree_stage, with_effort
-from pipeline.providers import anthropic_files
+from pipeline.experiment.spend import Spend, own_usage, tree_stage, with_effort
+from pipeline.providers import anthropic_files, kg_label
 from pipeline.scoring.tasks import ScoringTask
-from pipeline.tree import drafter_quality, growth, question_pool, trace
+from pipeline.tree import drafter_quality, first_answer, growth, question_pool, trace
 from pipeline.tree.answers import (
     Answer,
     DECISIONS_PREFIX,
@@ -63,6 +63,7 @@ from pipeline.tree.answers import (
     RouterRateLimited,
     RouterUnavailable,
     TRANSIENT,
+    UNREAD_RETRIES,
     answers_by_pair,
     ask_stream,
     is_billing_error,
@@ -80,8 +81,10 @@ from pipeline.tree.model import (
     Decision,
     DecisionTree,
     TreeNode,
+    child_id,
     depth_of,
     normalize_question,
+    question_id,
 )
 from pipeline.web.demo_area import DIGIT_IMAGE_AREAS
 
@@ -92,14 +95,12 @@ PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
 DRAFTER_FEEDBACK_MODES = ("off", "on")
 EXAMPLES_MODES = ("random", "contrast")
 CANDIDATE_BATCHING = ("per_question", "per_image")
-QUESTION_SHAPES = ("single", "judge")
+QUESTION_SHAPES = ("single", "judge", "branch", "alone")
+BY_BRANCH = QUESTION_SHAPES[2:]  # a question goes out in requests of the branch that asks it
 SHORTCUT_CHECK_MODES = ("off", "on")
 MAX_QUESTION_BANK = 40
 GATE_METRIC = "gate_system_macro_f1"
 
-
-# With ``writers``: growth ends when so many rounds in a row gave no question that was kept.
-MAX_IDLE_ROUNDS = 3
 
 # One router call to make: about one image, or about a group that shares a request.
 Job = tuple[Router, ImageRef | ImageGroup, Sequence[Question]]
@@ -289,13 +290,26 @@ class TreeConfig:
     #     changes one, and the validation check then decides on both.
     #   question_shape: "single" asks one image per call. "judge" gives chat
     #     judges the request they get for a policy: ten images, one question,
-    #     and an answer, a confidence and a short reason for each image.
+    #     and an answer, a confidence and a short reason for each image. The ten
+    #     are a mix from the whole set. With "branch" all ten are at the branch
+    #     that asks the question. A judge then tells them apart far better.
+    #     "alone" is the judges' request with one image and the question after it, so every
+    #     image counts by itself.
     #   writers: so many drafters write side by side, each up to ``candidates``
     #     questions about one kind of mistake (pipeline/tree/question_pool.py). A step
     #     then tries the best questions of the pool, one after the other, at most
     #     as many as a step has drafts. 0: one drafter per step, for one branch.
     #   pool_min_net: a question of the pool is worth a try when it sets so many
     #     more images right than wrong on the half of the images to look at.
+    #   split_on_confidence: the pool starts with questions about how sure the judge was of its
+    #     first answer (pipeline/tree/first_answer.py), and a second reader, if there is one. They
+    #     need no call. With idle_rounds 0 no writer adds others.
+    #   root_per_request: how many images shared a request when the judges gave the first answers.
+    #   short_trials: the pool's answers are yes or no alone, without the score and
+    #     the reason. They only rank the questions.
+    #   short_answers: every answer to a question below the first is yes or no alone,
+    #     also in the checks and when the finished tree is read. A judge that has to
+    #     give a reason says yes more often, also where the answer is no.
     screen_alpha: float = 1.0
     first_batch_n: int | None = None
     min_mistakes: int = 1
@@ -304,6 +318,11 @@ class TreeConfig:
     question_shape: str = "single"
     writers: int = 0
     pool_min_net: int = 3
+    idle_rounds: int = question_pool.MAX_IDLE_ROUNDS
+    split_on_confidence: bool = False
+    root_per_request: int = judge_pass.PER_REQUEST
+    short_trials: bool = False
+    short_answers: bool = False
     validation_final: bool = False
     flip_repeats: int = 0
     flip_n: int | None = None
@@ -395,15 +414,23 @@ class TreeConfig:
             raise ValueError("waiting_questions and every_branch need screen_alpha below 1")
         if self.writers < 0 or self.pool_min_net < 1:
             raise ValueError("writers must be >= 0 and pool_min_net >= 1")
+        if self.root_per_request < 1 or self.idle_rounds < (0 if self.split_on_confidence else 1) or (
+                self.split_on_confidence and not self.writers):
+            raise ValueError("root_per_request and idle_rounds must be >= 1, and split_on_confidence needs writers. "
+                             "With it idle_rounds may be 0")
         if self.writers and (self.screen_alpha >= 1 or self.every_branch or self.redraft_images):
             raise ValueError("writers need screen_alpha below 1, and take no every_branch or redraft_images")
         if self.question_shape not in QUESTION_SHAPES:
             raise ValueError(f"question_shape must be one of {', '.join(QUESTION_SHAPES)}")
-        if self.question_shape == "judge" and (
+        if self.question_shape != "single" and (
                 self.ask_scope != "path" or self.gate_shape != "alone"
                 or self.candidate_batching == "per_image"):
-            raise ValueError("the judges' request holds one question, so question_shape judge needs "
-                             "ask_scope path, gate_shape alone and one candidate question per call")
+            raise ValueError("the judges' request holds one question, so question_shape judge, branch or alone "
+                             "needs ask_scope path, gate_shape alone and one candidate question per call")
+        if self.question_shape in BY_BRANCH and (type(self) is not TreeConfig or self.every_branch):
+            raise ValueError(f"question_shape {self.question_shape} needs a single tree and takes no every_branch")
+        if self.short_answers and self.question_shape == "single":
+            raise ValueError("short_answers needs question_shape judge, branch or alone")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -655,6 +682,7 @@ class TreeCrank:
         judge_evidence: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
         root_answers: Mapping[tuple[str, str], FirstAnswer] | None = None,
         root_answers_again: Sequence[Mapping[tuple[str, str], FirstAnswer]] = (),
+        second_reader: first_answer.SecondReader | None = None,
     ) -> None:
         config.validate()
         config.validate_start(task, init_tree)
@@ -720,6 +748,9 @@ class TreeCrank:
         self._validation_open = False
 
         self.out_dir.mkdir(parents=True, exist_ok=True)
+        # question_shape branch: the ten images that each image was asked with, by judge, branch
+        # and question.
+        self._company: dict[tuple[str, str, str], dict[str, tuple[str, ...]]] = {}
         # Growth reads and writes ONLY this store. Validation answers go to a
         # separate file that no growth step holds a handle on.
         self.store = AnswerStore(self.out_dir / "answers.jsonl")
@@ -729,6 +760,10 @@ class TreeCrank:
         self._further = [AnswerStore(self.out_dir / f"answers.r{n}.jsonl")
                          for n in range(2, config.gate_reask + 2)] if config.sum_readings else []
         self._first_answers = dict(zip(self._further, root_answers_again))
+        # The questions that recorded answers settle, so that nobody is asked. Those about a second
+        # reader wait until no question about the judge itself is worth a check.
+        self._settled = first_answer.Settled(second_reader)
+        self._second_waits = config.split_on_confidence and second_reader is not None
         # The comparison of the last kept split, where the gate's rates go on.
         self._standing: dict[str, Any] | None = None
 
@@ -751,6 +786,9 @@ class TreeCrank:
             init_tree.version = "t0"
             init_tree.meta.setdefault("init_version", original)
         self.base_tree = init_tree
+        for node in init_tree.nodes.values():
+            if first_answer.is_about_a_second_reader(str(node.question)) and str(node.question_id) not in self._settled:
+                raise ValueError(f"this tree needs the answers of a second reader: {node.question}")
         self.tree = init_tree
         # waiting_questions: the kept tree plus the questions that wait for one
         # below them. Growth goes on from here. Validation has not seen it.
@@ -781,6 +819,10 @@ class TreeCrank:
         self._pool: dict[str, question_pool.Drafted] = {}
         self._pool_answers = AnswerStore(self.out_dir / "answers.pool.jsonl") if config.writers else None
         self._pool_tried: set[tuple[str, str]] = set()
+        # What a question set right at a branch when it was refused there, alone or below another.
+        # A refused pair is in there twice: its second question, and the two together.
+        self._pool_refused: dict[tuple[str, frozenset[str]], float] = {}
+        self._refusals: Counter[str] = Counter()
         self._pool_says: dict[str, dict[tuple[str, str], str]] = {}
         self._look: frozenset[str] = frozenset()
         self._ask_everywhere: list[question_pool.Drafted] = []
@@ -878,7 +920,8 @@ class TreeCrank:
         every answer as it comes back. The budget, router health and rate
         limits are checked before every submit, so the cap can be passed only
         by the calls already in flight. A call that failed on a rate limit is
-        asked again, up to ``RATE_LIMIT_RETRIES`` times. ``store`` is one
+        asked again, up to ``RATE_LIMIT_RETRIES`` times, and a request that left
+        images without a usable answer up to ``UNREAD_RETRIES`` times. ``store`` is one
         store or one per job. ``on_call``
         runs after each call is logged and may append jobs (and their
         stores). Calls come back in job order."""
@@ -972,6 +1015,13 @@ class TreeCrank:
                 self._rate_limited_unknown += call.n_answers
                 self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
             results[index] = call
+            router, images, questions = jobs[index]
+            if tries.get(index, 0) < UNREAD_RETRIES and isinstance(images, ImageGroup) and (
+                    again := images.for_the_unread(call.question_errors)):
+                tries[len(jobs)] = tries.get(index, 0) + 1
+                jobs.append((router, again, questions))
+                if isinstance(store, list):
+                    store.append(store[index])
             if on_call is not None:
                 on_call(index, call)
 
@@ -1041,9 +1091,10 @@ class TreeCrank:
                         seen.add(str(node.question_id))
                         questions.append(Question(str(node.question_id), str(node.question)))
             else:
-                nxt = tree.next_question(known)
+                nxt = self._next_question(tree, image, router.model_id, target)
                 if nxt is None:
                     return
+                known = target.answers_for(image.key, router.model_id)
                 companions, place = self._asked_with(nxt)
                 questions = shared_call(Question(str(nxt.question_id), str(nxt.question)),
                                         companions, place, known)
@@ -1075,61 +1126,115 @@ class TreeCrank:
                             f"{router.model_id} did not return a valid digit for {lost} of "
                             f"{len(image_ids)} images. No score assigned to this incomplete reading.")
 
+    def _next_question(self, tree: DecisionTree, image: ImageRef, model_id: str, target: AnswerStore
+                       ) -> TreeNode | None:
+        """The next question on an image's path that needs a call. The first answer settles some."""
+        while True:
+            node = tree.next_question(target.answers_for(image.key, model_id))
+            if node is None or str(node.question_id) not in self._settled:
+                return node
+            self._from_first_answer(str(node.question_id), image, model_id, target, first=target)
+
+    def _from_first_answer(self, qid: str, image: ImageRef, model_id: str, target: AnswerStore, *,
+                           first: AnswerStore) -> None:
+        """Put what the recorded answers say into ``target``. ``first`` holds the judge's own ones."""
+        if not target.has(image.key, qid, model_id):
+            root = str(self.base_tree.node(ROOT_ID).question_id)
+            target.put(self._settled.answer(first.get(image.key, root, model_id), qid))
+
     def _reads_in_groups(self, router: Router) -> bool:
         """Chat judges can. A Decisions model reads one image per call, and so does a local model."""
-        return (self.config.question_shape == "judge"
+        return (self.config.question_shape != "single"
                 and not router.model_id.startswith((DECISIONS_PREFIX, LOCAL_ROUTER_PREFIX)))
 
-    def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef]) -> list[Job]:
-        """The calls that ask ``router`` one question about ``images``.
+    def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef],
+                   node_id: str) -> list[Job]:
+        """The calls that ask ``router`` the question of one branch about ``images``.
 
-        In groups, the images stay in the requests of ten that every pass of the
-        judges over the whole set uses. So the judge sees the usual mix, and the
-        images of one branch are spread over many requests. In requests of their
-        own, the 40 images of a small branch are four draws for the chance test,
-        and four draws can never give less than 1 in 16.
+        In the shape "judge", the images stay in the requests of ten that every
+        pass of the judges over the whole set uses. So the judge sees the usual
+        mix, and the images of one branch are spread over many requests. The
+        shapes "branch" and "alone" give the branch requests of its own (:meth:`_requests_at`).
         """
         if not self._reads_in_groups(router):
             return [(router, image, [question]) for image in images]
         asked = {image.image_id for image in images}
         jobs: list[Job] = []
-        for group in self._requests_with(images[0].image_id):
+        for group in (self._requests_at(router.model_id, node_id, question.question_id, sorted(asked))
+                      if self.config.question_shape in BY_BRANCH
+                      else self._requests_with(images[0].image_id)):
             sent = tuple(self.images[i] for i in group)
             if mine := tuple(image for image in sent if image.image_id in asked):
                 jobs.append((router, ImageGroup(
-                    mine, tuple(image for image in sent if image.image_id not in asked), sent), [question]))
+                    mine, tuple(image for image in sent if image.image_id not in asked), sent,
+                    label_only=self.config.short_answers, pictures_first=self._one_by_one), [question]))
         return jobs
+
+    @property
+    def _one_by_one(self) -> bool:
+        return self.config.question_shape == "alone"
+
+    def _requests_for(self, ids: Collection[str]) -> list[list[str]]:
+        """``ids`` in requests of their own: ten images each, or one in the shape "alone"."""
+        return [[i] for i in ids] if self._one_by_one else judge_pass.requests_of(ids)
 
     def _requests_with(self, image_id: str) -> list[list[str]]:
         """The requests of ten that a judge gets when it reads the whole set of this image."""
-        return judge_pass.requests_of(
-            self.validation_ids if image_id in self._validation_set
-            else self.gate_ids if image_id in self._gate_set else self._seen)
+        return judge_pass.requests_of(self._set_of(image_id))
+
+    def _set_of(self, image_id: str) -> Sequence[str]:
+        return (self.validation_ids if image_id in self._validation_set
+                else self.gate_ids if image_id in self._gate_set else self._seen)
+
+    def _requests_at(self, model_id: str, node_id: str, question_id: str, ids: Sequence[str]
+                     ) -> list[tuple[str, ...]]:
+        """The requests that ask a judge a question about ``ids`` among images of the same branch.
+
+        An image keeps the nine it was first asked with. A further reading is about a few
+        images, and the others of their request go along again. An image that comes to the
+        branch only then gets nine that were there before. In the shape "alone" it has no company.
+        """
+        if question_id in self._settled:
+            # Nobody was asked. The images shared the request of the first answer.
+            asked = set(ids)
+            return [group for one in judge_pass.requests_of(self._set_of(ids[0]), self.config.root_per_request)
+                    if (group := tuple(i for i in one if i in asked))] if ids else []
+        if self._one_by_one:
+            return [(i,) for i in ids]
+        known = self._company.setdefault((model_id, node_id, question_id), {})
+        there = [i for i in known if self._set_of(i) is self._set_of(ids[0])]
+        for group in judge_pass.requests_of(i for i in ids if i not in known):
+            company = there[:judge_pass.PER_REQUEST - len(group)]
+            known.update(dict.fromkeys(group, (*group, *company)))
+        return list(dict.fromkeys(known[i] for i in ids))
 
     def _route_groups(self, tree: DecisionTree, image_ids: Sequence[str], routers: Sequence[Router],
                       targets: Sequence[AnswerStore], *, phase: str, k: int | None) -> None:
         """Ask the open questions on the images' paths, in groups.
 
-        Every image that waits for the same question goes out together. Then
-        the next questions on the paths follow, and so on down the tree. An
-        image without a digit has no path.
+        Every image that waits for the same question goes out together, or in the shapes
+        "branch" and "alone" every image that waits for it at the same branch. Then the next
+        questions on the paths follow, and so on down the tree. An image without a digit has no path.
         """
         root = tree.node(ROOT_ID)
+        by_branch = self.config.question_shape in BY_BRANCH
         while True:
             jobs: list[Job] = []
             stores: list[AnswerStore] = []
             for target in targets:
                 for router in routers:
-                    waiting: dict[str, tuple[TreeNode, list[ImageRef]]] = {}
+                    waiting: dict[tuple[str, str], tuple[TreeNode, list[ImageRef]]] = {}
                     for image_id in image_ids:
                         image = self.images[image_id]
                         if root.options and not self._digit_answered(root, image, router.model_id, target):
                             continue
-                        node = tree.next_question(target.answers_for(image.key, router.model_id))
+                        node = self._next_question(tree, image, router.model_id, target)
                         if node is not None:
-                            waiting.setdefault(str(node.question_id), (node, []))[1].append(image)
-                    for question_id, (node, images) in waiting.items():
-                        calls = self._calls_for(router, Question(question_id, str(node.question)), images)
+                            at = str(node.question_id), node.node_id if by_branch else ""
+                            waiting.setdefault(at, (node, []))[1].append(image)
+                    for (question_id, _), (node, images) in waiting.items():
+                        calls = self._calls_for(router, Question(question_id, str(node.question)), images,
+                                                node.node_id)
                         jobs += calls
                         stores += [target] * len(calls)
             if not jobs:
@@ -1163,7 +1268,7 @@ class TreeCrank:
                         target.put(Answer(
                             image_id=image_id, image_key=key, question_id=str(root.question_id),
                             model_id=model_id, answer=answer, probability=probability, reason=reason,
-                            n_images_in_call=judge_pass.PER_REQUEST, source="judge_votes",
+                            n_images_in_call=self.config.root_per_request, source="judge_votes",
                             phase="root", cost_usd=0.0, recorded_at=_utcnow_iso()))
 
     def _asked_with(self, node: Any) -> tuple[list[Question], int]:
@@ -1186,17 +1291,23 @@ class TreeCrank:
         return companions, max(0, min(place, len(companions)))
 
     def _ask_question(
-        self, question: Question, pairs: Sequence[tuple[str, str]], *, phase: str, k: int | None,
+        self, question: Question, pairs: Sequence[tuple[str, str]], leaf_id: str, *, phase: str,
+        k: int | None,
     ) -> None:
-        """Ask one question for specific (image, router) pairs (cache-aware)."""
+        """Ask one question at a leaf for specific (image, router) pairs (cache-aware)."""
         self._guard_roles([image_id for image_id, _ in pairs], phase)
+        if question.question_id in self._settled:
+            for image_id, model_id in pairs:
+                self._from_first_answer(question.question_id, self.images[image_id], model_id, self.store,
+                                        first=self.store)
+            return
         jobs: list[Job] = []
         for router in self.routers:
             images = [self.images[image_id] for image_id, model_id in pairs
                       if model_id == router.model_id
                       and not self.store.has(self.images[image_id].key, question.question_id, model_id)]
             if images:
-                jobs += self._calls_for(router, question, images)
+                jobs += self._calls_for(router, question, images, leaf_id)
         if jobs:
             self._dispatch(jobs, phase=phase, k=k, store=self.store)
 
@@ -1381,7 +1492,8 @@ class TreeCrank:
         return ([s for s in members if s.truth == leaf_label or s.image_id in lasting],
                 {"readings": 1 + len(self._further), "wrong_once": len(wrong),
                  "wrong_every_time": len(lasting),
-                 "in_requests": sum(1 for group in judge_pass.requests_of(self._seen)
+                 "in_requests": sum(1 for group in self._requests_for(
+                     {s.image_id for s in members} if self.config.question_shape in BY_BRANCH else self._seen)
                                     if lasting.intersection(group))})
 
     def _mistakes_at(self, by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int
@@ -1402,18 +1514,22 @@ class TreeCrank:
 
         Images of one request share the judge's mood, so the chance test counts
         a request once. Each question goes to the images that wait for it, in the
-        requests of the whole set. A draft went to the leaf ``asked_first`` before
-        the others. If an image met several new questions, the last decides.
+        requests of the whole set or of their branch. A draft went to the leaf
+        ``asked_first`` before the others. If an image met several new questions,
+        the last decides.
         """
         _, decisions = self._decide(after, ids)
-        last: dict[str, tuple[str, bool]] = {}
-        for (image_id, _), decision in sorted(decisions.items()):
+        by_branch = self.config.question_shape in BY_BRANCH
+        last: dict[str, tuple[Any, ...]] = {}
+        for (image_id, model_id), decision in sorted(decisions.items()):
             for step in decision.path:
                 old = before.nodes.get(step.node_id)
                 if old is None or old.is_leaf:
-                    last[image_id] = step.question_id, step.node_id == asked_first
-        requests = self._requests_with(ids[0]) if ids else []
-        return [draw for asked in sorted(set(last.values())) for group in requests
+                    last[image_id] = ((model_id, step.node_id, step.question_id) if by_branch
+                                      else (step.question_id, step.node_id == asked_first))
+        requests = self._requests_with(ids[0]) if ids and not by_branch else []
+        return [draw for asked in sorted(set(last.values()))
+                for group in requests or self._requests_at(*asked, [i for i in ids if last.get(i) == asked])
                 if (draw := [i for i in group if last.get(i) == asked])]
 
     def _sum_readings(self, before: DecisionTree, after: DecisionTree,
@@ -1601,7 +1717,7 @@ class TreeCrank:
         from pipeline.providers.pricing import compute_call_cost
 
         self._check_budget()
-        n_before = len(self.drafter_usage)
+        used = own_usage(self.drafter_usage)
         error: str | None = None
         raw, parsed, convo = "", None, messages
         try:
@@ -1614,7 +1730,7 @@ class TreeCrank:
             )
         except Exception as exc:  # noqa: BLE001 - a bad draft skips the split
             error = f"drafter_error: {type(exc).__name__}: {exc}"[:400]
-        rows = own_rows(self.drafter_usage, n_before)
+        rows = used()
         cost = 0.0
         for row in rows:
             cost += compute_call_cost(
@@ -1812,7 +1928,7 @@ class TreeCrank:
             if per_image:
                 pending.append(Question(_qid(question), question))
             else:
-                self._ask_question(Question(_qid(question), question), pairs,
+                self._ask_question(Question(_qid(question), question), pairs, leaf_id,
                                    phase="candidates", k=k)
             tested.append((question, rationale))
         for round_no in range(1 + cfg.refine_rounds):
@@ -1887,7 +2003,7 @@ class TreeCrank:
                 tested.extend((cand.question, cand.rationale) for cand in candidates)
             else:
                 for cand in candidates:
-                    self._ask_question(Question(cand.question_id, cand.question), pairs,
+                    self._ask_question(Question(cand.question_id, cand.question), pairs, leaf_id,
                                        phase="candidates", k=k)
                     tested.append((cand.question, cand.rationale))
             if screened:
@@ -2071,13 +2187,20 @@ class TreeCrank:
         """
         if self.working.n_leaves >= self.config.max_leaves:
             return f"the tree had {self.working.n_leaves} branches, the most it may have"
+        if self.config.split_on_confidence and k == 1:
+            self._offer(first_answer.QUESTIONS, by_leaf, k=k)
         if self._ask_everywhere:
             # A kept question may help at other branches, too. Each one gets its own check.
             self._ask_pool([(one, list(by_leaf)) for one in self._ask_everywhere], by_leaf, k=k)
             self._ask_everywhere = []
-        may_write = self._idle_rounds < MAX_IDLE_ROUNDS
+        may_write = self._idle_rounds < self.config.idle_rounds
         for j in range(1 + self.config.refine_rounds):
             place = self._best_place(by_leaf)
+            if place is None and self._second_waits:
+                # What is free comes first. The second reader is paid for each image that needs it.
+                self._second_waits = False
+                self._offer(self._settled.questions_about_second, by_leaf, k=k)
+                place = self._best_place(by_leaf)
             if place is None and may_write:
                 may_write = False
                 self._idle_rounds += 1
@@ -2087,18 +2210,52 @@ class TreeCrank:
                 place = self._best_place(by_leaf)
             if place is None:
                 break
-            attempt = self._try_place(place, by_leaf[place.leaf_id], k=k, j=j)
-            cycle["splits"].append(attempt)
-            if attempt["status"] in ("accepted", "stacked"):
+            attempts = self._try_place(place, by_leaf[place.leaf_id], k=k, j=j)
+            cycle["splits"] += attempts
+            if attempts[-1]["status"] == "accepted":
                 self._idle_rounds = 0
                 return None
-        if self._idle_rounds >= MAX_IDLE_ROUNDS and self._best_place(by_leaf) is None:
-            return (f"{MAX_IDLE_ROUNDS} rounds of {self.config.writers} writers in a row gave no "
+            self._refusals[place.leaf_id] += 1
+            if attempts[-1]["status"] == "stacked":
+                return None
+        if self._idle_rounds >= self.config.idle_rounds and not self._second_waits and self._best_place(by_leaf) is None:
+            if not self.config.idle_rounds:
+                return "no question about how sure a reader was is worth a check any more, and no writer was to be asked"
+            return (f"{self._idle_rounds} round{'s' * (self._idle_rounds != 1)} of {self.config.writers} "
+                    "writers in a row gave no "
                     "question that was kept")
         return None
 
+    def _offer(self, questions: Iterable[str], by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int) -> None:
+        """Questions that need no writer and no call, because recorded answers settle them."""
+        labels = {leaf.node_id: str(leaf.label) for leaf in self.working.leaves()}
+        wrong = {leaf_id: [s.image_id for s in members if s.image_id in self._look and s.truth != labels[leaf_id]]
+                 for leaf_id, members in by_leaf.items()}
+        kinds = question_pool.kinds_of_mistakes(wrong, labels, self.truth)
+        for question in questions if kinds else ():
+            one = question_pool.Drafted(question, question_id(question),
+                                        "The program tries this, no writer.", kinds[0], k)
+            self._pool[one.question_id] = one
+            self._ask_pool([(one, list(by_leaf))], by_leaf, k=k)
+            self._note_question(one, by_leaf, below=None, k=k)
+        self._write()
+
+    def _note_question(self, one: question_pool.Drafted, by_leaf: Mapping[str, Sequence[growth.Sample]], *,
+                       below: Any, k: int) -> None:
+        """A new question of the pool, with what it does at the branch it is there for."""
+        kind = one.kind
+        self.state["pool"].append({
+            "question_id": one.question_id, "question": one.question, "rationale": one.rationale, "step": k,
+            "leaf_id": kind.leaf_id, "label": kind.label, "true": kind.true, "below": below,
+            **question_pool.at_branch(one, [s for s in by_leaf[kind.leaf_id] if s.image_id in self._look],
+                                      self._pool_says, label=kind.label, classes=self.task.classes),
+            "status": "ranked", "tried": []})
+
     def _best_place(self, by_leaf: Mapping[str, Sequence[growth.Sample]]) -> question_pool.Place | None:
-        """Where a question of the pool sets most images right, on the images to look at."""
+        """Where a question of the pool sets most images right, on the images to look at.
+
+        After every refusal at a branch, its questions have to be that much better than those elsewhere.
+        """
         cfg = self.config
         places = question_pool.ranked(
             self._pool.values(),
@@ -2106,11 +2263,13 @@ class TreeCrank:
                                               if s.image_id in self._look])
              for leaf in self.working.leaves()},
             self._pool_says, classes=self.task.classes, min_leaf=cfg.min_leaf * len(cfg.models),
-            max_depth=cfg.max_depth, skip=self._pool_tried,
+            max_depth=cfg.max_depth, skip=self._pool_tried, refused=self._pool_refused,
+            min_more=cfg.pool_min_net,
             on_path={leaf.node_id: [str(node.question_id) for node, _ in
                                     self.working.path_to(leaf.node_id)]
                      for leaf in self.working.leaves()})
-        return places[0] if places and places[0].net >= cfg.pool_min_net else None
+        return max((place for place in places if place.net >= cfg.pool_min_net),
+                   key=lambda place: place.net / (1 + self._refusals[place.leaf_id]), default=None)
 
     def _write_questions(self, cycle: dict[str, Any], by_leaf: Mapping[str, Sequence[growth.Sample]],
                          *, k: int) -> int:
@@ -2128,9 +2287,21 @@ class TreeCrank:
             right[leaf_id] = sorted(i for i, truth in seen.items() if truth == labels[leaf_id])
             if depth_of(leaf_id) < cfg.max_depth:
                 wrong[leaf_id] = {i for i, truth in seen.items() if truth != labels[leaf_id]}
+
+        def sheet(n: int, kind: question_pool.Kind, turn: int | None) -> question_pool.Sheet:
+            more: dict[str, Any] = {}
+            if turn is not None and depth_of(kind.leaf_id) + 1 < cfg.max_depth and (
+                    found := question_pool.to_build_on(
+                        self._pool.values(), kind, right[kind.leaf_id],
+                        [s for s in by_leaf[kind.leaf_id] if s.image_id in self._look],
+                        self._pool_says, classes=self.task.classes, turn=turn)):
+                one, answer, mistakes, others = found
+                more = dict(below=(one, answer), wrong=mistakes, right_here=others)
+            return question_pool.sheet(kind, right, labels, seed=f"{cfg.seed}:sheet:{k}:{n}", **more)
+
         kinds = question_pool.kinds_of_mistakes(wrong, labels, self.truth)
-        sheets = [question_pool.sheet(kind, right, labels, seed=f"{cfg.seed}:sheet:{k}:{n}") for n, kind
-                  in enumerate(question_pool.share_out(kinds, cfg.writers, self._sheets_had), start=1)]
+        sheets = [sheet(n, *one) for n, one in enumerate(
+            question_pool.share_out(kinds, cfg.writers, self._sheets_had), start=1)]
         if not sheets:
             return 0
         self._phase(f"cycle {k}/{cfg.k_max}: {len(sheets)} writers draft questions side by side")
@@ -2146,19 +2317,23 @@ class TreeCrank:
             raise RuntimeError(f"all {len(sheets)} writers failed, the first with "
                                f"{written[0][1]['error']}")
         new: list[tuple[question_pool.Drafted, list[str]]] = []
-        rows = []
+        rows, built_on = [], {}
         for n, (one, (candidates, meta, refused)) in enumerate(zip(sheets, written), start=1):
             ids = []
+            below = one.below and {"question_id": one.below[0].question_id, "answer": one.below[1]}
             for c in candidates:
                 if c.question_id not in self._pool:
                     drafted = question_pool.Drafted(c.question, c.question_id, c.rationale, one.kind, k)
                     self._pool[c.question_id] = drafted
-                    # Its own branch, and the branches where these images belong.
+                    # Its own branch, and the branches where these images belong. With one image per
+                    # request that would take minutes, so only its own.
                     new.append((drafted, [one.kind.leaf_id, *(
-                        leaf_id for leaf_id, label in labels.items() if label == one.kind.true)]))
+                        leaf_id for leaf_id, label in labels.items()
+                        if label == one.kind.true and not self._one_by_one)]))
                     ids.append(c.question_id)
+                    built_on[c.question_id] = below
             rows.append({"writer": n, "leaf_id": one.kind.leaf_id, "label": one.kind.label,
-                         "true": one.kind.true, "n_mistakes": len(one.kind.mistakes),
+                         "true": one.kind.true, "n_mistakes": len(one.kind.mistakes), "below": below,
                          "wrong_ids": list(one.wrong), "right_ids": list(one.right_here),
                          "right_elsewhere_ids": list(one.right_elsewhere), "question_ids": ids,
                          "rejected_questions": refused, "drafter": meta})
@@ -2166,13 +2341,7 @@ class TreeCrank:
         self._phase(f"cycle {k}/{cfg.k_max}: the reader answers {len(new)} new questions")
         self._ask_pool(new, by_leaf, k=k)
         for drafted, _ in new:
-            kind = drafted.kind
-            found = question_pool.at_branch(drafted, [s for s in by_leaf[kind.leaf_id] if s.image_id in self._look],
-                                   self._pool_says, label=kind.label, classes=self.task.classes)
-            self.state["pool"].append({
-                "question_id": drafted.question_id, "question": drafted.question,
-                "rationale": drafted.rationale, "step": k, "leaf_id": kind.leaf_id,
-                "label": kind.label, "true": kind.true, **found, "status": "ranked", "tried": []})
+            self._note_question(drafted, by_leaf, below=built_on[drafted.question_id], k=k)
         self._write()
         return len(sheets)
 
@@ -2191,6 +2360,15 @@ class TreeCrank:
             "right_answers_elsewhere shows what most images with the true label of these mistakes look "
             "like. Prefer a mechanism that should hold for images you have not seen. Each question "
             "should ask about a different visible feature. If fewer are defensible, return fewer.")
+        if start := self.notes.get("start_policy"):
+            context["rules_behind_the_first_answer"] = {
+                "note": "The judges had these rules when they gave the first answer on the path and the cues "
+                        "beside the examples. The rules stay. Ask about what they miss or get wrong.",
+                "rules": [rule for rule in start["rules"] if rule != kg_label.BY_EXAMPLE]}
+            if shown := start.get("example_pictures"):
+                context["rules_behind_the_first_answer"]["labeled_pictures"] = {
+                    "note": "They also saw this many labeled training images, by true label, in front of the "
+                            "one to judge.", "by_label": shown}
         return context
 
     def _write_sheet(self, n: int, sheet: question_pool.Sheet, members: Sequence[growth.Sample],
@@ -2210,6 +2388,10 @@ class TreeCrank:
         elsewhere = [row(i) for i in sheet.right_elsewhere]
         same_kind = [one for one in self._pool.values()
                      if (one.kind.label, one.kind.true) == (kind.label, kind.true)]
+        if sheet.below:
+            above, answer = sheet.below
+            said = self._pool_says[above.question_id]
+            members = [s for s in members if said.get(s.pair) == answer]
         branch = [s for s in members if s.image_id in self._look]
         checked = {row["question_id"]: row["tried"][-1]["outcome"] for row in self.state["pool"] if row["tried"]}
         measured = [{"question": one.question, **question_pool.at_branch(
@@ -2224,7 +2406,8 @@ class TreeCrank:
             images=[*self._example_images(examples),
                     *self._example_images([{**e, "elsewhere": True} for e in elsewhere])] or None,
             provider=self.drafter_provider, tried_here=[one.question for one in same_kind],
-            gate_context=context, contrast_pairs=pairs or None)
+            gate_context=context, contrast_pairs=pairs or None,
+            candidate_above=sheet.below and {"question": above.question, "answer": answer})
         refused: list[dict[str, str]] = []
 
         def parse(raw: str) -> list[Any]:
@@ -2245,10 +2428,11 @@ class TreeCrank:
                   by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int) -> None:
         """Ask each question at the named branches, about the images to look at.
 
-        This only ranks the questions, so a branch gets requests of its own. They
-        cost a fraction of the requests of the whole set.
+        This only ranks the questions, so a branch gets requests of its own. With short trials
+        the judges name the answer alone. Both cost a fraction of what a check does.
         """
         jobs: list[Job] = []
+        short = self.config.short_trials or self.config.short_answers
         for router in self.routers:
             in_groups = self._reads_in_groups(router)
             for one, leaves in asked:
@@ -2258,9 +2442,16 @@ class TreeCrank:
                            if s.model_id == router.model_id and s.image_id in self._look
                            and s.pair not in self._pool_says.get(one.question_id, {})]
                     self._guard_roles(ids, "candidates")
-                    for group in judge_pass.requests_of(ids) if in_groups else [[i] for i in ids]:
+                    if one.question_id in self._settled:
+                        for i in ids:
+                            self._from_first_answer(one.question_id, self.images[i], router.model_id,
+                                                    self._pool_answers, first=self.store)
+                        continue
+                    for group in self._requests_for(ids) if in_groups else [[i] for i in ids]:
                         images = tuple(self.images[i] for i in group)
-                        jobs.append((router, ImageGroup(images) if in_groups else images[0], [question]))
+                        jobs.append((router, ImageGroup(
+                            images, label_only=short, pictures_first=self._one_by_one)
+                            if in_groups else images[0], [question]))
         if jobs:
             self._dispatch(jobs, phase="candidates", k=k, store=self._pool_answers)
         for one, leaves in asked:
@@ -2272,36 +2463,107 @@ class TreeCrank:
                         says[s.pair] = row.answer
 
     def _try_place(self, place: question_pool.Place, members: Sequence[growth.Sample], *, k: int, j: int
-                   ) -> dict[str, Any]:
-        """Check a question of the pool on the other half of the training images, then the gate."""
-        one, leaf_id = place.drafted, place.leaf_id
+                   ) -> list[dict[str, Any]]:
+        """Check a question of the pool on the other half of the training images, then the gate.
+
+        One that needs a second question below it is checked together with that one. If the pair fails,
+        the first may still wait in the tree for a better one, if it tells the labels apart well enough.
+        What yes and no predict was decided on the first half, so this half only tests it.
+        """
         rest = [s for s in members if s.image_id not in self._look]
+        attempts = [] if place.then is None else self._try_pair(place, rest, k=k, j=j)
+        one, pair = place.drafted.question_id, bool(attempts)
+        if not pair or attempts[0]["status"] != "accepted":
+            attempts.append(self._try_question(place, rest, k=k, j=j))
+        if attempts[0]["status"] not in ("accepted", "stacked"):
+            # All that a pair sets right counts for its second question. The first changes nothing alone.
+            for ids in ([place.then.question_id], [one, place.then.question_id]) if pair else ([one],):
+                at = place.leaf_id, frozenset(ids)
+                self._pool_refused[at] = max(place.net, self._pool_refused.get(at, 0.0))
+        return attempts
+
+    def _try_pair(self, place: question_pool.Place, rest: Sequence[growth.Sample], *, k: int, j: int
+                  ) -> list[dict[str, Any]]:
+        """Check two questions as one change of the tree. The first alone changes no answer.
+
+        It goes into the growing tree untested, so that the check of the second one below it is the
+        check of both. If that fails, it is taken out again. The list is empty if the first question
+        leaves too few images on one side.
+        """
+        one, leaf_id = place.drafted, place.leaf_id
+        self._phase(f"cycle {k}/{self.config.k_max}: checking two questions at {leaf_id} as one change, "
+                    f"on {len(rest)} training images that no writer saw")
+        self._ask_question(Question(one.question_id, one.question), [s.pair for s in rest], leaf_id,
+                           phase="candidates", k=k)
+        first = self._score(one.question, one.rationale, leaf_id, rest, n_candidates=1, alpha=0.0, k=k,
+                            require_label_change=False, labels=self._as_before(leaf_id))
+        if min(first.n_yes, first.n_no) < self.config.min_leaf * len(self.config.models):
+            return []
+        before, self._grown = self._grown, growth.apply_split(
+            self.working, first, version=self.working.version,
+            provenance={"experiment_id": self.experiment_id, "cycle": k})
+        below = child_id(leaf_id, place.side)
+        there = growth.group_by_leaf(*self._decide(self.working, sorted({s.image_id for s in rest})))
+        attempt = self._try_question(
+            question_pool.Place(below, place.then, place.net, place.gain, gives=place.gives),
+            there.get(below, []), k=k, j=j, under=place)
+        kept = attempt["status"] == "accepted"
+        if kept:
+            self._ask_everywhere.append(one)
+        else:
+            self._grown = before
+        if "learned" in attempt:
+            attempt["learned"] = [*self._learned(first, accepted=kept), *attempt["learned"]]
+        self._note_outcome(one, leaf_id, "kept" if kept else "refused with a second question", k=k)
+        return [attempt]
+
+    def _as_before(self, leaf_id: str) -> tuple[str, str]:
+        """What yes and no predict for a question that changes no answer at this branch."""
+        label = str(self.working.node(leaf_id).label)
+        return label, label
+
+    def _note_outcome(self, one: question_pool.Drafted, leaf_id: str, outcome: str, *, k: int) -> None:
+        row = next(r for r in self.state["pool"] if r["question_id"] == one.question_id)
+        row["status"] = outcome
+        row["tried"].append({"step": k, "leaf_id": leaf_id, "outcome": outcome})
+
+    def _try_question(self, place: question_pool.Place, rest: Sequence[growth.Sample], *, k: int, j: int,
+                      under: question_pool.Place | None = None) -> dict[str, Any]:
+        """Check one question. ``under`` is the place of a pair whose first question it comes below."""
+        one, leaf_id = place.drafted, place.leaf_id
         record: dict[str, Any] = {
             "leaf_id": leaf_id, "leaf_label": self.working.node(leaf_id).label,
             "depth": depth_of(leaf_id), "n_samples": len(rest),
             "class_counts": dict(sorted(Counter(s.truth for s in rest).items())),
             "from_pool": {"question_id": one.question_id, "step": one.step, "net": place.net,
                           "gain": round(place.gain, 4), "written_for": one.kind.leaf_id,
-                          **({"then": place.then.question} if place.then else {})},
+                          **({"then": place.then.question} if place.then else {}),
+                          **({"after": {"question_id": under.drafted.question_id, "leaf_id": under.leaf_id,
+                                        "question": under.drafted.question, "answer": under.side}}
+                             if under else {})},
             "drafter": [], "example_ids": [], "carried_questions": [], "rejected_questions": [],
             "candidates": [], "status": "open",
         }
         self._phase(f"cycle {k}/{self.config.k_max}: checking a question at {leaf_id} on "
                     f"{len(rest)} training images that no writer saw")
         pairs = [s.pair for s in rest]
-        self._ask_question(Question(one.question_id, one.question), pairs, phase="candidates", k=k)
+        self._ask_question(Question(one.question_id, one.question), pairs, leaf_id,
+                           phase="candidates", k=k)
+        waiting_above = sum(leaf_id.startswith(f"{node}.") for node in self._waiting)
         evals, qualities = self._evaluate(
             [(one.question, one.rationale)], leaf_id, rest,
             [i for i in self._seen if i not in self._look],
-            seen_before={}, seen_by_writer={one.question: frozenset()}, k=k, first=j + 1)
-        self._pool_tried.add((leaf_id, one.question_id))
+            seen_before={}, seen_by_writer={one.question: frozenset()}, k=k, first=j + 1,
+            may_wait=under is None and waiting_above < question_pool.MAX_WAITING,
+            labels=self._as_before(leaf_id) if place.then else place.gives)
+        if under is None:
+            self._pool_tried.add((leaf_id, one.question_id))
         self._settle(record, evals, qualities, k=k, j=j, pairs=pairs, carried=[])
         if record["status"] == "accepted":
             self._ask_everywhere.append(one)
-        row = next(r for r in self.state["pool"] if r["question_id"] == one.question_id)
-        row["status"] = {"accepted": "kept", "stacked": "waits", "skipped": "refused at validation"}.get(
-            record["status"], "refused in training")
-        row["tried"].append({"step": k, "leaf_id": leaf_id, "outcome": row["status"]})
+        self._note_outcome(one, leaf_id, {
+            "accepted": "kept", "stacked": "waits", "skipped": "refused at validation"}.get(
+            record["status"], "refused in training"), k=k)
         return record
 
     @staticmethod
@@ -2503,7 +2765,8 @@ class TreeCrank:
     def _score(self, question: str, rationale: str, leaf_id: str,
                members: Sequence[growth.Sample], *, n_candidates: int, alpha: float,
                k: int, test_members: Sequence[growth.Sample] | None = None,
-               require_label_change: bool = True) -> growth.SplitEval:
+               require_label_change: bool = True, labels: tuple[str, str] | None = None
+               ) -> growth.SplitEval:
         cfg = self.config
         from pipeline.tree.model import question_id as _qid
 
@@ -2519,24 +2782,26 @@ class TreeCrank:
             criterion=cfg.criterion, min_leaf=cfg.min_leaf, min_gain=cfg.min_gain,
             alpha=alpha, n_candidates=n_candidates, n_permutations=cfg.permutations,
             seed=f"{cfg.seed}:{k}", rationale=rationale, test_members=test_members,
-            require_label_change=require_label_change,
+            require_label_change=require_label_change, labels=labels,
         )
 
     def _score_draft(self, question: str, rationale: str, leaf_id: str,
                      members: Sequence[growth.Sample], *, n_drafts: int, shown: Collection[str],
-                     k: int) -> growth.SplitEval:
+                     k: int, may_wait: bool = True, labels: tuple[str, str] | None = None
+                     ) -> growth.SplitEval:
         """``screen_alpha``: score the ``n_drafts``-th question of a step.
 
         A question that changes answers is tested for chance by the training
         check. One that waits changes none, so what counts is how well its
         branches separate the labels, on images its drafter was not shown.
         If both branches agree on a label that the leaf does not have, the
-        question decides nothing and is refused.
+        question decides nothing and is refused. So is every one that would
+        have to wait, unless it ``may_wait``.
         """
         cfg = self.config
-        ask = dict(n_candidates=n_drafts, k=k)
+        ask = dict(n_candidates=n_drafts, k=k, labels=labels)
         ev = self._score(question, rationale, leaf_id, members, alpha=0.0,
-                         require_label_change=not cfg.waiting_questions, **ask)
+                         require_label_change=not (cfg.waiting_questions and may_wait), **ask)
         if ev.valid and ev.yes_label == ev.no_label:
             waits = ev.yes_label == self.working.node(leaf_id).label
             ev = self._score(question, rationale, leaf_id, members, alpha=cfg.screen_alpha,
@@ -2548,6 +2813,7 @@ class TreeCrank:
                   members: Sequence[growth.Sample], seen: Sequence[str], *,
                   seen_before: Mapping[str, Collection[tuple[str, str]]],
                   seen_by_writer: Mapping[str, Collection[str]], k: int, first: int = 1,
+                  may_wait: bool = True, labels: tuple[str, str] | None = None
                   ) -> tuple[list[growth.SplitEval], list[dict[str, Any]]]:
         """Score every question tested at this leaf in this attempt, with all guards.
 
@@ -2555,12 +2821,14 @@ class TreeCrank:
         samples a question was already tested on: it is judged on new ones.
         With ``screen_alpha`` the family grows draft by draft, as in the graph
         loop, and a question is judged on images outside ``seen_by_writer``.
-        ``first`` is the number of the first one among the step's drafts.
+        ``first`` is the number of the first one among the step's drafts. ``labels`` are what
+        yes and no predict, if that was decided on other images.
         """
         cfg = self.config
         by_draft = cfg.screen_alpha < 1
         evals = [
-            self._score_draft(q, r, leaf_id, members, n_drafts=n, shown=seen_by_writer[q], k=k)
+            self._score_draft(q, r, leaf_id, members, n_drafts=n, shown=seen_by_writer[q], k=k,
+                              may_wait=may_wait, labels=labels)
             for n, (q, r) in enumerate(tested, start=first)
         ] if by_draft else [
             self._score(
@@ -2667,7 +2935,7 @@ class TreeCrank:
             >= cfg.min_leaf * len(cfg.models)]
         self._ask_question(Question(ev.question_id, ev.question),
                            [s.pair for leaf in leaves for s in members[leaf.node_id]],
-                           phase="candidates", k=k)
+                           ev.leaf_id, phase="candidates", k=k)
         found = [(leaf, self._score(ev.question, ev.rationale, leaf.node_id, members[leaf.node_id],
                                     n_candidates=1, alpha=0.0, k=k)) for leaf in leaves]
         return [other for leaf, other in found if other.valid and (other.yes_label, other.no_label)
@@ -2839,7 +3107,7 @@ class TreeCrank:
             "seed": cfg.seed,
             "config": asdict(cfg),
             "judge_models": list(cfg.models),
-            **anthropic_files.on_record(),
+            **anthropic_files.on_record(), **kg_label.order_on_record(),
             "drafter_model": cfg.drafter_model,
             "k_max": cfg.k_max,
             "batch_n": cfg.batch_n,

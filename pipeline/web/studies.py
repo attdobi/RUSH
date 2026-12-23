@@ -7,16 +7,18 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import threading
+import time
 from typing import Any
 
 from pipeline import experiment as exp
 from pipeline.experiment import daily_limit
-from pipeline.experiment.spend import Spend, spent_since
+from pipeline.experiment.spend import Spend, SpendCount
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
 from pipeline.scoring.tasks import task_for_area
 
-from . import run_registry, study as standard
+from . import run_registry, study as standard, study_images
 from ._safety import APIError
 from .run_spend import run_spend
 
@@ -131,9 +133,41 @@ def _totals(*blocks: dict[str, Any], total_usd: float | None = None) -> dict[str
     return spend.block(total_usd)
 
 
-@lru_cache(maxsize=2)
-def _spent_since(data: Path, start: datetime, _asked: int) -> dict[str, Any]:
-    return _totals(spent_since(data, start).block())
+class _Shared:
+    """One count for all pages. While it is under way, they get the one before it."""
+
+    def __init__(self, data: Path, start: datetime) -> None:
+        self._count, self._lock = SpendCount(data, start), threading.Lock()
+        self._block: dict[str, Any] | None = None
+        self._at = 0.0
+
+    def block(self, at_most_s: float) -> dict[str, Any]:
+        def due() -> bool:
+            return self._block is None or time.monotonic() - self._at >= at_most_s
+
+        if due() and self._lock.acquire(blocking=self._block is None):
+            try:
+                if due():
+                    self._block = _totals(self._count.now().block())
+                    self._at = time.monotonic()
+            finally:
+                self._lock.release()
+        return self._block
+
+
+_counts: dict[tuple[Path, datetime], _Shared] = {}
+_counts_lock = threading.Lock()
+
+
+def _spent_since(data: Path, start: datetime, at_most_s: float) -> dict[str, Any]:
+    data = data.resolve()
+    with _counts_lock:
+        if (data, start) not in _counts:
+            for old in [key for key in _counts if start != _FIRST_RUN != key[1]]:
+                del _counts[old]    # The day before.
+            _counts[data, start] = _Shared(data, start)
+        shared = _counts[data, start]
+    return shared.block(at_most_s)
 
 
 def today(repo_root: Path) -> dict[str, Any]:
@@ -141,9 +175,8 @@ def today(repo_root: Path) -> dict[str, Any]:
 
     The page that follows a study asks every few seconds, so this is counted once a minute.
     """
-    now = datetime.now().astimezone()
-    spend = _spent_since(Path(repo_root) / "data", now.replace(hour=0, minute=0, second=0, microsecond=0),
-                         int(now.timestamp() // 60))
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    spend = _spent_since(Path(repo_root) / "data", midnight, 60)
     limit = daily_limit.read(Path(repo_root) / "data")
     return {"spent_usd": spend["total_usd"], "limit_usd": limit, "spend": spend,
             "reached": limit - spend["total_usd"] < _MIN_LEFT_USD}
@@ -161,7 +194,7 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
     Older studies ran in other checkouts. Their totals come from the published list.
     """
     data = Path(repo_root) / "data"
-    here = _spent_since(data, _FIRST_RUN, int(datetime.now().timestamp() // 600))
+    here = _spent_since(data, _FIRST_RUN, 600)
     published = _json(Path(web_root) / "study-runs.json")
     runs = [*published.get("runs", []), *(run for study in published.get("trees", []) for run in study["runs"])]
     elsewhere = [run["spend"] for run in runs
@@ -220,8 +253,17 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     run = _json(path)
     if "current_tree" in run:
         return _questions(path.parent, run["current_tree"])
-    return [{"k": cycle["k"], "title": item.get("title"), "text": item["rule"]} for cycle in run.get("cycles") or []
-            for item in cycle.get("learned") or [] if item.get("accepted") and item.get("rule")]
+    # A rule can come with labeled pictures. The run keeps them with its drafts, one kept in a step.
+    shown = {tried["step"]: rule["examples"] for rule in run.get("pool") or [] if rule.get("examples")
+             for tried in rule["tried"] if tried["outcome"] == "kept"}
+    out = []
+    for cycle in run.get("cycles") or []:
+        for item in cycle.get("learned") or []:
+            if item.get("accepted") and item.get("rule"):
+                pictures = shown.get(cycle["k"])
+                out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
+                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {})})
+    return out
 
 
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
@@ -232,6 +274,61 @@ def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
         if node["kind"] == "question" and k is not None:
             found.setdefault(node["question"], {"k": k, "text": node["question"], "branches": 0})["branches"] += 1
     return sorted(found.values(), key=lambda item: item["k"])
+
+
+@lru_cache(maxsize=64)
+def _final_facts(path: Path, _mtime_ns: int) -> tuple[int | None, list[str]]:
+    """How often the model that learns was to read each policy, and the tree runs that the reading made."""
+    state = _json(path)
+    return state.get("primary_readings"), [run for part in state.get("runs", []) if part["kind"] == "tree" for run in part["ids"]]
+
+
+@lru_cache(maxsize=256)
+def _batch_size(record: Path) -> int | None:
+    return _json(record).get("batch_size")
+
+
+def _images_per_request(repo_root: Path, state: dict[str, Any]) -> int | None:
+    """How many images the judges got at once, by the first pass or graph run this study has on record."""
+    records = {"judges": ("runs", "run_manifest.json"), "graph": ("experiments", "experiment.json")}
+    found = (repo_root / "data" / records[item["kind"]][0] / item["id"] / records[item["kind"]][1]
+             for step in state["steps"] for item in step["records"] if item["kind"] in records)
+    return next((_batch_size(path) for path in found if path.is_file()), None)
+
+
+def _mark_read_before(found: list[dict[str, Any]]) -> None:
+    """Two studies can share their final images. The later one says so, and which policies the
+    earlier one had tested there: ``tested_before``. They count once."""
+    seen: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for state in reversed(found):
+        for step in state["steps"]:
+            if step["kind"] == "final" and step["records"] and (images := step.get("split_fingerprint") or step.get("plan")):
+                before = seen.setdefault(images, [])
+                earlier = [one for study, one in before if study != state["study_id"]]
+                step["read_before"] = bool(earlier)
+                step["tested_before"] = [name for one in earlier for name in _tested_again(one.get("final") or {}, step.get("final") or {})]
+                before.append((state["study_id"], step))
+
+
+def _tested_again(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    """The policies of ``new`` that ``old`` had tested. If only the new one held them against the
+    best model without any learning, the old one gets that comparison, marked as a later one."""
+    names = {p["record"]: p["name"] for p in old.get("policies") or [] if p.get("record")}
+    both = [(p["name"], names[p["record"]]) for p in new.get("policies") or [] if p.get("record") in names]
+    if not old.get("best_start"):
+        held = {was: rows for now, was in both if (rows := (new.get("against_best_start") or {}).get(now))}
+        if held:
+            old.update(best_start=new["best_start"], against_best_start=held, best_start_later=True,
+                       best_start_readings=new.get("best_start_readings"))
+    return [name for name, _ in both]
+
+
+def _best_start_readings(state: dict[str, Any]) -> None:
+    """How often the best model without any learning read the final images."""
+    for index, step in enumerate(state["steps"]):
+        if best := (step.get("final") or {}).get("best_start"):
+            step["final"]["best_start_readings"] = next((row.get("readings") for row in state.get("results") or [] if (
+                row.get("step"), row["reader"], row["policy"], row.get("reading")) == (index, best, "simple question", 1)), None)
 
 
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
@@ -250,6 +347,12 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
                 growth["grown"]["questions"] = len(_questions(path.parent, _json(path).get("grown_tree") or {}))
             if run in remarks:
                 about[step["kind"]] = remarks[run]
+        if step["kind"] == "final" and step["records"]:
+            path = repo_root / "data/final-readings" / step["records"][-1]["id"] / "final.json"
+            due, step["reads"] = _final_facts(path, path.stat().st_mtime_ns) if path.is_file() else (None, [])
+            # One that stopped counts once the model that learns has read everything as often as agreed.
+            if step.get("final") and step["status"] != "completed":
+                step["final"]["readings_due"] = due
         if about and step["kind"] in (*_RUN_FOLDERS, "final"):
             step["remarks"] = about
 
@@ -259,9 +362,12 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
         state["learner"] = _who_learned(state)
+        state["per_request"] = _images_per_request(Path(repo_root), state)
+        _best_start_readings(state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
         if state["status"] == "running":
             _follow(Path(repo_root), state)
+    _mark_read_before(found)
     return {
         "running": bool(jobs),
         "day": today(repo_root),

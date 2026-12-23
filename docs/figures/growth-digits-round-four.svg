@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
+<title id="title">Digits, round four: right answers while graph and tree grow</title>
+<desc id="desc">Graph: from 9,309 to 9,677 right of 10,000 with 3 kept changes in 132 minutes. Tree: from 9,309 to 9,531 right of 10,000 with 12 kept changes in 105 minutes.</desc>
+<rect width="960" height="430" fill="#f9f8f4" rx="14"/>
+<g font-family="system-ui,sans-serif" fill="#222435">
+<text x="30" y="42" font-size="22" font-weight="700">Digits, round four: right answers while graph and tree grow</text>
+<text x="30" y="68" font-size="15" fill="#5c6072">10,000 validation digits, Claude Haiku 5.5, one digit per request. Every dot is a kept rule or question.</text>
+<path d="M76 366.0H710" stroke="#d5d5d2"/><text x="66" y="370.5" font-size="13" fill="#5c6072" text-anchor="end">9,300</text>
+<path d="M76 300.5H710" stroke="#d5d5d2"/><text x="66" y="305.0" font-size="13" fill="#5c6072" text-anchor="end">9,400</text>
+<path d="M76 235.0H710" stroke="#d5d5d2"/><text x="66" y="239.5" font-size="13" fill="#5c6072" text-anchor="end">9,500</text>
+<path d="M76 169.5H710" stroke="#d5d5d2"/><text x="66" y="174.0" font-size="13" fill="#5c6072" text-anchor="end">9,600</text>
+<path d="M76 104.0H710" stroke="#d5d5d2"/><text x="66" y="108.5" font-size="13" fill="#5c6072" text-anchor="end">9,700</text>
+<text x="76.0" y="388" font-size="13" fill="#5c6072" text-anchor="middle">0</text>
+<text x="220.3" y="388" font-size="13" fill="#5c6072" text-anchor="middle">30</text>
+<text x="364.6" y="388" font-size="13" fill="#5c6072" text-anchor="middle">60</text>
+<text x="508.9" y="388" font-size="13" fill="#5c6072" text-anchor="middle">90</text>
+<text x="653.2" y="388" font-size="13" fill="#5c6072" text-anchor="middle">120</text>
+<text x="76" y="410" font-size="13" fill="#5c6072">Minutes of growth</text>
+<path d="M76.0 360.1H179.4V177.4H295.8V140.0H483.4V119.1H710.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="179.4" cy="177.4" r="4.5" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="295.8" cy="140.0" r="4.5" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="483.4" cy="119.1" r="4.5" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<rect x="708.5" y="113.1" width="3" height="12" fill="#257de0"/>
+<circle cx="724" cy="114.1" r="4.5" fill="#257de0"/>
+<text x="736" y="119.1" font-size="15" font-weight="650">Graph: 9,677</text>
+<text x="736" y="136.1" font-size="13" fill="#5c6072">3 changes kept, +368</text>
+<path d="M76.0 360.1H115.4V275.0H137.1V264.5H157.8V257.3H164.5V253.3H194.3V246.1H254.9V242.9H282.4V239.6H291.5V233.0H320.4V225.8H355.5V221.2H380.5V216.7H432.4V214.7H579.2" fill="none" stroke="#c2571a" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="115.4" cy="275.0" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="137.1" cy="264.5" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="157.8" cy="257.3" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="164.5" cy="253.3" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="194.3" cy="246.1" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="254.9" cy="242.9" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="282.4" cy="239.6" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="291.5" cy="233.0" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="320.4" cy="225.8" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="355.5" cy="221.2" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="380.5" cy="216.7" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="432.4" cy="214.7" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<rect x="577.7" y="208.7" width="3" height="12" fill="#c2571a"/>
+<circle cx="724" cy="209.7" r="4.5" fill="#c2571a"/>
+<text x="736" y="214.7" font-size="15" font-weight="650">Tree: 9,531</text>
+<text x="736" y="231.7" font-size="13" fill="#5c6072">12 changes kept, +222</text>
+</g>
+</svg>

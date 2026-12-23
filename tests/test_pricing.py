@@ -193,7 +193,8 @@ def test_cache_billing_for_new_options() -> None:
         ) == pytest.approx((ordinary * .10 + 98000 * .01 + 1000 * .125 + 500 * .50) * factor / 1e6)
 
     # Unlike Sonnet 5, these two API models charge 5% on cache reads.
-    for model, rate in (("claude-sonnet-5-5-medium", .10), ("claude-opus-5-5-medium", .20)):
+    for model, rate in (("claude-sonnet-5-5-medium", .10), ("claude-opus-5-5-medium", .20),
+                        ("claude-sonnet-5-6-low", .10), ("claude-opus-5-6-low", .20)):
         assert compute_call_cost("anthropic/" + model, 0, 0, cached_input_tokens=1000) == pytest.approx(rate / 1000)
 
     # Cache reads per million tokens for the December additions: Fable 5.2 at

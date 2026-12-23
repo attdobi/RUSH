@@ -27,15 +27,18 @@ from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
-from pipeline.providers import auth
+from pipeline.providers import auth, connections
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
 )
 from pipeline.providers import kg_label
-from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
+from pipeline.providers.batch_results import (
+    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+)
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -122,7 +125,7 @@ class OpenAIClient(LabelClient):
 
     def _build_client(self) -> Any:
         try:
-            from openai import OpenAI  # type: ignore[import-not-found]
+            from openai import DefaultHttpxClient, OpenAI  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - env-dependent
             raise ProviderError("openai SDK not installed") from exc
         if self.config.base_url is not None:
@@ -151,8 +154,8 @@ class OpenAIClient(LabelClient):
         # RUSH's retry loop (retry_call) is the only one: with the SDK's two
         # silent retries under it, a call that kept timing out held a worker
         # for 18 requests of 120 s (about 36 minutes).
-        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s,
-                              max_retries=0)
+        self._client = OpenAI(api_key=api_key, timeout=self.config.request_timeout_s, max_retries=0,
+                              http_client=DefaultHttpxClient(limits=connections.limits()))
         return self._client
 
     def _build_messages(
@@ -447,21 +450,22 @@ class OpenAIClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown, requests[0].prompt_version)
-        user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-        for idx, prepared in enumerate(prepared_images, start=1):
-            user_content.append(
-                {"type": "text", "text": batch_caption(idx)}
-            )
-            user_content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": prepared.to_data_url(),
-                        "detail": self.config.image_detail,
-                    },
-                }
-            )
+        first = requests[0]
+        batch_system_prompt, user_text = batch_prompt(ontology, first.policy_markdown, first.prompt_version,
+                                                      images=len(requests), examples=bool(first.examples))
+
+        def words(part: str) -> dict[str, Any]:
+            return {"type": "text", "text": part}
+
+        def shown(prepared: PreparedImage) -> dict[str, Any]:
+            return {"type": "image_url", "image_url": {"url": prepared.to_data_url(),
+                                                       "detail": self.config.image_detail}}
+
+        examples = example_pieces(first, words, lambda r: shown(prepare_example(
+            r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality)))
+        user_content: list[dict[str, Any]] = in_order(first, words, user_text, examples, [
+            piece for idx, prepared in enumerate(prepared_images, start=1)
+            for piece in (words(batch_caption(idx)), shown(prepared))])
         messages = [
             {"role": "system", "content": batch_system_prompt},
             {"role": "user", "content": user_content},
@@ -469,12 +473,13 @@ class OpenAIClient(LabelClient):
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
-        # An implicit write can include every image. On hosted Luna mark the
-        # end of the policy so *different* groups can reuse its exact prefix.
+        # An implicit write can include every image. On a hosted GPT-6 model mark the
+        # end of the policy, or of its example pictures, so *different* groups can reuse its exact prefix.
         # Use extra_body for SDKs predating prompt_cache_options.
-        if (self.config.model_name == "gpt-6-luna" and self.config.base_url is None
+        if (self.config.model_name.startswith("gpt-6") and self.config.base_url is None
                 and requests[0].model_id.startswith("openai/")):
-            user_content[0]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+            if examples or not first.pictures_first:
+                (examples[-1] if examples else user_content[0])["prompt_cache_breakpoint"] = {"mode": "explicit"}
             api_params["extra_body"]["prompt_cache_options"] = {"mode": "explicit"}
         # The registry cap is sized for ONE image (reasoning plus one JSON
         # object). A batch shares the reasoning budget and returns one item

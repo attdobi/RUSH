@@ -28,6 +28,8 @@
   const rank = (role) => { const at = Object.keys(ROLES).indexOf(role); return at < 0 ? 99 : at; };
   function summarize(blocks) {
     const roles = new Map();
+    // Calls whose tokens were not recorded, so that nothing is known of their cost.
+    const lost = new Map();
     let total = 0, unknown = 0;
     for (const block of blocks) {
       if (!block) continue;
@@ -35,6 +37,7 @@
       unknown += amount(block.unattributed_usd);
       for (const row of block.rows || []) {
         const cost = amount(row.cost_usd);
+        if (!cost && amount(row.calls) && !amount(row.input_tokens) && !amount(row.output_tokens) && !amount(row.cached_input_tokens)) lost.set(row.model_id, (lost.get(row.model_id) || 0) + row.calls);
         if (!cost) continue;
         const role = roles.get(row.role) || { role: row.role, cost: 0, models: new Map() };
         const model = role.models.get(row.model_id) || { id: row.model_id, cost: 0, calls: 0, tokens: 0 };
@@ -47,7 +50,7 @@
       }
     }
     return {
-      total, unknown: unknown > 0.0005 ? unknown : 0,
+      total, unknown: unknown > 0.0005 ? unknown : 0, lost: [...lost].map(([id, calls]) => ({ id, calls })),
       roles: [...roles.values()].sort((a, b) => rank(a.role) - rank(b.role))
         .map((r) => ({ ...r, models: [...r.models.values()].sort((a, b) => b.cost - a.cost) }))
     };
@@ -59,14 +62,16 @@
     const table = new Map();
     for (const row of block.rows || []) {
       if (!amount(row.cost_usd)) continue;
-      const line = table.get(row.step) || {};
+      // A final test is no step of a run. Its rows carry step 0, like the start.
+      const step = row.stage === 'final' ? Infinity : Number(row.step);
+      const line = table.get(step) || {};
       line[row.role] = (line[row.role] || 0) + row.cost_usd;
-      table.set(row.step, line);
+      table.set(step, line);
     }
     if (table.size < 2) return '';
     const cell = (n) => `<td>${n ? money(n, total) : '—'}</td>`;
     const body = [...table].sort((a, b) => a[0] - b[0]).map(([step, line]) => `<tr>
-      <th scope="row">${Number(step) === 0 ? 'Start' : `Step ${esc(step)}`}</th>${names.map((r) => cell(line[r])).join('')}
+      <th scope="row">${step === 0 ? 'Start' : step === Infinity ? 'Final test' : `Step ${esc(step)}`}</th>${names.map((r) => cell(line[r])).join('')}
       ${names.length > 1 ? cell(names.reduce((sum, r) => sum + (line[r] || 0), 0)) : ''}</tr>`).join('');
     return `<details class="spend-steps"><summary data-keep="spend">Spending by step</summary>
       <table><thead><tr><th scope="col">Step</th>${names.map((r) => `<th scope="col">${esc(roleName(r))}</th>`).join('')}
@@ -89,8 +94,9 @@
       </li>`).join('')}</ul></div>`).join('');
     const rest = sums.unknown
       ? `<p class="spend-note">${money(sums.unknown, total)} has no record of which model spent it.</p>` : '';
+    const missing = sums.lost.length ? `<p class="spend-note">Not in this total: ${sums.lost.map((m) => `${plural(m.calls, 'call')} to ${esc(modelName(m.id))}`).join(', ')}. The run did not record what they cost.</p>` : '';
     return `<div class="spend"><h${level}>${esc(title)} <span>${money(total, total)}</span></h${level}>
-      <div class="spend-roles">${groups}</div>${rest}${many ? '' : steps(block, total)}</div>`;
+      <div class="spend-roles">${groups}</div>${rest}${missing}${many ? '' : steps(block, total)}</div>`;
   }
 
   window.rushSpend = {

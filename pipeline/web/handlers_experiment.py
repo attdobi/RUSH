@@ -24,7 +24,7 @@ from typing import Any, Callable, Iterable, Mapping
 from pipeline import experiment as exp
 
 from ._safety import APIError
-from . import study
+from . import study, study_images
 from .run_spend import run_spend
 
 
@@ -314,6 +314,9 @@ def handle_get_experiment(
         ) from excinfo
     if state.get("status") in LIVE_STATUSES:
         annotate_liveness(state, state, list(jobs_fn()) if jobs_fn else [])
+    for rule in state.get("pool") or []:
+        if rule.get("examples"):
+            rule["examples"] = study_images.with_sources(repo_root, state.get("area"), rule["examples"])
     folder = exp.experiment_dir(repo_root, experiment_id)
     return 200, {**state, "spend": run_spend(repo_root, folder, state)}
 

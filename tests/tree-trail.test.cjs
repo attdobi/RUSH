@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 const source = readFileSync(join(__dirname, '../web/tree-audit.js'), 'utf8');
 
-function trail(cycles, versions = [{ name: 't0' }], index = 0) {
+function trail(cycles, versions = [{ name: 't0' }], index = 0, { pool, learnedCount } = {}) {
   const host = { dataset: {}, innerHTML: '', closest: () => host, querySelector: () => null };
   const listeners = {}, clicks = [];
   const scope = {
@@ -17,7 +17,7 @@ function trail(cycles, versions = [{ name: 't0' }], index = 0) {
       matchMedia: () => ({ matches: true }),
       rushRunPicker: { modelName: String, withEffort: String },
       rushAudit: { ruleWords: (text) => `<${text}>`, trainingWords: () => '', flipsKv: () => '', reaskKv: ({ gate_reask: again }) => (again ? 'asked again' : '') },
-      rushTreeView: { iterations: (ks) => `iterations ${ks.join('+')}`, state: { index, versions, detail: { experiment: { experiment_id: 'texp-1', cycles } } } }
+      rushTreeView: { learnedCount, iterations: (ks) => `iterations ${ks.join('+')}`, state: { index, versions, detail: { experiment: { experiment_id: 'texp-1', cycles, pool } } } }
     }
   };
   runInNewContext(source, scope);
@@ -58,6 +58,16 @@ test('questions judged together share one validation row, after the last of them
   assert.match(rows, /Taken out again before validation\. Both answers predict AI\./);
   assert.match(open('1:0'), /Judged together with other questions in iteration 2\..*Show this iteration in the tree/s);
   assert.match(open('3:0'), /Waits for the next validation check\./);
+});
+
+test('a run with a pool counts the questions that its tree gained, not its checks', () => {
+  const split = (status) => ({ status, leaf_id: 'r.n', chosen: { question: 'Q?', question_id: 'q' }, candidates: [] });
+  const { html } = trail([{ k: 0 }, { k: 1, splits: [split('stacked')] }, { k: 2, splits: [split('stacked'), split('accepted')] }], undefined, 0, { pool: [{}], learnedCount: () => 3 });
+  assert.match(html, /3 checks in 2 iterations, 3 questions kept\./);
+});
+
+test('a pool whose questions never got the full check is not said to have tried nothing', () => {
+  assert.match(trail([{ k: 0 }, { k: 1, status: 'skipped' }, { k: 2, status: 'skipped' }], undefined, 0, { pool: [{}, {}, {}] }).html, /3 questions written and tried out in 2 iterations, none good enough for the full check\./);
 });
 
 test('a question added to several branches is one try, with the counts of the other branches', () => {

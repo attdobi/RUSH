@@ -1,27 +1,32 @@
-"""Area-aware and model-aware image sizing.
+"""How large a picture is when a model gets it.
 
-MNIST source digits are 28x28. At 1024px they blow the context of compact local
-reasoning models (gemma 400s / over-reasons + abstains), so MNIST prepares small
-(<=224px). GenAI keeps the 1024px baseline. The runner threads the ontology's
-max_image_size onto LabelRequest. Only a model that reads tiny pictures badly gets
-them enlarged (docs/image-size.md).
+An MNIST digit is 28x28 and goes to every model at 280 (docs/image-size.md). At 1024px digits
+blow the context of compact local reasoning models (gemma 400s / over-reasons + abstains).
+All other pictures keep their size, up to 1024px. The runner threads the ontology's
+max_image_size onto LabelRequest.
 """
 from __future__ import annotations
 
 import base64
+import json
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 from PIL import Image
 import pytest
 
 from pipeline.labeling.image_prep import prepare_image_bytes
+from pipeline.providers import kg_label
+from pipeline.providers.base import LabelRequest
 from pipeline.providers.decisions import DecisionQuestion, DecisionsClient
 from pipeline.providers.ontology import get_ontology
 from pipeline.providers.registry import MODEL_REGISTRY, build_client
 from pipeline.runner import _build_request
-from pipeline.manifest import SampleRecord
+from pipeline.manifest import SampleRecord, load_policy_markdown
 from pipeline.tree import answers
+from pipeline.web.study import PANEL
 
 
 def _png(width: int, height: int) -> bytes:
@@ -30,22 +35,29 @@ def _png(width: int, height: int) -> bytes:
     return out.getvalue()
 
 
-@pytest.mark.parametrize("model, size", [
-    ("anthropic/claude-haiku-5-5-low", 224), ("openai/gpt-6-luna-low", 28),
-    ("google/gemini-3.5-flash-lite", 28),
-])
-def test_of_the_judges_only_claude_gets_a_digit_enlarged(model, size):
-    prepared = prepare_image_bytes(
-        _png(28, 28), max_size=get_ontology("MNIST_Digits").max_image_size,
-        min_edge=build_client(model, client=object()).min_image_edge)
-    assert (prepared.width, prepared.height) == (size, size)
+def test_every_judge_gets_the_same_digit(tmp_path, monkeypatch):
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    path = tmp_path / "digit.png"
+    path.write_bytes(_png(28, 28))
+    policy = load_policy_markdown(Path(__file__).parents[1] / "policy-graph/MNIST_Digits/v0.0")
+    digit, sent = prepare_image_bytes(_png(28, 28)).to_base64(), Mock(side_effect=ValueError("enough"))
+    for model in PANEL:
+        service = Mock()
+        for call in (service.messages.create, service.chat.completions.create, service.models.generate_content):
+            call.side_effect = sent
+        request = LabelRequest(image_path=path, image_id="a", area="MNIST_Digits", policy_markdown=policy,
+                               policy_graph_version="v", prompt_version=kg_label.BRIEF, model_id=model,
+                               max_image_size=get_ontology("MNIST_Digits").max_image_size)
+        build_client(model, client=service).batch_label([request])
+        assert digit in json.dumps(sent.call_args.kwargs, default=str), model
+    assert sent.call_count == len(PANEL)
 
 
-@pytest.mark.parametrize("model, router, size", [
-    ("decisions/gpt-6-luna", answers.DecisionsRouter, 56),
-    ("decisions/gemini-decision-2", answers.GeminiDecisionsRouter, 28),
+@pytest.mark.parametrize("model, router", [
+    ("decisions/gpt-6-luna", answers.DecisionsRouter),
+    ("decisions/gemini-decision-2", answers.GeminiDecisionsRouter),
 ])
-def test_a_decisions_model_gets_the_same_size_alone_and_in_a_tree(tmp_path, model, router, size):
+def test_a_decisions_model_gets_the_same_size_alone_and_in_a_tree(tmp_path, model, router):
     path = tmp_path / "digit.png"
     path.write_bytes(_png(28, 28))
     sent = []
@@ -66,18 +78,26 @@ def test_a_decisions_model_gets_the_same_size_alone_and_in_a_tree(tmp_path, mode
     DecisionsClient(model, client=Service(), **keys).ask(path, DecisionQuestion("q", "yes_no", "Is it a 3?"))
     router(model, client=Service(), **keys).ask(
         answers.ImageRef(image_id="a", path=path), [answers.Question("q", "Is it a 3?")])
-    assert [Image.open(BytesIO(base64.b64decode(data))).size for data in sent] == [(size, size)] * 2
+    assert [Image.open(BytesIO(base64.b64decode(data))).size for data in sent] == [(280, 280)] * 2
 
 
-def test_a_tiny_picture_is_enlarged_by_a_whole_factor_and_never_cropped():
-    prepared = prepare_image_bytes(_png(50, 20), min_edge=200)
-    assert (prepared.width, prepared.height) == (200, 80)
-    for size in ((200, 90), (640, 480)):
-        assert prepare_image_bytes(_png(*size), min_edge=200) == prepare_image_bytes(_png(*size))
+def test_only_a_digit_is_enlarged():
+    digit = prepare_image_bytes(_png(28, 28))
+    assert (digit.width, digit.height) == (280, 280)
+    assert prepare_image_bytes(_png(28, 28), max_size=get_ontology("MNIST_Digits").max_image_size) == digit
+    for size in ((50, 20), (28, 42), (640, 480)):
+        photo = prepare_image_bytes(_png(*size))
+        assert (photo.width, photo.height) == size
 
 
-def test_mnist_ontology_caps_at_224():
-    assert get_ontology("MNIST_Digits").max_image_size == (224, 224)
+def test_records_from_before_the_change_can_still_be_checked():
+    before = prepare_image_bytes(_png(28, 28), digits_as_they_are=True)
+    assert (before.width, before.height) == (28, 28)
+
+
+def test_digits_are_capped_at_the_size_they_are_sent_at():
+    for area in ("MNIST_Digits", "Flagged_Digits"):
+        assert get_ontology(area).max_image_size == (280, 280)
 
 
 def test_genai_ontology_stays_1024():
@@ -110,7 +130,7 @@ def _build(area: str):
 
 
 def test_runner_threads_mnist_small_image():
-    assert _build("MNIST_Digits").max_image_size == (224, 224)
+    assert _build("MNIST_Digits").max_image_size == (280, 280)
 
 
 def test_runner_threads_genai_full_image():

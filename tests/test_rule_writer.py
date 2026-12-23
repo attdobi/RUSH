@@ -69,6 +69,19 @@ def test_a_refused_reply_says_why_and_echoes_no_image_id(changes, why):
     assert why in str(refused.value) and "secret-photo" not in str(refused.value)
 
 
+@pytest.mark.parametrize("area, favors, read", [
+    ("MNIST_Digits", "8, 9", "several"), ("MNIST_Digits", "2/7", "several"), ("MNIST_Digits", "8 or 9", "several"),
+    ("MNIST_Digits", "8 and 9", "several"), ("Generative_AI", "gen_ai, not_gen_ai", "several"),
+    ("MNIST_Digits", "8", "8"), ("MNIST_Digits", "8, x", None), ("MNIST_Digits", "89", None),
+])
+def test_two_labels_in_one_reply_mean_several(area, favors, read):
+    if read:
+        assert RuleWriter(area).read(reply(favors=favors))["favors"] == read
+    else:
+        with pytest.raises(ValueError, match="favors must be several or one of"):
+            RuleWriter(area).read(reply(favors=favors))
+
+
 def test_a_graph_with_nodes_from_elsewhere_gets_no_rule(tmp_path):
     (tmp_path / "MD.root.md").write_text(RuleWriter("MNIST_Digits").start_nodes["MD.root.md"])
     (tmp_path / "MD.digit.4.md").write_text("seed")

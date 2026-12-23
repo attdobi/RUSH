@@ -54,14 +54,14 @@ def test_only_added_images_may_fill_a_gap_from_other_sources(photos):
     where = {"root": root, "images_dir": root / "out", "n": 18, "workers": 2}
     with pytest.raises(ValueError, match="Only 2 of 6 unused images for wfir/ai_generated"):
         build.draw_photos(source, [], **where)
-    rows, _ = build.draw_photos(source, [], sets=build.MORE_TRAINING, **where)
+    rows, _ = build.draw_photos(source, [], sets={"training": "trn2k"}, **where)
     count = Counter((r["dataset"], r["label"]) for r in rows)
     assert count.pop(("wfir", "ai_generated")) == 2
     assert Counter(r["label"] for r in rows) == {label: 9 for label in build.LABELS}
     assert sorted(count.values()) == [3, 3, 3, 3, 4]
     assert len({r["source_repo_rel_path"] for r in rows}) == 18
     with pytest.raises(ValueError, match="too few"):
-        build.draw_photos(source, [], sets=build.MORE_TRAINING, **{**where, "n": 60})
+        build.draw_photos(source, [], sets={"training": "trn2k"}, **{**where, "n": 60})
 
 
 def test_training_and_validation_share_a_scarce_source(photos):
@@ -70,7 +70,7 @@ def test_training_and_validation_share_a_scarce_source(photos):
     for i in range(4, 8):
         (source / f"wfir/ai_generated/p{i}.png").unlink()
     rows, _ = build.draw_photos(source, [], sets=build.MORE, root=root, workers=2, images_dir=folders,
-                                n={"training": 18, "validation": 18})
+                                n={"training": 18, "validation": 18, "final": 0})
     count = Counter((r["policy_use"], r["dataset"], r["label"]) for r in rows)
     assert count["training_only", "wfir", "ai_generated"] == count["validation_only", "wfir", "ai_generated"] == 2
     assert {(use, label): sum(n for (u, _, l), n in count.items() if (u, l) == (use, label))
@@ -165,10 +165,10 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "150")
     with pytest.raises(SystemExit, match="belongs to another set"):
         run("--base-plan", str(plans / "MNIST-1000.validation.json"), "--more-training", "160")
-    with pytest.raises(SystemExit, match="which needs it"):
+    with pytest.raises(SystemExit, match="which need it"):
         run("--base-plan", str(plans / "MNIST-200.validation.json"), "--more-validation", "100")
 
-    # A second round goes on from the first one. Only the final images stay as they are.
+    # A second round goes on from the first one. The final images stay as they are.
     assert run("--base-plan", str(plans / "MNIST-200.validation.json"),
                "--more-training", "100", "--more-validation", "50") == 0
     records = load_records(plans / "MNIST-300.manifest.jsonl")
@@ -183,6 +183,77 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         f"val1k_{n:04d}" for n in range(201, 251)}
     assert after["final"]["gate_ids"] == before["final"]["gate_ids"]
     assert after["validation"]["fit_ids"] == after["final"]["fit_ids"]
+
+    # As long as nothing has read the final images, new ones may join them.
+    assert run("--base-plan", str(plans / "MNIST-300.validation.json"), "--more-training", "10",
+               "--more-validation", "10", "--more-final", "20") == 0
+    records = load_records(plans / "MNIST-310.manifest.jsonl")
+    assert len({r.sha256 for r in records}) == len(records) == 820 + 40
+    before, after = after, {use: json.loads((plans / f"MNIST-310.{use}.json").read_text()) for use in build.SETS}
+    for use, new in (("validation", {f"val1k_{n:04d}" for n in range(251, 261)}),
+                     ("final", {f"fin1k_{n:04d}" for n in range(201, 221)})):
+        validate_split_plan(after[use], records)
+        assert set(after[use]["gate_ids"]) - set(before[use]["gate_ids"]) == new
+
+    # Once they are read, a policy that grows later needs others. The training images stay the same.
+    assert run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30") == 0
+    assert not (plans / "MNIST-310.second.validation.json").exists()
+    second = json.loads((plans / "MNIST-310.second.final.json").read_text())
+    validate_split_plan(second, load_records(plans / second["manifest"]))
+    assert second["manifest"] == "MNIST-310.second.manifest.jsonl" and second["gate_role"] == "final"
+    assert second["gate_ids"] == [f"fin1k_{n:04d}" for n in range(221, 251)]
+    assert all(second[key] == after["final"][key] for key in ("fit_ids", "validation_ids"))
+    assert second["counts"] == {**after["final"]["counts"], "gate": 30}
+    # A third one shares no image with the second.
+    assert run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "10",
+               "--final-name", "third") == 0
+    third = json.loads((plans / "MNIST-310.third.final.json").read_text())
+    assert third["gate_ids"] == [f"fin1k_{n:04d}" for n in range(251, 261)]
+    assert third["leak_checks"]["known_images"] == second["leak_checks"]["known_images"] + 30
+    with pytest.raises(SystemExit, match="already exists"):
+        run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30")
+    with pytest.raises(SystemExit, match="comes alone"):
+        run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30", "--more-training", "10")
+
+
+def test_validation_images_can_move_to_the_final_ones(tmp_path):
+    """Without unused photos, a final set can only grow at the expense of the validation set."""
+    rows = [dict(sample_id=f"v{n:03d}", dataset=source, label=label, split="dev_golden", sha256=f"{n:064x}",
+                 repo_rel_path=f"v{n}.jpg")
+            for n, (source, label) in enumerate(
+                (s, l) for s, size in (("midjourney", 40), ("wfir", 10)) for l in build.LABELS for _ in range(size))]
+    rows += [dict(sample_id=i, dataset="wfir", label=build.LABELS[n % 2], split=split, sha256=f"{900 + n:064x}",
+                  repo_rel_path=f"{i}.jpg")
+             for n, (i, split) in enumerate([(f"t{n}", "dev_golden") for n in range(6)]
+                                            + [(f"f{n}", "dev_golden") for n in range(4)]
+                                            + [(f"b{n}", "holdout") for n in range(2)])]
+    (tmp_path / "m.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    plan = {"schema": "rush-split-plan/1", "area": "Generative_AI", "seed": 42, "manifest": "m.jsonl",
+            "development_only": True, "pool_split": "dev_golden", "validation_split": "holdout",
+            "fit_ids": [f"t{n}" for n in range(6)], "validation_ids": ["b0", "b1"], "counts": {}, "leak_checks": {}}
+    for use, ids in (("validation", [f"v{n:03d}" for n in range(100)]), ("final", [f"f{n}" for n in range(4)])):
+        one = {**plan, "gate_role": use, "gate_ids": ids}
+        one["fingerprint"] = build.plan_fingerprint(one)
+        (tmp_path / f"GenAI-6.{use}.json").write_text(json.dumps(one))
+    run = ["--area", "Generative_AI", "--base-plan", str(tmp_path / "GenAI-6.validation.json"),
+           "--out-dir", str(tmp_path), "--move-to-final", "50"]
+    assert build.main(run) == 0
+    after = {use: json.loads((tmp_path / f"GenAI-6.shared.{use}.json").read_text()) for use in build.SETS}
+    left, final = (set(after[use]["gate_ids"]) for use in ("validation", "final"))
+    # Nothing is lost or read twice, and training and benchmark images stay.
+    assert left | final == {f"v{n:03d}" for n in range(100)} | {f"f{n}" for n in range(4)} and not left & final
+    where = {r["sample_id"]: (r["dataset"], r["label"]) for r in rows}
+    assert Counter(where[i] for i in final if i.startswith("v")) == {
+        (source, label): n for source, n in (("midjourney", 20), ("wfir", 5)) for label in build.LABELS}
+    for use, one in after.items():
+        validate_split_plan(one, load_records(tmp_path / "m.jsonl"))
+        assert (one["fit_ids"], one["gate_role"], one["counts"]["gate"]) == (plan["fit_ids"], use, len(one["gate_ids"]))
+        assert one["leak_checks"]["moved_from_validation_to_final"] == 50
+    assert after["final"]["leak_checks"]["gate_never_used_before"] is False
+    with pytest.raises(SystemExit, match="already exists"):
+        build.main(run)
+    with pytest.raises(SystemExit, match="comes alone"):
+        build.main([*run, "--more-training", "10"])
 
 
 def test_photos_of_earlier_development_are_drawn_again_only_when_asked(photos, monkeypatch):

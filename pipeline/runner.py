@@ -77,6 +77,8 @@ from .manifest import (
     select_samples,
 )
 from .policy_render import compress_policy_markdown
+from .scoring.tasks import task_for_area
+from .stored_answers import StoredAnswers
 from .web.demo_area import DIGIT_IMAGE_AREAS, area_from_policy_version
 from .web.demo_area import normalize_policy_area
 
@@ -87,6 +89,9 @@ IMAGE_PREP_QUALITY = 85
 IMAGE_PREP_HELPER = "pipeline.labeling.image_prep"
 
 DEFAULT_PROMPT_VERSION = "v0.1"
+
+# What a run must have in common with an earlier one to take its answers over.
+ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -289,10 +294,11 @@ def _build_request(
     policy_graph_version: str,
     prompt_version: str,
     area: str,
+    examples: tuple[tuple[str, Path], ...] = (),
+    pictures_first: bool = False,
 ) -> LabelRequest:
-    # Area-aware downsampler cap: MNIST prepares tiny (~112px) images so image
-    # token cost stays low; GenAI keeps the 1024px baseline. Threaded from the
-    # ontology down to prepare_image_for_labeling via LabelRequest.max_image_size.
+    # The area sets the picture size: every digit goes out at 280 x 280 pixels, a photo
+    # at up to 1024. It reaches prepare_image_for_labeling as LabelRequest.max_image_size.
     max_image_size = get_ontology(area).max_image_size
     return LabelRequest(
         image_path=sample.absolute_path,
@@ -303,7 +309,28 @@ def _build_request(
         model_id=model_spec.model_id,
         area=area,
         max_image_size=max_image_size,
+        examples=examples,
+        pictures_first=pictures_first,
     )
+
+
+def picture_first(per_request: int, prompt_version: str, area: str) -> bool:
+    """An image that is read alone stands in front of the question, unless the study says otherwise.
+
+    The older prompts keep their order.
+    """
+    return (per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
+            and kg_label.one_image_order(area) != kg_label.QUESTION_FIRST)
+
+
+def _policy_examples(policy_markdown: str, prompt_version: str) -> tuple[tuple[str, Path], ...]:
+    """The example pictures of a policy. The older prompts show none, so they refuse such a policy."""
+    examples = tuple((label, REPO_ROOT / path) for label, path in kg_label.example_pictures(policy_markdown))
+    if examples and prompt_version not in (kg_label.BRIEF, kg_label.LABEL_ONLY):
+        raise ValueError(f"{prompt_version} cannot show the example pictures of this policy")
+    if missing := [path.name for _, path in examples if not path.is_file()]:
+        raise FileNotFoundError(f"{len(missing)} example pictures of the policy are missing, such as {missing[0]}")
+    return examples
 
 
 def _coerce_optional_confidence(value: object) -> float | None:
@@ -325,7 +352,7 @@ def _compact_output(record: dict, version: str) -> None:
     for field in ("l2_label", "difficulty", "is_boundary", "is_boundary_between",
                   "policy_citations", "policy_quotes"):
         record.pop(field, None)
-    if version == kg_label.VERSION:
+    if version != kg_label.BRIEF:
         record["confidence"] = None
         record.pop("justification", None)
         record.pop("justification_too_long", None)
@@ -808,6 +835,7 @@ def run_labeling(
     label_cache: bool = False,
     batch_order: str = DEFAULT_BATCH_ORDER,
     batch_size_overrides: dict[str, int] | None = None,
+    stored_answers: Iterable[Path] = (),
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -827,9 +855,13 @@ def run_labeling(
     never touch the database, per the standing dry-run contract. Fail-open —
     a missing/unreachable Postgres disables the cache and the run proceeds
     fully live, with the reason recorded in the manifest.
+
+    ``stored_answers``: vote files of earlier runs that asked the same question about the same images. Their
+    answers are taken over at no cost, and only the other images go to a judge (:mod:`pipeline.stored_answers`).
+    Each image needs a request of its own, because the images of a shared one change each other's answers.
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
-    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version == kg_label.BRIEF
+    digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
     if batch_size is None:
         batch_size = 10 if digit_brief else 20
     if concurrency < 1:
@@ -876,6 +908,7 @@ def run_labeling(
 
     policy_dir = policy_graph_dir or DEFAULT_POLICY_GRAPH_DIR
     policy_markdown = load_policy_markdown(policy_dir)
+    policy_examples = _policy_examples(policy_markdown, prompt_version)
     if digit_brief:
         if compressed_models:
             raise ValueError("MNIST brief judgments require the original digit boundary text")
@@ -987,6 +1020,13 @@ def run_labeling(
             if compressed_ids else None
         ),
     )
+    stored: StoredAnswers | None = None
+    if stored_answers := list(stored_answers):
+        if batch_size != 1 or overrides or prompt_version not in kg_label.VERSIONS:
+            raise ValueError("stored answers need one image per request and a brief judge prompt")
+        stored = StoredAnswers(stored_answers, like={key: manifest[key] for key in ASKED_ALIKE},
+                               labels=task_for_area(run_area).classes)
+        manifest["stored_answers"] = {"runs": stored.runs, "used": 0}
     persistence.write_run_manifest(paths, manifest)
 
     # 4. Dispatch logical batches deterministically.
@@ -1045,6 +1085,7 @@ def run_labeling(
         response: LabelResponse,
         batch_index: int = 0,
         cache_meta: dict | None = None,
+        taken_from: str | None = None,
     ) -> bool:
         if response.cost_usd is None:
             response.cost_usd = compute_call_cost(
@@ -1099,6 +1140,10 @@ def run_labeling(
                 # cached vote says so — and carries the intra-rater flip rate.
                 llm_output["label_cache"] = dict(cache_meta)
                 label_vote["label_cache"] = dict(cache_meta)
+            if taken_from:
+                llm_output["taken_from"] = label_vote["taken_from"] = taken_from
+                with cost_lock:
+                    manifest["stored_answers"]["used"] += 1
             with write_lock:
                 persistence.append_llm_output(
                     paths,
@@ -1107,7 +1152,7 @@ def run_labeling(
                     model_id=response.model_id,
                 )
                 persistence.append_label_vote(paths, label_vote)
-                if cache_meta:
+                if cache_meta or taken_from:
                     # No provider call happened: no cost row (zero-token rows
                     # would pollute the speed/cost ledgers).
                     return True
@@ -1135,8 +1180,8 @@ def run_labeling(
             return True
         except persistence.PersistenceError:
             # The provider charged for a reply even if our vote schema
-            # rejected it. Cache hits never reached the provider.
-            if not cache_meta:
+            # rejected it. Cache hits and stored answers never reached the provider.
+            if not (cache_meta or taken_from):
                 _book_billed_failure(response, batch_index)
             return False
 
@@ -1254,6 +1299,13 @@ def run_labeling(
                     completed += 1
                 else:
                     errored += 1
+        if stored is not None and (answer := stored.of(spec.model_id, batch[0][0].sample_id)):
+            live_positions = []
+            response, run = answer
+            if _persist_response(response, batch_index=batch_index, taken_from=run):
+                completed += 1
+            else:
+                errored += 1
         if not live_positions:
             _record_batch_cost(batch_index, spec.model_id, len(batch), 0.0)
             return spec.model_id, completed, errored
@@ -1267,6 +1319,9 @@ def run_labeling(
                 policy_graph_version=policy_graph_version,
                 prompt_version=prompt_version,
                 area=run_area,
+                examples=policy_examples,
+                pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
+                                             prompt_version, run_area),
             )
             for sample, model_spec in live_pairs
         ]

@@ -1287,7 +1287,7 @@
     const height = x.canvas.clientHeight;
     const svgNode = exploring ? x.svgNode : v.svgNode;
     const t = d3.zoomTransform(svgNode);
-    const dots = exploring ? state.nodes.map(d => ({ id: d.id, x: d.x, y: d.y, r: d.reach })) : g.model.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, r: n.r }));
+    const dots = exploring ? state.nodes.map(d => ({ id: d.id, x: d.x, y: d.y, r: d.reach })) : g.model.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, r: n.halo }));
     let html = '';
     let kind = '';
     let anchor = null;
@@ -1318,6 +1318,13 @@
       anchor = { x: t.applyX(dot.x), y: t.applyY(dot.y), reach: dot.r * t.k + 12, id };
     }
     const card = x.card;
+    const dock = (above = false) => {
+      card.classList.add('is-docked');
+      card.classList.toggle('is-above', above);
+      card.style.left = '';
+      card.style.top = '';
+      return true;
+    };
     const signature = `${forKey}|${history.status}|${G.version}|${state.shown.size}`;
     if (card.dataset.signature !== signature) {
       card.dataset.signature = signature;
@@ -1327,12 +1334,7 @@
     card.dataset.at = JSON.stringify({ x: anchor.x, y: anchor.y, reach: anchor.reach });
     card.className = `pgx-card ${kind}`;
     card.hidden = false;
-    if (width < 430) {
-      card.classList.add('is-docked');
-      card.style.left = '';
-      card.style.top = '';
-      return true;
-    }
+    if (width < 430) return dock();
     const w = card.offsetWidth;
     const h = card.offsetHeight;
     const linked = anchor.id ? g.model.neighbors.get(anchor.id) || new Set() : new Set();
@@ -1342,12 +1344,15 @@
       { x: anchor.x - w / 2, y: anchor.y - anchor.reach - h },
       { x: anchor.x - w / 2, y: anchor.y + anchor.reach }
     ];
+    // A rule's labeled images are what the reader points at. The card never hides one of them.
+    const pictures = exploring ? [] : g.model.nodes.flatMap(node => G.pictureSpots(node).map(at => ({ x: t.applyX(at.x), y: t.applyY(at.y), half: at.half * t.k })));
     let best = null;
     let bestCost = Infinity;
     spots.forEach((raw, index) => {
       const x0 = Math.max(6, Math.min(width - w - 6, raw.x));
       const y0 = Math.max(6, Math.min(height - h - 6, raw.y));
       let cost = index * 0.6 + (Math.abs(x0 - raw.x) + Math.abs(y0 - raw.y)) * 0.03;
+      if (pictures.some(at => at.x + at.half > x0 && at.x - at.half < x0 + w && at.y + at.half > y0 && at.y - at.half < y0 + h)) return;
       dots.forEach(dot => {
         const sx = t.applyX(dot.x);
         const sy = t.applyY(dot.y);
@@ -1361,6 +1366,15 @@
         best = { x: x0, y: y0 };
       }
     });
+    if (!best) {
+      // The pictures leave no room for the card, so it becomes a strip at the foot, as on a phone, or at the top.
+      dock();
+      const strip = card.offsetHeight + 8;
+      if (!pictures.some(at => at.y + at.half > height - strip)) return true;
+      if (!pictures.some(at => at.y - at.half < strip)) return dock(true);
+      hideCard();
+      return false;
+    }
     card.style.left = `${Math.round(best.x)}px`;
     card.style.top = `${Math.round(best.y)}px`;
     return true;

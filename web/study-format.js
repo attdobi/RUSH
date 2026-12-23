@@ -9,11 +9,31 @@
   // The question in everything a judge reads: it stands under "Question", before any learned rules.
   const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
   const questions = new Map();
+  // A rule can come with labeled training pictures. The judges see them before the image to judge.
+  // Its file lists them in the header, each as the correct label and the path of the picture.
+  const picturesIn = (markdown) => [...new Map([...String(markdown || '').matchAll(/^canonical_examples:\r?\n((?:  - .+(?:\r?\n|$))+)/gm)]
+    .flatMap(([, listed]) => listed.trim().split(/\r?\n/)).map((line) => /^\s*- (\S+) (.+?)\s*$/.exec(line)).filter(Boolean).map(([, label, src]) => [src, { label, src }])).values()];
+  const picturesHtml = (examples) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer</figcaption><ul>${
+    examples.map(({ label, src }) => `<li>${src ? `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
+  // A rule that only shows has this text on record. Judges do not get it, only the pictures
+  // (kg_label.BY_EXAMPLE).
+  const BY_EXAMPLE = 'Compare the image with the labeled examples of this rule.';
+  const inWords = (text) => (String(text ?? '').includes(BY_EXAMPLE) ? text.replace(BY_EXAMPLE, 'It has no words. The judges see only its pictures.') : text);
+  // The program names a rule without a writer after the answers as the data spells them, such as
+  // "gen_ai or not_gen_ai by example". Titles say them in words. The text of a rule stays as judges read it.
+  const titled = (title) => String(title ?? '').replace(/labeled images of (?:not_gen_ai and gen_ai|gen_ai and not_gen_ai)\b/, 'labeled AI images and real photos').replace(/\b(not_)?gen_ai\b/g, (_, real, at) => (real ? `${at ? 'r' : 'R'}eal photo` : 'AI image'));
+  const wordless = (markdown) => String(markdown || '').split(BY_EXAMPLE).length - 1;
+  // In the agreed experiment a cheap model labels, and a graph or a tree is grown for it. A study in which
+  // a larger model labels stands outside of it: it stays on record, but no headline may count it.
+  const CHEAP = /^(?:panel$|decisions\/)|haiku|luna|flash-lite/;
+  const agreed = ({ learner }) => !learner || CHEAP.test(learner);
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, questionIn,
+    esc, count, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed,
+    // The models that labeled in these studies, in place of the agreed ones.
+    labelers: (records) => [...new Set(records.map((r) => window.rushStudyFormat.readerName(r.learner).replace(/ \(.*\)$/, '')))].reverse().join(' or '),
     // The simple question of a dataset in the exact words the judges get. Learned rules come after it
     // and never change it.
     simpleQuestion(area) {
@@ -31,7 +51,7 @@
     // The models that learn from the simple question of an area, by its studies so far. Before the first
     // one starts it is the learner of the planned one.
     learners({ records, studies }, area) {
-      const names = (list) => [...new Set((list || []).filter((s) => s.learner && s.steps.some((step) => step.area === area)).map((s) => s.learner))];
+      const names = (list) => [...new Set((list || []).filter((s) => s.learner && agreed(s) && s.steps.some((step) => step.area === area)).map((s) => s.learner))];
       const begun = names(records);
       return begun.length ? begun : names(studies).slice(0, 1);
     },
