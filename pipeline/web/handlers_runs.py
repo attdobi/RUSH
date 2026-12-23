@@ -216,7 +216,7 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             # Only an experiment can be rehearsed. The other routes know no "live" and would spend.
             rehearsal = path == "/api/experiments/start" and body_in.get("live") is False
             if path in _PAID and not rehearsal:
-                studies.refuse_past_limit(registry.repo_root)
+                studies.refuse_past_limit(handler.repo_root)
 
         if method == "GET" and path == "/api/training-traces":
             from . import training_traces
