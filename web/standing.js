@@ -224,7 +224,7 @@
     const stopped = records.filter((r) => r.status === 'stopped').map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.growth?.steps) }))
       .filter(({ record, steps }) => steps.length && !grown.some((one) => one.record === record));
     const last = newest(grown), older = grown.filter((one) => !last.includes(one));
-    const carried = records.map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.readers_final) })).filter(({ steps }) => steps.length);
+    const carried = records.map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && Object.keys(s.readers_final?.other_comparisons || {}).length) })).filter(({ steps }) => steps.length);
     const [first, ...rest] = last.map((one) => growthHtml(one, records));
     fill('introStanding', lineHtml(base, last, now));
     // Older studies wait behind their titles.

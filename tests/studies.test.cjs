@@ -371,6 +371,22 @@ test('models that took no part in the learning have verdicts without any planned
   assert.match(host.innerHTML, /read by b · Decisions API<\/b><span class="ui-chip">No clear answer<\/span>/);
 });
 
+test('a reading that broke off has no row in the table, because what it was never sent would count as wrong', async () => {
+  const row = (reader, right, unanswered) => ({ area: 'MNIST_Digits', policy: 'simple question', reading: 1, reader, n: 5000, right, unanswered, recall: 0.9, fpr: 0.01, readings: 1, images: 'final', step: 0 });
+  const shown = async (status, ...results) => (await page({ running: false, studies: [], records: [{ ...growth, results, steps: [{ title: 'Read', kind: 'final', area: 'MNIST_Digits', status, records: [] }] }] }, { demo: 'mnist' })).host.innerHTML;
+  const part = row('decisions/b', 546, 4428), said = /No score, because the reading has not reached the end: b · Decisions API, simple question\. It answered 572 of 5,000 images, 546 of them right\./;
+  const both = await shown('stopped', row('decisions/a', 4636, 0), part);
+  assert.match(both, said);
+  assert.match(both, /<td>4636<\/td>/);
+  assert.doesNotMatch(both, /<td>546<\/td>|Has not read these images|Not read on these images/);
+  const alone = await shown('stopped', part);
+  assert.match(alone, said);
+  assert.doesNotMatch(alone, /546<\/td>|Recall/);
+  // A few refused images, or a reading that did reach the end, stay in the table.
+  assert.match(await shown('stopped', row('decisions/b', 4600, 12)), /12 not answered/);
+  assert.match(await shown('completed', part), /<td>546<\/td>/);
+});
+
 test('a tree on ten digits is shown for the readers that could read it', async () => {
   const against = { n: 1000, right_before: 866, right_after: 901, readings: 1, fixed: 40, broken: 5, p: 0.001 };
   const final = { primary_reader: luna, verdicts: null, comparisons: { 'graph against simple question': { ...against, right_before: 965 } },

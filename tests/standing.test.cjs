@@ -344,6 +344,9 @@ test('models that took no part in the learning stand apart, below the newest tes
   assert.match(second, /<h2>Two &lt;others&gt; walk the tree<\/h2>.*took no part in the learning.*The readers answered 5,000 final images\. An earlier final test had read the same images\./s);
   assert.match(second, /read by a · Decisions API<\/b><span class="ui-chip ui-chip--good">Better<\/span>\s*<p>4,600 → 4,700 of 5,000 right/);
   assert.match(second, /read by b · Decisions API<\/b><span class="ui-chip">No clear answer<\/span>/, 'p is shared by both comparisons');
+  // One that broke off before the policy was read has nothing to say here.
+  const [step] = later.steps, broken = { ...later, status: 'stopped', steps: [{ ...step, status: 'stopped', readers_final: { ...step.readers_final, other_comparisons: {} } }] };
+  assert.equal((await page([broken, grown(learnt), baseline])).top.innerHTML, alone.top.innerHTML);
 });
 
 test('the results report is linked on the Findings page and in the footer', () => {

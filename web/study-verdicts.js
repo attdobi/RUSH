@@ -323,14 +323,18 @@
     return sets.map(([area, images, at]) => {
       const mine = results.filter((r) => setOf(r) === [area, images, at].join('|'));
       const test = sets.filter(([where, kind]) => where === area && kind === images).length > 1 && steps[at]?.title;
-      // A policy that nobody has read yet has no score.
-      const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
+      // A policy that nobody has read yet has no score. Nor has a reading that broke off: the images it
+      // was never sent would count as wrong.
+      const partly = (r) => r.unanswered * 10 >= r.n && r.unanswered < r.n && ['stopped', 'running', 'failed'].includes(steps[r.step]?.status);
+      const found = mine.filter((r) => !(r.unanswered >= r.n) && !partly(r)), begun = mine.filter(partly), some = [...found, ...begun];
+      const unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !some.some((r) => r.policy === name));
       // Nor has a model that answered nothing. Its rows would look like a score of 0.
-      const silent = [...new Set(mine.map((r) => r.reader))].filter((reader) => !found.some((r) => r.reader === reader));
+      const silent = [...new Set(mine.map((r) => r.reader))].filter((reader) => !some.some((r) => r.reader === reader));
       // The best model that a test asks for can have no row at all. One that a later study asked has its answers there.
       const best = images === 'final' && !steps[at]?.final?.best_start_later && steps[at]?.final?.best_start;
       if (best && !mine.some((r) => r.reader === best)) silent.push(best);
-      if (!found.length) return '';
+      const broken = begun.map((r) => `<p>No score, because the reading has not reached the end: ${esc(readerName(r.reader))}, ${esc(CONTROLS[r.policy] || r.policy)}. It answered ${count(r.n - r.unanswered)} of ${count(r.n)} images, ${count(r.right)} of them right.</p>`).join('');
+      if (!found.length) return broken && `<div class="study-table">${broken}</div>`;
       const policies = [...new Set(found.map((r) => r.policy))];
       const several = policies.length > 1;
       const ranged = found.some((r) => r.fpr_range);
@@ -347,7 +351,7 @@
       return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images${test ? `: ${esc(test)}` : ''}</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
         ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
-        found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${
+        found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${broken}${
         unread.length ? `<p>Not read on these images: ${unread.map(esc).join(', ')}.</p>` : ''}${
         silent.length ? `<p>Has not read these images: ${silent.map((reader) => esc(readerName(reader))).join(', ')}.</p>` : ''}</div>`;
     }).join('');
