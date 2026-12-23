@@ -289,6 +289,8 @@ def _build_request(
     policy_graph_version: str,
     prompt_version: str,
     area: str,
+    examples: tuple[tuple[str, Path], ...] = (),
+    pictures_first: bool = False,
 ) -> LabelRequest:
     # Area-aware downsampler cap: MNIST prepares tiny (~112px) images so image
     # token cost stays low; GenAI keeps the 1024px baseline. Threaded from the
@@ -303,7 +305,24 @@ def _build_request(
         model_id=model_spec.model_id,
         area=area,
         max_image_size=max_image_size,
+        examples=examples,
+        pictures_first=pictures_first,
     )
+
+
+def picture_first(per_request: int, prompt_version: str) -> bool:
+    """An image that is read alone stands in front of the question. The older prompts keep their order."""
+    return per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
+
+
+def _policy_examples(policy_markdown: str, prompt_version: str) -> tuple[tuple[str, Path], ...]:
+    """The example pictures of a policy. The older prompts show none, so they refuse such a policy."""
+    examples = tuple((label, REPO_ROOT / path) for label, path in kg_label.example_pictures(policy_markdown))
+    if examples and prompt_version not in (kg_label.BRIEF, kg_label.LABEL_ONLY):
+        raise ValueError(f"{prompt_version} cannot show the example pictures of this policy")
+    if missing := [path.name for _, path in examples if not path.is_file()]:
+        raise FileNotFoundError(f"{len(missing)} example pictures of the policy are missing, such as {missing[0]}")
+    return examples
 
 
 def _coerce_optional_confidence(value: object) -> float | None:
@@ -876,6 +895,7 @@ def run_labeling(
 
     policy_dir = policy_graph_dir or DEFAULT_POLICY_GRAPH_DIR
     policy_markdown = load_policy_markdown(policy_dir)
+    policy_examples = _policy_examples(policy_markdown, prompt_version)
     if digit_brief:
         if compressed_models:
             raise ValueError("MNIST brief judgments require the original digit boundary text")
@@ -1267,6 +1287,9 @@ def run_labeling(
                 policy_graph_version=policy_graph_version,
                 prompt_version=prompt_version,
                 area=run_area,
+                examples=policy_examples,
+                pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
+                                             prompt_version),
             )
             for sample, model_spec in live_pairs
         ]

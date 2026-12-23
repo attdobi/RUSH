@@ -53,14 +53,14 @@ def photos(tmp_path, monkeypatch):
                               cache_creation_input_tokens=3000)))
     client = build_client(HAIKU, client=SimpleNamespace(messages=SimpleNamespace(create=send)))
 
-    def ask(policy, area="Generative_AI", on=True):
+    def ask(policy, area="Generative_AI", on=True, examples=()):
         if on:
             monkeypatch.setenv(files.FILES_VAR, str(index))
         else:
             monkeypatch.delenv(files.FILES_VAR, raising=False)
         got = client.batch_label([LabelRequest(
             image_path=path, image_id=path.stem, area=area, policy_markdown=policy, policy_graph_version="v",
-            prompt_version=kg_label.BRIEF, model_id=HAIKU) for path in paths])
+            prompt_version=kg_label.BRIEF, model_id=HAIKU, examples=examples) for path in paths])
         return got, send.call_args.kwargs["messages"][0]["content"]
 
     return SimpleNamespace(ask=ask, index=index, paths=paths)
@@ -93,6 +93,25 @@ def test_the_rules_come_after_the_photos_and_the_question_before_them(photos, tm
     _, plain = photos.ask(_policy(tmp_path))
     assert plain == blocks[:-1]
     assert [r.label for r in got] == ["gen_ai", "not_gen_ai", "gen_ai"]
+
+
+def test_only_the_example_pictures_of_a_graph_can_go_by_file_id(photos, tmp_path, monkeypatch):
+    policy = _policy(tmp_path, RULE)
+    examples = tuple(("gen_ai", path) for path in photos.paths)
+    _, before = photos.ask(policy, on=False, examples=examples)
+    monkeypatch.setenv(files.EXAMPLES_VAR, str(photos.index))
+    _, blocks = photos.ask(policy, on=False, examples=examples)
+    pictures = [b["source"]["type"] for b in blocks if b["type"] == "image"]
+    # The third one was not uploaded. The images to label go out in full, though the index has two of them.
+    assert pictures == ["file", "file", "base64", *["base64"] * 3]
+    # Nothing else about the request changes.
+    assert [{**b, "source": 0} if "source" in b else b for b in blocks] == [
+        {**b, "source": 0} if "source" in b else b for b in before]
+    assert files.on_record() == {"claude_examples": files.EXAMPLES_BY_FILE_ID}
+    # A study that uploads its photos has the examples among them.
+    monkeypatch.delenv(files.EXAMPLES_VAR)
+    _, blocks = photos.ask(policy, examples=examples)
+    assert [b["source"]["type"] for b in blocks if b["type"] == "image"] == ["file", "file", "base64"] * 2
 
 
 def test_a_tree_asks_its_question_after_the_photos(photos):
@@ -187,6 +206,19 @@ def test_after_a_change_of_preparation_only_the_photos_that_look_different_are_s
     after = files.Uploads(photos.index)
     assert after.prepared_as == files.settings(max_size=(1024, 1024), jpeg_quality=85)
     assert sorted(row["file_id"] for row in after.files.values()) == ["file_0", "new_1", "new_2"]
+
+
+def test_the_examples_of_a_graph_are_uploaded_once_to_an_index_of_their_own(photos, plan, tmp_path, monkeypatch):
+    upload_photos.examples(photos.paths)
+    assert not plan.upload.called
+    own = tmp_path / "uploads/anthropic-examples.json"
+    monkeypatch.setenv(files.EXAMPLES_VAR, str(own))
+    upload_photos.examples([])
+    assert not own.exists()
+    upload_photos.examples([*photos.paths[:2], photos.paths[0]])
+    upload_photos.examples(photos.paths)
+    assert plan.upload.call_count == 3 and len(files.Uploads(own).files) == 3
+    assert len(files.Uploads(photos.index).files) == 2
 
 
 def test_a_plan_with_sealed_images_uploads_nothing(plan, capsys):

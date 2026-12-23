@@ -4,16 +4,22 @@ The graph's writers get the same sheets as the tree's (``pipeline.tree.question_
 one kind, right answers with the label the judges gave, right answers with the true label. They see
 only the half of the training images that is there to look at.
 
-The judges then read each rule on a third of that half: every request that holds a mistake the rule
-should fix, and others to see what it breaks. That only ranks the rules. The best ones go through
+The judges then read each rule on a third of that half (``--trial-part``): every request that holds a
+mistake the rule should fix, and others to see what it breaks. That only ranks the rules. The best ones go through
 the training check on the other half and through validation, one at a time. A rule that is not used
 stays in the pool, and is tried out again once the policy has changed.
 
 A rule that fixes much often breaks much, too. So half of the later writers get such a rule to
 improve: mistakes that it set right, next to right answers that it turned wrong (``to_improve``).
+
+With ``--example-pictures``, a rule comes with labeled pictures from its writer's sheet, which the
+judges see in front of the images. Some rules then need no writer. They show pictures and say
+nothing: either the two labels of one kind of mistake (``by_example``), or mistakes of several kinds
+(``a_set``). They cost no writer, so after each kept rule new ones are drawn from what is still wrong.
 """
 from __future__ import annotations
 
+import random
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
@@ -21,10 +27,13 @@ from math import ceil
 from typing import Any
 
 from pipeline.experiment.rule_writer import SEVERAL
-from pipeline.tree.question_pool import Kind, worth_building_on
+from pipeline.providers.kg_label import BY_EXAMPLE
+from pipeline.tree.question_pool import Kind, Sheet, worth_building_on
 
 # A rule is tried out on one in this many of the images that writers look at.
 TRIAL_PART = 3
+# A set of examples has mistakes of up to this many kinds.
+KINDS_IN_A_SET = 6
 HOW_TO_IMPROVE = (
     "An earlier writer wrote this rule. It is not part of the policy. It set the misaligned_samples right, "
     "but it also turned the right answers listed under turned_wrong wrong. Compare the two groups and find "
@@ -36,6 +45,9 @@ HOW_RULES_ARE_CHOSEN = (
     "rule speaks for count there: it must fix more of them than it breaks, by more than chance "
     "explains, and set more answers right than wrong in all. Recall and FPR are limited at validation "
     "only.")
+SHOWN_WITH_A_RULE = (
+    " The judges see your rule together with {n} labeled pictures from your examples, half of them "
+    "mistakes and half right answers. Write what these pictures have in common and what tells them apart.")
 
 
 @dataclass
@@ -52,16 +64,24 @@ class Rule:
     trial: dict[str, Any] | None = None
     status: str = "ranked"
     tried: list[dict[str, Any]] = field(default_factory=list)
+    # The labeled pictures that the judges see with the rule: the label and the image.
+    examples: tuple[tuple[str, str], ...] = ()
+    # No writer. ``writer`` is then its number among the rules by example of its step.
+    by_example: bool = False
 
     @property
     def name(self) -> str:
-        return f"k{self.step}-w{self.writer}"
+        return f"k{self.step}-{'e' if self.by_example else 'w'}{self.writer}"
 
     @property
-    def label(self) -> str:
-        """The label the rule speaks for. If it names several, the true label of its writer's mistakes."""
+    def label(self) -> str | None:
+        """The label the rule speaks for. If it names several, the true label of its writer's mistakes.
+
+        None for a set of examples. It is there for mistakes of every kind, so every answer counts.
+        """
         favors = self.doc["favors"]
-        return self.kind.true if favors == SEVERAL else favors
+        label = self.kind.true if favors == SEVERAL else favors
+        return None if label == SEVERAL else label
 
     @property
     def net(self) -> int:
@@ -74,7 +94,53 @@ class Rule:
     def record(self) -> dict[str, Any]:
         return {"rule_id": self.name, **self.doc, "label": self.kind.label, "true": self.kind.true,
                 "step": self.step, "writer": self.writer, "improves": self.improves, "trial": self.trial,
-                "status": self.status, "tried": self.tried}
+                "status": self.status, "tried": self.tried,
+                **({"examples": [{"label": label, "image_id": i} for label, i in self.examples]}
+                   if self.examples else {}),
+                **({"by_example": True} if self.by_example else {})}
+
+
+def pictures(sheet: Sheet, a_side: int, truth: Mapping[str, str], *, seed: str) -> tuple[tuple[str, str], ...]:
+    """``a_side`` mistakes of a sheet and as many right answers beside them, all with their true label.
+
+    The right answers have the label that the judges gave the mistakes. For a writer that improves a
+    rule they are the ones its rule turned wrong, and those can have any label.
+    """
+    rng = random.Random(seed)
+    out = [(truth[i], i) for ids in (sheet.wrong, sheet.right_here) for i in rng.sample(ids, min(a_side, len(ids)))]
+    rng.shuffle(out)
+    return tuple(out)
+
+
+def by_example(sheet: Sheet, step: int, n: int, a_side: int, truth: Mapping[str, str], *, seed: str) -> Rule:
+    """A rule without a writer. It names the two labels, and its pictures show them."""
+    true, label = sheet.kind.true, sheet.kind.label
+    shown = pictures(sheet, a_side, truth, seed=seed)
+    doc = {"summary": f"Shows labeled images of {true} and {label}, which are easily confused",
+           "title": f"{true} or {label} by example", "rule": BY_EXAMPLE, "favors": true}
+    return Rule(doc, sheet.kind, step, n, {"wrong_ids": [i for name, i in shown if name == true],
+                                          "right_ids": [i for name, i in shown if name == label]},
+                examples=shown, by_example=True)
+
+
+def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) -> Rule:
+    """A rule without a writer that shows mistakes of several kinds, each with its true label.
+
+    A kind with more mistakes is drawn more often, so that sets differ and the common mistakes are in most.
+    """
+    rng = random.Random(seed)
+    left, drawn = list(kinds), []
+    while left and len(drawn) < KINDS_IN_A_SET:
+        drawn.append(rng.choices(left, [len(kind.mistakes) for kind in left])[0])
+        left.remove(drawn[-1])
+    shown = [(kind.true, i) for kind in drawn for i in rng.sample(kind.mistakes, min(of_each, len(kind.mistakes)))]
+    rng.shuffle(shown)
+    doc = {"summary": "Shows labeled images of several kinds that were misread",
+           "title": "Misread: " + ", ".join(f"{kind.true} as {kind.label}" for kind in drawn),
+           "rule": BY_EXAMPLE, "favors": SEVERAL}
+    wrong = [i for _, i in shown]
+    return Rule(doc, Kind(SEVERAL, SEVERAL, SEVERAL, tuple(wrong)), step, n, {"wrong_ids": wrong, "right_ids": []},
+                examples=tuple(shown), by_example=True)
 
 
 def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Iterable[str],
@@ -92,14 +158,14 @@ def sorted_answers(images: Iterable[str], first: Mapping[str, str], lasting: Ite
 
 
 def trial_images(rule: Rule, requests: Sequence[Sequence[str]], lasting: Iterable[str],
-                 truth: Mapping[str, str]) -> list[str]:
-    """Every request with a lasting mistake the rule should fix, then others up to the usual part."""
-    wanted = {i for i in lasting if truth[i] == rule.label}
+                 truth: Mapping[str, str], *, part: int = TRIAL_PART) -> list[str]:
+    """Every request with a lasting mistake the rule should fix, then others up to one in ``part``."""
+    wanted = {i for i in lasting if rule.label in (None, truth[i])}
     chosen = [group for group in requests if wanted.intersection(group)]
     if not chosen:
         return []
     others = (group for group in requests if not wanted.intersection(group))
-    chosen += islice(others, max(0, ceil(len(requests) / TRIAL_PART) - len(chosen)))
+    chosen += islice(others, max(0, ceil(len(requests) / part) - len(chosen)))
     return [i for group in chosen for i in group]
 
 
@@ -108,16 +174,20 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     """How many lasting mistakes the rule set right, and how many safe answers it turned to its label.
 
     ``before`` holds every reading without the rule, for all images that writers look at. An image
-    that was right only sometimes says nothing about the rule. The trial holds all mistakes the rule
-    should fix but only some of the safe answers, so ``net`` counts what it broke for all of them.
+    that was right only sometimes says nothing about the rule, and neither does one of its own
+    example pictures. The trial holds all mistakes the rule should fix but only some of the safe
+    answers, so ``net`` counts what it broke for all of them.
     """
     safe = {i for i in truth if all(answers.get(i) == truth[i] for answers in before)}
+    own = {i for _, i in rule.examples}
     fixed, broke = [], []
     for i, label in after.items():
+        if i in own or rule.label not in (None, label):
+            continue
         if label == truth[i]:
-            if label == rule.label and all(answers.get(i) != truth[i] for answers in before):
+            if all(answers.get(i) != truth[i] for answers in before):
                 fixed.append(i)
-        elif i in safe and label == rule.label:
+        elif i in safe:
             broke.append(i)
     in_all = len(broke) * len(safe) / max(1, len(safe & after.keys()))
     return {"fixed": len(fixed), "broke": len(broke), "broke_in_all": round(in_all, 1),
@@ -132,9 +202,12 @@ def worth_a_check(rules: Iterable[Rule], *, under: str, min_net: int) -> list[Ru
 
 
 def to_read_again(rules: Iterable[Rule], *, under: str, most: int) -> list[Rule]:
-    """The best rules that were last tried out under an earlier policy."""
-    return sorted((r for r in rules if r.status == "ranked" and r.under != under and r.net > 0),
-                  key=lambda r: (-r.net, r.step, r.writer))[:most]
+    """The best rules that were last tried out under an earlier policy.
+
+    None by example. New ones cost nothing, and they show what this policy still gets wrong.
+    """
+    return sorted((r for r in rules if r.status == "ranked" and r.under != under and r.net > 0
+                   and not r.by_example), key=lambda r: (-r.net, r.step, r.writer))[:most]
 
 
 def to_improve(rules: Iterable[Rule], kind: Kind, right: Collection[str], turn: int

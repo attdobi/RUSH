@@ -1,7 +1,9 @@
 """The final reading: who answered what, what counts as wrong, who won. No paid calls."""
 import json
 import shutil
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +19,7 @@ from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
 from pipeline.scoring.thresholds import pick_recall_fpr_cut
 from pipeline.tree.model import DecisionTree
 from scripts import run_final_reading as cli
-from scripts.run_tree_experiment import simple_binary_tree
+from scripts.run_tree_experiment import simple_binary_tree, simple_mnist_tree
 
 LUNA, GEMINI, HAIKU = cli.PANEL
 AREA = start_flag.AREA
@@ -107,6 +109,31 @@ def test_asking_twice_is_a_control_that_costs_nothing():
     digits = final.summarize({"a": "3"}, [(p, LUNA, {"a": "3"}) for p in (final.SIMPLE, final.SIMPLE_AGAIN)],
                              task=MNIST_MULTICLASS, primary=LUNA)
     assert "against_asked_twice" not in digits and len(digits["results"]) == 2
+
+
+def test_looking_once_more_is_a_free_control_for_a_tree_of_digits(tmp_path):
+    truth = {f"d{i}": label for i, label in enumerate("8" * 6 + "9" * 6 + "1" * 6)}
+    # The first reading knows the 8s and has two 1s wrong. The second one takes the 8s for 9s.
+    first = truth | dict.fromkeys(("d12", "d13"), "7")
+    again = truth | dict.fromkeys(("d0", "d1", "d2", "d3", "d4", "d5"), "9")
+    assert final.once_more(first, again, ["9"]) == truth
+    assert final.once_more({}, again, ["9"]) == again == final.once_more(first, again, [])
+    readings = [(policy, HAIKU, answers) for policy, answers in (
+        (final.SIMPLE, first), (final.SIMPLE_AGAIN, again), (final.TREE, truth))]
+    out = final.summarize(truth, readings, task=MNIST_MULTICLASS, primary=HAIKU, asks_after=["9"])
+    # The tree is no better than a second look here, and that look alone changed as much.
+    assert out["against_control"]["tree"]["fixed"] == out["against_control"]["tree"]["broken"] == 0
+    assert out["controls_against_simple"][final.ASKED_AGAIN]["fixed"] == 2
+    assert "against_control" not in final.summarize(truth, readings, task=MNIST_MULTICLASS, primary=HAIKU)
+    # It looks where the tree asks its first own question. A tree below a graph does not start from this reading.
+    tree = simple_mnist_tree().split_leaf("r.9", question="Is it an 8?", yes_label="8", no_label="9")
+    tree.save(tmp_path / "tree.json")
+    policy = dict(name="tree", path=tmp_path / "tree.json")
+    for policies, task, labels in (([policy], MNIST_MULTICLASS, ["9"]), ([policy], FLAG_BINARY, []),
+                                   ([{**policy, "start_policy": "exp-1"}], MNIST_MULTICLASS, []),
+                                   ([{**policy, "name": "tree of the third round"}], MNIST_MULTICLASS, [])):
+        reading = SimpleNamespace(policies=policies, task=task)
+        assert cli.Reading._labels_with_questions(reading) == labels
 
 
 def test_digits_get_verdicts_and_a_comparison_with_the_best_model():
@@ -304,6 +331,20 @@ def test_five_readers_three_policies_one_verdict(world):
     assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4)
     assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
     assert str(world["root"]) not in json.dumps(state)
+
+
+def test_only_the_judges_read_a_graph_that_comes_with_example_pictures(world):
+    _, plain = world["go"]("--max-cost-usd", "5")
+    (rule,) = (world["root"] / "policy-graph" / AREA / "v1.1").glob("*learned*")
+    rule.write_text(kg_label.with_examples(rule.read_text(), [("flag", "data/images/a.png")]))
+    shutil.rmtree(world["root"] / "out")
+    code, state = world["go"]("--max-cost-usd", "5")
+    assert code == 0 and state["verdicts"]["graph against simple question"]["verdict"] == "better"
+    assert {r["reader"] for r in state["results"] if r["policy"] == "graph"} == set(cli.PANEL)
+    assert {r["reader"] for r in state["results"] if r["policy"] == "tree"} == {*cli.PANEL, *cli.DECISIONS}
+    before, after = (one["policies"][0] for one in (plain, state))
+    assert "example_pictures" not in before and after["example_pictures"] == 1
+    assert before["fingerprint"] != after["fingerprint"]
 
 
 def test_a_completed_reading_keeps_every_answer(world):
@@ -594,3 +635,68 @@ def test_a_judge_without_enough_answers_ends_the_reading(world):
     code, state = world["go"]("--max-cost-usd", "5")
     assert code != 0 and state["stop_reason"] == "a judge left out too many images"
     assert "verdicts" not in state or not state["verdicts"]
+
+
+def _go_on(world, stopped, *extra):
+    """The rest of a stopped reading, and what was asked for it."""
+    world["script"].update(canceled_at=None, dropped_for_good=0)
+    before = len(world["calls"])
+    code, _ = world["go"](*extra, "--reading-id", "final-9", "--go-on-from", stopped)
+    path = world["root"] / "out/final-9/final.json"
+    return code, json.loads(path.read_text()) if path.is_file() else None, world["calls"][before:]
+
+
+def test_a_stopped_reading_goes_on_where_it_was(world):
+    paid = ("--max-cost-usd", "9", "--readings", "2", "--controls")
+    _, whole = world["go"](*paid)
+    shutil.rmtree(world["root"] / "out")
+    world["script"]["canceled_at"] = len(world["calls"]) + 6    # In the second round of the primary reader.
+    _, stopped = world["go"](*paid)
+    assert stopped["status"] == "stopped" and len(stopped["runs"]) == 5
+    code, state, calls = _go_on(world, stopped["reading_id"], *paid)
+    assert code == 0 and state["status"] == "completed" and state["went_on_from"] == stopped["reading_id"]
+    # Finished parts are not asked or paid for again, and the result is the one of a reading in one go.
+    taken = [run for run in state["runs"] if run.get("taken_from")]
+    assert [(r["policy"], r["ids"], r["cost_usd"]) for r in taken] == [
+        (r["policy"], r["ids"], 0) for r in stopped["runs"]]
+    assert {r["taken_from"] for r in taken} == {stopped["reading_id"]}
+    paid_for = [run for run in state["runs"] if not run.get("taken_from")]
+    assert len(calls) == len(paid_for) == len(whole["runs"]) - 5
+    assert state["cost_usd_total"] == pytest.approx(sum(run["cost_usd"] for run in paid_for))
+    for key in ("results", "verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
+        assert state[key] == whole[key]
+
+
+def test_going_on_reads_again_only_the_judge_that_had_left_out_too_much(world):
+    """One provider refused its requests, and the two others had read everything."""
+    world["script"]["dropped_for_good"] = 4
+    _, stopped = world["go"]("--max-cost-usd", "5")
+    run = world["root"] / "data/runs" / stopped["runs"][0]["ids"][0] / "label_votes.jsonl"
+    rows = [json.loads(line) for line in run.read_text().splitlines()]
+    there = {r["image_id"] for r in rows}
+    rows += [{**rows[0], "image_id": i, "model_id": m, "labeler_id": m} for m in cli.PANEL[:2]
+             for i in (f"final{n:02d}" for n in range(N)) if i not in there]
+    run.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    code, state, calls = _go_on(world, stopped["reading_id"], "--max-cost-usd", "5", "--side-by-side")
+    assert code == 0 and state["status"] == "completed"
+    first = [c[c.index("--models") + 1] for c in calls if c[0] == judge_pass.SCRIPT and "v0.0" in c]
+    assert Counter(first) == {**dict.fromkeys(cli.PANEL[:2], 1), cli.PANEL[2]: 2}
+
+
+@pytest.mark.parametrize("change", ["finished", "other policy", "other form"])
+def test_going_on_needs_a_stopped_reading_of_the_same_kind(world, change):
+    world["script"]["canceled_at"] = None if change == "finished" else 4
+    _, old = world["go"]("--max-cost-usd", "5")
+    if change == "other policy":
+        world["growth"](split=False)
+    form = ("--per-request", "1") if change == "other form" else ()
+    code, state, calls = _go_on(world, old["reading_id"], "--max-cost-usd", "5", *form)
+    assert (code, state, calls) == (2, None, [])
+
+
+def test_judges_can_read_one_image_at_a_time(world):
+    code, state = world["go"]("--max-cost-usd", "5", "--per-request", "1")
+    assert code == 0 and state["per_request"] == 1
+    assert {c[c.index("--batch-size") + 1] for c in world["calls"] if "--batch-size" in c} == {"1"}
+    # Every image then counts by itself.
+    assert {rows["graph against simple question"]["requests"] for rows in state["comparisons"].values()} == {N}

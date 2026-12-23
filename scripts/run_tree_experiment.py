@@ -279,17 +279,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "least N more images right than wrong on the half it was asked on, and new "
                          "questions are written when none is (default %(default)s).")
     ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=TreeConfig.short_trials,
-                    help="With --writers and --question-shape judge or branch: a chat judge answers yes or no "
+                    help="With --writers and --question-shape judge, branch or alone: a chat judge answers yes or no "
                          "alone while the questions of the pool are only ranked. Every check keeps the score and "
                          "the reason. The graph worker has the same option.")
     ap.add_argument("--short-answers", action="store_true",
-                    help="With --question-shape judge or branch: a chat judge answers every question below the "
+                    help="With --question-shape judge, branch or alone: a chat judge answers every question below the "
                          "first with yes or no alone, in the checks too. The final reading asks the same way.")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
                          "for a policy. branch: the same, and all ten images are at the branch that "
-                         "asks the question. Decisions models always get one image.")
+                         "asks the question. alone: the same request with one image and the question "
+                         "after it, so that the chance test counts every image by itself. Decisions models "
+                         "always get one image.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")

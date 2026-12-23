@@ -305,6 +305,17 @@ def test_writers_see_one_half_and_the_check_uses_the_other(tmp_path):
     assert [p["writer"] for p in sorted(seen, key=lambda p: p["writer"])] == [1, 2, 3]
 
 
+def test_with_one_image_per_request_a_new_question_is_asked_at_its_own_branch_only(tmp_path):
+    for shape, asked_at in (("branch", {"r.y", "r.n"}), ("alone", {"r.n"})):
+        crank, state, _ = _run(tmp_path / shape, lambda wrong: [SKIN] if wrong == "gen_ai" else [], k_max=1,
+                               question_shape=shape, short_answers=True)
+        row = next(r for r in state["pool"] if r["question"] == SKIN)
+        assert row["leaf_id"] == "r.n" and row["net"] > 0, state.get("error")
+        first = {i: crank.base_tree.decide(crank.store.answers_for(crank.images[i].key, "m1")).leaf_id
+                 for i, _ in crank._pool_says[row["question_id"]]}
+        assert set(first.values()) == asked_at and first.keys() <= crank._look
+
+
 def test_a_writer_below_a_graph_sees_the_rules_behind_the_first_answer(tmp_path):
     graph = {"record": "exp-20261223T000000-aaaaaa", "version": "v9.1", "rules": ["Favor 8 for two loops."]}
     for notes, rules in (({}, None), ({"start_policy": graph}, graph["rules"])):

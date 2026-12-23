@@ -94,7 +94,8 @@ PHASES = ("fit", "candidates", "gate", "validation", "repeat", "document")
 DRAFTER_FEEDBACK_MODES = ("off", "on")
 EXAMPLES_MODES = ("random", "contrast")
 CANDIDATE_BATCHING = ("per_question", "per_image")
-QUESTION_SHAPES = ("single", "judge", "branch")
+QUESTION_SHAPES = ("single", "judge", "branch", "alone")
+BY_BRANCH = QUESTION_SHAPES[2:]  # a question goes out in requests of the branch that asks it
 SHORTCUT_CHECK_MODES = ("off", "on")
 MAX_QUESTION_BANK = 40
 GATE_METRIC = "gate_system_macro_f1"
@@ -291,6 +292,8 @@ class TreeConfig:
     #     and an answer, a confidence and a short reason for each image. The ten
     #     are a mix from the whole set. With "branch" all ten are at the branch
     #     that asks the question. A judge then tells them apart far better.
+    #     "alone" is the judges' request with one image and the question after it, so every
+    #     image counts by itself.
     #   writers: so many drafters write side by side, each up to ``candidates``
     #     questions about one kind of mistake (pipeline/tree/question_pool.py). A step
     #     then tries the best questions of the pool, one after the other, at most
@@ -410,12 +413,12 @@ class TreeConfig:
         if self.question_shape != "single" and (
                 self.ask_scope != "path" or self.gate_shape != "alone"
                 or self.candidate_batching == "per_image"):
-            raise ValueError("the judges' request holds one question, so question_shape judge or branch "
+            raise ValueError("the judges' request holds one question, so question_shape judge, branch or alone "
                              "needs ask_scope path, gate_shape alone and one candidate question per call")
-        if self.question_shape == "branch" and (type(self) is not TreeConfig or self.every_branch):
-            raise ValueError("question_shape branch needs a single tree and takes no every_branch")
+        if self.question_shape in BY_BRANCH and (type(self) is not TreeConfig or self.every_branch):
+            raise ValueError(f"question_shape {self.question_shape} needs a single tree and takes no every_branch")
         if self.short_answers and self.question_shape == "single":
-            raise ValueError("short_answers needs question_shape judge or branch")
+            raise ValueError("short_answers needs question_shape judge, branch or alone")
         if len(self.question_bank) > MAX_QUESTION_BANK:
             raise ValueError(f"question_bank holds at most {MAX_QUESTION_BANK} questions")
         if self.gate_shape not in ("alone", "shared"):
@@ -1114,21 +1117,29 @@ class TreeCrank:
         In the shape "judge", the images stay in the requests of ten that every
         pass of the judges over the whole set uses. So the judge sees the usual
         mix, and the images of one branch are spread over many requests. The
-        shape "branch" gives the branch requests of its own (:meth:`_requests_at`).
+        shapes "branch" and "alone" give the branch requests of its own (:meth:`_requests_at`).
         """
         if not self._reads_in_groups(router):
             return [(router, image, [question]) for image in images]
         asked = {image.image_id for image in images}
         jobs: list[Job] = []
         for group in (self._requests_at(router.model_id, node_id, question.question_id, sorted(asked))
-                      if self.config.question_shape == "branch"
+                      if self.config.question_shape in BY_BRANCH
                       else self._requests_with(images[0].image_id)):
             sent = tuple(self.images[i] for i in group)
             if mine := tuple(image for image in sent if image.image_id in asked):
                 jobs.append((router, ImageGroup(
                     mine, tuple(image for image in sent if image.image_id not in asked), sent,
-                    label_only=self.config.short_answers), [question]))
+                    label_only=self.config.short_answers, pictures_first=self._one_by_one), [question]))
         return jobs
+
+    @property
+    def _one_by_one(self) -> bool:
+        return self.config.question_shape == "alone"
+
+    def _requests_for(self, ids: Collection[str]) -> list[list[str]]:
+        """``ids`` in requests of their own: ten images each, or one in the shape "alone"."""
+        return [[i] for i in ids] if self._one_by_one else judge_pass.requests_of(ids)
 
     def _requests_with(self, image_id: str) -> list[list[str]]:
         """The requests of ten that a judge gets when it reads the whole set of this image."""
@@ -1144,8 +1155,10 @@ class TreeCrank:
 
         An image keeps the nine it was first asked with. A further reading is about a few
         images, and the others of their request go along again. An image that comes to the
-        branch only then gets nine that were there before.
+        branch only then gets nine that were there before. In the shape "alone" it has no company.
         """
+        if self._one_by_one:
+            return [(i,) for i in ids]
         known = self._company.setdefault((model_id, node_id, question_id), {})
         there = [i for i in known if self._set_of(i) is self._set_of(ids[0])]
         for group in judge_pass.requests_of(i for i in ids if i not in known):
@@ -1157,12 +1170,12 @@ class TreeCrank:
                       targets: Sequence[AnswerStore], *, phase: str, k: int | None) -> None:
         """Ask the open questions on the images' paths, in groups.
 
-        Every image that waits for the same question goes out together, or in the shape
-        "branch" every image that waits for it at the same branch. Then the next questions
-        on the paths follow, and so on down the tree. An image without a digit has no path.
+        Every image that waits for the same question goes out together, or in the shapes
+        "branch" and "alone" every image that waits for it at the same branch. Then the next
+        questions on the paths follow, and so on down the tree. An image without a digit has no path.
         """
         root = tree.node(ROOT_ID)
-        by_branch = self.config.question_shape == "branch"
+        by_branch = self.config.question_shape in BY_BRANCH
         while True:
             jobs: list[Job] = []
             stores: list[AnswerStore] = []
@@ -1432,8 +1445,8 @@ class TreeCrank:
         return ([s for s in members if s.truth == leaf_label or s.image_id in lasting],
                 {"readings": 1 + len(self._further), "wrong_once": len(wrong),
                  "wrong_every_time": len(lasting),
-                 "in_requests": sum(1 for group in judge_pass.requests_of(
-                     {s.image_id for s in members} if self.config.question_shape == "branch" else self._seen)
+                 "in_requests": sum(1 for group in self._requests_for(
+                     {s.image_id for s in members} if self.config.question_shape in BY_BRANCH else self._seen)
                                     if lasting.intersection(group))})
 
     def _mistakes_at(self, by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int
@@ -1459,7 +1472,7 @@ class TreeCrank:
         the last decides.
         """
         _, decisions = self._decide(after, ids)
-        by_branch = self.config.question_shape == "branch"
+        by_branch = self.config.question_shape in BY_BRANCH
         last: dict[str, tuple[Any, ...]] = {}
         for (image_id, model_id), decision in sorted(decisions.items()):
             for step in decision.path:
@@ -2230,9 +2243,11 @@ class TreeCrank:
                 if c.question_id not in self._pool:
                     drafted = question_pool.Drafted(c.question, c.question_id, c.rationale, one.kind, k)
                     self._pool[c.question_id] = drafted
-                    # Its own branch, and the branches where these images belong.
+                    # Its own branch, and the branches where these images belong. With one image per
+                    # request that would take minutes, so only its own.
                     new.append((drafted, [one.kind.leaf_id, *(
-                        leaf_id for leaf_id, label in labels.items() if label == one.kind.true)]))
+                        leaf_id for leaf_id, label in labels.items()
+                        if label == one.kind.true and not self._one_by_one)]))
                     ids.append(c.question_id)
                     built_on[c.question_id] = below
             rows.append({"writer": n, "leaf_id": one.kind.leaf_id, "label": one.kind.label,
@@ -2348,10 +2363,11 @@ class TreeCrank:
                            if s.model_id == router.model_id and s.image_id in self._look
                            and s.pair not in self._pool_says.get(one.question_id, {})]
                     self._guard_roles(ids, "candidates")
-                    for group in judge_pass.requests_of(ids) if in_groups else [[i] for i in ids]:
+                    for group in self._requests_for(ids) if in_groups else [[i] for i in ids]:
                         images = tuple(self.images[i] for i in group)
-                        jobs.append((router, ImageGroup(images, label_only=short)
-                                     if in_groups else images[0], [question]))
+                        jobs.append((router, ImageGroup(
+                            images, label_only=short, pictures_first=self._one_by_one)
+                            if in_groups else images[0], [question]))
         if jobs:
             self._dispatch(jobs, phase="candidates", k=k, store=self._pool_answers)
         for one, leaves in asked:

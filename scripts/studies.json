@@ -75,7 +75,7 @@
          "title": "All five models read 5,000 fresh digits",
          "policies": {"graph": "graph", "tree": "tree"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
     },
     {
@@ -117,7 +117,7 @@
          "policies": {"graph": "exp-20261223T060733-a7a071", "tree": "tree",
                       "tree of the third round": "texp-20261223T060733-3f6e40"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
     },
     {
@@ -139,7 +139,59 @@
          "policies": {"graph": "exp-20261223T060733-a7a071", "tree": "tree",
                       "tree without the graph": "texp-20261223T072855-347265"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
-                     "--best-start", "google/gemini-3.5-flash-lite"]}
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
+      ]
+    },
+    {
+      "id": "genai-round-4",
+      "title": "AI photos, round four: one photo per request",
+      "asks": "Haiku now reads one photo per request in place of ten. Does growing a graph still help from there? Does a tree? Which one is better?",
+      "estimate_usd": 90,
+      "uploads": true,
+      "at_once": 96,
+      "per_request": 1,
+      "steps": [
+        {"kind": "judges", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 5,760 training and 2,500 validation photos",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "graph", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "graph",
+         "title": "Haiku and twelve writers grow a graph", "models": ["anthropic/claude-haiku-5-5-low"]},
+        {"kind": "tree", "area": "Generative_AI", "plan": "GenAI-5760.shared.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree at the same time", "models": ["anthropic/claude-haiku-5-5-low"],
+         "start": "start", "side_by_side": true, "options": ["--short-answers", "--question-shape", "branch"]},
+        {"kind": "final", "area": "Generative_AI", "plan": "GenAI-5760.shared.final.json",
+         "title": "All five models read 3,500 final photos",
+         "policies": {"graph": "graph", "tree": "tree"}, "tune": "start",
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--controls",
+                     "--side-by-side"]}
+      ]
+    },
+    {
+      "id": "mnist-round-4",
+      "title": "Digits, round four: one digit per request, and example pictures",
+      "asks": "Haiku now reads one digit per request. The graph can also show it labeled pictures of its own mistakes. Does growing help from there? Which one is better, the graph or the tree?",
+      "estimate_usd": 200,
+      "at_once": 128,
+      "per_request": 1,
+      "example_uploads": true,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "start",
+         "title": "Haiku answers the simple question three times, on 20,000 training and 10,000 validation digits",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3},
+        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "graph",
+         "title": "Haiku and six writers grow a graph of rules and example pictures",
+         "models": ["anthropic/claude-haiku-5-5-low"],
+         "options": ["--writers", "6", "--example-pictures", "2", "--rules-by-example", "12", "--trial-part", "5",
+                     "--pool-min-net", "10"]},
+        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree at the same time", "models": ["anthropic/claude-haiku-5-5-low"],
+         "start": "start", "side_by_side": true,
+         "options": ["--short-trials", "--short-answers", "--question-shape", "alone"]},
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.fourth.final.json",
+         "title": "All five models read 5,000 more fresh digits",
+         "policies": {"graph": "graph", "tree": "tree"},
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5",
+                     "--best-start", "google/gemini-3.5-flash-lite", "--side-by-side"]}
       ]
     }
   ]

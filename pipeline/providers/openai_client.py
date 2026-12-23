@@ -27,6 +27,7 @@ from typing import Any
 
 from pipeline.labeling.image_prep import (
     PreparedImage,
+    prepare_example,
     prepare_image_for_labeling,
 )
 from pipeline.providers import auth
@@ -35,7 +36,9 @@ from pipeline.providers._prompts import (
     LABELING_USER_INSTRUCTIONS,
 )
 from pipeline.providers import kg_label
-from pipeline.providers.batch_results import batch_caption, batch_prompt, batch_results, validate_group
+from pipeline.providers.batch_results import (
+    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+)
 from pipeline.providers.base import (
     ClientConfig,
     LabelClient,
@@ -447,22 +450,23 @@ class OpenAIClient(LabelClient):
             for request in requests
         ]
         ontology = get_ontology(requests[0].area)
-        batch_system_prompt, user_text = batch_prompt(ontology, requests[0].policy_markdown,
-                                                      requests[0].prompt_version, images=len(requests))
-        user_content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
-        for idx, prepared in enumerate(prepared_images, start=1):
-            user_content.append(
-                {"type": "text", "text": batch_caption(idx)}
-            )
-            user_content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {
-                        "url": prepared.to_data_url(),
-                        "detail": self.config.image_detail,
-                    },
-                }
-            )
+        first = requests[0]
+        batch_system_prompt, user_text = batch_prompt(ontology, first.policy_markdown, first.prompt_version,
+                                                      images=len(requests), examples=bool(first.examples))
+
+        def words(part: str) -> dict[str, Any]:
+            return {"type": "text", "text": part}
+
+        def shown(prepared: PreparedImage) -> dict[str, Any]:
+            return {"type": "image_url", "image_url": {"url": prepared.to_data_url(),
+                                                       "detail": self.config.image_detail}}
+
+        examples = example_pieces(first, words, lambda r: shown(prepare_example(
+            r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality)))
+        question = words(user_text)
+        user_content: list[dict[str, Any]] = in_order(first, question, examples, [
+            piece for idx, prepared in enumerate(prepared_images, start=1)
+            for piece in (words(batch_caption(idx)), shown(prepared))])
         messages = [
             {"role": "system", "content": batch_system_prompt},
             {"role": "user", "content": user_content},
@@ -471,11 +475,12 @@ class OpenAIClient(LabelClient):
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )
         # An implicit write can include every image. On hosted Luna mark the
-        # end of the policy so *different* groups can reuse its exact prefix.
+        # end of the policy, or of its example pictures, so *different* groups can reuse its exact prefix.
         # Use extra_body for SDKs predating prompt_cache_options.
         if (self.config.model_name == "gpt-6-luna" and self.config.base_url is None
                 and requests[0].model_id.startswith("openai/")):
-            user_content[0]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+            if examples or not first.pictures_first:
+                (examples[-1] if examples else question)["prompt_cache_breakpoint"] = {"mode": "explicit"}
             api_params["extra_body"]["prompt_cache_options"] = {"mode": "explicit"}
         # The registry cap is sized for ONE image (reasoning plus one JSON
         # object). A batch shares the reasoning budget and returns one item

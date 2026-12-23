@@ -6,6 +6,9 @@ the index and stays valid long enough is not uploaded again. After a change in h
 ready, those that come out the same keep their upload. An upload lasts two days and costs nothing.
 Benchmark images are never touched: a development plan names none.
 
+The example pictures of a graph have an index of their own (``examples``). A growth run uploads them
+before the first request that needs them, and the final reading does the same.
+
     python scripts/upload_photos.py --split-plan P --manifest M --index data/uploads/anthropic.json
     ... --live          # without it, only count what would be uploaded
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import threading
 import time
@@ -109,6 +113,13 @@ def upload(paths: dict[str, Path], index: Path, *, live: bool, at_once: int = 16
         if done["uploaded"]:
             uploads.save()
     return done
+
+
+def examples(paths: Iterable[Path]) -> None:
+    """Upload these example pictures, if this study sends them by file id. They go out with every request."""
+    index, wanted = os.environ.get(anthropic_files.EXAMPLES_VAR), {str(path): path for path in paths}
+    if index and wanted:
+        upload(wanted, Path(index), live=True)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -8,7 +8,7 @@ the verdict: a missed positive, or a false alarm on a negative image.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 import secrets
 from statistics import fmean
@@ -29,7 +29,7 @@ GRAPH, TREE = "graph", "tree"
 # The hidden-rule test only: what the primary reader does when it is told the rule.
 TRUE_RULE = "the true rule, written by hand"
 # What each arm must also beat before its gain counts as learned. Any added rule changes some
-# answers, and so does any second look at an image.
+# answers, and so does any second look at an image. For digits the second look is free, see ``once_more``.
 NEUTRAL = "simple question with a neutral rule"
 ASKED_AGAIN = "simple question, asked again where the tree asks"
 NEUTRAL_RULE = ("Consider the whole image before you choose the label, from the main subject to the "
@@ -208,11 +208,21 @@ def _compare_pairs(truth: Mapping[str, str], by_policy: Mapping[str, Sequence[An
             for name, (before, after) in pairs.items() if before in by_policy and after in by_policy}
 
 
+def once_more(first: Answers, again: Answers, labels: Collection[str]) -> Answers:
+    """The second reading of the simple question, with the first one's answer wherever it gave ``labels``.
+
+    A grown tree starts from the second reading and asks something after these labels. So this is
+    the tree without its questions: the reader only looks at the same images once more.
+    """
+    return {i: first.get(i, label) if label in labels else label for i, label in again.items()}
+
+
 def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answers]], *,
               task: ScoringTask, primary: str | None = None, tuned: Sequence[Answers] = (),
               grew: Mapping[str, bool] | None = None, requests: Mapping[str, Requests] | None = None,
               max_loss: float = verdict.MAX_LOSS, best_start: str | None = None,
-              own_requests: Mapping[str, Requests] | None = None) -> dict[str, Any]:
+              own_requests: Mapping[str, Requests] | None = None,
+              asks_after: Collection[str] = ()) -> dict[str, Any]:
     """Rows, comparisons and verdicts for ``(policy, reader, answers)`` readings.
 
     A policy and reader that come up again are a further reading. ``tuned`` holds
@@ -229,6 +239,8 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
     leaves only the p value. ``best_start`` is the reader that did best on the
     simple question alone, named before the final images are read. What the
     primary reader has learned is also put against that reader's simple question.
+    ``asks_after`` has the digits after which the grown tree asks something, for
+    the control that looks at these images once more and costs nothing.
 
     ``same_question_twice`` puts the simple question against itself. A small p
     value there means that whole readings drift, and then no verdict is safe.
@@ -240,10 +252,10 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
         by_reader.setdefault(reader, {}).setdefault(policy, []).append(answers)
         rows[policy, reader] = by_reader[reader][policy]
     mine = dict(by_reader.get(primary, {}))
-    twice = [] if task.positive_class is None else [
-        one_yes(first, second, task)
-        for first, second in zip(mine.get(SIMPLE, ()), mine.get(SIMPLE_AGAIN, ()))]
-    for policy, answers in ((TUNED, tuned), (TWICE, twice)):
+    both = list(zip(mine.get(SIMPLE, ()), mine.get(SIMPLE_AGAIN, ())))
+    twice = [] if task.positive_class is None else [one_yes(*two, task) for two in both]
+    looked = [once_more(*two, asks_after) for two in both] if asks_after else []
+    for policy, answers in ((TUNED, tuned), (TWICE, twice), (ASKED_AGAIN, looked)):
         if answers:
             rows[policy, primary] = mine[policy] = answers
     out: dict[str, Any] = {

@@ -146,13 +146,15 @@ class ImageGroup:
     """Images that share one request, and are sent in the order ``sent``.
 
     ``fillers`` are the ones that complete the request. Their answers are not kept.
-    ``label_only`` leaves out the score and the reason.
+    ``label_only`` leaves out the score and the reason. ``pictures_first`` puts the question
+    after the images.
     """
 
     images: tuple[ImageRef, ...]
     fillers: tuple[ImageRef, ...] = ()
     order: tuple[ImageRef, ...] = ()
     label_only: bool = False
+    pictures_first: bool = False
 
     @property
     def sent(self) -> tuple[ImageRef, ...]:
@@ -794,8 +796,9 @@ class RegistryRouter:
             requests = [LabelRequest(
                 image_path=image.path, image_id=image.image_id, policy_markdown=question.text,
                 policy_graph_version="question", model_id=self.model_id,
-                prompt_version=LABEL_ONLY if group.label_only else BRIEF,
-                area=QUESTION_AREA, max_image_size=image.max_image_size) for image in images]
+                prompt_version=LABEL_ONLY if group.label_only else BRIEF, area=QUESTION_AREA,
+                pictures_first=group.pictures_first, max_image_size=image.max_image_size)
+                for image in images]
             client = self._label_client
             responses, replaced = ask_again(client, requests, client.batch_label(requests))
         except Exception as exc:  # noqa: BLE001 - a router never raises
