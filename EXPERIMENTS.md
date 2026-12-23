@@ -40,7 +40,22 @@ These are validation images, so later runs will choose rules on them. They are n
 
 ## The two growth studies · 22 and 23 December 2026
 
-**AI photos and digits are separate studies,** each with its own result and next step. Each grows one graph and one tree from the simple question, with the same loop, and ends with 1,000 images that no step has used. [How the winner is decided](docs/graph-vs-tree-rule.md) was written before either ran.
+**AI photos and digits are separate studies,** each with its own result and next step. Each grows one graph and one tree from the simple question, with the same loop, and ends with images that no step has used. [How the winner is decided](docs/graph-vs-tree-rule.md) was written before either ran.
+
+**The final tests in one table.** Every row is a set of final images that no growth step had seen. Digits and AI photos are not to be compared with each other.
+
+| | Final images | Simple question | Graph | Tree | What it says |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **Digits,** Haiku learned | | | | | |
+| [Third round](#the-third-round-digits--23-december-2026) | 5,000 | 4,695 | 4,746 | 4,740 | Both better than the question, a tie between them |
+| [Another tree](#the-new-digit-tree--23-december-2026) | 5,000 others | 4,705 | 4,751, the same graph | 4,744 | The same again |
+| [A tree below that graph](#a-tree-that-starts-from-the-graph--23-december-2026) | 5,000 others | 4,693 | 4,748, the same graph | 4,755, graph included | The tree adds a little |
+| [**Fourth round**](#the-fourth-round-digits--23-december-2026) | 5,000 others, 4,590 of them fresh | 4,673 | **4,866** | 4,804 | **The graph wins.** Its rules may now be labeled pictures |
+| **AI photos** | | | | | |
+| [Third round](#the-third-round-ai-photos--23-december-2026), Haiku learned | 1,000 | 962 | 965 | nothing kept | Nothing proven |
+| [Another tree](#the-new-photo-tree--23-december-2026) | the same 1,000 | 961 | 963 | 963 | Nothing proven |
+| [Fourth round](#the-fourth-round-ai-photos--23-december-2026), one photo per request | 3,500 | 3,433 | nothing kept | nothing kept | Nothing left to learn there |
+| [**Newer generators**](#the-study-on-newer-photos--23-december-2026), Sonnet learned | 1,500 | 1,359 | 1,413 | 1,427 | Both better. The tree finds more, the graph accuses less |
 
 **First round, stopped by the owner at 02:44 UTC on 23 December** to start again with a much wider search. No final image was read.
 
@@ -481,6 +496,102 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 - **Without a graph below it** the four-question tree of `mnist-tree-5` gets 4,753 here in one reading (91 / 30 against the simple question, p < 0.001).
 - **Only for Haiku.** Luna gets 4,755 with the simple question and 4,647 to 4,714 with the three policies. Gemini 3.5 Flash-Lite's part is not complete because of the spend cap.
 
+### The fourth round, digits · 23 December 2026
+
+`mnist-round-4`, record `study-20261223T094113-3a4e0b`. Haiku learned again, in the forms that had won the tests before: [one digit per request](#one-image-per-request--23-december-2026), [labeled digits of its own mistakes](#example-pictures--23-december-2026) as rules of the graph, and [tree questions by yes or no alone](#yes-or-no-alone). Same 20,000 training and 10,000 validation digits. The final test has 5,000 others, 4,590 of them fresh ([why not all](docs/graph-vs-tree-rule.md#digits-one-per-request)). $119.65 so far, $47.47 of it for growing the graph and $43.13 for the tree.
+
+**On the final test,** 5,000 digits, five readings each. "Better / worse" counts digits that are right more often and less often than with the simple question.
+
+| Haiku reads | Right of 5,000 | | Better / worse | Cost per 1,000 |
+| --- | ---: | ---: | ---: | ---: |
+| The simple question, one digit per request | 4,673.4 | 93.5% | | $0.108 |
+| The same once more | 4,670.0 | 93.4% | no change, p 0.19 | $0.108 |
+| Free control: a second look where the tree asks | 4,678.2 | 93.6% | 23 / 3 | |
+| **The tree** | **4,803.8** | **96.1%** | **194 / 52, p < 0.001** | $0.264 |
+| **The graph** | **4,865.8** | **97.3%** | **259 / 39, p < 0.001** | $0.096 |
+| *Beside it:* the simple question, ten digits per request | 4,682.0 | 93.6% | no difference, p 0.41 | $0.040 |
+| *Beside it:* the third round's graph, ten digits per request | 4,748.8 | 95.0% | | $0.040 |
+| *Beside it:* 27 random labeled digits and no rule, one digit per request | 4,775.2 | 95.5% | | $0.086 |
+
+**Verdicts:** graph "better", tree "better", and **the graph beats the tree** (160 better, 59 worse, 62 more digits right, p < 0.001).
+
+- **The graph wins for the first time.** With rules in words the two had tied twice. Now a rule may be a set of labeled pictures, and a tree's yes or no question cannot carry any. In the tests before, pictures next to a tree's question had added nothing.
+- **Half of the gain comes from any labeled digits.** 27 random ones bring 101.8 more right answers than the simple question in the same form. Choosing them by Haiku's own mistakes, together with the one written rule, brings another 90.6 (136 better, 40 worse, p < 0.001).
+- **The tree is only just ahead of 27 random digits** (117 better, 111 worse, 28.6 more right, p 0.011) and costs three times as much.
+- **Both are ahead of the third round's graph:** the new graph by 117.0 (215 better, 41 worse), the tree by 55.0 (186 better, 112 worse), each p < 0.001.
+- **A digit alone in its request does nothing for the simple question.** It only pays together with pictures or with a tree's questions.
+- **Without the 410 fives** that are not fresh, 4,590 digits remain: 4,283.2 for the simple question, 4,407.0 for the tree, 4,472.2 for the graph. Every verdict stays the same.
+- **Haiku's policies do harm to GPT-6 Luna,** in one reading each: 4,668 with the simple question, 4,426 with the graph, 4,221 with the tree. Through the Decisions API Luna gets 4,636 with the question. Gemini 3.5 Flash-Lite and Gemini Decision 2 wait for Google's spend cap, so the comparison with the best model is still open.
+
+Right of 500 by digit:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Simple question | 473.2 | 495.8 | 459.0 | 491.8 | 489.2 | 472.0 | 481.6 | 487.0 | **339.8** | 484.0 |
+| Tree | 482.6 | 495.4 | 463.6 | 491.4 | 485.4 | 480.6 | 477.2 | 486.8 | **457.4** | 483.4 |
+| Graph | 488.6 | 497.0 | 486.8 | 489.0 | 489.0 | 478.2 | 486.0 | 486.0 | **481.8** | 483.4 |
+
+The 8 explains three quarters of the graph's gain and nine tenths of the tree's. The graph also repairs the 2 and the 0. No digit loses more than three right answers with it.
+
+**On validation**
+
+| | Kept | Steps | Minutes | Right of 10,000 | Cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Graph | 3 rules, 27 labeled pictures | 7 | 132 | 9,309 to 9,677 | $47.47 |
+| Tree | 12 changes, 11 questions in 18 places, 6 levels | 38 | 105 | 9,309 to 9,531 | $43.13 |
+
+![Right answers on validation while graph and tree grow](docs/figures/growth-digits-round-four.svg)
+
+The counts are what the kept changes did, as the mean of three readings each time. The third round had come to 9,456 and 9,445. One reading of the finished tree gives 9,563. Three later readings with the finished graph give 9,696, 9,706 and 9,704, so this way of counting is a little low. The same graph gets 19,439, 19,441 and 19,445 of the 20,000 training digits right. That is 97.2% there and 97.0% on validation, so it has hardly learned its training digits by heart.
+
+![The question, one rule in words and 27 labeled digits](docs/figures/grown-graph-digits-round-four.svg)
+
+**What the graph kept.** 126 rules were drafted, 42 in words and 84 as labeled pictures without a word. 108 of them were tried out. Counts are validation digits that are right more often and less often over three readings:
+
+| Step | Rule | More / less often | p | Gains most | Loses most |
+| ---: | --- | ---: | ---: | --- | --- |
+| 1 | "At the top of the lower loop, trace both strokes away from the junction. Choose 8 if they outline opposite sides of an upper loop, even if their tips don't meet. Choose 2 if only one rises into an arch and the other trails rightward or downward as a free foot." With four pictures, two 8s and two 2s | 387 / 95 | < 0.001 | 8 (269 / 1), 2 (66 / 3) | 6 (3 / 27), 9 (3 / 15) |
+| 2 | Twelve labeled digits, no words: 8s read as 9 and as 2, 5s as 2, 4s as 7, 0s as 8, 6s as 2 | 134 / 73 | < 0.001 | 8 (47 / 16), 6 (24 / 4), 0 (21 / 2) | 2 (5 / 17), 1 (3 / 13) |
+| 4 | Twelve more, from what was still wrong: 9s read as 7, 4s as 7 and as 9, 5s as 2, 7s as 2 and as 4 | 80 / 40 | < 0.001 | 1 (13 / 3), 9 (9 / 0), 6 (9 / 1) | 7 (3 / 6) |
+
+- **Words first, then pictures.** The first rule was written, and its four pictures show what it means. After that no written rule passed in six steps, and sets of labeled mistakes passed twice.
+- **A later step repairs what an earlier one broke.** The first rule costs some 6s, and the second one, drawn from what was wrong then, gets them back.
+- **27 pictures, not 28.** One 4 that Haiku took for a 7 is in both sets and is sent once.
+- **Steps 3, 5, 6 and 7 kept nothing.** The growth was then ended by hand, [by the limit that was set before](docs/graph-vs-tree-rule.md#changes-to-this-page). The graph might have gone on.
+
+![The digit tree with its eleven questions on six levels](docs/figures/grown-tree-digits-round-four.svg)
+
+**What the tree kept.** 192 questions were written and 109 checks made at a branch.
+
+| Step | At the branch | Question | Yes | No | More / less often | p |
+| ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 1 | read as 9 | Does the white shape widen out below a narrow waist and then narrow again toward the bottom, forming a rounded lower bulge? | 8 | 9 | 144 / 3 | < 0.001 |
+| 2 | read as 2, bulge | Does the upper half of the digit contain a dark pocket completely enclosed by the white stroke? | 8 | 2 | 22 / 2 | < 0.001 |
+| 3 | read as 4 | The bulge question | 8 | 4 | 16 / 4 | 0.002 |
+| 4 | read as 9, no bulge, a dark pocket below the junction | Does the bottom half of the digit contain a closed loop surrounding a patch of black background, even if that patch is very small? | 8 | 9 | 9 / 0 | 0.002 |
+| 5 | read as 6 | Are there two separate black holes enclosed by white strokes, one above the other? | 8 | 6 | 14 / 0 | < 0.001 |
+| 9 | read as 5, loop at the bottom | Are there two separate white stroke tips pointing to the right in the upper half of the digit, one below the other with black space between them? | 8 | 5 | 5 / 0 | 0.031 |
+| 11 | read as 6, no two holes, loop at the bottom | The same about two stroke tips | 8 | 6 | 8 / 2 | 0.013 |
+| 12 | read as 7 | Does the long downward stroke start at or just below the left end of the top bar, leaving the right end of the bar free? | 5 | 7 | 11 / 0 | < 0.001 |
+| 14 | read as 2, bulge, no pocket at the top | The same about the downward stroke | 8 | 2 | 13 / 0 | < 0.001 |
+| 16 | the same, and no to that | Does the upper curve form a C-shaped hook open to the right, with its left side continuing down to the middle junction? | 8 | 2 | 11 / 0 | < 0.001 |
+| 18 | read as 6, five questions deep | The bulge question | 6 | 0 | 14 / 8 | 0.038 |
+| 24 | read as 7, two questions deep | Does the bottom edge of the white mark have an upward-pointing black notch between two downward-pointing white ends? | 2 | 7 | 6 / 0 | 0.016 |
+
+- **This is what a grown tree looks like when the checks are as strict as before:** six levels with the starting question, 28 leaves, 18 places with a follow-up question. Six changes brought a question with them that changes no label by itself and only prepares the next one.
+- **Nine of the twelve look for an 8** that Haiku took for a 2, 4, 5, 6 or 9. The 8 is what both arms repair, as in every round before.
+- **After 0, 1, 3 and 8 the tree asks nothing.** 64% of the digits get at least one question, 1.28 on average. 339 answers change, and 273 of those are right afterwards.
+- **It stopped by itself,** after five rounds of twelve writers without a keeper. The last changes set six to fourteen digits right each, so there is little left at any single branch.
+
+### A tree below the new graph · 23 December 2026
+
+`mnist-graph-tree-4`, [its rule](docs/graph-vs-tree-rule.md#digits-a-tree-below-the-fourth-rounds-graph). The third round's graph had left something for a tree to do. The fourth round's has not: **the tree kept nothing.** $23.72, $8.56 of it for the first reading.
+
+- **What was tried.** Haiku read all 30,000 digits three times with the graph. About 560 of the 20,000 training digits are still wrong each time. Twelve writers at a time wrote 72 questions about them in three rounds. 19 checks on training digits and 3 on validation digits followed, and none passed. Six questions that change no label by themselves were left waiting for a partner.
+- **The closest one,** after a first answer of 9: "At the top of the digit, are there two separate upward-pointing stroke ends with a black gap between them that opens into the space below?" Yes means 4, no means 9. It had 12 better and 3 worse on training digits (p 0.007), and 9 better and 3 worse on validation (p 0.07).
+- **No final reading.** An unchanged tree has nothing to test. [This was settled](docs/graph-vs-tree-rule.md#changes-to-this-page) before any number of the fourth round's final reading was known.
+- **What it says.** After the pictures the mistakes that are left are few and of many kinds, so no single question gathers enough of them to show more than chance. That is a limit of these checks as much as of the tree.
+
 ## Digit size test · 22 December 2026
 
 **Since 23 December 2026, 05:00 UTC, every model gets the digits at 280 x 280 pixels.** The owner set that once for all our MNIST work. [All sizes, all models and the reasons](docs/image-size.md). This section is the first test, which led to it.
@@ -751,10 +862,10 @@ A graph's rule can also show something: labeled training images in front of the 
 - **Pictures do more than the written rules.** With one digit per request and no rule at all, twelve of them set 372 digits right and 93 wrong, or 270 and 65 (each p < 0.001). They repair the 8 (277 mistakes to 82) and also the 2, which no written rule had improved (79 to 56).
 - **The draw matters a lot.** Two draws from the same six kinds of mistake are 74 digits apart (143 against 69, p < 0.001). So several draws have to be tried, and the best one kept.
 - **New mistakes help, more of the old ones do not.** 48 pictures of the first mistakes are no better than twelve (80 better, 102 worse, p 0.12). Twelve of what was still wrong with the first twelve set 97 right and 59 wrong (p 0.003).
-- **It has to be mistakes.** Digits that Haiku reads right anyway bring much less (131 against 94, p 0.016, and 100 against 89, p 0.47).
+- **Mistakes teach more than other digits.** Digits that Haiku reads right anyway bring less among ten (131 against 94, p 0.016, and 100 against 89, p 0.47). With one digit per request they do help a lot. In [the fourth round's final test](#the-fourth-round-digits--23-december-2026) 27 random labeled digits bring half of the graph's gain.
 - **Rules and pictures add up among ten digits, not with one alone.** There the rules are applied too widely again (89 better, 107 worse, p 0.22).
 - **A tree's question needs no pictures.** Four of them add nothing when each digit comes alone: 184 more right than wrong, against 186 and 187 without. Among ten digits of a branch they help (from about 100 to 148 and 137), but they do so with wrong answers next to them as well (130 and 146).
-- **What we do with it:** [the fourth round of the digits](docs/graph-vs-tree-rule.md#digits-one-per-request) grows a graph from such pictures, step by step, next to written rules.
+- **What we do with it:** [the fourth round of the digits](docs/graph-vs-tree-rule.md#digits-one-per-request) grew a graph from such pictures, step by step, next to written rules. [It won.](#the-fourth-round-digits--23-december-2026)
 - **Cost per 1,000 digits:** $0.069 with 12 pictures, $0.082 with 24, $0.111 with 48. The usual simple question costs $0.040.
 
 **Photos** gain little. Among ten photos, eight pictures bring 2,795 right in place of 2,764 of 2,880 (57 against 26, p < 0.001). The third round's rule alone has 2,791, and the rule with the pictures 2,784. With one photo per request eight pictures do harm: 2,758 in place of 2,825. So the photos' fourth round shows none.
@@ -796,7 +907,7 @@ Later tests, also outside the site's counter: a tree question asked four ways $1
 
 ## What the whole push cost · 22 and 23 December 2026
 
-Every paid call since 18:00 UTC on 22 December, inside and outside the studies, as of 12:25 UTC on 23 December. Two digit studies were still running then. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the two last rows.
+Every paid call since 17:00 UTC on 22 December, inside and outside the studies, as of 13:24 UTC on 23 December. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the row of side tests.
 
 | Study, or tests | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 | Gemini 3.5 Flash-Lite | GPT-6 Luna | Decisions models | Writer, GPT-6.3 Astra | Other | Sum |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -814,16 +925,19 @@ Every paid call since 18:00 UTC on 22 December, inside and outside the studies, 
 | Digits, second tree (`mnist-tree-5`) | $18.51 |  |  | $13.30 | $2.23 | $0.52 | $6.07 |  | $40.62 |
 | Digits, tree below the graph (`mnist-graph-tree`) | $15.92 |  |  | $5.21 | $0.83 | $0.48 | $6.07 |  | $28.51 |
 | Photos, round four (`genai-round-4`) | $24.46 |  |  |  | $1.31 | $0.58 | $33.30 |  | $59.65 |
-| Digits, round four (`mnist-round-4`) | $94.40 |  |  |  | $0.54 | $0.32 | $11.95 |  | $107.20 |
+| Digits, round four (`mnist-round-4`) | $104.54 |  |  |  | $2.68 | $0.48 | $11.95 |  | $119.65 |
+| Digits, tree below the new graph (`mnist-graph-tree-4`) | $20.73 |  |  |  |  |  | $2.99 |  | $23.72 |
 | Newer photos, Sonnet learns (`genai-pairs`) | $0.69 | $65.94 |  |  | $0.91 |  | $5.49 |  | $73.03 |
 | Newer photos, Opus answers (`genai-second-reader`) |  |  | $17.29 |  |  |  |  |  | $17.29 |
 | Newer photos, tree with two readers (`genai-readers`) |  |  | $7.56 |  |  |  |  |  | $7.56 |
-| In no study: mostly other models on doubtful digits | $0.32 |  |  | $0.10 | $0.78 | $0.16 |  | $24.43 | $25.79 |
-| Side tests, before and between the studies | $64.65 | $24.80 | $5.84 | $7.35 | $2.81 | $1.80 | $13.09 | $6.14 | $126.49 |
-| **All** | **$425.20** | **$90.74** | **$30.69** | **$47.34** | **$26.68** | **$6.42** | **$189.13** | **$30.57** | **$846.78** |
+| In no study: mostly other models on doubtful digits | $0.25 |  |  | $0.10 | $0.44 |  |  | $24.43 | $25.22 |
+| Side tests, before and between the studies | $68.82 | $24.80 | $5.84 | $7.35 | $2.81 | $1.80 | $13.09 | $6.14 | $130.66 |
+| Second look at digits, GPT-6.2 Sol, still going on |  |  |  |  |  |  |  | $5.30 | $5.30 |
+| **All** | **$460.17** | **$90.74** | **$30.69** | **$47.34** | **$28.48** | **$6.42** | **$192.12** | **$35.87** | **$891.85** |
 
-- **By agent:** judges with the simple question or a graph $414.74, readers of single tree questions $242.90, writers $189.14.
-- **By provider:** Anthropic $555.30, OpenAI $233.99, Google $57.49.
+- **By agent:** judges with the simple question or a graph $440.05, readers of single tree questions $259.67, writers $192.13.
+- **By provider:** Anthropic $590.27, OpenAI $244.09, Google $57.49.
+- **Still to come:** Gemini's part of five studies, about $30, once Google's spend cap is raised, and the rest of the second look at digits, about $10.
 - **About $139 brought no result of its own:** the first two rounds and the stopped tries ($109.87), growth that was thrown away when the third round was started again ($24.69) and once in the fourth ($4.43).
 - **An earlier count said $873.** It had counted side tests for $65.72 twice and left out others for $36.94. So tests outside `data/` need one list that every new test is added to at once.
 
