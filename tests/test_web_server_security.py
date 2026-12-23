@@ -206,6 +206,9 @@ def test_a_photo_on_the_private_list_leaves_only_blurred(secure_web_server, tmp_
     assert blurred() == []
     (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "a", "gone"])))
     assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
+    # An older photo that no id leads to stands there by its path.
+    (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "gone"], files=[older + "a.jpg"])))
+    assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
     # The folders of the source files and of their thumbnails also hold the photos that a study was drawn
     # from, final ones among them.
     (tmp_path / older / "c.jpg").write_bytes(b"image")

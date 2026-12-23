@@ -1,8 +1,9 @@
 """Photos that the site shows only blurred, such as nudity in a training set.
 
 The judges read them as they are, and their answers stay on record. Which photos these are is private:
-``data/covered-images.json`` on the host names the photos by id, and Git ignores that file. The cover is put
-on where a file leaves the server, so it holds for every page and for the address of the file itself.
+``data/covered-images.json`` on the host names the photos by id, and Git ignores that file. A photo whose id
+is not enough to find it stands under ``files``, by its path. The cover is put on where a file leaves the
+server, so it holds for every page and for the address of the file itself.
 """
 from __future__ import annotations
 
@@ -32,9 +33,10 @@ def _spelled(path: Path) -> str:
 
 @lru_cache(maxsize=2)
 def _files(repo_root: Path, _changed_ns: int) -> frozenset[str]:
-    ids = json.loads((repo_root / LIST).read_text(encoding="utf-8"))["covered"]
+    listed = json.loads((repo_root / LIST).read_text(encoding="utf-8"))
+    ids = listed["covered"]
     older = study_images.published(repo_root, DEFAULT_POLICY_AREA)
-    sources = [Path(older[image]) for image in ids if image in older]
+    sources = [Path(at) for at in (*(older[image] for image in ids if image in older), *listed.get("files", []))]
     named = [f"{folder}/{image}.{kind}" for folder, area in study_images.FOLDERS.items() if area == DEFAULT_POLICY_AREA
              for image in ids for kind in ("jpg", "png")]
     return frozenset(_spelled(repo_root / at) for at in (*named, *sources, *map(thumbnail_rel_path_for_source, sources)))
