@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+
 def minutes(cycle: Mapping[str, Any]) -> float | None:
     if not cycle.get("closed_at"):
         return None

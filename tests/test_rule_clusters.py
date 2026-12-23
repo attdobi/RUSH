@@ -15,7 +15,7 @@ from pipeline.manifest import load_policy_markdown
 from pipeline.providers import kg_label
 from pipeline.tree import question_pool
 from pipeline.tree.question_pool import Kind
-from scripts import growth_funnel
+from scripts import growth_funnel, summarize_study
 from scripts import run_experiment as graph_cli
 from tests.test_equal_arms import grow  # noqa: F401 - fixture
 from tests.test_hidden_rule import AREA, REPO, sets  # noqa: F401 - fixture
@@ -79,6 +79,10 @@ def test_every_cluster_gets_a_writer_before_one_gets_a_second():
     alone = [one.label for one, _ in question_pool.share_out(kinds, 4, Counter())]
     each = [one.label for one, _ in question_pool.share_out(kinds, 4, Counter(), each=True)]
     assert (alone, each) == (["4"] * 4, ["4", "9", "1", "4"])
+    # With fewer drafts than clusters, the clusters take turns.
+    few, had = rule_clusters.clusters([kind("4", "9", 10), kind("9", "4", 8), kind("1", "7", 6)], {}, 3), Counter()
+    turns = [[one.label for one, _ in question_pool.share_out(few, 2, had, each=True)] for _ in range(2)]
+    assert turns == [["4", "9"], ["1", "4"]]
 
 
 # ---- which rules are checked at the same time ---------------------------------------------------
@@ -99,6 +103,13 @@ def test_the_rules_of_one_step_set_different_mistakes_right():
     # One at a time, the second best would be next, although the best one leaves it nothing to do.
     assert [r.writer for r in rule_pool.worth_a_check(rules, **ask)][:2] == [1, 2]
     assert rule_pool.for_different_mistakes(rules[5:], most=8, **ask) == []
+
+
+def test_the_next_writers_hear_that_validation_refused_a_rule_in_a_group():
+    refused, waits = _tried(1, "abc"), _tried(2, "ab")
+    refused.tried.append({"step": 1, "outcome": "refused at validation", "rules": 2})
+    assert [row["outcome"] for row in rule_pool.earlier([refused, waits], refused.kind)] == [
+        "refused at validation, together with others", "not checked yet"]
 
 
 def test_answers_that_leave_the_rules_label_count_too():
@@ -235,6 +246,12 @@ def test_several_rules_join_the_graph_in_one_step(wide, judges):  # noqa: F811
     assert set(steps[0]["anchor_ids"]) == seen
     assert graph_of(wide, state) == {state_root(): None, "flag read as no_flag": state_root(),
                                      "Half one": "flag read as no_flag", "Half two": "flag read as no_flag"}
+    # The report of a study counts both rules, and names the change that validation read once.
+    rows = [row for row in summarize_study.steps_of("graph", state) if row[0] == 1]
+    assert [row[-1] for row in rows] == ["passed its own check", "passed its own check", "kept"]
+    assert rows[2][1] == "; ".join(row.get("rule") or row["title"] for row in steps[0]["learned"])
+    assert " steps, 2 rules kept." in summarize_study.grown("graph", state)
+    assert [one["step"] for one in summarize_study.growth_points("graph", state)["kept"]] == [1]
 
 
 def state_root():
@@ -285,6 +302,8 @@ def test_when_validation_refuses_several_rules_the_best_goes_there_by_itself(wid
     assert run["fates"]["kept"] == run["fates"]["refused at validation"] == 1 and sum(run["fates"].values()) == 6
     assert run["steps"][0]["checks"][-1]["rule"] == " + ".join(both) == run["steps"][0]["validation"]["rule"]
     assert f"check {' + '.join(both)} (together" in "\n".join(growth_funnel.lines(run))
+    fates = [(row[0], row[-1]) for row in summarize_study.steps_of("graph", state)]
+    assert fates[:4] == [(1, "passed its own check"), (1, "passed its own check"), (1, "not kept"), (2, "kept")]
 
 
 def test_the_better_policy_goes_to_validation(wide, judges):  # noqa: F811

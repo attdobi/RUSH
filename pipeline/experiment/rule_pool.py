@@ -316,7 +316,13 @@ def improvement(found: tuple[Rule, Sequence[str], Sequence[str]], turned_wrong: 
 def earlier(rules: Iterable[Rule], kind: Kind, most: int = 8) -> list[dict[str, Any]]:
     """What became of the rules written for the same kind of mistake, for the next writer."""
     same = [r for r in rules if (r.kind.label, r.kind.true) == (kind.label, kind.true)]
+
+    def outcome(rule: Rule) -> str:
+        if rule.status != "ranked":
+            return rule.status
+        return "refused at validation, together with others" if rule.tried else "not checked yet"
+
     return [{"rule": r.doc["rule"], "favors": r.doc["favors"],
              **({"set_right": r.trial["fixed"], "set_wrong": r.trial["broke"]} if r.trial else {}),
-             "outcome": {"ranked": "not checked yet"}.get(r.status, r.status)}
+             "outcome": outcome(r)}
             for r in sorted(same, key=lambda r: (-r.net, r.step, r.writer))[:most]]

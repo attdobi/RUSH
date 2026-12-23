@@ -92,11 +92,17 @@ def _gated(gate: Mapping[str, Any]) -> list[str]:
 
 
 def _graph_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
-    """The text of each draft, its training check and, for the one that passed, the gate."""
-    screens = (cycle.get("draft_screen") or {}).get("screens") or []
+    """The text of each draft, its training check and, for the one that went there, the gate.
+
+    That is the last one. With ``--clusters`` others can have passed before it: the rules of a group, each by
+    itself, or those that wait in the pool.
+    """
+    *before, last = (cycle.get("draft_screen") or {}).get("screens") or [None]
     return [("; ".join(rule.get("rule") or rule.get("title") or rule["node_id"]
                        for rule in screen.get("learned") or []),
-             _tested(screen), cycle.get("gate") if screen["pass"] else None, False) for screen in screens]
+             _tested(screen), cycle.get("gate") if screen["pass"] and screen is last else None,
+             "passed its own check" if screen["pass"] and screen is not last else "")
+            for screen in (*before, last) if screen]
 
 
 def _tree_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
@@ -112,7 +118,7 @@ def _tree_drafts(cycle: Mapping[str, Any]) -> list[tuple]:
             text = f"{first['question']} If {first['answer']}: {draft['question']}" if first else draft["question"]
             rows.append((f"{text} (at {where})", _tested(check) if check else "",
                          (split.get("gate") or cycle.get("gate")) if mine else None,
-                         mine and split["status"] == "stacked"))
+                         "waits for a question below it" if mine and split["status"] == "stacked" else ""))
     return rows
 
 
@@ -123,10 +129,9 @@ def steps_of(kind: str, state: Mapping[str, Any]) -> list[list[Any]]:
         if not cycle.get("k"):
             continue
         drafts = (_graph_drafts if kind == "graph" else _tree_drafts)(cycle)
-        for text, tested, gate, waits in drafts:
+        for text, tested, gate, instead in drafts:
             rows.append([cycle["k"], text, tested, *(_gated(gate) if gate else [""] * 4),
-                         "kept" if gate and gate.get("decision") == "accept" else
-                         "waits for a question below it" if waits else "not kept"])
+                         "kept" if gate and gate.get("decision") == "accept" else instead or "not kept"])
         if not drafts:
             rows.append([cycle["k"], f"no draft ({cycle['status'].replace('_', ' ')})", *[""] * 6])
     return rows
@@ -134,10 +139,11 @@ def steps_of(kind: str, state: Mapping[str, Any]) -> list[list[Any]]:
 
 def grown(kind: str, state: Mapping[str, Any]) -> str:
     """How large the result is, and why growth ended."""
-    kept = sum(cycle["status"] == "accepted" for cycle in state["cycles"])
-    done = f"{len(state['cycles']) - 1} of {state['k_max']} steps, "
+    accepted = [cycle for cycle in state["cycles"] if cycle["status"] == "accepted"]
+    kept, done = len(accepted), f"{len(state['cycles']) - 1} of {state['k_max']} steps, "
     if kind == "graph":
-        return f"{done}{kept} rules kept."
+        # With --clusters a step can keep several rules, and names them.
+        return f"{done}{sum(len(cycle.get('rule_ids') or [cycle]) for cycle in accepted)} rules kept."
     size = lambda tree: f"{tree['max_depth']} levels and {tree['n_leaves']} predictions"  # noqa: E731
     largest = state.get("grown_tree")
     return (f"{done}{kept} checks passed. The kept tree has {size(state['current_tree'])}"
