@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from pipeline.experiment.grown_graph import GrownGraph
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree import judge_votes as jv
 from pipeline.tree.drafter import JUDGE_OUTPUT_NOTE
@@ -108,6 +109,27 @@ def test_tree_starts_from_the_votes_and_shows_them_to_the_drafter(tmp_path, mani
     assert packet["judge_output"] == JUDGE_OUTPUT_NOTE
     assert all(e["judges"][0]["justification"] == f"cue seen in {e['image_id']}" for e in packet["examples"])
     assert {e["image_id"] for e in packet["examples"]} <= set(doc["fit_ids"])
+
+
+def test_a_tree_names_the_graph_whose_answers_it_starts_from(tmp_path, manifest, plan, capsys, monkeypatch):  # noqa: F811
+    doc = json.loads(plan.read_text())
+    votes = {version: save(tmp_path / version, [
+        vote(i, policy_graph_version=version) for i in [*doc["fit_ids"], *doc["gate_ids"]]]) for version in ("v0.0", "v1.1")}
+    argv = ["--area", "Generative_AI", "--models", LUNA, "--split-plan", str(plan), "--manifest", str(manifest),
+            "--k-max", "0", "--out-root", str(tmp_path / "out"), "--experiment-id", "below",
+            "--start-policy", "exp-20261223T000000-aaaaaa"]
+    assert cli.main(argv) == 2
+    assert "needs the graph's answers" in capsys.readouterr().err
+    argv += ["--root-answers", str(votes["v1.1"])]
+    assert cli.main(argv) == 2                      # There is no such graph here.
+    graph = GrownGraph({}, "v1.1", tmp_path, ["Look at both eyes."])
+    monkeypatch.setattr(cli.grown_graph, "load_start", lambda *_: graph)
+    assert cli.main([*argv[:-1], str(votes["v0.0"])]) == 2
+    assert "with the rules of v1.1" in capsys.readouterr().err
+    assert cli.main(argv) == 0
+    state = json.loads((tmp_path / "out/below/experiment.json").read_text())
+    assert state["notes"]["start_policy"] == {
+        "record": "exp-20261223T000000-aaaaaa", "version": "v1.1", "rules": ["Look at both eyes."]}
 
 
 def test_refuses_votes_that_do_not_cover_the_run(tmp_path, manifest, plan, capsys):  # noqa: F811

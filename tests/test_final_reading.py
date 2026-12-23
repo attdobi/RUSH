@@ -192,14 +192,15 @@ def world(tmp_path, monkeypatch):
         (graphs / "v1.1" / name).write_text(text)
     grown = dict(area=AREA, status="completed", split_plan=plan_summary(plans["validation"]))
 
-    def growth(version="v1.1", split=True, tree_config=None, **changed):
+    def growth(version="v1.1", split=True, tree_config=None, tree_notes=None, **changed):
         folder = tmp_path / "data/experiments/exp-20261222T000000-aaaaaa"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "experiment.json").write_text(json.dumps({**grown, "current_version": version, **changed}))
         folder = tmp_path / "data/tree-experiments/texp-20261222T000000-aaaaaa"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "experiment.json").write_text(json.dumps({**grown, **({"config": tree_config}
-                                                                       if tree_config else {})}))
+        (folder / "experiment.json").write_text(json.dumps({
+            **grown, **({"config": tree_config} if tree_config else {}),
+            **({"notes": tree_notes} if tree_notes else {})}))
         tree = simple_binary_tree(AREA)
         if split:
             tree = tree.split_leaf("r.n", question="Is it odd?", yes_label="flag", no_label="no_flag")
@@ -418,6 +419,25 @@ def test_judges_start_the_tree_from_their_second_reading(world):
     assert Path(votes).parent.name == second[second.index("--run-id") + 1]
     assert "--root-answers" not in walks[1]
     assert all(c[c.index("--k-max") + 1] == "0" for c in walks)
+
+
+def test_a_tree_that_grew_below_the_graph_starts_from_the_graphs_answers(world):
+    world["growth"](tree_notes={"start_policy": {"record": "exp-20261222T000000-aaaaaa"}})
+    code, state = world["go"]("--max-cost-usd", "9", "--readings", "2", "--controls",
+                              # The tree is named first. Its graph is read before it all the same.
+                              "--policy", "tree again=texp-20261222T000000-aaaaaa")
+    assert code == 0 and [p.get("start_policy") for p in state["policies"]] == [
+        None, *["exp-20261222T000000-aaaaaa"] * 2]
+    graph = [run["ids"][0] for run in state["runs"] if run["policy"] == "graph" and run["kind"] == "judges"]
+    walks = [Path(c[c.index("--root-answers") + 1]).parent.name for c in world["calls"] if "--root-answers" in c]
+    # The tree, its second name and its control, then the tree and its control in the second round.
+    assert len(set(graph)) == 2 and walks == [graph[0]] * 3 + [graph[1]] * 2
+    assert sum("--start-policy" in c for c in world["calls"]) == 5
+    # A Decisions model has no such answers to start from.
+    assert {r["policy"] for r in state["results"] if r["reader"] in cli.DECISIONS} == {"simple question", "graph"}
+    world["growth"](tree_notes={"start_policy": {"record": "exp-20261222T000000-bbbbbb"}})
+    shutil.rmtree(world["root"] / "out")
+    assert world["go"]("--max-cost-usd", "9") == (2, None)
 
 
 def test_a_tree_is_read_in_the_form_it_grew_in(world):

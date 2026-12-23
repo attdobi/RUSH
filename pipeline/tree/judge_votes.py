@@ -1,4 +1,4 @@
-"""Use the judges' recorded answers to the simple question in tree growth.
+"""Use the judges' recorded first answers in tree growth.
 
 Two uses, both from the ``label_votes.jsonl`` files of ordinary judge passes:
 
@@ -8,7 +8,9 @@ Two uses, both from the ``label_votes.jsonl`` files of ordinary judge passes:
   start from the very same answers to the simple question. The tree then asks
   that judge only its follow-up questions.
 
-Only passes on the simple question count (``kg-brief-v1`` under ``v0.0``).
+Only passes on the simple question count (``kg-brief-v1`` under ``v0.0``). A tree
+that grows below a finished graph names the graph's version, and then only passes
+with that graph's rules count.
 """
 from __future__ import annotations
 
@@ -22,8 +24,7 @@ from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree.model import NO, YES
 
-# GenAI records leave out the area name.
-_SIMPLE_VERSION = re.compile(r"(\w+\.)?v0\.0")
+SIMPLE = "v0.0"
 _DRY_RUN = "Deterministic dry-run response"
 # A judge may leave a few images unanswered even when asked twice. More than
 # this share means that a file is missing or belongs to other images.
@@ -32,15 +33,18 @@ MAX_MISSING_SHARE = 0.02
 FirstAnswer = tuple[str, float | None, str | None]
 
 
-def read_votes(paths: Iterable[Path], *, live: bool) -> list[dict[str, Any]]:
+def read_votes(paths: Iterable[Path], *, live: bool, version: str = SIMPLE) -> list[dict[str, Any]]:
     """Every vote in ``paths``. One vote per image and judge, or an error."""
     rows, seen = [], set()
+    # GenAI records leave out the area name.
+    wanted = re.compile(rf"(\w+\.)?{re.escape(version)}")
     for path in paths:
         for vote in _common.load_label_votes(Path(path)):
             key = (str(vote.get("image_id") or ""), _common.labeler_id_for(vote))
             if (vote.get("prompt_version") != BRIEF
-                    or not _SIMPLE_VERSION.fullmatch(str(vote.get("policy_graph_version") or ""))):
-                raise ValueError(f"{Path(path).parent.name} did not answer the simple question")
+                    or not wanted.fullmatch(str(vote.get("policy_graph_version") or ""))):
+                raise ValueError(f"{Path(path).parent.name} did not answer the simple question" + (
+                    "" if version == SIMPLE else f" with the rules of {version}"))
             if live and str(vote.get("justification") or "").startswith(_DRY_RUN):
                 raise ValueError(f"{Path(path).parent.name} is a rehearsal")
             if key in seen:

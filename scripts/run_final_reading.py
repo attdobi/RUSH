@@ -59,13 +59,13 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment import judge_pass, rule_writer, start_flag  # noqa: E402
+from pipeline.experiment import grown_graph, judge_pass, rule_writer, start_flag  # noqa: E402
 from pipeline.experiment.spend import Spend, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
-from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
+from pipeline.manifest import load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers import anthropic_files, kg_label  # noqa: E402
+from pipeline.providers import anthropic_files  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
@@ -109,15 +109,15 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
                "learned": tree.n_questions - 1, "fingerprint": tree.fingerprint(),
                "question_shape": config.get("question_shape", QUESTION_SHAPES[0]),
                "short_answers": bool(config.get("short_answers"))}
+        if start := state.get("notes", {}).get("start_policy"):
+            out["start_policy"] = start["record"]
+        grown_graph.must_have_ended(record, state, area)
     else:
-        state = _read(exp.state_path(ROOT, record))
-        folder = _version_dir(ROOT, state["current_version"], area)
-        rules = kg_label.learned_rules(load_policy_markdown(folder), area)
-        out = {"kind": "graph", "path": folder, "version": state["current_version"],
-               "learned": len(rules),
-               "fingerprint": hashlib.sha256("\n".join(rules).encode()).hexdigest()}
-    if state["area"] != plan["area"] or not state["status"].startswith(("completed", "stopped")):
-        raise ValueError(f"{record} is not a finished run for {plan['area']}")
+        graph = grown_graph.load(ROOT, record, area)
+        state = graph.state
+        out = {"kind": "graph", "path": graph.folder, "version": graph.version,
+               "learned": len(graph.rules),
+               "fingerprint": hashlib.sha256("\n".join(graph.rules).encode()).hexdigest()}
     if state["status"] != "completed":
         # What it had kept by then stands. The record says that growth ended early.
         out["stopped_in_step"] = len(state["cycles"]) - 1
@@ -156,6 +156,11 @@ class Reading:
         if args.best_start is not None and args.best_start not in set(self.judges) - {args.primary}:
             raise ValueError("--best-start names one of the other judges")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
+        graph = next((p["record"] for p in self.policies if p["name"] == final.GRAPH), None)
+        for policy in self.policies:
+            if policy.get("start_policy", graph) != graph:
+                raise ValueError(f"{policy['record']} starts from the answers of {policy['start_policy']}, "
+                                 "so that has to be the graph of this reading")
         self.scores = self._tuning_scores()
         self.readings: list[tuple[str, str, dict[str, str]]] = []
         self.child: subprocess.Popen | None = None
@@ -274,6 +279,8 @@ class Reading:
                 "--concurrency", str(self._at_once(readers))]
         if policy["short_answers"]:
             argv.append("--short-answers")
+        if "start_policy" in policy:
+            argv += ["--start-policy", policy["start_policy"]]
         for path in first_answers:
             argv += ["--root-answers", str(path)]
         folder = tree_experiments_root(ROOT) / key
@@ -327,8 +334,9 @@ class Reading:
         path = self.folder / "asked-again.json"
         control.save(path)
         self.state["written"][final.ASKED_AGAIN] = question
+        same = ("question_shape", "short_answers", "start_policy")
         return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path,
-                "question_shape": grown["question_shape"], "short_answers": grown["short_answers"]}
+                **{key: grown[key] for key in same if key in grown}}
 
     def _written(self, grown: list[dict]) -> list[dict]:
         out = []
@@ -415,18 +423,23 @@ class Reading:
             "truth": [self.truth[i] for i in self.ids], "columns": columns}))
 
     def _judge_round(self, readers: list[str], grown: list[dict], written: list[dict]) -> None:
-        """The simple question twice, then every grown policy and every written one."""
+        """The simple question twice, then every grown policy and every written one.
+
+        A tree starts from the second reading, or from the answers of the graph below which it grew.
+        """
         first = self.judges_read(final.SIMPLE, readers, "v0.0")
         self.simple_votes.append([v for path in first for v in exp.load_votes(path.parent)])
-        again = self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")
+        read = {final.SIMPLE_AGAIN: self.judges_read(final.SIMPLE_AGAIN, readers, "v0.0")}
         for policy, who in [*((p, readers) for p in grown), *((p, [self.args.primary]) for p in written)]:
             if policy["kind"] == "graph":
-                self.judges_read(policy["name"], who, policy["version"], policy.get("folder"))
+                read[policy["name"]] = self.judges_read(
+                    policy["name"], who, policy["version"], policy.get("folder"))
             else:
-                self.walk_tree(policy, who, again)
+                self.walk_tree(policy, who, read[final.GRAPH if "start_policy" in policy else final.SIMPLE_AGAIN])
 
     def _read_all(self) -> None:
-        grown = [p for p in self.policies if p["learned"]]
+        # The graphs come first, because a tree may start from their answers.
+        grown = sorted((p for p in self.policies if p["learned"]), key=lambda p: p["kind"] != "graph")
         if self.judges:
             written = self._written(grown)
             self._judge_round(self.judges, grown, written)
@@ -439,7 +452,7 @@ class Reading:
             for policy in grown:
                 if policy["kind"] == "graph":
                     self.apis_read(policy["name"], policy["path"])
-                else:
+                elif "start_policy" not in policy:
                     self.walk_tree(policy, self.apis, [])
 
     def run(self) -> int:

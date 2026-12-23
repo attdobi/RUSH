@@ -1,0 +1,43 @@
+"""A graph that has ended its growth, for the runs that read it or start from it."""
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from pipeline import experiment as exp
+from pipeline.manifest import load_policy_markdown
+from pipeline.policy_diff import _version_dir
+from pipeline.providers.kg_label import learned_rules
+
+
+@dataclass(frozen=True)
+class GrownGraph:
+    state: dict[str, Any]
+    version: str
+    folder: Path
+    rules: list[str]
+
+
+def must_have_ended(record: str, state: Mapping[str, Any], area: str) -> None:
+    """A run that was stopped counts too. What it had kept by then stands."""
+    if state["area"] != area or not state["status"].startswith(("completed", "stopped")):
+        raise ValueError(f"{record} is not a finished run for {area}")
+
+
+def load(root: Path, record: str, area: str) -> GrownGraph:
+    state = json.loads(exp.state_path(root, record).read_text(encoding="utf-8"))
+    must_have_ended(record, state, area)
+    folder = _version_dir(root, state["current_version"], area)
+    return GrownGraph(state, state["current_version"], folder,
+                      learned_rules(load_policy_markdown(folder), area))
+
+
+def load_start(root: Path, record: str, area: str) -> GrownGraph:
+    """The graph whose answers a tree starts from."""
+    graph = load(root, record, area)
+    if not graph.rules:
+        raise ValueError(f"{record} kept no rule, so its answers are those of the simple question")
+    return graph

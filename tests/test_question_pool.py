@@ -230,7 +230,7 @@ SMALL = dict(GROWN, k_max=12, first_batch_n=None, batch_n=50, writers=3, candida
              min_mistakes=2)
 
 
-def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, **settings):
+def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, notes=(), **settings):
     """``other_half`` holds other answers to some questions, for the images that no writer sees."""
     plan, truth, images = _world(dev=500, locked=15, gate_n=300, fit_n=600)
 
@@ -263,6 +263,7 @@ def _run(tmp_path, offers, usage=None, by_sheet=False, other_half=None, **settin
                    routers=[FakeRouter("m1", strategy=says)], init_tree=cli.starting_tree(_args())[0],
                    **{**SMALL, **settings})
     crank.drafter_usage = [] if usage is None else usage
+    crank.notes.update(notes)
     return crank, crank.run(), seen
 
 
@@ -302,6 +303,14 @@ def test_writers_see_one_half_and_the_check_uses_the_other(tmp_path):
     assert {row["truth"] for row in packet["right_answers_elsewhere"]["examples"]} == {sheets[0]["true"]}
     assert Counter(e["truth"] for e in packet["examples"]) == {AI: 8, REAL: 8}
     assert [p["writer"] for p in sorted(seen, key=lambda p: p["writer"])] == [1, 2, 3]
+
+
+def test_a_writer_below_a_graph_sees_the_rules_behind_the_first_answer(tmp_path):
+    graph = {"record": "exp-20261223T000000-aaaaaa", "version": "v9.1", "rules": ["Favor 8 for two loops."]}
+    for notes, rules in (({}, None), ({"start_policy": graph}, graph["rules"])):
+        _, state, seen = _run(tmp_path / str(len(notes)), lambda wrong: [SKIN], k_max=1, notes=notes)
+        told = seen[0]["gate_context"].get("rules_behind_the_first_answer")
+        assert (told and told["rules"]) == rules and state["notes"].get("start_policy") == notes.get("start_policy")
 
 
 def test_two_questions_that_only_help_together_are_checked_as_one_change(tmp_path):

@@ -59,7 +59,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.code_version import code_commit  # noqa: E402
-from pipeline.experiment import daily_limit, final_reading, judge_pass  # noqa: E402
+from pipeline.experiment import daily_limit, final_reading, grown_graph, judge_pass  # noqa: E402
 from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
@@ -198,7 +198,8 @@ def graph_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
 
 
 def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool,
-                 evidence: list[Path], start: list[Path], again: list[list[Path]] = ()) -> list[str]:
+                 evidence: list[Path], start: list[Path], again: list[list[Path]] = (),
+                 policy: str | None = None) -> list[str]:
     argv = [*_worker("run_tree_experiment.py", step, plan, manifest),
             "--models", ",".join(_readers(step)), "--seed", "42", "--experiment-id", key,
             "--concurrency", str(_at_once(step)),
@@ -208,6 +209,8 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
             argv += [flag, str(path)]
     for paths in again:
         argv += ["--root-answers-again", *map(str, paths)]
+    if policy:
+        argv += ["--start-policy", policy]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -373,7 +376,7 @@ class Runner:
             "started_at": _now(), "finished_at": None, "git_commit": code_commit(),
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
-            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side") if key in s},
+            "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
                       for s in study["steps"]],
         }
@@ -544,9 +547,13 @@ class Runner:
             if record["status"] == "completed" and any(record[k] != v for k, v in images.items()):
                 raise ValueError(f"{plan.name} has changed since this study began")
             record.update(images)
+            if "policy" in step:
+                grown_graph.load_start(ROOT, step["policy"], step["area"])
             for source in step.get("policies", {}).values():
                 if (path := earlier_run(source)) and not path.is_file():
                     raise ValueError(f"{source} is not here")
+                if source.startswith("exp-"):
+                    grown_graph.load(ROOT, source, step["area"])
 
     # ---- one method per kind of step ---------------------------------------
 
@@ -556,7 +563,7 @@ class Runner:
         return self.state["steps"][at]
 
     def _first_answers(self, name: str, images: str | None = None) -> list[list[Path]]:
-        """What a judges' step recorded on the simple question, by reading. ``images`` picks one set."""
+        """What a judges' step recorded, by reading. ``images`` picks one set."""
         readings: dict[int, list[str]] = {}
         for record in self._record_of(name)["records"]:
             if images in (None, record["images"]):
@@ -600,6 +607,7 @@ class Runner:
     def _judges(self, step: dict, budget: float, record: dict) -> int:
         """Judges answer the simple question on the training and the validation images.
 
+        If the step names a ``policy``, a graph that grew in an earlier study, they answer with its rules.
         The two sets never share a run: the drafter may learn from one only. A second and third
         reading tell a change that repeats from chance. They wait for the first one, which fills
         the provider's cache.
@@ -607,6 +615,7 @@ class Runner:
         plan, manifest = self._files(step)
         doc, models, spend = load_split_plan(plan), _readers(step), Spend()
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
+        version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
 
         def read(reading: int, name: str, at_once: int) -> bool:
             got = judge_pass.JudgePass()
@@ -621,7 +630,8 @@ class Runner:
 
             try:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
-                               models=models, ids=images[name], manifest=manifest, concurrency=at_once,
+                               models=models, ids=images[name], manifest=manifest, version=version,
+                               concurrency=at_once,
                                stage=name, paid=_paid(self.live), into=got,
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
@@ -658,12 +668,14 @@ class Runner:
     def _tree(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, mint_tree_experiment_id())
         evidence = start = again = ()
+        policy = None
         if name := step.get("start"):
             evidence, *_ = self._first_answers(name, "training")
             start, *again = self._first_answers(name)
+            policy = self._record_of(name).get("policy")
         code = self._call(tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
-            evidence=evidence, start=start, again=again))
+            evidence=evidence, start=start, again=again, policy=policy))
         return code if self._grown(step, record, key) else code or 1
 
     def _note_direct(self, step: dict, record: dict, before: set[str]) -> list[Path]:

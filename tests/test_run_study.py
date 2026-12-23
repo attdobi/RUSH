@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from pipeline.experiment import daily_limit, judge_pass, spend as spend_module
+from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
 from pipeline.providers import kg_label
@@ -19,6 +20,7 @@ from pipeline.web.study import PANEL
 from scripts import run_study
 
 AREA = "MNIST_Digits"
+EARLIER = "exp-20261223T000000-aaaaaa"
 
 
 def _plan(folder: Path, root: Path) -> None:
@@ -554,6 +556,57 @@ def test_a_tree_gets_the_answers_of_every_reading(runner, monkeypatch):
     assert Path(argv[argv.index("--judge-evidence") + 1]).parent.name == where[1, "training"]
 
 
+def test_a_tree_can_start_from_a_graph_that_grew_earlier(runner, tmp_path, monkeypatch):
+    runner.study["steps"] = [
+        dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=PANEL[:1], policy=EARLIER),
+        dict(kind="tree", id="tree", area=AREA, plan="p.json", title="b", models=PANEL[:1], start="start")]
+    record = tmp_path / "data/experiments" / EARLIER / "experiment.json"
+    record.parent.mkdir(parents=True)
+
+    def grown(**state):
+        record.write_text(json.dumps(dict(area=AREA, status="completed", current_version="v1.1") | state))
+
+    graphs = tmp_path / "policy-graph" / AREA
+    empty = Path(run_study.__file__).parents[1] / "policy-graph" / AREA / "v0.0"
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today, commands = (lambda: 0), []
+    # The graph has ended, its version is saved, and it has learned something. Else no call is made.
+    grown()
+    with pytest.raises(FileNotFoundError, match="v1.1"):
+        job.check()
+    shutil.copytree(empty, graphs / "v1.1")
+    with pytest.raises(ValueError, match="kept no rule"):
+        job.check()
+    files, _, _ = RuleWriter(AREA).parse(json.dumps(dict(
+        summary="Eights.", title="Eights", rule="Favor 8 for two loops.", favors="8")), base_dir=graphs / "v1.1")
+    for name, text in files.items():
+        (graphs / "v1.1" / name).write_text(text)
+    grown(status="running")
+    with pytest.raises(ValueError, match="not a finished run"):
+        job.check()
+    grown()
+    job.check()
+
+    def call(argv):
+        commands.append(argv)
+        if argv[2].endswith("run_tree_experiment.py"):
+            _run_file("tree", argv).write_text(json.dumps(dict(
+                area=AREA, status="completed", spend=_spent(.25).block(), cost_usd_total=.25, cycles=[])))
+        else:
+            path = tmp_path / "data/runs" / argv[argv.index("--run-id") + 1] / "label_votes.jsonl"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(dict(image_id=argv[argv.index("--sample-ids") + 1], model_id=PANEL[0],
+                                            labeler_id=PANEL[0], label="3")) + "\n")
+        return 0
+
+    monkeypatch.setattr(job, "_call", call)
+    assert job.run() == 0
+    *judges, tree = commands
+    assert [c[c.index("--policy-version") + 1] for c in judges] == ["v1.1"] * 2
+    assert tree[tree.index("--start-policy") + 1] == EARLIER
+    assert [step.get("policy") for step in _record(job)["steps"]] == [EARLIER, None]
+
+
 def test_a_first_reading_without_any_answer_ends_the_step(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", id="start", area=AREA, plan="p.json", title="a",
                                   models=PANEL[:1], readings=3)]
@@ -812,15 +865,19 @@ def test_every_listed_study_is_runnable():
                 argv = run_study.graph_command(step, *files, key="k", archives=[], **common)
                 assert run_experiment.parse_args(argv[3:]).max_cost_usd == 1
             elif step["kind"] == "tree":
+                policy = earlier[step["start"]].get("policy")
                 argv = run_study.tree_command(step, *files, key="k", evidence=[Path("e")],
-                                              start=[Path("s")], **common)
+                                              start=[Path("s")], policy=policy, **common)
                 args = run_tree_experiment.parse_args(argv[3:])
+                assert args.start_policy == policy
                 assert run_tree_experiment.starting_tree(args)[1] == "simple_prompt"
                 # A chat judge's own first answers come from outside, one set per reading.
                 assert earlier[step["start"]]["readings"] == args.gate_reask + 1 and args.sum_readings
                 assert earlier[step["start"]]["models"] == step["models"]
             elif step["kind"] == "final":
                 assert set(here.values()) <= set(earlier) and set(step["policies"]) >= {"graph", "tree"}
+                # A tree that starts from a graph's answers is held against that graph.
+                assert earlier["start"].get("policy") in (None, step["policies"]["graph"])
                 args = run_final_reading.parse_args(run_study.final_command(
                     step, *files, key="final-1", policies={}, tune=[], **common)[3:])
                 # The model that learned gets the verdict. If another judge did best on the simple
@@ -886,6 +943,9 @@ def test_the_later_tree_differs_only_in_how_it_asks():
             start=[Path("s")])[3:])) for name in (before, after))
         assert {key: new[key] for key in new if new[key] != old[key]} == change
         assert all(trees[before][key] == trees[after][key] for key in ("plan", "models", "at_once"))
+    # The tree below the graph has the same settings. Only its first answers come from the graph.
+    same = ("plan", "models", "at_once", "options", "start")
+    assert all(trees["mnist-graph-tree"][key] == trees["mnist-tree-5"][key] for key in same)
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):
