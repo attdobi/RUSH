@@ -26,10 +26,13 @@ where a stronger reader looks again (:mod:`pipeline.tree.second_look`).
 A reading is a run folder or a ``label_votes.jsonl``, with ``:<model id>`` when
 the file holds several readers. ``+`` between readings makes a panel that
 answers with its majority. Several ``--first`` (with as many ``--second``) are
-several readings of the same images: ``score`` sums them. Name the cheaper
-looker first: it wins a tie. ``--role`` picks the plan's images: ``fit``
-(training) or ``gate`` (validation). The benchmark images are refused unless
-``--allow-benchmark`` is given.
+several readings of the same images: ``score`` prints each and their sum. It
+takes one ``--looker`` for all of them, or one for each ``--first`` when the
+looker is a panel with that reading's own cheap readers in it. Name the cheaper
+looker first: it wins a tie. ``--answer-questions`` lets the trust tree also
+ask which answer the first reader gave. ``--role`` picks the plan's images:
+``fit`` (training) or ``gate`` (validation). The benchmark images are refused
+unless ``--allow-benchmark`` is given.
 """
 from __future__ import annotations
 
@@ -106,6 +109,7 @@ def learn(args: argparse.Namespace) -> dict[str, Any]:
         name, _, source = spec.partition("=")
         lookers[name] = reading(source)
     options = dict(levels=_levels(args.levels), second_levels=_levels(args.second_levels),
+                   answer_labels=_task(args).classes if args.answer_questions else (),
                    min_leaf=args.min_leaf, max_depth=args.max_depth,
                    min_coverage=args.min_coverage, min_gain=args.min_gain)
     policy = sl.learn(truth, first, second, lookers, area=args.area, **options)
@@ -128,10 +132,20 @@ def learn(args: argparse.Namespace) -> dict[str, Any]:
           f"{t['looked']} images looked at again")
     print(f"on images left out while learning: {_share(checked['right'], checked['n'])}, "
           f"{checked['looked']} looked at again, lookers {checked['lookers']}")
+    positive = _task(args).positive_class
+    if positive is not None and policy.looker:
+        _print_rates(sl.score(policy, truth, first, second, lookers[policy.looker],
+                              positive=positive))
     print(policy.tree.render_markdown().split("## Leaves")[0].split("## Decision procedure")[1])
     for row in policy.leaves:
         print(row)
     return report
+
+
+def _print_rates(result: dict[str, Any]) -> None:
+    was, now = result["first_rates"], result["rates"]
+    print(f"  recall {was['recall']} to {now['recall']}, "
+          f"false positive rate {was['fpr']} to {now['fpr']}")
 
 
 def pick(args: argparse.Namespace) -> list[str]:
@@ -154,26 +168,32 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
     policy = sl.Policy.from_dict(json.loads(Path(args.policy).read_text(encoding="utf-8")))
     ids = _ids(args)
     truth = _truth(args, ids)
-    looker = reading(args.looker[0]) if args.looker else None
     requests = judge_pass.requests_of(ids)
     seconds = args.second or [None] * len(args.first)
-    readings = []
-    for spec, other in zip(args.first, seconds, strict=True):
+    lookers = args.looker or [None]
+    lookers = lookers * len(args.first) if len(lookers) == 1 else lookers
+    stored = []
+    for spec, other, looker in zip(args.first, seconds, lookers, strict=True):
         first = reading(spec)
-        readings.append(sl.score(policy, truth, {i: first[i] for i in ids if i in first},
-                                 reading(other) if other else None, looker, requests=requests,
-                                 positive=_task(args).positive_class))
+        stored.append(({i: first[i] for i in ids if i in first},
+                       reading(other) if other else None, reading(looker) if looker else None))
+    readings = [sl.score(policy, truth, *one, requests=requests,
+                         positive=_task(args).positive_class) for one in stored]
+    summed = sl.score_summed(policy, truth, stored, requests=requests)
     report = {"schema": "rush-second-look-score/1", "area": args.area, "role": args.role,
-              "looker": policy.looker, "readings": readings}
+              "looker": policy.looker, "readings": readings, "summed": summed}
     for n, result in enumerate(readings, 1):
         print(f"reading {n}: first reader alone {_share(result['first_right'], result['n'])}, "
               f"with the second look {_share(result['right'], result['n'])}; "
               f"{result['looked']} looked at again ({result['not_read']} not read), "
               f"{result['better']} better, {result['worse']} worse, p {result['p']}")
         if "rates" in result:
-            was, now = result["first_rates"], result["rates"]
-            print(f"  recall {was['recall']} to {now['recall']}, "
-                  f"false positive rate {was['fpr']} to {now['fpr']}")
+            _print_rates(result)
+    if len(readings) > 1:
+        print(f"all {summed['readings']} readings summed: first reader alone "
+              f"{_share(summed['first_right'], summed['n'])}, with the second look "
+              f"{_share(summed['right'], summed['n'])}; {summed['better']} images better, "
+              f"{summed['worse']} worse, p {summed['p']}")
     if args.out:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
@@ -204,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             p.add_argument("--levels", default="0.5:0.95:0.05")
             p.add_argument("--second-levels", default="")
+            p.add_argument("--answer-questions", action="store_true")
             p.add_argument("--min-leaf", type=int, default=20)
             p.add_argument("--max-depth", type=int, default=3)
             p.add_argument("--min-coverage", type=float, default=0.98)

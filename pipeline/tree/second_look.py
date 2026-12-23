@@ -9,7 +9,9 @@ could not resolve this" is learned from labelled training images.
 
 The rule is a tree of :mod:`pipeline.tree.model`. Its questions are answered
 from stored readings, not by a new call: whether the first reader scored its own
-answer above a level, and whether the second reader gave the same answer. It is
+answer above a level, whether the second reader gave the same answer and, when
+asked for, which answer the first reader gave (a reader can be sure of one
+answer and often wrong with another). It is
 compiled by :func:`pipeline.tree.pool.compile_pool` on the two labels "the first
 reader was right" and "it was wrong", so every training image counts, the many
 right ones as much as the few mistakes. A leaf then goes to the stronger reader
@@ -80,13 +82,19 @@ def score_question(who: str, level: float) -> str:
     return f"Did the {who} score its own answer above {level:.2f}?"
 
 
+def answer_question(label: str) -> str:
+    return f"Did the first reader answer {label}?"
+
+
 def stored_answers(first: Readings, second: Readings | None = None, *,
                    levels: Sequence[float] = LEVELS, second_levels: Sequence[float] = (),
+                   answer_labels: Sequence[str] = (),
                    ) -> tuple[list[str], dict[tuple[str, str], dict[str, str]]]:
     """The pool's questions and each image's answers to them, from stored readings.
 
     A missing reading or score gives ``unknown``, which takes a split's default
-    branch like any other answer that is not there.
+    branch like any other answer that is not there. ``answer_labels`` adds one
+    question for each of these labels: whether it is the first reader's answer.
     """
     def above(reading: Reading | None, level: float) -> str:
         if reading is None or reading.confidence is None:
@@ -94,12 +102,16 @@ def stored_answers(first: Readings, second: Readings | None = None, *,
         return YES if reading.confidence > level else NO
 
     texts = [score_question("first reader", level) for level in levels]
+    texts += [answer_question(str(label)) for label in answer_labels]
     if second is not None:
         texts += [AGREEMENT, *(score_question("second reader", level) for level in second_levels)]
     answers: dict[tuple[str, str], dict[str, str]] = {}
     for image_id, reading in first.items():
         row = {question_id(score_question("first reader", level)): above(reading, level)
                for level in levels}
+        for label in answer_labels:
+            row[question_id(answer_question(str(label)))] = (
+                YES if reading.label == str(label) else NO)
         if second is not None:
             other = second.get(image_id)
             row[question_id(AGREEMENT)] = (
@@ -120,10 +132,12 @@ class Policy:
     levels: tuple[float, ...] = LEVELS
     second_levels: tuple[float, ...] = ()
     training: dict[str, Any] = field(default_factory=dict)
+    answer_labels: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema": SCHEMA, "looker": self.looker, "levels": list(self.levels),
-                "second_levels": list(self.second_levels), "training": self.training,
+                "second_levels": list(self.second_levels),
+                "answer_labels": list(self.answer_labels), "training": self.training,
                 "leaves": self.leaves, "tree": self.tree.to_dict()}
 
     @classmethod
@@ -134,7 +148,8 @@ class Policy:
                    leaves=list(payload.get("leaves") or []),
                    levels=tuple(payload.get("levels") or ()),
                    second_levels=tuple(payload.get("second_levels") or ()),
-                   training=dict(payload.get("training") or {}))
+                   training=dict(payload.get("training") or {}),
+                   answer_labels=tuple(str(x) for x in payload.get("answer_labels") or ()))
 
 
 def _samples(truth: Mapping[str, str], first: Readings) -> list[Sample]:
@@ -143,10 +158,12 @@ def _samples(truth: Mapping[str, str], first: Readings) -> list[Sample]:
             for image_id in sorted(truth) if image_id in first]
 
 
-def _leaf_of(tree: DecisionTree, first: Readings, second: Readings | None,
-             levels: Sequence[float], second_levels: Sequence[float]) -> dict[str, str]:
-    _, answers = stored_answers(first, second, levels=levels, second_levels=second_levels)
-    return {image_id: tree.decide(answers[(image_id, STORED)]).leaf_id for image_id in first}
+def _leaf_of(policy: "Policy", first: Readings, second: Readings | None) -> dict[str, str]:
+    _, answers = stored_answers(first, second, levels=policy.levels,
+                                second_levels=policy.second_levels,
+                                answer_labels=policy.answer_labels)
+    return {image_id: policy.tree.decide(answers[(image_id, STORED)]).leaf_id
+            for image_id in first}
 
 
 def learn(
@@ -157,6 +174,7 @@ def learn(
     *,
     levels: Sequence[float] = LEVELS,
     second_levels: Sequence[float] = (),
+    answer_labels: Sequence[str] = (),
     min_leaf: int = 20,
     max_depth: int = 3,
     min_coverage: float = 0.98,
@@ -173,7 +191,8 @@ def learn(
     wins, and a tie goes to the one named first, so name the cheaper one first.
     """
     samples = _samples(truth, first)
-    texts, answers = stored_answers(first, second, levels=levels, second_levels=second_levels)
+    texts, answers = stored_answers(first, second, levels=levels, second_levels=second_levels,
+                                    answer_labels=answer_labels)
     start = DecisionTree.stump(area=area, classes=CLASSES, label=TRUST)
     compiled = pool.compile_pool(start, samples, answers, texts, min_leaf=min_leaf,
                                  max_depth=max_depth)
@@ -220,7 +239,7 @@ def learn(
     n, was = len(samples), sum(first_right.values())
     return Policy(
         tree=labelled, looker=looker, leaves=merged, levels=tuple(levels),
-        second_levels=tuple(second_levels),
+        second_levels=tuple(second_levels), answer_labels=tuple(str(x) for x in answer_labels),
         training={"n": n, "first_right": was, "right": was + (totals[looker] if looker else 0),
                   "looked": sum(row["n"] for row in merged if row["action"] == LOOK),
                   "gain_by_looker": totals, "min_leaf": min_leaf, "max_depth": max_depth,
@@ -253,7 +272,7 @@ def decide(policy: Policy, first: Readings, second: Readings | None = None,
     (the looker's answer) or ``not read`` (the policy wanted a second look and
     the looker has no answer, so the first reader's answer stands).
     """
-    leaves = _leaf_of(policy.tree, first, second, policy.levels, policy.second_levels)
+    leaves = _leaf_of(policy, first, second)
     out: dict[str, dict[str, Any]] = {}
     for image_id, reading in first.items():
         leaf_id = leaves[image_id]
@@ -288,14 +307,9 @@ def score(policy: Policy, truth: Mapping[str, str], first: Readings,
     For a yes or no area, ``positive`` adds recall and false positive rate of
     both, because one count of right answers can hide a rate that slipped.
     """
-    ids = [i for i in sorted(truth) if i in first]
-    decided = decide(policy, {i: first[i] for i in ids}, second, looker)
-    was = {i: first[i].label == str(truth[i]) for i in ids}
-    now = {i: decided[i]["label"] == str(truth[i]) for i in ids}
+    ids, decided, was, now = _compare(policy, truth, first, second, looker)
     wanted = [i for i in ids if decided[i]["source"] != TRUST]
     gains = {i: int(now[i]) - int(was[i]) for i in ids}
-    draws = pool.draws_of(ids, requests)
-    sums = [sum(gains[i] for i in group) for group in draws]
     both = {} if positive is None else {
         "first_rates": rates(truth, {i: first[i].label for i in ids}, positive),
         "rates": rates(truth, {i: decided[i]["label"] for i in ids}, positive)}
@@ -306,9 +320,45 @@ def score(policy: Policy, truth: Mapping[str, str], first: Readings,
         "first_right_of_looked": sum(was[i] for i in wanted),
         "right_of_looked": sum(now[i] for i in wanted),
         "wrong_of_trusted": sum(1 for i in ids if decided[i]["source"] == TRUST and not now[i]),
-        "better": sum(1 for g in gains.values() if g > 0),
-        "worse": sum(1 for g in gains.values() if g < 0),
-        "p": round(flip_p(sums) / 2, 6) if sum(sums) > 0 else 1.0}
+        **_test(gains, requests)}
+
+
+def score_summed(policy: Policy, truth: Mapping[str, str],
+                 readings: Sequence[tuple[Readings, Readings | None, Readings | None]], *,
+                 requests: Sequence[Sequence[str]] | None = None) -> dict[str, Any]:
+    """Several readings of the same images as one test.
+
+    Each of ``readings`` is a first reader, its second reader and the looker.
+    An image scores its gains summed over the readings, and each of ``requests``
+    is one draw, as in :func:`pipeline.experiment.summed_comparison`. One
+    reading alone can pass or fail by the luck of that reading.
+    """
+    gains: dict[str, int] = {}
+    total: Counter[str] = Counter()
+    for first, second, looker in readings:
+        ids, _, was, now = _compare(policy, truth, first, second, looker)
+        total.update(n=len(ids), first_right=sum(was.values()), right=sum(now.values()))
+        for i in ids:
+            gains[i] = gains.get(i, 0) + int(now[i]) - int(was[i])
+    return {"readings": len(readings), "n": total["n"], "first_right": total["first_right"],
+            "right": total["right"], **_test(gains, requests)}
+
+
+def _compare(policy: Policy, truth: Mapping[str, str], first: Readings,
+             second: Readings | None, looker: Readings | None):
+    ids = [i for i in sorted(truth) if i in first]
+    decided = decide(policy, {i: first[i] for i in ids}, second, looker)
+    was = {i: first[i].label == str(truth[i]) for i in ids}
+    now = {i: decided[i]["label"] == str(truth[i]) for i in ids}
+    return ids, decided, was, now
+
+
+def _test(gains: Mapping[str, int], requests: Sequence[Sequence[str]] | None
+          ) -> dict[str, Any]:
+    sums = [sum(gains[i] for i in group) for group in pool.draws_of(gains, requests)]
+    return {"better": sum(1 for g in gains.values() if g > 0),
+            "worse": sum(1 for g in gains.values() if g < 0),
+            "p": round(flip_p(sums) / 2, 6) if sum(sums) > 0 else 1.0}
 
 
 def cross_validate(
@@ -365,7 +415,9 @@ __all__ = [
     "panel",
     "rates",
     "readings_from_votes",
+    "answer_question",
     "score",
     "score_question",
+    "score_summed",
     "stored_answers",
 ]

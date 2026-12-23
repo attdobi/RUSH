@@ -168,3 +168,50 @@ def test_a_yes_or_no_area_gets_its_two_rates() -> None:
                                      "positives": 2, "negatives": 3}
     assert result["rates"] == {"recall": 1.0, "fpr": 0.0, "positives": 2, "negatives": 3}
     assert "rates" not in sl.score(policy, truth, first, None, looker)
+
+
+def test_the_tree_can_ask_which_answer_the_first_reader_gave() -> None:
+    # The first reader is always right when it says no, and half wrong when it
+    # says yes, whatever its score. Only the answer itself tells the two apart.
+    truth, first, looker = {}, {}, {}
+    for k in range(200):
+        image_id = f"img-{k:03d}"
+        said_yes = k % 2 == 0
+        truth[image_id] = "no" if not said_yes or k % 4 == 0 else "yes"
+        first[image_id] = Reading("yes" if said_yes else "no", 0.9)
+        looker[image_id] = Reading(truth[image_id])
+
+    blind = sl.learn(truth, first, None, {"strong": looker}, levels=[0.8])
+    seeing = sl.learn(truth, first, None, {"strong": looker}, levels=[0.8],
+                      answer_labels=("yes", "no"))
+
+    assert blind.training["looked"] == 200
+    assert seeing.training["looked"] == 100 and seeing.training["right"] == 200
+    again = sl.Policy.from_dict(seeing.to_dict())
+    assert again.answer_labels == ("yes", "no")
+    decided = sl.decide(again, first, None, looker)
+    assert {row["source"] for i, row in decided.items() if first[i].label == "no"} == {TRUST}
+    assert {row["source"] for i, row in decided.items() if first[i].label == "yes"} == {LOOK}
+
+
+def test_several_readings_are_summed_into_one_test() -> None:
+    truth = {f"img-{k:02d}": "1" for k in range(40)}
+    looker = {i: Reading("1") for i in truth}
+
+    def reading(wrong: range) -> dict[str, Reading]:
+        return {i: Reading("7", 0.6) if k in wrong else Reading("1", 0.9)
+                for k, i in enumerate(sorted(truth))}
+
+    one, two = reading(range(0, 4)), reading(range(2, 6))
+    policy = sl.learn(truth, one, None, {"strong": looker}, levels=[0.8], min_leaf=2)
+    requests = [sorted(truth)[k:k + 10] for k in range(0, 40, 10)]
+
+    summed = sl.score_summed(policy, truth, [(one, None, looker), (two, None, looker)],
+                             requests=requests)
+
+    assert (summed["readings"], summed["n"]) == (2, 80)
+    assert (summed["first_right"], summed["right"]) == (72, 80)
+    assert (summed["better"], summed["worse"]) == (6, 0)
+    alone = sl.score(policy, truth, one, None, looker, requests=requests)
+    assert (alone["better"], alone["p"]) == (4, 0.5)
+    assert summed["p"] == 0.5
