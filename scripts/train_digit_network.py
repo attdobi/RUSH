@@ -15,6 +15,8 @@ The protocol is fixed before any training:
   the given manifests is left out, except the training digits of the given plans.
 * ``--holdout`` of the remaining training digits are set aside by the seed. They
   are an honest check during development. Nothing is chosen on them by default.
+* ``--leave-out-rows`` names a file of archive rows that are left out as well,
+  one row to a line: the closed digits of a study that has no manifest here.
 * ``--only-plan-training`` trains on the plans' own training digits and nothing
   else: what a network learns from the very digits the rules were learned from.
 * ``--all-official-training`` is the protocol of the published records: all
@@ -44,6 +46,7 @@ PyTorch is needed and is not a requirement of this repository: install it apart.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -97,21 +100,38 @@ def plan_ids(paths: Iterable[Path], role: str) -> list[str]:
     return ids
 
 
+def rows_in(paths: Iterable[Path]) -> set[int]:
+    """The archive rows listed in text files: one to a line, the last word of the line."""
+    rows: set[int] = set()
+    for path in paths:
+        for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+            words = line.replace(",", " ").replace(";", " ").split()
+            if not words or words[0].startswith("#"):
+                continue
+            if not words[-1].isdigit() or int(words[-1]) >= ALL_ROWS:
+                raise SystemExit(f"{Path(path).name}, line {number}: no archive row at its end")
+            rows.add(int(words[-1]))
+    return rows
+
+
 def training_rows(known: dict[str, int], fit_ids: Iterable[str], *, holdout: int, seed: int,
                   keep_out_training: bool = False, only_plan_training: bool = False,
+                  leave_out: Iterable[int] = (),
                   ) -> tuple[list[int], list[int], dict[str, int]]:
     """The archive rows to train on, the rows held out, and what was left out.
 
     Every row a manifest names is left out, except the plans' training digits
     (and those too with ``keep_out_training``, for a network that is to be
-    checked on them). With ``only_plan_training`` the plans' training digits
-    are all there is to train on. Official test rows are never returned.
+    checked on them). The rows of ``leave_out`` are left out whatever a plan
+    says. With ``only_plan_training`` the plans' training digits are all there
+    is to train on. Official test rows are never returned.
     """
     if keep_out_training and only_plan_training:
         raise ValueError("a network cannot train on the plan's digits alone and leave them out")
-    plan = {known[i] for i in fit_ids if i in known and known[i] < TRAINING_ROWS}
+    closed = {int(row) for row in leave_out}
+    plan = {known[i] for i in fit_ids if i in known and known[i] < TRAINING_ROWS} - closed
     allowed = set() if keep_out_training else plan
-    kept_out = {row for row in known.values() if row not in allowed}
+    kept_out = {row for row in known.values() if row not in allowed} | closed
     free = [row for row in range(TRAINING_ROWS) if row not in kept_out]
     spare = [row for row in free if row not in plan] if only_plan_training else free
     if holdout < 0 or holdout >= len(spare):
@@ -271,7 +291,8 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
     if any(name not in SHAPES for name in names):
         raise SystemExit(f"networks are {', '.join(SHAPES)}")
     if args.all_official_training:
-        if args.manifest or args.plan or args.keep_out_training or args.only_plan_training:
+        if (args.manifest or args.plan or args.keep_out_training or args.only_plan_training
+                or args.leave_out_rows):
             raise SystemExit("--all-official-training takes every official training digit: "
                              "give no manifest, no plan and no other choice of digits")
         rows, held = list(range(TRAINING_ROWS)), []
@@ -279,19 +300,24 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
                   "held_out": 0, "trained_on": TRAINING_ROWS}
     else:
         known = manifest_rows(args.manifest)
+        closed = rows_in(args.leave_out_rows)
         rows, held, counts = training_rows(
             known, plan_ids(args.plan, "fit"), holdout=args.holdout, seed=args.split_seed,
             keep_out_training=args.keep_out_training,
-            only_plan_training=args.only_plan_training)
+            only_plan_training=args.only_plan_training, leave_out=closed)
     if args.limit:
         rows = rows[:args.limit]
         counts["trained_on"] = len(rows)
     split = {"split_seed": args.split_seed, "keep_out_training": bool(args.keep_out_training),
              "only_plan_training": bool(args.only_plan_training), "limit": args.limit or None,
              "digits": counts, "held_out_rows": held}
+    # Each of the two only when it is used, so that the record of a folder trained before
+    # these choices existed still fits.
     if args.all_official_training:
-        # Only then, so that the record of a folder trained before this choice existed still fits.
         split["all_official_training"] = True
+    elif closed:
+        listed = "\n".join(str(row) for row in sorted(closed)).encode()
+        split["left_out_rows"] = {"n": len(closed), "sha256": hashlib.sha256(listed).hexdigest()}
     out = Path(args.out)
     record = out / "training.json"
     before = json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
@@ -402,6 +428,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             p.add_argument("--keep-out-training", action="store_true")
             p.add_argument("--only-plan-training", action="store_true")
             p.add_argument("--all-official-training", action="store_true")
+            p.add_argument("--leave-out-rows", type=Path, action="append", default=[])
             p.add_argument("--limit", type=int, default=0)
             p.add_argument("--again", action="store_true")
         else:

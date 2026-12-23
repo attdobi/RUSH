@@ -23,7 +23,7 @@ python scripts/train_digit_network.py score --out <folder> \
     --manifest <manifest.jsonl> --plan <plan.json> --role gate
 ```
 
-`train` writes one file per network and `training.json` (the recipe, the digits counted, the held-out rows). `--epochs` shortens a run, with the same fall of the rate over the run. `--only-plan-training` trains on the plan's own training digits and nothing else: what a network learns from the very digits the rules were learned from. `--keep-out-training` leaves those digits out too, for a network that is to be checked on them.
+`train` writes one file per network and `training.json` (the recipe, the digits counted, the held-out rows). `--epochs` shortens a run, with the same fall of the rate over the run. `--only-plan-training` trains on the plan's own training digits and nothing else: what a network learns from the very digits the rules were learned from. `--keep-out-training` leaves those digits out too, for a network that is to be checked on them. `--leave-out-rows <file>` leaves out the archive rows listed in a file as well, one row at the end of each line, whatever a plan says: for the closed digits of a study whose manifest is not at hand. The record keeps their number and a hash of the list.
 
 `score` prints right answers on the held-out digits and on the plan's validation digits, for each network and for all together. It also writes the ensemble's answers for the plan's images as votes (`answers-<role>.jsonl`), so that `scripts/second_look.py` can read the network like any other reader.
 
@@ -53,3 +53,7 @@ Fill this in from a run's `score-<role>.json`, never from memory, and name the n
 | first short run, 23 December 2026 | 10 | 49,400 | 2,978 (99.27%) | 992 (99.20%) | 4,971 (99.42%) |
 
 The short run took under 15 minutes for the three networks. Each network alone: 2,981, 2,979 and 2,975 of the held-out digits, 994, 993 and 992 of the 1,000, and 4,971, 4,964 and 4,964 of the 5,000, so after 10 epochs the three together are no better than the best one alone. On the 4,000 validation digits of MNIST-5760 that are not among the 1,000 of MNIST-1920 the three together have 3,979 right (99.47%).
+
+**Beside the rules, on the same 4,000 validation digits (23 December 2026).** The second look at 280 pixels has 3,917 right (97.92%), this short run 3,979 (99.47%). The network is right on 73 digits where the second look is wrong and wrong on 11 where it is right. Both are wrong on 10, on 9 of them with the same other digit. Details in [docs/second-look.md](second-look.md).
+
+**The third growth round's larger sets** (20,000 training, 10,000 validation and 5,000 final digits, all official training digits) hold digits that the short run trained on. So the short run is compared with readers only on the validation digits named above. The full run is to leave the larger validation and final sets out, and its record will say whether it did.

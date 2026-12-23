@@ -66,7 +66,22 @@ That is the same place as at 28 pixels (1,892 to 1,894), reached from a weaker f
 - Haiku and Luna read all 4,000 once at 280 pixels, ten to a request. Sol reads the digits the policy sends it. A digit that Sol leaves unanswered keeps Haiku's answer.
 - The score is the number right with the second look against Haiku alone, with the test by request at 0.05. No other policy is scored on these digits.
 
-The result goes here.
+**The result, 23 December 2026, 05:31 UTC.** The policy's file had the hash above before the first call. The digits were the 4,000, none of them a training, final or benchmark digit of either set. One reading, nothing missing, every picture sent at 280 pixels.
+
+| | right of 4,000 |
+| --- | --- |
+| Haiku alone | 3,730 (93.25%) |
+| Luna alone | 3,768 (94.20%) |
+| with the second look by Sol | 3,917 (97.92%), 203 digits better, 16 worse, p below 0.0001 by request |
+
+The policy passes its test. 753 digits (18.8%) were looked at again: Luna gave another digit on 304, Haiku scored 0.83 or lower on 658, some are both. On these 753 Sol is right on 700 (93.0%), Haiku on 513, Luna on 551. 83 mistakes are left: 30 among the 3,247 digits where Haiku is trusted, and 53 where Sol is wrong, on 16 of which Haiku had been right. Counted a second time from the raw votes, with the policy written out by hand: the same numbers. The readings cost $0.98 (Haiku $0.16, Luna $0.19, Sol $0.63).
+
+How to read it:
+
+- **It is lower than on the training digits left out (98.65%),** in both parts: where Haiku is trusted it is wrong on 0.9% (training 0.45%), and Sol is wrong on 7.0% of what it reads (training 4.4%). The first reader, the stronger reader and the level of doubt were all chosen on the 1,920 training digits, and leaving digits out while the tree is compiled does not take that out. The validation figure is the one to quote.
+- **The standard size did not make this line better.** The test at 28 pixels gave 98.50% on 1,000 other digits read twice. The gap of 0.6 points is within chance, so the two sizes cannot be told apart by the end result. They can by the cheap readers alone: 93 to 94% at 280 pixels, where Luna had 96.75% at 28 pixels on validation digits. The second look makes up for it with twice as many digits looked at again.
+- **Luna alone is ahead of Haiku alone on these digits,** the reverse of the training digits (1,783 against 1,807 of 1,920). The order of the two was fixed on the training digits and stays.
+- **A trained network reads the same digits better.** The short run of [the digit network](digit-network.md) (10 epochs, 49,400 training digits, none of these 4,000 among them) has 3,979 right (99.47%). It is right on 73 digits where this line is wrong and wrong on 11 where this line is right. Both are wrong on 10, on 9 of them with the same other digit: those labels may be wrong or unreadable, and nobody has looked at them. The two lines are never mixed, and this is the comparison side by side.
 
 ## The official test digits
 
@@ -78,6 +93,13 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 - **The figure of the line** is the number right with the second look. The first reader alone is reported beside it, with the test by request.
 - **One score.** No other policy is scored on these digits.
 - **What stays closed.** The answers to single test digits are kept in the run records, for the audit. They stay out of everything that learns or designs rules, now and later, and every write-up says that this line has seen the benchmark once.
+
+**What the reading would cost, and whether it is worth it (23 December 2026, 05:40 UTC, after the validation test).** No test digit has been read.
+
+- At the prices of the validation run the 10,000 digits cost about $2.44: Haiku $0.40, Luna $0.47, and Sol $1.57 for the 19% it reads.
+- Prompt caching is already at work where it can be. Haiku's fixed text is 626 tokens and was read from the cache in every request. The fixed text of the OpenAI readers is 160 tokens, too short for a cache.
+- The asynchronous batch modes of Anthropic and OpenAI both take these requests at half price, which would make it about $1.22. Neither is built into RUSH: the judge worker sends each request and waits for it, so a batch path is new code for each provider (send, wait up to a day, collect, write the same run records). OpenAI's cheaper waiting tier is not offered for Sol. No Google reader is in this policy.
+- The validation test already says what the reading would show: about 98%, give or take half a point. That is below the networks of 1998 (99.2%) and below the trained network on the same validation digits (99.47%). The reading can be done once, and the rules are still being grown. So the advice to the owner is to keep the one reading for the version of the rules that is meant to stand, and not to spend it on this one. The decision is the owner's and goes here.
 
 ## What did not help
 

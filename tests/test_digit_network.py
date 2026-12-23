@@ -68,6 +68,26 @@ def test_the_plans_training_digits_can_be_left_out_or_be_all_there_is(tmp_path: 
         net.training_rows(known, fit, holdout=60_000, seed=0)
 
 
+def test_rows_listed_in_a_file_are_left_out_whatever_a_plan_says(tmp_path: Path) -> None:
+    manifest, plan = _files(tmp_path)
+    known, fit = net.manifest_rows([manifest]), net.plan_ids([plan], "fit")
+    listed = tmp_path / "final.source-rows.txt"
+    listed.write_text("# rows of the archive\n5\n100\nfin_0002,101\n\n", encoding="utf-8")
+    unclear = tmp_path / "ids.txt"
+    unclear.write_text("5\nfin_0002\n", encoding="utf-8")
+
+    closed = net.rows_in([listed])
+    rows, held, counts = net.training_rows(known, fit, holdout=100, seed=0, leave_out=closed)
+    only, _, _ = net.training_rows(known, fit, holdout=100, seed=0, leave_out=closed,
+                                   only_plan_training=True)
+
+    assert closed == {5, 100, 101}
+    with pytest.raises(SystemExit, match="ids.txt, line 2"):
+        net.rows_in([unclear])
+    assert 6 in rows and not {5, 7, 9, 100, 101} & (set(rows) | set(held))
+    assert counts["left_out_for_studies"] == 5 and only == [6]
+
+
 def test_each_network_ends_with_the_side_its_last_layer_expects() -> None:
     assert {name: net.side_after(name) for name in net.SHAPES} == {"m3": 8, "m5": 8, "m7": 4}
     assert net.SHAPES["m3"][1][-1] == 176 and net.SHAPES["m7"][1] == (48, 96, 144, 192)
