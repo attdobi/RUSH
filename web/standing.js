@@ -160,8 +160,9 @@
   }
 
   // What a study grew before it was stopped. It has no final test, and never will.
+  const why = ({ steps }) => (new Set(steps.map((s) => s.kind)).size > 1 ? 'Nothing grew' : `The ${steps[0].kind} did not grow`);
   function stoppedHtml({ record, steps }) {
-    return `<details class="results-folder"><summary data-keep="${esc(record.study_id)}">Stopped before a final test, ${esc(day(record.started_at))}: ${esc(record.title)}</summary><article>
+    return `<details class="results-folder"><summary data-keep="${esc(record.study_id)}">${window.rushStudyVerdicts.nothingToTest(record) ? `${why({ steps })}, so there was no final test` : 'Stopped before a final test'}, ${esc(day(record.started_at))}: ${esc(record.title)}</summary><article>
       ${steps.map((s) => `<h3>The ${s.kind}</h3>${window.rushStudyVerdicts.growth(s)}`).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p></article></details>`;
   }

@@ -29,10 +29,11 @@
     const { esc, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
-      const record = (records || []).find((r) => step(r, 'tree') && step(r, kind));
+      // One that learned nothing has no drawing, so the link passes over it.
+      const all = (records || []).filter((r) => step(r, 'tree') && step(r, kind)), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
-      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${state} <span aria-hidden="true">→</span></a>`;
+      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">Newest run${record === all[0] ? '' : ' that learned something'}${state} <span aria-hidden="true">→</span></a>`;
     };
     function show(data) {
       write(host, `<p class="lab-example">${from(run, made.graph, 'graph')}${from(tree, made.tree, 'tree')}${newest(data?.records, 'graph')}${newest(data?.records, 'tree')}</p>`);
@@ -89,6 +90,8 @@
   }
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
+  // The lab opens on one of these, and on any other run only when there is none.
+  const worthOpening = (one, kind) => ['grew', 'growing', 'waiting'].includes(result(one, kind)?.state);
   const learnerOf = (one) => one?.record.learner;
   // The one thing a study grows, if it grows only a graph or only a tree.
   const alone = (one) => (one.borrowed ? '' : one.tree && !one.steps.some((s) => s.kind === 'graph') ? 'tree' : one.graph && !one.steps.some((s) => s.kind === 'tree') ? 'graph' : '');
@@ -356,9 +359,10 @@
     take(data);
     loaded = true;
     const asked = new URLSearchParams(window.location.search);
-    const mine = all.filter((one) => one.area === here);
+    const mine = all.filter((one) => one.area === here), kind = window.location.hash?.startsWith('#policy-tree') ? 'tree' : 'graph';
+    const has = (one) => one[kind] && !(kind === 'graph' && one.borrowed);
     shown = grownIn(mine, asked.get('run')) || grownIn(mine, asked.get('tree'))
-      || mine.find((one) => (window.location.hash?.startsWith('#policy-tree') ? one.tree : one.graph && !one.borrowed)) || mine.find((one) => one.tree) || mine[0] || null;
+      || mine.find((one) => has(one) && worthOpening(one, kind)) || mine.find(has) || mine.find((one) => one.tree) || mine[0] || null;
     render();
     asking.then((words) => { question = words; answered = true; renderEmpty(); });
     return shown && { graph: runOf(shown.graph), tree: runOf(shown.tree) };

@@ -50,6 +50,11 @@
     const read = Object.values(final.verdicts || {}).map((v) => v.readings).filter(Boolean);
     return !final.readings_due || !read.length || read.some((n) => n < final.readings_due);
   }
+  // Nothing of what a study grew was kept, so it ended before a final test: there was nothing to test.
+  function nothingToTest({ stop_reason: how, steps }) {
+    const grew = steps.filter((s) => s.kind === 'graph' || s.kind === 'tree');
+    return how === 'canceled' && grew.length > 0 && !steps.some((s) => s.final) && grew.every((s) => s.status === 'completed' && s.growth && !s.growth.kept);
+  }
   // A study can read a second set of final images, such as photos of other generators. The first
   // final test gives the verdict. Those after it stand beside it and change nothing.
   const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
@@ -268,5 +273,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, nothingToTest, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

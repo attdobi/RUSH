@@ -263,6 +263,7 @@ test('a study that was stopped before its final test still shows what it grew', 
     { title: 'Graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', growth: { steps: 5, kept: 0 } }, { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'waiting' }] };
   const { top } = await page([stopped, baseline]);
   assert.match(top.innerHTML, /<summary data-keep="study-9">Stopped before a final test, .*: A &lt;first&gt; round<\/summary>.*<h3>The graph<\/h3>.*Kept no rule in 5 iterations\./s);
+  assert.match((await page([{ ...stopped, stop_reason: 'canceled' }, baseline])).top.innerHTML, /<summary data-keep="study-9">The graph did not grow, so there was no final test, .*Kept no rule in 5 iterations\./s);
   assert.doesNotMatch((await page([{ ...stopped, steps: stopped.steps.slice(1) }, baseline])).top.innerHTML, /Stopped before/, 'nothing grew, so nothing is listed');
 });
 

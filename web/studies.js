@@ -104,8 +104,8 @@
     return `<a href="${to('run')}#run-history">Run record</a>${stopped ? answers('What the judges answered') : `<a href="${to('run')}#summary">Every image and judge</a>`}`;
   }
 
-  function stepHtml(step, study, waiting, told) {
-    const word = { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
+  function stepHtml(step, study, waiting, told, nothing) {
+    const word = nothing && step.kind === 'final' ? 'Not needed, nothing grew' : { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
     const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped })).join('');
     const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
@@ -139,7 +139,7 @@
     const beside = window.rushStudyVerdicts.beside(steps);
     const inner = `${steps.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
       ${window.rushStudyVerdicts.tables(results, here, record.steps)}
-      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final))).join('')}</ol></div>`;
+      <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });
 
@@ -150,7 +150,7 @@
     // Steps that don't need each other can run at once.
     const now = record.steps.flatMap((s, i) => (s.status === 'running' ? [i + 1] : []));
     const state = running ? `Running, ${now.length > 1 ? `steps ${now.slice(0, -1).join(', ')} and ${now.at(-1)}` : `step ${now[0] || 1}`} of ${record.steps.length}`
-      : record.status === 'completed' ? 'Finished' : STOPPED[record.stop_reason] || 'Stopped';
+      : record.status === 'completed' ? 'Finished' : window.rushStudyVerdicts.nothingToTest(record) ? 'Finished, nothing grew' : STOPPED[record.stop_reason] || 'Stopped';
     return `<details class="study-record" data-study="${esc(record.study_id)}"${running || at === 0 ? ' open' : ''}>
       <summary data-keep="record"><b>${esc(record.title)}</b><span>${esc(day(record.started_at))} · ${esc(state)}</span>
         <span class="study-cost">${window.rushSpend.money(record.cost_usd_total || 0, 1)}</span></summary>

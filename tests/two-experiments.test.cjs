@@ -108,6 +108,11 @@ test('the example says in one line what the run learned and leads to the newest 
   // A newer study that grows only a tree is the newest one on the Tree tab alone.
   events['rush-studies-changed']({ detail: { records: [onlyTree, { ...both, status: 'completed' }] } });
   assert.match(host.innerHTML, /#lab">Newest run <.*#policy-tree">Newest run, growing now: iteration 3 of 20, 1 question kept so far </);
+  // One that learned nothing has no drawing to open.
+  const over = (id, kept) => ({ ...grew('Generative_AI', id, 0), steps: ['graph', 'tree'].map((kind) => ({ area: 'Generative_AI', kind, status: 'completed', growth: { steps: 5, kept } })) });
+  const nothing = { ...over('study-5', 0), steps: over('study-5', 0).steps.slice(1), status: 'stopped' };
+  events['rush-studies-changed']({ detail: { records: [nothing, over('study-4', 2)] } });
+  assert.match(host.innerHTML, /#lab">Newest run <.*#policy-tree">Newest run that learned something </);
 });
 
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
@@ -258,7 +263,8 @@ test('two studies of one dataset are told apart by the model that learns', async
   // The record says who learned. Its study can have another learner by now.
   const studies = learners;
   const byHaiku = { ...grew('MNIST_Digits', 'digits', 2), study: 'digits-growth', learner: haiku }, byLuna = { ...grew('MNIST_Digits', 'other', 0), study: 'digits-growth', learner: 'openai/luna' };
-  const { host, card } = await lab([byLuna, byHaiku, baseline], { studies });
+  const { host, card } = await lab([byLuna, byHaiku, baseline], { studies, search: '?run=exp-other' });
+  assert.equal((await lab([byLuna, byHaiku, baseline], { studies })).first.graph, 'exp-digits', 'the lab opens on the run that learned something');
   assert.match(host.innerHTML, /luna’s rules · Dec 23 · nothing learned<.*haiku’s rules · Dec 23 · 965 → 978 of 1,000 right</s);
   assert.match(card.innerHTML, /luna, the model that learns, and the best one<.*<b>965<\/b>.*haiku<.*<b>863<\/b>.*See a learned graph: haiku’s rules/s);
   assert.match((await lab([byHaiku, baseline], { studies })).host.innerHTML, /Learned rules · Dec 23/);
