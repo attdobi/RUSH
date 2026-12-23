@@ -1,0 +1,206 @@
+{
+ "area": "MNIST_Digits",
+ "classes": [
+  "0",
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+  "8",
+  "9"
+ ],
+ "fingerprint": "635f8744102e5d0925f1140877f62cc1e86c14b8256abe1ea0e72dab9b535d36",
+ "max_depth": 9,
+ "meta": {
+  "made": "2026-12-21",
+  "name": "MNIST direct question, one digit per step",
+  "source": "hand-written: the zero-shot question asked as nine yes/no steps; a digit that gets no at every step is labelled 9"
+ },
+ "n_leaves": 10,
+ "nodes": [
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 0 (zero)?",
+   "question_id": "q_588c56952f4f"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 1 (one)?",
+   "question_id": "q_3ad722db4417"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 2 (two)?",
+   "question_id": "q_32ff069fa53a"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 3 (three)?",
+   "question_id": "q_577a689136c3"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 4 (four)?",
+   "question_id": "q_abd2ae44f0ec"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 5 (five)?",
+   "question_id": "q_aa21476f8162"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 6 (six)?",
+   "question_id": "q_0aa80c500f04"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 7 (seven)?",
+   "question_id": "q_f519c1861457"
+  },
+  {
+   "default_branch": "no",
+   "kind": "question",
+   "label": null,
+   "node_id": "r.n.n.n.n.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   },
+   "question": "Does the image show the handwritten digit 8 (eight)?",
+   "question_id": "q_d1e273a78387"
+  },
+  {
+   "kind": "leaf",
+   "label": "9",
+   "node_id": "r.n.n.n.n.n.n.n.n.n",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "8",
+   "node_id": "r.n.n.n.n.n.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "7",
+   "node_id": "r.n.n.n.n.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "6",
+   "node_id": "r.n.n.n.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "5",
+   "node_id": "r.n.n.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "4",
+   "node_id": "r.n.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "3",
+   "node_id": "r.n.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "2",
+   "node_id": "r.n.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "1",
+   "node_id": "r.n.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  },
+  {
+   "kind": "leaf",
+   "label": "0",
+   "node_id": "r.y",
+   "provenance": {
+    "source": "compiled"
+   }
+  }
+ ],
+ "schema": "rush-policy-tree/1",
+ "version": "t0"
+}

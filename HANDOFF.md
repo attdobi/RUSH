@@ -15,7 +15,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 3. [EXPERIMENTS-AND-LEARNINGS.md](EXPERIMENTS-AND-LEARNINGS.md): every round-one run in one table, with its cost and result and whether the site shows it, and the ten lessons.
 4. [docs/RESULTS-2026-12-22.md](docs/RESULTS-2026-12-22.md): what the 20 to 22 December studies found, pooled in one report. Then [docs/FINDINGS-round-one.md](docs/FINDINGS-round-one.md) for round one in detail.
 5. [docs/TECHNICAL-REFERENCE.md](docs/TECHNICAL-REFERENCE.md): how the system works now, checked against the code. [docs/ARCHITECTURE-apo.md](docs/ARCHITECTURE-apo.md) and [docs/TECHNICAL-REPORT.md](docs/TECHNICAL-REPORT.md) are the historical versions.
-6. Two notes that are only on open pull requests, not on `main`. [The tree versus graph story](https://github.com/attdobi/RUSH/blob/claude/project-thread-8i5h30/docs/tree-vs-graph-story.md) (PR 16) tells the round-one tests as one argument, with figures. [The impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
+6. [The tree versus graph story](docs/tree-vs-graph-story.md) tells the round-one tests as one argument, with figures and paired tests. One note is only on an open pull request, not on `main`: [the impurity growth handoff](https://github.com/attdobi/RUSH/blob/claude/project-thread-e3gvoa/docs/ai-handoff/HANDOFF-impurity-growth.md) (PR 10) covers purity growth, boosting and forests.
 7. The handoff for your area in `docs/ai-handoff/`: `HANDOFF-decision-trees.md` for the tree arm and `HANDOFF-ui-design-system.md` for the site.
 
 ## AI photos and digits, two separate growth studies · 22 December 2026
@@ -246,7 +246,7 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 - With the full source images on disk, set `RUSH_PORTABLE=1`, or the committed GenAI split plan fails to load. Point `RUSH_DB_URL` at a scratch database for test runs.
 - Current commands are in the [technical reference](docs/TECHNICAL-REFERENCE.md#11-run-and-verify). Round-one commands are in `docs/runbook-tree-vs-graph.md` (graph and tree arms, Decisions read-outs) and `docs/zero-shot-baseline.md` (plain question). `scripts/run_tree_forest.py` and `scripts/run_tree_experiment.py --mode boost` describe their own options. For an offline check of the three-judge settings, run `python -m pytest -q tests/test_study_schedule.py tests/test_experiment_batching.py tests/test_provider_image_batches.py`. The hosted GenAI study menu owns the fixed panel, frozen split and launch settings. Avoid the old benchmark commands during development.
 
-- The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree and its 500/1,000/200 split plan are on PR 16.
+- The GenAI seed tree (`data/seed-trees/Generative_AI.v0.1.tree.json`) is not committed. Build it from the v0.1 bundle with `scripts/compile_policy_tree.py`. The MNIST plain-question seed tree (`data/seed-trees/MNIST_Digits.direct-question.tree.json`) and its 500/1,000/200 split plan (`data/split-plans/MNIST_Digits.seed42.fit500.gate1000.val200.json`) are committed.
 - **No paid experiment is running at handoff.** Do not restart an interrupted job automatically. Use the approved budget and the web launcher for learning runs. Validation-only comparisons use the same worker directly to keep training disabled. Keep keys in the environment.
 
 ## Standing decisions (set by the project owner)
@@ -568,3 +568,13 @@ Claude (cloud thread "Check and polish RUSH website"), branch `claude/project-th
 - **Judge passes of a final reading** are left out of all lists and files until that reading is complete, like the images (`study_images.is_closed_run`). Stored run files leave the server without the folders of the host.
 - **Cancel** gives a study a minute, not five seconds, so that it can wait for its drafter and close its record.
 - **Not seen yet:** real records of either study. The pages were checked on rehearsal records with made-up answers.
+
+### 23 December 2026 · The tree versus graph story, checked and brought to main
+
+Claude thread "Set up tree versus graph experiment", branch `claude/project-thread-8i5h30`, PR 16. Documents, figures, one start tree, one split plan and two offline scripts. No paid calls, and nothing on the site changes.
+
+- **New on `main` with this change:** [the story](docs/tree-vs-graph-story.md) of round one as one argument, its two figures (`scripts/plot_tree_vs_graph.py`), the table behind them ([`tree-vs-graph.comparison.json`](docs/data/tree-vs-graph.comparison.json)) and 57 [paired tests](docs/data/paired-tests.md) (`scripts/paired_rows.py`, needs the run folders).
+- **Checked** against the run records on the RUSH machine. 23 corrections, listed in [HANDOFF-decision-trees.md](docs/ai-handoff/HANDOFF-decision-trees.md). Chapter 5, the models, the methodology and the figures were checked by one session only.
+- **Corrected in the older documents too:** the best GenAI tree scored 156 to 157 of 200, not 157 to 158. A Decisions API walks a tree for $0.07 to $0.16 per 1,000 images, not $0.14 to $0.16. The one graph edit that round one kept lowered each reader a little on the benchmark (173 to 170 and 150 to 146). No conclusion changes.
+- **Kept from `main`** where both had a version: the plain-question page and its runner, the Decisions client and the report on a tree's cutoff.
+- **Left.** The story ends before the growth studies of 22 December. When they are done, their result is its next chapter.
