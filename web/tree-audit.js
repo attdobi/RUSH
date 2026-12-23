@@ -282,10 +282,12 @@
   }
 
   function detailHtml(c, split) {
+    const run = window.rushTreeView?.state.detail?.experiment;
     // A cycle can still have spent money (drafting questions that all failed the guards).
     if (!split) {
       return `<div class="tt-detail-grid">
           <p class="tt-line">This iteration tried no split${c.note ? `: ${esc(c.note)}` : ''}.${ledgerHtml(c) ? ' It still routed its images through the tree, so it has calls and a cost.' : ''}</p>
+          ${window.rushGrowthMap?.draftList(run, c.k, 'tree') || ''}
           <h5>Calls and cost</h5>
           ${ledgerHtml(c) || '<p class="hint">No call ledger for this iteration.</p>'}
         </div>`;
@@ -306,6 +308,7 @@
         <h5>Questions the drafter suggested</h5>
         ${candidatesHtml(split)}
         ${refusedHtml(split)}
+        ${window.rushGrowthMap?.draftList(run, c.k, 'tree') || ''}
         <h5>Check on validation images</h5>
         ${gateHtml(gate, split) || gateNote(c, split)}
         <h5>Calls and cost</h5>

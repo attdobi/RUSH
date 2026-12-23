@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 
 const window = { rushAudit: { ruleWords: (text) => `Said: ${text}` } };
 runInNewContext(readFileSync(join(__dirname, '..', 'web', 'growth-map.js'), 'utf8'), { window });
-const { graphSteps, treeSteps, layout } = window.rushGrowthMap;
+const { graphSteps, treeSteps, draftList, layout } = window.rushGrowthMap;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const draft = (title, pass, reason) => ({ learned: [{ title, rule: `${title} rule` }], pass, reason });
 
@@ -73,6 +73,20 @@ test('a question that waits counts once a question below it is accepted and the 
   assert.deepEqual(kept(treeSteps(run('open'))), [[[false, true]], [], []]);
   assert.deepEqual(kept(treeSteps(run('accepted'), [{ text: 'Q?' }])), [[], [[true, true]], []]);
   assert.deepEqual(kept(treeSteps(run('accepted'), [])), [[[false, true]], [], []]);
+});
+
+test('the list of an iteration has every draft it wrote, best first, wherever it was kept', () => {
+  const tried = (net) => ({ net, fixed: 9, broke: 0, n_images: 240 });
+  const run = { pool: [
+    { rule_id: 'k1-w1', title: 'Weak <b>', rule: 'x', step: 1, status: 'ranked', trial: tried(1) },
+    { rule_id: 'k1-w2', title: 'Later', rule: 'y', step: 1, status: 'kept', tried: [{ step: 2, outcome: 'kept' }], trial: tried(7) }],
+  cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'accepted' }] };
+  const list = draftList(run, 1, 'graph');
+  assert.match(list, /All 2 drafts written here, best first/);
+  assert.ok(list.indexOf('Later') < list.indexOf('Weak &lt;b&gt;'));
+  assert.match(list, /class="is-kept"><small>Kept<.*Kept in iteration 2\./s);
+  assert.match(draftList(run, 2, 'graph'), /checked “Later” from iteration 1: kept\./);
+  assert.equal(draftList({ cycles: run.cycles }, 1, 'graph'), '');
 });
 
 test('the best drafts of a pool are placed next to the question', () => {

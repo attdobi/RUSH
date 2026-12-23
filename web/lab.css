@@ -457,3 +457,14 @@ body.view-lab #policyEvolution {display:block;margin:0;min-width:0;padding-top:0
 @keyframes gm-in {from {opacity:0;transform:scale(.2)}}
 @keyframes gm-spark {to {stroke-dashoffset:-170}}
 @keyframes gm-now {50% {opacity:.25}}
+
+/* Every draft of one iteration, in the step by step pages. */
+.gm-list {margin:0}
+.gm-list summary {padding:10px 0;font-weight:600;color:var(--nav-ink);cursor:pointer}
+.gm-list ol {display:grid;gap:12px;margin:4px 0 0;padding:0;list-style:none}
+.gm-list li {display:grid;gap:2px;padding:0 0 0 12px;border-left:2px solid var(--line)}
+.gm-list li.is-kept {border-color:var(--good-ink)}
+.gm-list li > small {font:600 12px/1.4 var(--font-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.gm-list li.is-kept > small {color:var(--good-ink)}
+.gm-list p {margin:0;font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.gm-list .gm-why, .gm-none {color:var(--muted);font-size:14px}

@@ -20,18 +20,18 @@
   const cameTo = (draft, end) => (draft.tried || []).find((t) => t.outcome === end) || (draft.status === end ? {} : null);
   // One that waits is in the tree already, and counts once a question below it is accepted.
   const isOpen = (c) => ['open', 'running'].includes(c.status);
-  function fromPool(run, { text, title, trial, reason, dry, learned }) {
+  function fromPool(run, { text, title, trial, reason, dry, learned, written }) {
     const cycles = (run.cycles || []).filter((c) => c.k > 0);
     const settled = Math.max(0, ...cycles.filter((c) => c.status === 'accepted').map((c) => c.k));
     const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (!learned || learned.some((q) => q.text === text(d))) ? t : null; };
     const keptAt = (d) => cameTo(d, 'kept') || waited(d);
     const named = (draft) => `“${title(draft) || text(draft)}”`;
     return cycles.map((c) => {
-      // A draft stands at the iteration that wrote it, or at the one that kept it.
-      const drafts = run.pool.filter((d) => (keptAt(d)?.step ?? d.step) === c.k).map((d) => {
-        const kept = keptAt(d), unsure = cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training');
+      // A draft stands at the iteration that kept it, or else at the one that wrote it. In a list all stand where they were written.
+      const drafts = run.pool.filter((d) => (written ? d.step : keptAt(d)?.step ?? d.step) === c.k).map((d) => {
+        const kept = keptAt(d), unsure = cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training') || cameTo(d, 'refused with a second question');
         const checked = Boolean(kept || unsure || refused), out = trial(d);
-        const why = kept ? (d.step < c.k ? `Written in iteration ${d.step}.` : '')
+        const why = kept ? (d.step < c.k ? `Written in iteration ${d.step}.` : kept.step > c.k ? `Kept in iteration ${kept.step}.` : '')
           : d.status === 'waits' ? 'It waits until a question below it changes an answer.'
           : unsure ? words(reason(d, unsure.step)) || 'It did not pass the check on validation images.'
             : refused ? words(reason(d, refused.step)) || 'It did not pass the check on training images.'
@@ -47,10 +47,10 @@
   }
 
   // What a graph's run tried in each iteration, from its record.
-  function graphSteps(run) {
+  function graphSteps(run, { written } = {}) {
     if (run?.pool?.length) {
       const cycle = (k) => run.cycles.find((c) => c.k === k);
-      return fromPool(run, { text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
+      return fromPool(run, { written, text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
         // All mistakes were read again, but only a sample of the right answers, so the loss is counted up to all of them.
         trial: ({ trial: t }) => (t ? { merit: t.net, short: t.net < (run.pool_min_net || 1), tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed and ${t.broke ? `about ${plural(Math.round(t.broke_in_all ?? t.broke), 'right answer')}` : 'no right answer'} lost.` } : {}),
         reason: (d, k) => (cameTo(d, 'refused at validation') ? cycle(k)?.gate?.rule?.reason : (cycle(k)?.draft_screen?.screens || []).find((s) => s.rule_id === d.rule_id)?.reason) });
@@ -68,10 +68,10 @@
   }
   // The same for a tree. A question can be tried at several branches of one iteration.
   // `learned` is what the tree in force asks, when the page knows it.
-  function treeSteps(run, learned = null) {
+  function treeSteps(run, learned = null, { written } = {}) {
     if (run?.pool?.length) {
       const split = (d, k) => (run.cycles.find((c) => c.k === k)?.splits || []).find((s) => s.from_pool?.question_id === d.question_id);
-      return fromPool(run, { learned, text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
+      return fromPool(run, { learned, written, text: (d) => d.question, title: () => '', dry: 'No usable question was written.',
         // A question can sort the images well before it changes an answer, so its gain says how good it is.
         trial: (d) => (d.gain == null ? {} : { merit: d.gain, tryout: `Tried out on training images: ${d.net > 0 ? `${Math.round(d.net)} more answers right than before` : 'on its own it changed no answer for the better'}.` }),
         reason: (d, k) => { const s = split(d, k); return s?.gate?.rule?.reason || s?.candidates?.find((q) => q.question === d.question)?.extra?.training_check?.reason || s?.reason; } });
@@ -84,6 +84,20 @@
       }));
       return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : words(c.note) || 'No usable question was written.', ...(isOpen(c) && { open: true }) };
     });
+  }
+
+  const rank = (d) => (d.kept ? 4e5 : d.passed ? 3e5 : d.checked ? 2e5 : 0) + (d.merit || 0);
+  const fateOf = (d, pooled) => (d.kept ? 'Kept' : d.why?.startsWith('It waits') ? 'Waits' : d.passed ? 'Not confirmed' : pooled && !d.checked ? 'Only tried out' : 'Dropped');
+
+  // The same drafts as a list, best first, for the pages that follow a run step by step.
+  // Only a run with a pool has more drafts than its record of checks shows.
+  function draftList(run, k, kind) {
+    const step = run?.pool?.length && (kind === 'tree' ? treeSteps(run, null, { written: true }) : graphSteps(run, { written: true })).find((s) => s.k === k);
+    if (!step) return '';
+    if (!step.drafts.length) return step.note ? `<p class="gm-none">${esc(step.note)}</p>` : '';
+    const word = kind === 'tree' ? 'question' : 'draft';
+    return `<details class="gm-list"><summary>${step.drafts.length === 1 ? `The ${word}` : `All ${step.drafts.length} ${word}s`} written here, best first</summary><ol>${[...step.drafts].sort((a, b) => rank(b) - rank(a)).map((d) =>
+      `<li${d.kept ? ' class="is-kept"' : ''}><small>${fateOf(d, true)}</small>${d.title ? `<b>${esc(d.title)}</b>` : ''}<p>${esc(d.text || 'Its text was not recorded.')}</p>${d.tryout || d.why ? `<p class="gm-why">${esc([d.tryout, d.why].filter(Boolean).join(' '))}</p>` : ''}</li>`).join('')}</ol></details>`;
   }
 
   // Where each dot goes. Every iteration has a slice, and its dots fill the slice from the inside out.
@@ -102,7 +116,6 @@
     } while (gap > 6 && rows.reduce((n, row) => n + row.room, 0) < most);
     const places = rows.flatMap(({ r, room }) => Array.from({ length: room }, (_, c) => ({ r, room, c })));
     const size = Math.max(2.2, Math.min(6.5, gap * 0.3, near * slice * 0.4));
-    const rank = (d) => (d.kept ? 4e5 : d.passed ? 3e5 : d.checked ? 2e5 : 0) + (d.merit || 0);
     const dots = steps.flatMap((step, i) => {
       const order = step.drafts.map((draft, j) => ({ draft, j }));
       if (step.drafts.some((d) => d.merit != null)) order.sort((a, b) => rank(b.draft) - rank(a.draft) || a.j - b.j);
@@ -148,7 +161,7 @@
         said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}</p>`;
         return;
       }
-      const fate = dot.kept ? 'Kept' : dot.why?.startsWith('It waits') ? 'Waits' : dot.passed ? 'Not confirmed' : pooled && !dot.checked ? 'Only tried out' : 'Dropped';
+      const fate = fateOf(dot, pooled);
       said.innerHTML = `<p class="ui-kicker">Iteration ${step.k} · ${pooled ? '' : `${word} ${dot.j + 1} of ${step.drafts.length} · `}${fate}</p>
         ${dot.title ? `<h4>${esc(dot.title)}</h4>` : ''}<p class="gm-rule">${esc(dot.text || 'Its text was not recorded.')}</p>${dot.tryout ? `<p class="gm-why">${esc(dot.tryout)}</p>` : ''}${dot.why ? `<p class="gm-why">${dot.kept ? '' : '<b>Why:</b> '}${esc(dot.why)}</p>` : ''}`;
     }
@@ -223,5 +236,5 @@
     say(placed?.dots.filter((d) => d.kept).pop() || null);
   }
 
-  window.rushGrowthMap = { mount, graphSteps, treeSteps, layout };
+  window.rushGrowthMap = { mount, graphSteps, treeSteps, draftList, layout };
 })();

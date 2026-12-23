@@ -159,6 +159,8 @@
       return { short: 'failed on training', long: tries === '1' ? `Its draft did not pass the check on the training images. ${why}`
         : `None of its ${tries} drafts passed the check on the training images. The last one: ${why.charAt(0).toLowerCase()}${why.slice(1)}` };
     }
+    const said = ruleWords(text);
+    if (/when it was tried out$/.test(text)) return { short: 'none good enough', long: said };
     return { short: c.status === 'stopped' ? 'stopped' : 'failed', long: `The iteration ended early: ${text}` };
   }
 
@@ -1383,7 +1385,11 @@
       const lasting = c.repeated_mistakes;
       if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. The drafter saw only mistakes that repeated.`);
       else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
-      if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
+      // Since the second growth round many writers draft at once, each from its own kind of mistake,
+      // and an iteration can check what an earlier one wrote.
+      const pooled = exp.pool?.length > 0, sheets = c.pool?.sheets?.length;
+      if (pooled) cause.push(sheets ? `${sheets === 1 ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
+      else if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
       if (packet?.mode === 'text_only') cause.push('This draft used text alone.');
       if (packet?.mode === 'text_and_images') {
         cause.push(`Images attached for ${packet.misaligned_images} difficult and ${packet.aligned_images} correct examples.`);
@@ -1391,8 +1397,11 @@
       const screen = c.draft_screen;
       const check = structureCheck(c);
       if (check) cause.push(check);
-      if (screen && screen.n_drafts > 0) cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
+      if (pooled && screen) cause.push(screen.n_drafts > 0 ? `${screen.n_drafts === 1 ? 'The best draft' : `The best ${screen.n_drafts} drafts`} got the full check on the training images${screen.passed ? '' : screen.n_drafts === 1 ? ' and did not pass' : ' and none passed'}.` : 'No draft did well enough in its first try to get the full check.');
+      else if (screen && screen.n_drafts > 0) cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
       if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
+      const drafts = pooled && window.rushGrowthMap?.draftList(exp, c.k, 'graph');
+      if (drafts) parts.push(`<div class="audit-story-sec">${drafts}</div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
       if (groups.length > 1) {
@@ -1429,8 +1438,14 @@
     const cycles = closed(exp);
     const pinned = a.selectedK() ?? cycles[cycles.length - 1]?.k;
     const k = ctx.st.previewK ?? pinned;
-    box.innerHTML = storyHtml(a, exp, ctx, k);
     box.classList.toggle('is-preview', ctx.st.previewK != null && ctx.st.previewK !== pinned);
+    // Opening the list of drafts makes the plot measure itself again. The story then stays as it is.
+    const story = storyHtml(a, exp, ctx, k);
+    if (box.firstChild && ctx.st.story === story) return;
+    ctx.st.story = story;
+    const listed = box.querySelector('.gm-list')?.open;
+    box.innerHTML = story;
+    if (listed) box.querySelector('.gm-list')?.setAttribute('open', '');
     fillKeyRule(box, exp);
   }
   // Hovering or focusing a point shows its story; leaving it shows the picked cycle again.
