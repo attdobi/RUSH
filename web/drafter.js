@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const host = document.getElementById('lab-drafter');
-  const button = document.querySelector('#policyMode [data-policy-mode="drafter"]');
+  const button = document.querySelector('#labParts [data-policy-mode="drafter"]');
   if (!window.rushArchive || !host || !button || window.rushActiveDemo?.()?.id !== 'genai') return;
   button.hidden = false;
   const script = new URL(document.currentScript.src);

@@ -31,10 +31,6 @@
     close: glyph('<path d="m7 7 10 10M17 7 7 17"/>'),
     search: glyph('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'),
     target: glyph('<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'),
-    expand: glyph('<path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6"/>'),
-    collapse: glyph('<path d="M19 10h-5V5M14 10l6-6M5 14h5v5M10 14l-6 6"/>'),
-    play: glyph('<path d="M8 5.5v13l10-6.5z"/>'),
-    pause: glyph('<path d="M9 6v12M15 6v12"/>'),
     graph: glyph('<circle cx="12" cy="5.5" r="2.5"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="m10.8 7.7-4 7.5m6.4-7.5 4 7.5M8 17.5h8"/>')
   };
 
@@ -57,7 +53,6 @@
   // them while the version on show is one of them, so playback shows that run's growth.
   let lineage = null;
   // The newest version the catalog named last, so a catalog refresh can tell whether the graph was on it.
-  const graphOrigin = document.getElementById('policyGraphOrigin');
   // Playback steps the version picker forward on a timer. internal marks the picker changes it makes itself.
   const play = { on: false, timer: 0, internal: false };
   const PLAY_STEP_MS = 1900;
@@ -281,17 +276,15 @@
     availableVersions = list;
     if (!list.length) {
       select.innerHTML = rushApiOptionHtml('', 'No policy versions yet', true);
-      updateVersionStepper('');
       stopPlay();
-      updatePlayButton();
+      renderBar();
       return;
     }
     // The archive has a picker of its own graphs. Elsewhere the experiment sets the graph.
     select.innerHTML = list.filter(version => version === selected || (example ? exampleList().includes(version) : version === 'v0.0' ? !window.rushArchive : isOld(version) === window.rushArchive))
       .map(version => rushApiOptionHtml(version, versionName(version).replace(/^Version (\d+) of /, '$1/'), version === selected)).join('');
     select.value = selected || list[list.length - 1];
-    updateVersionStepper(select.value);
-    updatePlayButton();
+    renderBar();
   }
 
   // The versions on show are the run's own: what it began with, then each change it kept. The
@@ -329,45 +322,35 @@
     return `${new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · change ${change} of ${of}`;
   }
 
-  function setupVersionStepper() {
-    const prev = qs('#policyGraphPrevVersion');
-    const next = qs('#policyGraphNextVersion');
-    if (prev && prev.dataset.policyStepperReady !== 'true') {
-      prev.dataset.policyStepperReady = 'true';
-      prev.innerHTML = `${ICONS.prev}<span>Previous</span>`;
-      prev.addEventListener('click', () => stepVersion(-1));
-    }
-    if (next && next.dataset.policyStepperReady !== 'true') {
-      next.dataset.policyStepperReady = 'true';
-      next.innerHTML = `<span>Next</span>${ICONS.next}`;
-      next.addEventListener('click', () => stepVersion(1));
-    }
-    const stepper = prev?.parentElement;
-    if (stepper && !qs('#policyGraphPlay')) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.id = 'policyGraphPlay';
-      button.setAttribute('aria-pressed', 'false');
-      button.addEventListener('click', () => (play.on ? stopPlay() : startPlay()));
-      stepper.insertBefore(button, prev);
-      // Any other change of version, by the picker, the two buttons or the cycle list, ends playback.
-      qs('#policyGraphVersion')?.addEventListener('change', () => { if (!play.internal) stopPlay(); });
-      updatePlayButton();
-    }
-  }
-
   // ---- playback through the policy versions -------------------------------------
 
-  function updatePlayButton() {
-    const button = qs('#policyGraphPlay');
-    if (!button) return;
-    const list = playList();
-    const many = list.length > 1;
-    button.disabled = !many;
-    button.setAttribute('aria-pressed', String(play.on));
-    button.innerHTML = play.on ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Play</span>`;
-    button.title = play.on ? 'Pause' : many ? 'See the graph grow, one rule at a time' : 'This graph never grew';
-    button.setAttribute('aria-label', button.title);
+  // The bar under the drawing (grow-bar.js) and the line below it follow the version on show.
+  function renderBar() {
+    if (!view) return;
+    const list = playList(), version = qs('#policyGraphVersion')?.value || currentVersion;
+    const index = Math.max(0, list.indexOf(version));
+    view.bar?.show({ steps: list.length, index, playing: play.on, name: version ? versionName(version) : '' });
+    const note = growNote();
+    if (view.note.innerHTML !== note) view.note.innerHTML = note;
+  }
+
+  // One line about the version on show: what it changed, and at the end of a run what the run changed
+  // in all. The link opens the images, votes and checks behind the change.
+  function growNote() {
+    const model = view?.model;
+    if (!model || !currentVersion) return '';
+    const list = playList(), at = list.indexOf(currentVersion), last = at === list.length - 1;
+    const name = `<b>${esc(versionName(currentVersion))}.</b>`;
+    const count = (n, words) => `${n} ${words}${n === 1 ? '' : 's'}`;
+    const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
+    const [added, edited] = [titles('added'), titles('edited')], removed = model.growth?.removed.length || 0;
+    const few = (what, all) => (all.length > 2 ? `${what} ${count(all.length, 'rule')}` : all.length ? `${what} ${all.join(' and ')}` : '');
+    const step = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean).join(', ');
+    const total = kind => model.nodes.filter(node => node.learned === kind).length;
+    const run = [total('added') && `added ${count(total('added'), 'rule')}`, total('edited') && `reworded ${total('edited')}`].filter(Boolean).join(' and ');
+    const said = last && list.length > 1 && run ? `The run ${run}.` : step ? `This step ${step}.` : !at && list.length > 1 ? 'Where the growth begins.' : '';
+    const trace = model.growth ? ` <button type="button" class="grow-trace" data-trace="${esc(model.growth.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change <span aria-hidden="true">→</span></button>` : '';
+    return `${name} ${said}${trace}`;
   }
 
   function pickVersion(version) {
@@ -377,7 +360,7 @@
     select.value = version;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     play.internal = false;
-    updateVersionStepper(select.value);
+    renderBar();
   }
 
   function startPlay() {
@@ -385,7 +368,7 @@
     const select = qs('#policyGraphVersion');
     if (!select || list.length < 2) return;
     play.on = true;
-    updatePlayButton();
+    renderBar();
     // From the last version the playback starts over. From anywhere else it carries on.
     if (list.indexOf(select.value) >= list.length - 1) pickVersion(list[0]);
     else queuePlayStep(500);
@@ -395,7 +378,7 @@
     window.clearTimeout(play.timer);
     if (!play.on) return;
     play.on = false;
-    updatePlayButton();
+    renderBar();
   }
 
   function queuePlayStep(delay = PLAY_STEP_MS) {
@@ -416,44 +399,6 @@
     const list = playList();
     if (list.indexOf(currentVersion) >= list.length - 1) stopPlay();
     else queuePlayStep();
-  }
-
-  function stepVersion(delta) {
-    const select = qs('#policyGraphVersion');
-    if (!select || !availableVersions.length) return;
-    const current = select.value || currentVersion || availableVersions[availableVersions.length - 1];
-    const list = versionsWith(current);
-    const index = Math.max(0, list.indexOf(current));
-    const nextIndex = index + delta;
-    if (nextIndex < 0 || nextIndex >= list.length) return;
-    select.value = list[nextIndex];
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    updateVersionStepper(select.value);
-  }
-
-  // The two buttons keep one label each so the header does not shift while stepping.
-  // The version each one loads is in its tooltip, its accessible name and the note.
-  function updateVersionStepper(selected = currentVersion) {
-    setupVersionStepper();
-    const prev = qs('#policyGraphPrevVersion');
-    const next = qs('#policyGraphNextVersion');
-    const note = qs('#policyGraphNextNote');
-    const current = selected || qs('#policyGraphVersion')?.value || currentVersion || availableVersions[availableVersions.length - 1] || '';
-    const list = versionsWith(current);
-    const index = list.indexOf(current);
-    const hasPrevious = index > 0;
-    const hasNext = index >= 0 && index < list.length - 1;
-    if (prev) {
-      prev.disabled = !hasPrevious;
-      prev.title = hasPrevious ? `Back to: ${versionName(list[index - 1])}` : '';
-      prev.setAttribute('aria-label', prev.title || 'This is the start');
-    }
-    if (next) {
-      next.disabled = !hasNext;
-      next.title = hasNext ? `On to: ${versionName(list[index + 1])}` : '';
-      next.setAttribute('aria-label', next.title || 'This is the end');
-    }
-    if (note) note.innerHTML = `<span class="policy-graph-place">${esc(current ? versionName(current) : '')}</span>`;
   }
 
   async function loadPolicyVersionsForArea() {
@@ -647,10 +592,15 @@
     if (isLearned(currentPayload)) return rulesHtml();
     const rootId = policyGraphRootId();
     const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
-    return `<div class="policy-panel-empty">
+    // Where a run is on record, the rules that it added and reworded so far come first.
+    const learned = kind => (view?.model?.nodes || []).filter(node => node.learned === kind);
+    const list = (words, nodes) => (nodes.length ? `<h4>${words}</h4><ul>${nodes.map(node => `<li><button type="button" class="kind-${node.kind}" data-node-id="${esc(node.id)}"><i aria-hidden="true"></i><span>${esc(node.title)}</span></button></li>`).join('')}</ul>` : '');
+    const run = list('Added by the run', learned('added')) + list('Reworded by the run', learned('edited'));
+    return `<div class="policy-panel-empty${run ? ' has-learned' : ''}">
+        ${run ? `<div class="policy-panel-learned">${run}</div>` : ''}
         <span class="policy-panel-empty-mark">${ICONS.graph}</span>
         <h3>Read a rule</h3>
-        <p class="muted">Select one in the graph, or search for it, to read it in full.</p>
+        <p class="muted">Select one in the graph to read it in full.</p>
         ${hasRoot ? `<button type="button" class="policy-panel-start" data-node-id="${esc(rootId)}">Open the main question</button>` : ''}
       </div>`;
   }
@@ -1252,29 +1202,31 @@
               </label>
               <select id="policyNodePicker" aria-label="Choose a rule" aria-controls="policyGraphPanel"></select>
             </div>
-            <div class="policy-graph-zoom" role="group" aria-label="Graph zoom">
+            <div class="policy-graph-zoom" role="group" aria-label="Zoom of the graph">
               <button type="button" data-scale="0.75" aria-label="Zoom out" title="Zoom out">${ICONS.minus}</button>
               <button type="button" data-scale="1.33" aria-label="Zoom in" title="Zoom in">${ICONS.plus}</button>
               <button type="button" data-scale="focus" aria-label="Zoom to the selected guideline and its links" title="Zoom to the selection (F)" disabled>${ICONS.target}</button>
-              <button type="button" data-scale="reset" aria-label="Reset graph zoom and position">${ICONS.fit}<span>Reset</span></button>
-              <button type="button" id="policyGraphExpand" aria-pressed="false" aria-label="Open the graph in the full window" title="Full window">${ICONS.expand}</button>
+              <button type="button" data-scale="reset" aria-label="Fit the graph to the screen">${ICONS.fit}<span>Fit</span></button>
             </div>
           </div>
           <p class="policy-graph-search-count" id="policyGraphSearchCount" role="status" hidden></p>
           <div class="policy-graph-canvas" aria-label="Interactive policy graph">
             <svg id="policyGraphSvg" role="group" aria-describedby="policyGraphKeys"></svg>
             <p class="policy-graph-keys" id="policyGraphKeys">Arrow keys move between guidelines. Enter opens one. Escape clears the selection. Plus, minus and zero change the zoom. F zooms to the selection.</p>
+            <button type="button" class="policy-graph-fit" data-scale="reset">${ICONS.fit}<span>Fit</span></button>
           </div>
-          <div class="policy-graph-key">
+          <div id="policyGraphGrow"></div>
+          <p class="grow-note" id="policyGraphNote" role="status"></p>
+          <details class="policy-graph-key">
+            <summary>What the shapes mean</summary>
             <div class="policy-graph-legend" role="group" aria-label="Graph legend"></div>
             <p class="policy-graph-hint"><span class="for-mouse">Drag to pan. Ctrl or ⌘ + scroll to zoom. Double-click a node to zoom to it.</span><span class="for-touch">Pinch to zoom. Tap a node to read it.</span></p>
-          </div>
+          </details>
         </div>
         <div class="policy-graph-side">
           <aside id="policyGraphPanel" class="policy-graph-panel" aria-live="polite"></aside>
         </div>
       </div>`;
-    if (graphOrigin) wrap.querySelector('.policy-graph-key').before(graphOrigin);
     const svgNode = wrap.querySelector('#policyGraphSvg');
     const svg = d3.select(svgNode);
     const viewport = svg.append('g').attr('class', 'policy-graph-viewport');
@@ -1296,7 +1248,11 @@
       search: wrap.querySelector('#policyGraphSearch'),
       searchCount: wrap.querySelector('#policyGraphSearchCount'),
       focusButton: wrap.querySelector('[data-scale=focus]'),
-      expandButton: wrap.querySelector('#policyGraphExpand'),
+      bar: window.rushGrowBar?.mount(wrap.querySelector('#policyGraphGrow'), {
+        what: 'graph', id: 'policyGraph', onPlay: () => (play.on ? stopPlay() : startPlay()),
+        onPick: index => { stopPlay(); pickVersion(playList()[index]); }, onFull: () => setExpanded(!isExpanded())
+      }),
+      note: wrap.querySelector('#policyGraphNote'),
       query: '',
       hits: null,
       hitIndex: -1,
@@ -1379,7 +1335,7 @@
         event.preventDefault();
         stepSearchHit(event.shiftKey ? -1 : 1);
       } else if (event.key === 'Escape' && fresh.search.value) {
-        // The first Escape empties the field. It must not also close the full window.
+        // The first Escape empties the field. It must not also close the full screen.
         event.preventDefault();
         event.stopPropagation();
         clearSearch();
@@ -1388,10 +1344,6 @@
     fresh.legend.addEventListener('click', event => {
       const button = event.target instanceof Element ? event.target.closest('button') : null;
       if (!button || view !== fresh) return;
-      if (button.dataset.legendTrace != null) {
-        window.rushAudit?.open(Number(button.dataset.legendTrace));
-        return;
-      }
       const toggle = (set, value) => (set.has(value) ? set.delete(value) : set.add(value));
       if (button.dataset.legendNode) toggle(fresh.hiddenKinds, button.dataset.legendNode);
       else if (button.dataset.legendLink) toggle(fresh.hiddenLinks, button.dataset.legendLink);
@@ -1413,7 +1365,11 @@
       const again = [...fresh.legend.querySelectorAll('button')].find(item => item.dataset[key] === value) || fresh.legend.querySelector('button');
       again?.focus({ preventScroll: true });
     });
-    fresh.expandButton.addEventListener('click', () => setExpanded(!isExpanded()));
+    fresh.bar?.full(false);
+    fresh.note.addEventListener('click', event => {
+      const trace = event.target instanceof Element ? event.target.closest('[data-trace]') : null;
+      if (trace) { setExpanded(false); window.rushAudit?.open(Number(trace.dataset.trace)); }
+    });
 
     const resized = (width, height) => {
       if (view !== fresh || width < 40 || height < 40) return;
@@ -1466,6 +1422,7 @@
 
   function updateChrome(payload, model) {
     const v = view;
+    renderBar();
     // A guideline title can still contain its seed version after several edits.
     qs('#policyGraphTitle').textContent = { MNIST_Digits: 'MNIST digit rules', Flagged_Digits: 'Rules for flagging digits' }[policyGraphArea()] || 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
@@ -1506,43 +1463,31 @@
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
     const small = isLearned(payload);
     v.wrap.classList.toggle('is-small', small);
-    const legend = small ? growthLegend(model) : `${growthLegend(model)}${learnedLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
+    const legend = small ? '' : `${learnedLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
       ${filtered ? '<button type="button" class="policy-legend-reset" data-legend-reset>Show everything</button>' : ''}`;
+    v.legend.closest('details').hidden = !legend;
     if (v.legendHtml !== legend) {
       v.legend.innerHTML = legend;
       v.legendHtml = legend;
     }
   }
 
-  // The cycle that made the shown version: what it added, edited and removed, and a way to its trail.
-  function growthLegend(model) {
-    const g = model.growth;
-    if (!g) return '';
-    const shown = new Set(model.nodes.map(node => node.id));
-    const added = [...g.added].filter(id => shown.has(id)).length;
-    const edited = [...g.edited].filter(id => shown.has(id)).length;
-    const removed = g.removed.length;
-    const parts = [
-      added ? `<span class="policy-legend-item is-grown is-grown-added"><i aria-hidden="true"></i>${added} added</span>` : '',
-      edited ? `<span class="policy-legend-item is-grown is-grown-edited"><i aria-hidden="true"></i>${edited} edited</span>` : '',
-      removed ? `<span class="policy-legend-item is-grown is-grown-removed" title="${esc(g.removed.join(', '))}"><i aria-hidden="true"></i>${removed} removed</span>` : ''
-    ].join('');
-    return `<div class="policy-legend-group policy-legend-growth"><span class="ui-kicker">Iteration ${esc(g.k)}</span>${parts}<button type="button" class="policy-legend-trace" data-legend-trace="${esc(g.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change \u2192</button></div>`;
-  }
-
   function learnedLegend(model) {
     const count = kind => model.nodes.filter(node => node.learned === kind).length;
     const item = (kind, text) => (count(kind) ? `<span class="policy-legend-item is-learned is-learned-${kind}"><i aria-hidden="true"></i>${count(kind)} ${text}</span>` : '');
-    const parts = item('added', 'learned by the run') + item('edited', 'reworded by the run');
+    const step = (kind, text) => (model.nodes.some(node => node.grown === kind) ? `<span class="policy-legend-item is-grown is-grown-${kind}"><i aria-hidden="true"></i>${text}</span>` : '');
+    const parts = item('added', 'learned by the run') + item('edited', 'reworded by the run') + step('added', 'added in this step') + step('edited', 'reworded in this step');
     return parts && `<div class="policy-legend-group">${parts}</div>`;
   }
 
   function setGrowth(map, path = null) {
     growth = map instanceof Map ? map : new Map();
     lineage = path && Array.isArray(path.versions) && path.versions.length ? path : null;
-    updatePlayButton();
-    if (view && currentPayload && view.model) draw();
+    renderBar();
+    if (!view || !currentPayload || !view.model) return;
+    draw();
+    if (!currentFocus && !isLearned(currentPayload)) view.panel.innerHTML = panelHint();
   }
 
   // The run's own versions when the version on show is one of them. A run that kept no edit has one.
@@ -1845,7 +1790,7 @@
     showCallout(carded ? null : (lit || (model.compact ? id : null)));
   }
 
-  // ---- search, zoom to the selection and the full window -----------------------
+  // ---- search, zoom to the selection and the full screen -----------------------
 
   // Every word typed has to appear in the guideline's id, its short key, its title or its kind.
   function searchHits(model, query) {
@@ -1930,7 +1875,7 @@
     return !!graphBlock()?.classList.contains('is-expanded');
   }
 
-  // The full window is the same block laid over the page, so nothing is reloaded and the
+  // The full screen is the same block laid over the page, so nothing is reloaded and the
   // selection, zoom and version are kept. Escape or the same button puts it back.
   function setExpanded(on) {
     const v = view;
@@ -1938,10 +1883,7 @@
     if (!v || !block || on === isExpanded()) return;
     block.classList.toggle('is-expanded', on);
     document.documentElement.classList.toggle('policy-graph-expanded', on);
-    v.expandButton.setAttribute('aria-pressed', String(on));
-    v.expandButton.innerHTML = on ? ICONS.collapse : ICONS.expand;
-    v.expandButton.title = on ? 'Leave the full window (Escape)' : 'Full window';
-    v.expandButton.setAttribute('aria-label', on ? 'Leave the full window' : 'Open the graph in the full window');
+    v.bar?.full(on);
     if (on) {
       block.setAttribute('role', 'dialog');
       block.setAttribute('aria-modal', 'true');
@@ -1949,30 +1891,17 @@
       block.scrollTop = 0;
     } else {
       ['role', 'aria-modal', 'aria-labelledby'].forEach(name => block.removeAttribute(name));
+      // The list of rules has a place of its own under Details, so the page goes back to the drawing.
+      if (block.closest('[data-lab-part="graph"]')) window.rushGraphExplorer?.setMode('map');
       block.scrollIntoView({ block: 'nearest' });
     }
-    v.expandButton.focus({ preventScroll: true });
+    v.bar?.focusFull();
   }
 
   document.addEventListener('keydown', event => {
     if (!isExpanded()) return;
     const block = graphBlock();
-    if (event.key === 'Escape' && !event.defaultPrevented) {
-      event.preventDefault();
-      setExpanded(false);
-      return;
-    }
-    if (event.key !== 'Tab') return;
-    // Keep the Tab key inside the full window while it is open.
-    const stops = [...block.querySelectorAll('a[href], button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex="0"]')]
-      .filter(item => item.getClientRects().length);
-    if (!stops.length) return;
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    const active = document.activeElement;
-    if (!block.contains(active)) { event.preventDefault(); first.focus(); }
-    else if (event.shiftKey && active === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+    window.rushGrowBar.hold(event, block, () => setExpanded(false));
   });
 
   function showCallout(id) {
@@ -2118,6 +2047,15 @@
     smooth(v.svg, 320).call(v.zoom.translateTo, node.x, node.y);
   }
 
+  // On a phone the card of a rule lies over the lower end of the screen, so the drawing moves up to the
+  // bar at the top, where both can be seen.
+  function clearTheCard() {
+    const layout = view?.wrap.querySelector('.policy-graph-layout');
+    if (!layout || isExpanded() || !isShown(view.canvas) || getComputedStyle(layout).flexDirection !== 'column') return;
+    const top = view.canvas.getBoundingClientRect().top - (qs('.topbar')?.getBoundingClientRect().bottom || 0) - 8;
+    if (Math.abs(top) > 4) window.scrollBy({ top, behavior: motionOk() ? 'smooth' : 'auto' });
+  }
+
   function applySelection(id, { keepPanel = false } = {}) {
     const nodes = currentPayload?.nodes || [];
     const node = id ? nodes.find(n => n.id === id) : null;
@@ -2135,6 +2073,7 @@
       return;
     }
     revealNode(node.id);
+    if (!keepPanel) clearTheCard();
     if (keepPanel && panel?.dataset.nodeId === node.id) return;
     openPanel(node);
   }
@@ -2164,7 +2103,7 @@
     applySelection(currentFocus, { keepPanel: existing && sameVersion });
     wake();
     playAfterRender();
-    updatePlayButton();
+    renderBar();
     announce();
   }
 
@@ -2490,7 +2429,8 @@
     await loadGraph(selected);
   }
 
-  setupVersionStepper();
+  // Any change of version that the playback did not make ends it.
+  qs('#policyGraphVersion')?.addEventListener('change', () => { if (!play.internal) stopPlay(); renderBar(); });
   rushApiOnReady(initPolicyGraph);
   window.addEventListener('rush-policy-accepted', event => {
     const files = [

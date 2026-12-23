@@ -66,12 +66,14 @@ const assert = require('node:assert/strict');
      if(w===390 && view==='loop')await snap('small-history','#run-history');
      if(view==='lab'){
       // Each part of the lab must fit the width too.
-      for(const part of ['tree','sandbox','history','prompt','graph']){
+      for(const part of ['tree','graph']){
        await page.click('#policyMode [data-policy-mode="'+part+'"]');await page.waitForTimeout(350);await fit('lab '+part);
       }
-      // So must the graph's Records view.
-      for(const mode of await page.locator('.pgx-modes').isVisible()?['records','map']:[]){
-       await page.click('.pgx-modes [data-graph-mode="'+mode+'"]');await page.waitForTimeout(350);await fit('lab graph '+mode);
+      await page.click('#labDetails');
+      for(const part of ['history','rules','drafter','prompt','sandbox','runs']){
+       const button=page.locator('#labParts [data-policy-mode="'+part+'"]');
+       if(!await button.isVisible())continue;
+       await button.click();await page.waitForTimeout(350);await fit('lab '+part);
       }
      }
     }

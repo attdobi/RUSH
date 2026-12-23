@@ -62,22 +62,30 @@ The Prompt lab shows the policy the judges read, how it was learned and why each
 
 The graph and the tree stand on a dark stage in both page themes. In the graph, lights travel along the links, a rule that the run learned glows, and a rule that it reworded has a ring. In the tree, lights take the branches down to an answer, and more of them take the branches that more training answers took. They stand still when your device asks for less motion.
 
-Versions have plain names here, such as "The simple question" or "Rule 2 of 3". The version numbers in the repository appear only in the policy files. It has six parts, each with its own address. Drafter shows recorded studies from before 22 December and is in the Archive.
+It has three tabs: **Graph**, **Tree** and **Details**. The first two show the drawing, one bar and one line of words:
+
+- **Watch it grow** plays the growth from its start. Drag the bar beside it, or use the arrow keys on it, to stop at any step. The button at the end opens the full screen, and Escape closes it.
+- The line under the bar says which step is on show and what it changed. **Trace this change** opens the images, votes and checks behind it.
+- Tap a rule, a question or an answer to read it. On a phone its card lies over the lower end of the screen, and on wide screens it stands beside the drawing. **Walk one image through it** on the tree asks you its questions one by one.
+- **What the shapes mean** opens the legend. In the full screen the graph also has the search, zoom and the list of all rules.
+- Under the tree, **All its questions as a list**, **Every question it tried** and **Spending by agent and model** open on a tap.
+
+Versions have plain names here, such as "Version 6 of 6" or "Question 5 of 6". The version numbers in the repository appear only in the policy files. **Details** holds everything else, each part with its own address. Drafter shows recorded studies from before 22 December, so it stands there with the example that the lab opens on and in the Archive. Other runs stands there with the example only.
 
 | Part | Address | What it shows |
 | --- | --- | --- |
-| Graph | `#lab` (records: `#lab-records`) | The knowledge graph of versioned guidelines. Select a node to read the rule, trace related clauses and step through a run's iterations: one card per iteration shows how the graph grew, with its missed and false positive rates. |
-| Tree | `#policy-tree` | The decision tree for each accepted version. It traces the path behind a decision, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. **Every question it tried** lists each question and why it was kept or lost. A question keeps one number. When several branches ask it, it counts once, and selecting it marks all its places. A run that judges several questions together plays one question at a time: a dashed one is not confirmed by validation, and each check shows whether they were kept, dropped or left on trial. **Kept** and **Largest** switch between the result and the largest tree the run grew. The newest finished run of this kind opens first. **Show the validation images here** lists the images that reach the chosen question or prediction, wrong ones first. Choose an image and its path lights up, with every answer, its probability and the judge's reason. |
-| Traces | `#lab-traces` | The training images of the latest studies with each judge's answer, which need the download login. Under **Earlier runs and iteration history**: how each iteration changed the policy and why, with the path on missed against false positives, what each accepted edit changed and the images behind it. The Edit step lists every draft, how it did on the training images and which images it broke, because the drafter saw those before it wrote the next draft. |
-| Drafter | `#lab-drafter` | What the drafter was told, what it received and every rule it proposed in a recorded study, with the result in training and validation. |
-| Judge | `#lab-prompt` | What the judges are asked. The question comes first, then the whole text a judge gets, word for word, and its size. In the Archive it also holds the earlier prompt checks and the prompt of every saved version, with the run and date that saved it. |
-| Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
-
-On a phone, tap a tree node to highlight its path. The page and diagram stay where you left them. Scroll down past the legend to read the details. On wide screens they appear beside the tree.
+| Graph | `#lab` | The knowledge graph of versioned guidelines. Select a node to read the rule and trace related clauses. **How it learned, step by step** has one card per iteration with its missed and false positive rates. |
+| Tree | `#policy-tree` | The decision tree, which always fits the screen as a whole. It traces the path behind a decision. A question keeps one number. When several branches ask it, it counts once, and selecting it marks all its places. A run that judges several questions together plays one question at a time: a dashed one is not confirmed by validation, and each check says what was kept, dropped or left on trial. One link leads to the largest tree the run grew and back. **Every question it tried** lists each question and why it was kept or lost, plots the score after each accepted split and sets the tree run beside a knowledge graph run on the same items. **Show the validation images here** lists the images that reach the chosen question or prediction, wrong ones first. Choose an image and its path lights up, with every answer, its probability and the judge's reason. |
+| Details → Traces | `#lab-traces` | The training images of the latest studies with each judge's answer, which need the download login. Under **Earlier runs and iteration history**: how each iteration changed the policy and why, with the path on missed against false positives, what each accepted edit changed and the images behind it. The Edit step lists every draft, how it did on the training images and which images it broke, because the drafter saw those before it wrote the next draft. |
+| Details → Rules | `#lab-records` | Every rule of the graph in one table with its kind, links and edits. Select one to read it in full. |
+| Details → Drafter | `#lab-drafter` | What the drafter was told, what it received and every rule it proposed in a recorded study, with the result in training and validation. |
+| Details → Judge | `#lab-prompt` | What the judges are asked. The question comes first, then the whole text a judge gets, word for word, and its size. In the Archive it also holds the earlier prompt checks and the prompt of every saved version, with the run and date that saved it. |
+| Details → Sandbox | `#lab-sandbox` | Twelve made-up examples. Change a training label and watch the tree refit, then replay the decisions that changed. Nothing is saved, and no policy or run is updated. |
+| Details → Other runs | `#lab-runs` | The trees of earlier runs, and links to all their graphs and results. A tree chosen here opens on the Tree tab, and one tap leads back to the example. |
 
 ### Inspect small changes in error rates
 
-**Run** and **Prompt lab → Traces** plot the false positive rate (FPR) horizontally and the missed rate (1 − recall) vertically. Lower is better on both. **Auto** fits each axis to the selected run and reader, including repeat measurements. Check the tick labels when comparing readers. The axes can start above zero. A numbered label may sit beside a crowded point with a line back to the measurement.
+**Run** and **Prompt lab → Details → Traces** plot the false positive rate (FPR) horizontally and the missed rate (1 − recall) vertically. Lower is better on both. **Auto** fits each axis to the selected run and reader, including repeat measurements. Check the tick labels when comparing readers. The axes can start above zero. A numbered label may sit beside a crowded point with a line back to the measurement.
 
 Open **Axis ranges** to enter a minimum and maximum in percent for either axis, then choose **Apply ranges**. To see FPR from zero to five thousandths of a percent, enter `0` and `0.005` in the FPR row. Leave both fields in the other row blank to keep it automatic.
 
@@ -97,7 +105,7 @@ More in this repository: the [Prompt lab review guide](prompt-lab.md) has step b
 
 ### Walk an MNIST tree
 
-In the [Archive](#archive), choose **MNIST digits → Prompt lab → Tree**. It opens on the five grown trees and their merge. Tap a question or an answer to see its path below the diagram. **Walk** lets you answer question by question and step back.
+In the [Archive](#archive), choose **MNIST digits → Prompt lab → Tree**. It opens on the five grown trees and their merge. Tap a question or an answer to see its path and its card. **Walk one image through it** lets you answer question by question and step back.
 
 A completed direct-root tree can show the retained policy’s correct count, recall, false positive rate and ties against the initial question. Earlier recorded trees remain in the picker. The [tree driver](standard-growth.md#mnist-tree-growth) runs the studies.
 

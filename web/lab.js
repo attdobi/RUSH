@@ -1,13 +1,16 @@
 // Prompt lab: the view that holds the policy the judges read.
 //
-// It has up to six parts, switched by the buttons in #policyMode:
+// Three tabs (#policyMode): the graph, the tree, and Details. The first two are what a visitor comes for,
+// so everything else stands behind Details, in a second row of buttons (#labParts):
 //   graph    the knowledge graph (policy-graph.js) with the selected run's cycle stepper
-//   tree     the decision tree view (tree-view.js): trees that a run recorded
-//   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
+//   tree     the decision tree view (tree-view.js): the tree that a run recorded
 //   history  the audit trail (audit.js): how each cycle of the selected run changed the policy and
-//            why, then what each accepted edit changed (experiment.js). Labelled "Audit".
+//            why, then what each accepted edit changed (experiment.js). Labelled "Traces".
+//   rules    every rule of the graph as a table, with the search (graph-explorer.js)
 //   drafter  GenAI writer instructions and aggregate proposal outcomes (drafter.js)
 //   prompt   the compiled policy text of one version, and where the policy came from
+//   sandbox  the learning sandbox (prompt-lab.js): a tree fitted in the page from synthetic examples
+//   runs     beside the example that the lab opens on: the trees and graphs of other runs
 //
 // The lab has no section of its own. It is the policy block of the Run section, shown when the
 // body carries view-lab (lab.css, and the router in experiment.js). That keeps every style and
@@ -32,19 +35,24 @@
     doc: glyph('<path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/>')
   };
 
-  const enabledButtons = () => [...modeBar.querySelectorAll('[data-policy-mode]:not([hidden])')];
-  const MODES = enabledButtons().map(button => button.dataset.policyMode);
-  const MODE_HASH = { graph: '#lab', drafter: '#lab-drafter', tree: '#policy-tree', sandbox: '#lab-sandbox', history: '#lab-traces', prompt: '#lab-prompt' };
-  // #prompt-lab is the address the sandbox had in the prototype it came from.
-  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'graph', '#policy-tree': 'tree', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-traces': 'history', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
-  // The knowledge graph has two views of its own (graph-explorer.js): the graph and the records.
-  // The address of the retired Explore view opens the graph.
-  const GRAPH_VIEW = { '#lab-graph': 'map', '#lab-explore': 'map', '#lab-records': 'records' };
+  const partBar = byId('labParts');
+  const details = byId('labDetails');
+  if (window.rushLabExample) partBar.querySelector('[data-policy-mode="runs"]').hidden = false;
+  const enabledButtons = (bar) => [...bar.querySelectorAll('button:not([hidden])')];
+  const MODES = [modeBar, partBar].flatMap(enabledButtons).map(button => button.dataset.policyMode).filter(Boolean);
+  const MODE_HASH = { graph: '#lab', rules: '#lab-records', drafter: '#lab-drafter', tree: '#policy-tree', runs: '#lab-runs', sandbox: '#lab-sandbox', history: '#lab-traces', prompt: '#lab-prompt' };
+  // #prompt-lab is the address the sandbox had in the prototype it came from. The address of the retired
+  // Explore view opens the graph.
+  const HASH_MODE = { '#lab-drafter': 'drafter', '#lab-graph': 'graph', '#policy-graph': 'graph', '#lab-explore': 'graph', '#lab-records': 'rules', '#policy-tree': 'tree', '#lab-runs': 'runs', '#lab-sandbox': 'sandbox', '#prompt-lab': 'sandbox', '#lab-traces': 'history', '#lab-history': 'history', '#lab-audit': 'history', '#lab-prompt': 'prompt' };
+  // These two show another side of the graph and of the tree, so they are drawn by the same view.
+  const VIEW = { rules: 'graph', runs: 'tree' };
   const panes = { drafter: byId('lab-drafter'), tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
   const state = {
     mode: 'graph',
+    // The part that Details opens: the one that was open last.
+    part: 'history',
     prompt: { built: false, render: '', token: 0, shown: '', cache: new Map(), provenanceOpened: false }
   };
 
@@ -54,14 +62,20 @@
 
   function setMode(mode, { hash = true } = {}) {
     if (!MODES.includes(mode)) mode = 'graph';
+    const view = VIEW[mode] || mode, inDetails = !['graph', 'tree'].includes(mode);
     state.mode = mode;
-    host.dataset.labMode = mode;
-    document.body.dataset.labMode = mode;
-    modeBar.querySelectorAll('[data-policy-mode]').forEach(button => {
+    if (inDetails) state.part = mode;
+    host.dataset.labPart = mode;
+    host.dataset.labMode = view;
+    document.body.dataset.labMode = view;
+    [modeBar, partBar].forEach(bar => bar.querySelectorAll('[data-policy-mode]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.policyMode === mode));
-    });
-    Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== mode; });
-    window.rushTreeView?.setActive(mode === 'tree');
+    }));
+    details.setAttribute('aria-pressed', String(inDetails));
+    partBar.hidden = !inDetails;
+    Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== view; });
+    if (view === 'graph') window.rushGraphExplorer?.setMode(mode === 'rules' ? 'records' : 'map', { hash: false });
+    window.rushTreeView?.setActive(view === 'tree');
     if (mode === 'prompt') showPrompt();
     // The hidden-rule test has no gallery of training images, so this part opens on its iterations.
     // The archive opens on the recorded training traces, everything else on the run's iterations.
@@ -74,6 +88,7 @@
   // drafter's instructions beside the judge's.
   function modeForHash(hash) {
     if (HASH_MODE[hash] === 'drafter' && !MODES.includes('drafter')) return 'prompt';
+    if (HASH_MODE[hash] === 'runs' && !MODES.includes('runs')) return 'tree';
     if (HASH_MODE[hash]) return HASH_MODE[hash];
     const target = hash.length > 1 ? byId(hash.slice(1)) : null;
     if (!target) return null;
@@ -94,7 +109,6 @@
     if (!mode) return;
     setMode(mode, { hash: false });
     if (hash === '#lab-audit' && byId('runTimeline')) byId('runTimeline').open = true;
-    if (GRAPH_VIEW[hash]) window.rushGraphExplorer?.setMode(GRAPH_VIEW[hash], { hash: false });
     if (hash === '#provenance' && provenance) provenance.open = true;
     const part = Boolean(HASH_MODE[hash]);
     window.requestAnimationFrame(() => {
@@ -123,22 +137,23 @@
     if (scroll) window.requestAnimationFrame(() => host.scrollIntoView({ block: 'start' }));
   }
 
-  modeBar.addEventListener('click', event => {
-    const button = event.target instanceof Element ? event.target.closest('[data-policy-mode]') : null;
-    if (button) setMode(button.dataset.policyMode);
-  });
-  // Arrow keys move along the switch, as in a tab list.
-  modeBar.addEventListener('keydown', event => {
+  const partOf = (button) => (button === details ? state.part : button.dataset.policyMode);
+  [modeBar, partBar].forEach(bar => bar.addEventListener('click', event => {
+    const button = event.target instanceof Element ? event.target.closest('button') : null;
+    if (button) setMode(partOf(button));
+  }));
+  // Arrow keys move along a row of buttons, as in a tab list.
+  [modeBar, partBar].forEach(bar => bar.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const buttons = enabledButtons();
+    const buttons = enabledButtons(bar);
     const at = buttons.indexOf(document.activeElement);
     if (at < 0) return;
     event.preventDefault();
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
       : (at + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
     buttons[next].focus();
-    setMode(buttons[next].dataset.policyMode);
-  });
+    setMode(partOf(buttons[next]));
+  }));
 
   // ---- which run the graph and the history follow ---------------------------
 

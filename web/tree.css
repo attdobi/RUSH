@@ -43,14 +43,11 @@
 #policy-tree[hidden] {display:none}
 html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47230}
 
-/* 3. One compact picker before the diagram. */
+/* 3. The picker of other trees (grow-bar.css says where it shows). */
 #policy-tree .tv-head {
   display:flex;align-items:center;gap:10px;padding:16px 24px 0;min-width:0;
 }
 #policy-tree .tv-run-row {flex:1 1 0;max-width:440px}
-#policy-tree #tvSize[hidden] {display:none}
-#policy-tree #tvSize {margin-left:auto}
-#policy-tree #tvDepth {color:var(--muted);font-weight:600;font-size:14px;white-space:nowrap}
 #policy-tree :is(#tvArchive,#tvCost) {border-top:1px solid var(--line);min-width:0}
 #policy-tree :is(#tvArchive,#tvCost) summary {cursor:pointer}
 #policy-tree :is(#tvArchive,#tvCost) > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink)}
@@ -60,7 +57,6 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree :is(#tvArchive,#tvCost,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
 #policy-tree .tv-hint {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
 #policy-tree .tv-branch-counts {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 18px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
-#policy-tree.is-study .tv-tools {justify-content:center}
 #policy-tree.is-study .tv-hint {text-align:center}
 #policy-tree.is-study #tvReport {justify-self:center}
 #policy-tree.is-study #tvSvg .tv-link path {stroke-width:2}
@@ -80,29 +76,10 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-banner[hidden] {display:none}
 #policy-tree .tv-banner .ui-chip {flex:none;margin-top:1px;font-weight:650}
 
-/* 4. Versions: play, step, one chip per accepted tree */
+/* 4. Versions: many trees are cards. One tree has the bar (grow-bar.css). */
 #policy-tree .tv-body {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:18px 24px 20px;container-type:inline-size;min-width:0}
 #policy-tree .tv-versions {display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;min-width:0}
 #policy-tree .tv-versions:empty {display:none}
-#policy-tree .tv-play {flex:none;padding-inline:12px 15px;gap:7px}
-#policy-tree .tv-play .glyph {width:17px;height:17px}
-#policy-tree .tv-play[aria-pressed=true] .glyph {fill:none}
-#policy-tree .tv-stepper {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
-#policy-tree .tv-stepper > button {flex:none;width:var(--control-h);padding:0}
-#policy-tree .tv-stepper > button .glyph {width:17px;height:17px}
-#policy-tree .tv-chips {display:flex;gap:4px;min-width:0;overflow-x:auto;scrollbar-width:none;padding:3px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--well)}
-#policy-tree .tv-chips::-webkit-scrollbar {display:none}
-#policy-tree .tv-chip {
-  flex:none;min-height:34px;min-width:40px;padding:0 9px;border-color:transparent;border-radius:calc(var(--r-md) - 3px);
-  background:none;box-shadow:none;color:var(--muted);font:560 14px/1 var(--mono);
-}
-#policy-tree .tv-chip:hover:not(:disabled) {background:var(--hover);border-color:transparent;color:var(--text)}
-#policy-tree .tv-chip[aria-pressed=true],
-#policy-tree .tv-chip[aria-pressed=true]:hover:not(:disabled) {background:var(--active);border-color:var(--selected);color:var(--nav-ink)}
-#policy-tree .tv-chip.is-kept {color:var(--good-ink)}
-#policy-tree .tv-chip.is-dropped {color:var(--risk-ink)}
-#policy-tree .tv-chip.is-trial {color:var(--warm-ink)}
-#policy-tree .tv-version-note {flex:1 1 220px;margin:0;font-size:14.5px;line-height:1.45;color:var(--muted);font-variant-numeric:tabular-nums}
 #policy-tree .tv-routes:empty {display:none}
 #policy-tree #tvDigitPanel:empty {display:none}
 #policy-tree #tvDigitPanel {max-width:480px;min-width:0;font-size:14px}
@@ -127,9 +104,6 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-layout {display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,1fr);gap:18px;align-items:stretch;min-width:0}
 #policy-tree .tv-layout.is-deep {grid-template-columns:minmax(0,1fr) 300px}
 #policy-tree .tv-stage {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;min-width:0}
-#policy-tree .tv-tools {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;min-width:0}
-#policy-tree .tv-walk {gap:8px;padding-inline:12px 15px;color:var(--nav-ink)}
-#policy-tree .tv-walk .glyph {width:18px;height:18px}
 
 #policy-tree .tv-canvas {
   position:relative;min-width:0;min-height:260px;overflow:auto;overscroll-behavior-x:contain;scrollbar-width:thin;
@@ -464,19 +438,11 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policyEvolution .policy-mode button {padding:0 8px}
   #policy-tree {overflow:visible;background:none;border:0;border-radius:0;box-shadow:none}
   #policy-tree .tv-head {gap:8px;padding:0 0 10px;flex-wrap:wrap}
-  #policy-tree #tvSize {flex:1 1 100%}
-  #policy-tree #tvDepth {font-size:13px}
   #policy-tree #tvArchive {margin-top:16px}
   #policy-tree :is(#tvArchive,#tvCost) > :is(summary,p,.tv-spend) {padding-inline:0}
   #policy-tree .tv-banner {margin-bottom:16px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-md)}
   #policy-tree .tv-body {padding:0}
   #policy-tree .tv-versions {gap:10px}
-  #policy-tree .tv-play {flex:1 1 100%}
-  #policy-tree .tv-stepper {flex:1 1 100%}
-  #policy-tree .tv-chips {flex:1 1 auto}
-  #policy-tree .tv-tools {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
-  #policy-tree .tv-tools .tv-walk {gap:5px;padding-inline:9px;min-height:44px}
-  #policy-tree .tv-tools .tv-seg button {font-size:14px;padding-inline:3px}
   #policy-tree .tv-outline {padding:12px 10px}
   #policy-tree .tv-seg {min-width:0}
   #policy-tree .tv-routes summary, #policy-tree .tv-evidence summary {min-height:44px}
@@ -492,8 +458,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
   #policy-tree .tv-foot {margin-top:16px;padding:12px 0 0;background:none}
 }
 @media (pointer:coarse) {
-  #policy-tree :is(.tv-chip,.tv-clear,.tv-step,.tv-ol-q,.tv-ol-leaf) {min-height:44px}
-  #policy-tree .tv-chip {min-width:44px}
+  #policy-tree :is(.tv-clear,.tv-step,.tv-ol-q,.tv-ol-leaf) {min-height:44px}
   #policyEvolution .policy-mode button, #policy-tree .tv-seg button {min-height:40px}
 }
 

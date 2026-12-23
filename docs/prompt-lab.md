@@ -6,7 +6,7 @@
 
 ## Try a disputed label
 
-1. Select **GenAI images → Prompt lab → Learning sandbox** (address `#lab-sandbox`). Start with the original examples and **Max depth 2**. Answer **No** to verified AI disclosure and **Yes** to documented retouching. The highlighted path ends at **Camera photo**. All four synthetic examples there have that label.
+1. Select **GenAI images → Prompt lab → Details → Sandbox** (address `#lab-sandbox`). Start with the original examples and **Max depth 2**. Answer **No** to verified AI disclosure and **Yes** to documented retouching. The highlighted path ends at **Camera photo**. All four synthetic examples there have that label.
 2. Open **Training examples**. In the **No / Yes** row, change the AI-generated count from 0 to 1. The tree refits. Select the changed answer pair to replay it. The same facts now lead to **Review** because one label conflicts with three others.
 3. Choose **Restore training examples**. Set disclosure to **Unknown**. This also yields **Review**, this time because a required fact is missing. The lab treats an unknown answer separately from **No**.
 4. Open **Photo editing** under related guidelines if the selected policy version contains it. Check the original clause and its version before deciding whether the label, the question or the policy needs another look.

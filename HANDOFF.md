@@ -808,3 +808,16 @@ Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1b
 - **Checked against the real study records:** headlines, the cost table and the side tests. The table's sums equal the records, $376.34 for digits, $252.53 for photos and $153.02 for the side tests.
 - **All photos were read twice for nudity and gore.** 1,084 ids and 60 paths are on the host's private list. Files in the folders of source photos and thumbnails open only if a published manifest names them.
 - **Left.** The owner's answer to the cleanup idea. The labels of the two older published benchmark sets can be read under `/manifests/`, while the Run page calls the benchmark locked: close them or change the word.
+
+### 23 December 2026 · Prompt lab with three tabs and one bar
+
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Built, not live.** The owner approved the pictures of the idea (16:49 UTC). He sees the finished pages before a release.
+
+- **Three tabs:** Graph, Tree and Details. Details has a second row with everything else: Traces, Rules, Drafter, Judge, Sandbox and Other runs (`#labParts` in `web/index.html`, `VIEW` and `setMode` in `web/lab.js`). Nothing was deleted, and every old address still opens its part. New addresses are `#lab-runs` and, for the list of rules, `#lab-records`.
+- **One bar** under the graph and the tree, `web/grow-bar.js` and `web/grow-bar.css`: "Watch it grow", a track to drag, the full screen. It replaces the stepper, the chips, the size switch and the layout switch. The hidden `#policyGraphVersion` stays the source of the graph's version, and only the Archive shows it.
+- **One line** below it says which step is on show and what it changed. For a run that judges several questions together it names what validation kept by comparing the trees, because the record's `stack_gate` can say "rejected" for an iteration whose own question was kept.
+- **The tree always fits as a whole** (`fitStage` in `web/tree-view.js`). The stage has the height of the last version, so the bar does not move while the tree grows. Larger working trees are drawn smaller.
+- **On a phone** a card opens only on a tap, or on a walk, and the page moves so that the chosen rule or question stays above it. Search, zoom and the list of rules are in the full screen and under Details.
+- **Another run's tree,** chosen under Details, is named in the line at the top with a way back to the example.
+- **Tests.** `tests/grow-bar.test.cjs` is new. `tests/smoke.cjs`, `layout.cjs` and `prompt-lab.cjs` use the new tabs. In a clone without the private images `smoke.cjs` ends on their missing files, after all its page checks passed, and `tree-and-axes.cjs` needs the recorded digit runs.
+- **Left.** The owner's yes to the release. Then the idea for Results (Findings, All runs, Review), with pictures of its own first.
