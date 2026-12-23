@@ -51,9 +51,20 @@ Fill this in from a run's `score-<role>.json`, never from memory, and name the n
 | run | epochs | training digits | held-out digits (3,000) | validation digits of MNIST-1920 (1,000) | validation digits of MNIST-5760 (5,000) |
 | --- | --- | --- | --- | --- | --- |
 | first short run, 23 December 2026 | 10 | 49,400 | 2,978 (99.27%) | 992 (99.20%) | 4,971 (99.42%) |
+| only the 1,920 training digits of the rules (`--only-plan-training`), 23 December 2026 | 800 | 1,920 | 2,973 (99.10%) | 991 (99.10%) | 4,950 (99.00%) |
 
 The short run took under 15 minutes for the three networks. Each network alone: 2,981, 2,979 and 2,975 of the held-out digits, 994, 993 and 992 of the 1,000, and 4,971, 4,964 and 4,964 of the 5,000, so after 10 epochs the three together are no better than the best one alone. On the 4,000 validation digits of MNIST-5760 that are not among the 1,000 of MNIST-1920 the three together have 3,979 right (99.47%).
 
-**Beside the rules, on the same 4,000 validation digits (23 December 2026).** The second look at 280 pixels has 3,917 right (97.92%), this short run 3,979 (99.47%). The network is right on 73 digits where the second look is wrong and wrong on 11 where it is right. Both are wrong on 10, on 9 of them with the same other digit. Details in [docs/second-look.md](second-look.md).
+**The same 1,920 digits the rules were learned from.** The three networks took 44 minutes for 800 epochs. Each alone: 2,970, 2,969 and 2,975 of the held-out digits, 991, 987 and 990 of the 1,000, and 4,945, 4,942 and 4,945 of the 5,000. On the 4,000 validation digits that are not among the 1,000 the three together have 3,959 right (98.97%). None of the validation or final digits was among the 1,920.
+
+**Beside the rules, on the same 4,000 validation digits (23 December 2026).** Three separate lines:
+
+| line | labelled digits it learned from | right of 4,000 |
+| --- | --- | --- |
+| rules with language models: the second look at 280 pixels | 1,920 | 3,917 (97.92%) |
+| network, 800 epochs | the same 1,920 | 3,959 (98.97%) |
+| network, short run of 10 epochs | 49,400 | 3,979 (99.47%) |
+
+Against the second look the network of the same 1,920 digits is right on 65 digits where the second look is wrong, and wrong on 23 where it is right (p 0.00001 by request). Both are wrong on 18, on 16 of them with the same wrong digit. The short run is right on 73 where the second look is wrong and wrong on 11 where it is right. Both are wrong on 10, on 9 of them with the same wrong digit. So more labelled digits are not the only reason the network is ahead: from the very same 1,920 it makes half as many mistakes, 41 against 83. Its training turns and shifts every batch, so it sees many variants of each digit. What the rules have instead is that they can be read, and that they come from a few looks at each digit. Details in [docs/second-look.md](second-look.md).
 
 **The third growth round's larger sets** (20,000 training, 10,000 validation and 5,000 final digits, all official training digits) hold digits that the short run trained on. So the short run is compared with readers only on the validation digits named above. The full run is to leave the larger validation and final sets out, and its record will say whether it did.
