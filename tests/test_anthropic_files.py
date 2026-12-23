@@ -16,6 +16,7 @@ from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files as files
 from pipeline.providers import kg_label
+from pipeline.providers.anthropic_client import FIVE_MINUTES
 from pipeline.providers.base import LabelRequest
 from pipeline.providers.pricing import compute_call_cost
 from pipeline.providers.registry import build_client
@@ -117,12 +118,15 @@ def test_a_single_photo_is_only_kept_when_no_rules_stand_before_it(photos, tmp_p
 
 
 def test_photos_that_are_read_only_once_are_not_stored(photos, tmp_path, monkeypatch):
-    """Storing costs twice the usual price for these tokens. It pays off from the second reading on."""
+    """Storing costs twice the usual price for these tokens. It pays off from the second reading on.
+
+    What all requests share is then kept for five minutes at a time, which each request renews.
+    """
     _, stored = photos.ask(_policy(tmp_path / "again"))
     monkeypatch.setenv(files.ONCE_VAR, "1")
     _, once = photos.ask(_policy(tmp_path / "once"))
-    assert files.CACHE in [b.pop("cache_control", None) for b in stored if b["type"] == "image"]
-    assert once == stored and not any("cache_control" in b for b in once if b["type"] == "image")
+    marks = [[(b["type"], b.pop("cache_control")) for b in blocks if "cache_control" in b] for blocks in (stored, once)]
+    assert once == stored and marks == [[("text", files.CACHE), ("image", files.CACHE)], [("text", FIVE_MINUTES)]]
 
 
 def test_only_the_example_pictures_of_a_graph_can_go_by_file_id(photos, tmp_path, monkeypatch):

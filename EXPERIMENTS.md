@@ -1081,7 +1081,7 @@ The owner asked where we can save. The answer comes from stored records alone. [
 
 The first round is not in this table. Its drafts were recorded in another form, and one digit rule was kept.
 
-**4. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $131 and final readings $117 in the studies, and tests beside them $180. None of our code uses it. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
+**4. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $131 and final readings $117 in the studies, and tests beside them $180. Since this review our code can do it for Claude's first answers and final readings ([`--half-price`](docs/TECHNICAL-REFERENCE.md#half-price)). No paid run has used it yet, and Luna and Gemini still need the same. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
 
 **5. The start of every request can be kept.** Haiku's simple question on a digit sends 748 new tokens, and about 610 of them are the same each time. Claude keeps a shared start [from 512 tokens on](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), at a tenth of the price. We had not marked it, because older models needed 4,096. The code does so since this review. The simple question should then cost $0.053 per 1,000 digits in place of $0.108, and a photo $0.09 in place of $0.14. This comes from token counts. No bill has shown it yet, so the first paid run has to: its records must list cached tokens for the simple question.
 
@@ -1128,7 +1128,7 @@ The first round is not in this table. Its drafts were recorded in another form, 
 
 A small network trained on MNIST itself reads digits better than any of these, 99.5 to 99.7% right, and costs nothing to run (thread "Reach leading MNIST accuracy", on its own branch).
 
-**What changes from now on:** a look before every growth, one arm, labeled pictures first, final tests in blocks with at least 1,000 images, no second reading and no kept photos in a final test. The mark for the shared start is in the code. Half price needs code as well, and that is next, without any paid call.
+**What changes from now on:** a look before every growth, one arm, labeled pictures first, final tests in blocks with at least 1,000 images, no second reading and no kept photos in a final test. The mark for the shared start and half price for Claude are in the code. The first paid run with each has to show in its records that the bill is lower.
 
 ## Question format check · 22 December 2026
 

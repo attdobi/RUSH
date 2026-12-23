@@ -51,7 +51,7 @@ from pipeline.providers.base import (
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
-from pipeline.providers.pricing import compute_call_cost
+from pipeline.providers.pricing import BATCH_FACTOR, compute_call_cost
 from pipeline.providers.retries import retry_call
 
 logger = logging.getLogger(__name__)
@@ -316,7 +316,9 @@ class AnthropicClient(LabelClient):
             return {"type": "text", "text": part}
 
         # One lifetime for every mark of a request: a shorter one may not stand before a longer one.
-        mark = FIVE_MINUTES if uploads is None else anthropic_files.CACHE
+        # An hour is for photos that will be read again.
+        an_hour = uploads is not None and anthropic_files.read_again()
+        mark = anthropic_files.CACHE if an_hour else FIVE_MINUTES
         with_file_id = anthropic_files.for_examples() if first.examples else None
         examples = example_pieces(first, words, lambda r: {
             "type": "image", "source": self._picture(r, with_file_id, prepare_example)[1]})
@@ -324,9 +326,9 @@ class AnthropicClient(LabelClient):
             examples[-2]["cache_control"] = dict(mark)
         before, after = kg_label.around_photos(text, first.area)
         order = kg_label.one_image_order(first.area) if len(requests) == 1 else None
-        if uploads is not None and not (order and after) and anthropic_files.read_again():
+        if an_hour and not (order and after):
             # Behind rules of its own a photo would be stored anew for every draft, and never read again.
-            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
+            pictures[-1]["cache_control"] = dict(mark)
         if first.pictures_first or uploads is None or order:
             # Keep the instructions and policy before the variable image IDs.
             blocks = in_order(first, words if first.pictures_first else lambda part: self._policy_block(part, mark),
@@ -387,7 +389,8 @@ class AnthropicClient(LabelClient):
         return batch_results(requests, prepared, ontology, items, raw,
                              elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
                              cached=cached, written=written,
-                             **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if uploads else {}))
+                             **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if an_hour else {}),
+                             **({"price_factor": BATCH_FACTOR} if self._was_in_a_batch(response) else {}))
 
     def _picture(self, request: LabelRequest, uploads: anthropic_files.Uploads | None,
                  prepare: Callable[..., PreparedImage] = prepare_image_for_labeling,
@@ -572,6 +575,13 @@ class AnthropicClient(LabelClient):
                 return None
 
         return _field("cache_read_input_tokens"), _field("cache_creation_input_tokens")
+
+    @staticmethod
+    def _was_in_a_batch(response: Any) -> bool:
+        """Whether this answer came at half price (``anthropic_batches``)."""
+        usage = response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+        tier = usage.get("service_tier") if isinstance(usage, dict) else getattr(usage, "service_tier", None)
+        return tier == "batch"
 
     @staticmethod
     def _extract_text(response: Any) -> str:

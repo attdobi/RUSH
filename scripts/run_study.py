@@ -41,6 +41,10 @@ A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_ph
 Every step uploads the photos it needs first, so the final ones leave this computer last.
 With ``example_uploads`` that holds for the example pictures of a graph alone.
 
+A ``judges`` step with ``half_price`` has Claude answer in batches, all its readings at once
+(``pipeline/providers/anthropic_batches.py``). That costs half and can take an hour, rarely a day.
+A final step does the same for what it can with the option ``--half-price``.
+
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
     python scripts/run_study.py --set-daily-limit 130 --only-today
@@ -616,6 +620,8 @@ class Runner:
                     record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
             if "policy" in step:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
+            if step.get("half_price") and any(not judge.startswith("anthropic/") for judge in _readers(step)):
+                raise ValueError(f"{step['title']}: only Claude answers in batches")
             for source in step.get("policies", {}).values():
                 if (path := earlier_run(source)) and not path.is_file():
                     raise ValueError(f"{source} is not here")
@@ -679,12 +685,16 @@ class Runner:
         If the step names a ``policy``, a graph that grew in an earlier study, they answer with its rules.
         The two sets never share a run: the drafter may learn from one only. A second and third
         reading tell a change that repeats from chance. They wait for the first one, which fills
-        the provider's cache.
+        the provider's cache. With ``half_price`` all of them are sent at once.
         """
         plan, manifest = self._files(step)
         doc, models, spend = load_split_plan(plan), _readers(step), Spend()
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
         version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
+        readings, in_batches = step.get("readings", 1), bool(step.get("half_price"))
+        if in_batches and self.live and judge_pass.half_price_usd(
+                models, readings * sum(map(len, images.values()))) > budget:
+            raise StudyStopped("cost_cap")
 
         def read(reading: int, name: str, at_once: int) -> bool:
             got = judge_pass.JudgePass()
@@ -701,7 +711,8 @@ class Runner:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
                                models=models, ids=images[name], manifest=manifest, version=version,
                                concurrency=at_once, per_request=_per_request(step),
-                               stage=name, paid=_paid(self.live), into=got,
+                               stage=name, into=got,
+                               paid=[*_paid(self.live), *[judge_pass.HALF_PRICE] * (in_batches and self.live)],
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
                 with self.lock:
@@ -709,8 +720,7 @@ class Runner:
                     _note(record, record["records"], spend.block())
             return judge_pass.too_many(got.missing, images[name])
 
-        readings = step.get("readings", 1)
-        for numbers in ([1], range(2, readings + 1)):
+        for numbers in ([range(1, readings + 1)] if in_batches else [[1], range(2, readings + 1)]):
             passes = [(n, name) for n in numbers for name in images]
             share = max(1, 2 * _at_once(step) // max(1, len(passes)))
             if passes and any(side_by_side([partial(read, *one, share) for one in passes])):

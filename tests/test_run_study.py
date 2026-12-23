@@ -706,6 +706,32 @@ def test_a_first_reading_without_any_answer_ends_the_step(runner, monkeypatch):
     assert len(asked) == 2 and _record(job)["cost_usd_total"] == 1
 
 
+def test_first_answers_in_batches_are_all_sent_at_once(runner, monkeypatch):
+    claude = [judge for judge in PANEL if judge.startswith("anthropic/")]
+    step = dict(kind="judges", id="start", area=AREA, plan="p.json", title="a", models=claude, readings=3,
+                half_price=True)
+    runner.study["steps"] = [step]
+    together, asked = threading.Barrier(6, timeout=20), []
+
+    def ask(*_, ids, into, paid, **options):
+        together.wait()
+        asked.append(paid)
+        into.run_ids, into.missing, into.spend = [f"r{len(asked)}"], {}, _spent(.5)
+
+    monkeypatch.setattr(run_study.judge_pass, "ask", ask)
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    assert job.run() == 0 and asked == [["--live", "--allow-spend", judge_pass.HALF_PRICE]] * 6
+    # They go out before one has shown its price, so all of them have to fit into the day.
+    monkeypatch.setattr(run_study.judge_pass, "half_price_usd", lambda models, images: 1e6)
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+    job._spent_today = lambda: 0
+    assert job.run() != 0 and len(asked) == 6 and _record(job)["stop_reason"] == "cost_cap"
+    step["models"] = PANEL
+    with pytest.raises(ValueError, match="only Claude"):
+        run_study.Runner(runner.study, plans=runner.plans, live=True).check()
+
+
 def _pair(runner, call):
     """A graph and a tree that grow at the same time, then a last step."""
     steps = [dict(kind=kind, id=kind, area=AREA, plan="p.json", title=kind, models=PANEL[:1])
