@@ -1192,7 +1192,7 @@ def test_the_tree_below_the_new_graph_grows_like_the_tree_beside_it():
     before, after = (vars(run_final_reading.parse_args(run_study.final_command(
         step, policies={}, tune=[], **files)[3:])) for step in (old["steps"][3], final))
     assert {key: after[key] for key in after if after[key] != before[key]} == {
-        "judges": haiku, "apis": "", "best_start": None, "side_by_side": False}
+        "judges": haiku, "apis": "", "best_start": None, "side_by_side": False, "concurrency": new["at_once"]}
     # Only Haiku is asked, five times, on the same final digits. The graph is the one the tree starts from.
     assert final["plan"] == old["steps"][3]["plan"] and final["policies"]["graph"] == graph
 

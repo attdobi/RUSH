@@ -297,7 +297,7 @@
          "policies": {"graph": "exp-20261223T095940-d490fb", "tree": "tree",
                       "tree without the graph": "texp-20261223T095940-f4b462"},
          "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--apis", "",
-                     "--judges", "anthropic/claude-haiku-5-5-low"]}
+                     "--judges", "anthropic/claude-haiku-5-5-low", "--concurrency", "64"]}
       ]
     }
   ]
