@@ -262,11 +262,12 @@ def test_a_tree_without_enough_repeated_mistakes_costs_no_draft(tmp_path):
 
 
 def test_mistakes_that_share_a_request_count_once(tmp_path):
-    # The chance test counts a request once, so 20 mistakes in 8 requests are 8 chances to show a gain.
-    _, state, seen = _tree(tmp_path, (PIN,), k_max=1, min_mistakes=9)
-    assert not seen and state["cycles"][1]["repeated_mistakes_at"]["r.n"] > 9
-    _, state, seen = _tree(tmp_path / "eight", (PIN,), k_max=1, min_mistakes=8)
-    assert len(seen) == 1 and state["cycles"][1]["splits"][0]["repeated_mistakes"]["in_requests"] == 8
+    # The chance test counts a request once. The 120 images are read in 12 requests.
+    _, state, seen = _tree(tmp_path, (PIN,), k_max=1, min_mistakes=13)
+    assert not seen and state["cycles"][1]["repeated_mistakes_at"]["r.n"] > 13
+    crank, state, seen = _tree(tmp_path / "fewer", (PIN,), k_max=1, min_mistakes=6)
+    mistakes = state["cycles"][1]["splits"][0]["repeated_mistakes"]
+    assert len(seen) == 1 and 6 <= mistakes["in_requests"] <= 12 < mistakes["wrong_every_time"]
 
 
 # Half of the eights are misread: some as a 0, some as a 2, some as a 9.
@@ -326,15 +327,21 @@ def test_one_branch_alone_holds_too_few_mistakes_to_prove_a_gain(tmp_path):
     assert check["flips_good"] >= 4 and not check["flips_bad"] and "could be chance" in check["reason"]
 
 
-def test_a_question_that_all_branches_share_is_read_in_shared_requests(tmp_path):
+def test_a_question_is_read_in_the_requests_of_the_whole_set(tmp_path):
     crank, _, _, _ = _digits(tmp_path, (LOOPS,), every_branch=True)
     reached = [i for i in crank.gate_ids if crank._decide(crank.tree, [i])[1][i, "m1"].leaf_id.count(".") > 1]
-    assert crank._draws(crank.base_tree, crank.tree, crank.gate_ids) == judge_pass.requests_of(reached)
+
+    def draws(ids):
+        return [mine for group in judge_pass.requests_of(crank.gate_ids)
+                if (mine := [i for i in group if i in ids])]
+
+    assert crank._draws(crank.base_tree, crank.tree, crank.gate_ids) == draws(reached)
+    # Nearly every request holds some of them. In requests of their own they would be far fewer draws.
+    assert len(draws(reached)) > 1.5 * len(judge_pass.requests_of(reached))
     # A draft goes to its own branch first and then to the others.
     own = [i for i in reached if crank._decide(crank.tree, [i])[1][i, "m1"].leaf_id.startswith("r.2.")]
     apart = crank._draws(crank.base_tree, crank.tree, crank.gate_ids, "r.2")
-    assert sorted(apart) == sorted([*judge_pass.requests_of(own),
-                                    *judge_pass.requests_of(set(reached) - set(own))])
+    assert sorted(apart) == sorted([*draws(own), *draws(set(reached) - set(own))])
 
 
 def test_the_first_batch_can_be_larger(tmp_path):

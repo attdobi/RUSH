@@ -142,16 +142,22 @@ class ImageRef:
 
 @dataclass(frozen=True)
 class ImageGroup:
-    """Images that share one request, in this order. ``fillers`` complete a
-    request that would otherwise hold fewer images than the judge is used to.
-    Their answers are not kept."""
+    """Images that share one request, and are sent in the order ``sent``.
+
+    ``fillers`` are the ones that complete the request. Their answers are not kept.
+    """
 
     images: tuple[ImageRef, ...]
     fillers: tuple[ImageRef, ...] = ()
+    order: tuple[ImageRef, ...] = ()
+
+    @property
+    def sent(self) -> tuple[ImageRef, ...]:
+        return self.order or (*self.images, *self.fillers)
 
     @property
     def key(self) -> str:
-        return "|".join(image.key for image in (*self.images, *self.fillers))
+        return "|".join(image.key for image in self.sent)
 
 
 @dataclass
@@ -276,7 +282,8 @@ def _group_call(group: ImageGroup, members: Sequence[RouterCall], *,
         values = [getattr(row, name) for row in paid if getattr(row, name) is not None]
         return sum(values) if values else None
 
-    kept = members[:len(group.images)]
+    asked = {image.key for image in group.images}
+    kept = [member for member in members if member.image_key in asked]
     for member in kept:
         member.group = group
     return RouterCall(
@@ -623,8 +630,7 @@ class FakeRouter:
         )
 
     def ask_group(self, group: ImageGroup, question: Question) -> RouterCall:
-        return _group_call(group, [self.ask(image, [question])
-                                   for image in (*group.images, *group.fillers)])
+        return _group_call(group, [self.ask(image, [question]) for image in group.sent])
 
 
 class RegistryRouter:
@@ -775,7 +781,7 @@ class RegistryRouter:
 
         if question.options:
             raise ValueError("The digit root requires a Decisions router")
-        images = (*group.images, *group.fillers)
+        images = group.sent
         start = time.monotonic()
         try:
             requests = [LabelRequest(

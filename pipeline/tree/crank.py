@@ -1053,23 +1053,24 @@ class TreeCrank:
     def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef]) -> list[Job]:
         """The calls that ask ``router`` one question about ``images``.
 
-        In groups, images share requests as in every other pass of the judges:
-        ten at a time, in the same mixed order. The last request is completed
-        with other images of the same set, so a judge always reads the same
-        number of images at once.
+        In groups, the images stay in the requests of ten that every pass of the
+        judges over the whole set uses. So the judge sees the usual mix, and the
+        images of one branch are spread over many requests. In requests of their
+        own, the 40 images of a small branch are four draws for the chance test,
+        and four draws can never give less than 1 in 16.
         """
         if not self._reads_in_groups(router):
             return [(router, image, [question]) for image in images]
-        by_id = {image.image_id: image for image in images}
-        groups = judge_pass.requests_of(by_id)
+        asked = {image.image_id for image in images}
         pool = (self.validation_ids if images[0].image_id in self._validation_set
                 else self.gate_ids if images[0].image_id in self._gate_set else self._seen)
-        room = judge_pass.PER_REQUEST - len(groups[-1])
-        others = [i for group in judge_pass.requests_of(pool) for i in group if i not in groups[-1]]
-        fillers = tuple(self.images[i] for i in others[:room])
-        return [(router, ImageGroup(tuple(by_id[i] for i in group),
-                                    fillers if group is groups[-1] else ()), [question])
-                for group in groups]
+        jobs: list[Job] = []
+        for group in judge_pass.requests_of(pool):
+            sent = tuple(self.images[i] for i in group)
+            if mine := tuple(image for image in sent if image.image_id in asked):
+                jobs.append((router, ImageGroup(
+                    mine, tuple(image for image in sent if image.image_id not in asked), sent), [question]))
+        return jobs
 
     def _route_groups(self, tree: DecisionTree, image_ids: Sequence[str], routers: Sequence[Router],
                       targets: Sequence[AnswerStore], *, phase: str, k: int | None) -> None:
@@ -1346,7 +1347,7 @@ class TreeCrank:
         return ([s for s in members if s.truth == leaf_label or s.image_id in lasting],
                 {"readings": 1 + len(self._further), "wrong_once": len(wrong),
                  "wrong_every_time": len(lasting),
-                 "in_requests": sum(1 for group in judge_pass.requests_of({s.image_id for s in members})
+                 "in_requests": sum(1 for group in judge_pass.requests_of(self._seen)
                                     if lasting.intersection(group))})
 
     def _mistakes_at(self, by_leaf: Mapping[str, Sequence[growth.Sample]], *, k: int
@@ -1366,22 +1367,20 @@ class TreeCrank:
         """``ids`` by the request that asked them the question ``after`` adds to ``before``.
 
         Images of one request share the judge's mood, so the chance test counts
-        a request once. All images that wait for one question are asked together,
-        whatever their branch. A draft went to the leaf ``asked_first`` before
+        a request once. Each question goes to the images that wait for it, in the
+        requests of the whole set. A draft went to the leaf ``asked_first`` before
         the others. If an image met several new questions, the last decides.
         """
         _, decisions = self._decide(after, ids)
-        reached: dict[tuple[str, bool], set[str]] = {}
         last: dict[str, tuple[str, bool]] = {}
         for (image_id, _), decision in sorted(decisions.items()):
             for step in decision.path:
                 old = before.nodes.get(step.node_id)
                 if old is None or old.is_leaf:
-                    asked = step.question_id, step.node_id == asked_first
-                    reached.setdefault(asked, set()).add(image_id)
-                    last[image_id] = asked
-        return [[i for i in group if last[i] == asked] for asked, images in sorted(reached.items())
-                for group in judge_pass.requests_of(images)]
+                    last[image_id] = step.question_id, step.node_id == asked_first
+        requests = judge_pass.requests_of(ids)
+        return [draw for asked in sorted(set(last.values())) for group in requests
+                if (draw := [i for i in group if last.get(i) == asked])]
 
     def _sum_readings(self, before: DecisionTree, after: DecisionTree,
                       votes: tuple[list[dict[str, Any]], list[dict[str, Any]]],
