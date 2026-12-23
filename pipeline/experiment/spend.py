@@ -22,7 +22,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Container, Iterable, Iterator, Mapping
+import threading
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,18 @@ _EFFORT = re.compile(r"-(low|medium|high|xhigh)$")
 def with_effort(model_id: str, effort: str | None) -> str:
     """A model id ends in the reasoning effort it sends by default. This names the one that was sent."""
     return _EFFORT.sub(f"-{effort}", model_id) if effort else model_id
+
+
+class UsageLog(list):
+    """What each drafter call used. Several drafters can write to it at the same time."""
+
+    def append(self, row: Mapping[str, Any]) -> None:
+        super().append({**row, "thread": threading.get_ident()})
+
+
+def own_rows(usage: Sequence[Mapping[str, Any]], since: int) -> list[Mapping[str, Any]]:
+    """The rows that this thread has added to ``usage`` after the first ``since``."""
+    return [row for row in usage[since:] if row.get("thread", threading.get_ident()) == threading.get_ident()]
 
 
 class Spend:

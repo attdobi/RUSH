@@ -72,7 +72,7 @@ from pipeline.experiment import (  # noqa: E402
     focused_training, judge_pass, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
-from pipeline.experiment.spend import graph_spend  # noqa: E402
+from pipeline.experiment.spend import UsageLog, graph_spend  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -1614,7 +1614,7 @@ def main(argv: list[str] | None = None) -> int:
         if live:
             exp_store.try_ingest_run(ROOT, run_id)
 
-    usage_drafter: list[dict[str, Any]] = []
+    usage_drafter = UsageLog()
     usage_gate: list[dict[str, Any]] = []
     if live:
         from pipeline.providers.registry import get_chat_callable
