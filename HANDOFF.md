@@ -24,15 +24,15 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study in `scripts/studies.json` | `genai-growth` | `mnist-growth` |
+| Study in `scripts/studies.json` | `genai-growth-2`. The first round was `genai-growth` | `mnist-growth-2`. The first round was `mnist-growth` |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
 | Who learns | Claude Haiku 5.5, 950 of 1,000 right with the question alone | Claude Haiku 5.5, 930 with enlarged digits |
 | Also compared with | Nobody, Haiku is the best model here | Luna with the question alone, 968 |
 | Images | 5,760 training, 5,000 validation, 1,000 final (`GenAI-5760.*`) | The same numbers (`MNIST-5760.*`) |
 | Expected cost and time | Up to about $200, 1.5 to 2 hours | About $65, 1 to 1.5 hours |
-| State | Second round built, not started | Second round built, not started |
+| State | Second round running since 04:37 UTC on 23 December, `study-20261223T043749-54c257` | Second round running since 04:37 UTC on 23 December, `study-20261223T043742-d8b529` |
 
-**The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **Both accounts are out of credit** since 03:23 (Anthropic) and 03:37 (OpenAI). The second round starts when they have some again.
+**The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round runs from commit `89abd5c`** in a prepared release folder that is not live. Leave that folder and the shared Python environment alone until both studies have ended. If an account runs empty, a run waits up to half an hour for it to be topped up.
 
 **What each one must answer,** against the simple question: does growing a graph help, does a tree improve recall and false alarms within the 0.03 tolerances, and which of the two is better? That the graph should win because of its priors is a hypothesis, and these runs cannot show why one wins. The benchmark stays sealed.
 

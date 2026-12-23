@@ -49,10 +49,12 @@ def photos(plan: Path, manifest: Path) -> dict[str, Path]:
 def upload(paths: dict[str, Path], index: Path, *, live: bool, at_once: int = 16) -> dict[str, int]:
     """Bring the index up to date. ``known`` photos were there already."""
     client = build_client(READER)
-    shape = dict(max_size=(MAX_LONGEST_EDGE_PX,) * 2, min_edge=client.min_image_edge, jpeg_quality=JPEG_QUALITY)
+    shape = dict(max_size=(MAX_LONGEST_EDGE_PX,) * 2, jpeg_quality=JPEG_QUALITY)
     uploads = anthropic_files.Uploads(index)
-    if uploads.files and uploads.prepared_as != anthropic_files.settings(**shape):
-        raise ValueError(f"{index.name} holds photos that were prepared in another way")
+    if uploads.prepared_as != anthropic_files.settings(**shape):
+        if any(map(uploads.valid, uploads.files)):
+            raise ValueError(f"{index.name} holds photos that were prepared in another way")
+        uploads.files = {}
     uploads.prepared_as = anthropic_files.settings(**shape)
     lock, done = threading.Lock(), {"known": 0, "uploaded": 0, "to_upload": 0}
 

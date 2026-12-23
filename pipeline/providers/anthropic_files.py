@@ -89,6 +89,6 @@ def on_record() -> dict[str, str]:
     return {"claude_photos": BY_FILE_ID} if os.environ.get(FILES_VAR) else {}
 
 
-def settings(*, max_size: tuple[int, int], min_edge: int, jpeg_quality: int) -> dict[str, Any]:
+def settings(*, max_size: tuple[int, int], jpeg_quality: int) -> dict[str, Any]:
     """How a photo was made ready. An upload made another way is another picture."""
-    return {"max_size": list(max_size), "min_edge": min_edge, "jpeg_quality": jpeg_quality}
+    return {"max_size": list(max_size), "jpeg_quality": jpeg_quality}

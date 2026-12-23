@@ -545,6 +545,7 @@ def test_two_steps_side_by_side_run_at_the_same_time(runner):
             raise run_study.StudyStopped("canceled")
         both.wait()                     # Neither gets on before the other has started.
         assert [s["status"] for s in _record(job)["steps"]] == ["running", "running", "waiting"]
+        both.wait()                     # Nor before the other has seen both running.
         _finished_growth(argv)
         return 0
 
@@ -774,7 +775,8 @@ def test_every_listed_study_is_runnable():
                 assert args.reading_id == "final-1"
                 luna, haiku = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
                 assert (args.primary, args.best_start) == {
-                    "genai-growth": (haiku, None), "mnist-growth": (haiku, luna)}[study["id"]]
+                    "genai-growth-2": (haiku, None), "mnist-growth-2": (haiku, luna)}[study["id"]]
+                assert run_study.learner(study) == haiku
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
                 first = next(s for s in study["steps"] if s["kind"] == "graph" and s.get("group") == step.get("group"))
@@ -812,7 +814,7 @@ def test_both_areas_grow_with_the_same_settings():
         # With writers, every training image is there from the first step.
         own = ("area", "models", "concurrency", "batch_n")
         seen[study["id"]] = [{k: v for k, v in vars(args).items() if k not in own} for args in (g, t)]
-    assert set(seen) == {"genai-growth", "mnist-growth"} and seen["genai-growth"] == seen["mnist-growth"]
+    assert set(seen) == {"genai-growth-2", "mnist-growth-2"} and seen["genai-growth-2"] == seen["mnist-growth-2"]
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

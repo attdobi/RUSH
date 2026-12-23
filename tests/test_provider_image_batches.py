@@ -46,9 +46,9 @@ def _requests(tmp_path, model, count, ontology=GENAI_ONTOLOGY):
     return requests
 
 
-def _sent(model, request):
-    """The picture as this provider gets it. Only Claude gets a tiny one enlarged."""
-    return prepare_image_for_labeling(request.image_path, min_edge=200 if model == HAIKU else 0)
+def _sent(request):
+    """The picture as every provider gets it."""
+    return prepare_image_for_labeling(request.image_path)
 
 
 def _item(request, i):
@@ -134,7 +134,7 @@ def test_one_sdk_call_joins_reordered_items_to_the_right_images(
 ):
     monkeypatch.setenv("RUSH_ANTHROPIC_PROMPT_CACHE", "on")
     requests = _requests(tmp_path, model, size, ontology)
-    prepared = [_sent(model, r) for r in requests]
+    prepared = [_sent(r) for r in requests]
     items = [_item(r, i) for i, r in enumerate(requests)]
     client, send = _mock_client(
         model, {"items": items[::-1]}, echo=prepared[0].to_base64(),
@@ -242,7 +242,7 @@ def test_partial_duplicate_foreign_and_invalid_items_never_shift_answers(model, 
         else:
             assert r.label == "abstain" and r.confidence is None
             assert r.error == ("invalid_batch_label" if i in (3, 5, 9) else "batch_id_mismatch")
-        assert r.prepared_image_sha256 == _sent(model, requests[i]).sha256
+        assert r.prepared_image_sha256 == _sent(requests[i]).sha256
     _assert_accounting(model, results)
 
 

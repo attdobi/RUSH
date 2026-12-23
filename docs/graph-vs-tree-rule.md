@@ -10,7 +10,7 @@ AI photos and MNIST digits are separate studies. They share no images, rules or 
 
 | | AI photos | Digits |
 | --- | --- | --- |
-| Study | `genai-growth` | `mnist-growth` |
+| Study | `genai-growth-2` | `mnist-growth-2` |
 | Starting question | Is this image AI-generated (made by a generative image model) rather than a real photograph? | Review the image and return the digit in the image (0–9). |
 | Reader, while learning and at the end | Claude Haiku 5.5, low reasoning | The same |
 | Right with the starting question, of 1,000 | 950, then 952 | 925, then 930 with [larger digits](image-size.md). 863, then 866 with small ones |

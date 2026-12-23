@@ -55,7 +55,7 @@ These are validation images, so later runs will choose rules on them. They are n
 
 The kept digit rule: "Favor 8 when a lower loop meets an upper stroke that folds back into a second lobe at a pinched or crossed waist, even if one lobe is open, angular or filled with ink. Do not apply this when a single rising stem extends above the lower loop without folding back into a lobe."
 
-**Second round.** Haiku learns in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time ([the loop](docs/graph-vs-tree-rule.md#how-both-arms-grow)). Built on 23 December. It starts as soon as the accounts at Anthropic and OpenAI have credit again. The results will stand here.
+**Second round, `genai-growth-2` and `mnist-growth-2`.** Haiku learns in both areas, from 5,760 training and 5,000 validation images, with twelve writers at a time ([the loop](docs/graph-vs-tree-rule.md#how-both-arms-grow)). Built on 23 December. It starts as soon as the accounts at Anthropic and OpenAI have credit again. The results will stand here.
 
 ## Digit size test · 22 December 2026
 
@@ -99,17 +99,18 @@ Haiku read the 1,920 training digits again, with the simple question and with tw
 
 ## Many focused rules, and the reason before the label · 23 December 2026
 
-Tests on training images that prepared the second round, about $19. Haiku reads, Astra writes. All rules were written for these same images, so the numbers show which way to go and are no result. Validation decides.
+Tests on training images that prepared the second round, about $20. Haiku reads, Astra writes. All rules were written for these same images, so the numbers show which way to go and are no result. Validation decides.
 
-**48 rules, one kind of mistake each.** 24 writers per area got 8 mistakes of one kind and 8 right answers. Each rule was read alone on the 1,920 training images, and the best ones together. Right answers, of 1,920:
+**48 rules, one kind of mistake each.** 24 writers per area got 8 mistakes of one kind and 8 right answers. Each rule was read alone on the 1,920 training images, and the best ones together, twice. Right answers, of 1,920:
 
 | | Simple question | Best rules together |
 | --- | ---: | ---: |
-| Digits, four rules | 1,791, then 1,795 | 1,822 |
-| Photos, three rules | 1,847 | 1,864 |
+| Digits, four rules | 1,791, then 1,795 | 1,822, then 1,822 |
+| Photos, three rules | 1,847, then 1,852 | 1,864, then 1,865 |
 
-- **On digits** the four rules fix 31 answers to or from their own labels and break 3 (p < 0.001, counted by request). One rule alone, about the tail below the waist of an 8, was read three times: 19 against 3, p 0.001. All eleven rules about eights gain.
-- **On photos** the three rules fix 31 and break 14 (p 0.013). False alarms fall from 5.2% to 3.2%, and the share of AI images found stays (97.6%, then 97.4%).
+- **On digits** the four rules fix 54 answers in the two readings and break 17 (p < 0.001, counted by request). To or from their own labels, 2 and 8, it is 38 against 7. Most of it comes from the rule of the first round, which reaches 1,810 and 1,820 alone. The other three add 34 against 25, which is not proven (p 0.13).
+- **On photos** the three rules fix 44 and break 22 (p 0.009). False alarms fall from 5.2% to 3.2% and 2.8%, and the share of AI images found stays (97.6%, then 97.4% and 97.1%). They help on the portraits and on all other photos.
+- **One rule alone,** about the tail below the waist of an 8, was read three times: 19 against 3, p 0.001. All eleven rules about eights gain.
 - **What Haiku still gets wrong.** 53 of the 1,920 photos in every reading. Astra gets 49 of them right with the simple question alone, so they can be read.
 
 **The reason before the label.** Haiku writes its short reason after the label. In a test it wrote the reason first. That costs nothing extra. Right of 1,920:
@@ -123,7 +124,41 @@ Tests on training images that prepared the second round, about $19. Haiku reads,
 
 It helps the digits a little and harms the photos, a lot once rules are there. So the label stays first in both areas.
 
-**Photos before the rules.** With uploaded photos the rules come after the photos ([why](docs/TECHNICAL-REFERENCE.md#studies)). The three rules kept their gain in this order: the test above used it.
+**Rules after the photos.** In the second round the rules come after the ten photos of a request ([why](docs/TECHNICAL-REFERENCE.md#studies)), and the question stays in front. The three photo rules above were read together in that order. Read one by one, they stood in front of the photos, so a part of their gain together could come from the order. An older rule did about the same both ways: 1,857 right in front, 1,852 and 1,845 after the photos.
+
+**A tree's question after the photos** was checked before the second round, on 500 training portraits, 250 AI and 250 real, with three questions made from the rules above. A good question gets yes on real portraits and no on AI ones. Two readings per order, 6,000 answers, no request failed ($0.85).
+
+| Question from rule | Yes on AI / real, question first | Yes on AI / real, question after the photos |
+| --- | ---: | ---: |
+| 07 | 30% / 62% | 35% / 95% |
+| 09 | 54% / 84% | 57% / 95% |
+| 10 | 43% / 82% | 59% / 98% |
+
+- **It works at least as well after the photos,** clearly better for one question (p 0.004) and the same within chance for the others. Haiku says yes more often this way.
+- **The two orders disagree on a quarter to a third of the photos.** So one study uses one order throughout.
+- **The place in the request matters more:** AI portraits among the first five of ten got yes more often than those among the last five (43% against 28%, 70% against 46%, 61% against 57%). Every photo keeps its place in all readings of a study, so this does not favor a draft.
+
+## What 22 December cost, tests included
+
+The site's counter reads the records in `data/`. The tests that prepared the second round ran outside it, so they are listed here. The day is a Pacific day and had cost $71.72 when the second round was ready to start.
+
+| | On the site's counter | Tests before the second round | Question format check | Sum |
+| --- | ---: | ---: | ---: | ---: |
+| Anthropic | $6.45 | $16.22 | | $22.67 |
+| OpenAI | $27.07 | $11.07 | $0.43 | $38.57 |
+| Google | $8.91 | $1.57 | | $10.48 |
+| Sum | $42.43 | $28.86 | $0.43 | $71.72 |
+
+| Test, on training images unless named | Models that read or wrote | Cost |
+| --- | --- | ---: |
+| Small digits got the answer of the picture before | Haiku $0.69, Luna $0.25 | $0.94 |
+| Can stronger models read the photos Luna keeps getting wrong? | Astra $1.97, Luna $0.12, Haiku $0.05 | $2.14 |
+| Picture size for digits, for judges and Decisions models | Google $1.57, Luna $0.50, Haiku $0.28 | $2.36 |
+| Haiku as the photo judge, and which of its mistakes can be read | Astra $1.34, Haiku $0.82, Luna $0.03 | $2.19 |
+| Uploaded photos: speed, and the order of photos and rules | Haiku $1.51 | $1.51 |
+| Two tree questions in mixed requests, on the first round's 1,000 validation digits | Haiku $0.13 | $0.13 |
+| 48 rules, one by one and the best together | Haiku $10.67 as judge, Astra $6.86 as writer | $17.53 |
+| Reason before the label, and second readings of the best rules | Haiku $2.07 | $2.07 |
 
 ## Question format check · 22 December 2026
 

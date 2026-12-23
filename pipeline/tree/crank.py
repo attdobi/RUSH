@@ -43,7 +43,7 @@ from typing import Any, Callable, Collection, Mapping, Sequence
 
 from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
-from pipeline.experiment.spend import Spend, own_rows, tree_stage, with_effort
+from pipeline.experiment.spend import Spend, own_usage, tree_stage, with_effort
 from pipeline.providers import anthropic_files
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, growth, question_pool, trace
@@ -1601,7 +1601,7 @@ class TreeCrank:
         from pipeline.providers.pricing import compute_call_cost
 
         self._check_budget()
-        n_before = len(self.drafter_usage)
+        used = own_usage(self.drafter_usage)
         error: str | None = None
         raw, parsed, convo = "", None, messages
         try:
@@ -1614,7 +1614,7 @@ class TreeCrank:
             )
         except Exception as exc:  # noqa: BLE001 - a bad draft skips the split
             error = f"drafter_error: {type(exc).__name__}: {exc}"[:400]
-        rows = own_rows(self.drafter_usage, n_before)
+        rows = used()
         cost = 0.0
         for row in rows:
             cost += compute_call_cost(

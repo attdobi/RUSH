@@ -72,7 +72,7 @@ from pipeline.experiment import (  # noqa: E402
     focused_training, judge_pass, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
-from pipeline.experiment.spend import UsageLog, graph_spend, own_rows  # noqa: E402
+from pipeline.experiment.spend import UsageLog, graph_spend, own_usage  # noqa: E402
 from pipeline.io_paths import (  # noqa: E402
     MNIST_SAMPLE_MANIFEST,
     genai_manifest_default,
@@ -92,7 +92,7 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers import kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label, retries  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
@@ -121,6 +121,7 @@ def _forward_signal(signum: int, _frame: object) -> None:  # pragma: no cover - 
     """Stop the in-flight children and let the loop finalize state as 'stopped'."""
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
+    retries.stopping.set()
     children = [child for child in list(_CHILDREN) if child.poll() is None]
     for child in children:
         child.terminate()
@@ -237,6 +238,8 @@ def _raise_if_billing(exc: BaseException, label: str) -> None:
     from pipeline.providers.base import is_billing_refusal
 
     if is_billing_refusal(exc):
+        if _STOP_REQUESTED:  # Its wait for credit ended because the run was stopped.
+            raise ExperimentStopped(label) from exc
         raise BillingRefused(label, f"{type(exc).__name__}: {exc}"[:300]) from exc
 
 
@@ -1512,6 +1515,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
+        **anthropic_files.on_record(),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
@@ -2311,7 +2315,7 @@ def main(argv: list[str] | None = None) -> int:
                             refused.append(str(exc))
                             raise
 
-                    n_before = len(usage_drafter)
+                    used = own_usage(usage_drafter)
                     try:
                         raw, doc, messages = call_and_parse_with_reask(
                             chat, messages, parse=read, parse_attempts=DRAFT_REPLIES, **drafter_request)
@@ -2320,8 +2324,8 @@ def main(argv: list[str] | None = None) -> int:
                         return {**row, "refused": refused, "error": f"{type(exc).__name__}: {exc}"[:400]}, None
                     _persist_agent_exchange(exp_dir, k=k, role=f"writer{n}", messages=messages, raw=raw)
                     rule = rule_pool.Rule(doc, one.kind, k, n, shown)
-                    return {**row, "rule_id": rule.name, "refused": refused, "error": None, "cost_usd": round(
-                        _text_call_cost(args.drafter_model, own_rows(usage_drafter, n_before)), 6)}, rule
+                    return {**row, "rule_id": rule.name, "refused": refused, "error": None,
+                            "cost_usd": round(_text_call_cost(args.drafter_model, used()), 6)}, rule
 
                 written = _side_by_side([partial(write, n, one) for n, one in enumerate(sheets, start=1)])
                 found = [rule for _, rule in written if rule is not None]
@@ -2364,11 +2368,14 @@ def main(argv: list[str] | None = None) -> int:
                 _note_pool()
 
             if args.writers:
-                # The examples of the rule that is checked. None, if no rule is worth it.
-                best = to_check[0].sheet if to_check else {}
-                anchors = [look_records[i] for i in best.get("wrong_ids", ())]
-                aligned_anchors = [look_records[i] for name in ("right_ids", "right_elsewhere_ids")
-                                   for i in best.get(name, ())]
+                def _examples(sheet: dict[str, list[str]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+                    """What the writer of a rule saw. A mistake that no longer lasts has no record any more."""
+                    def rows(*names: str) -> list[dict[str, Any]]:
+                        return [look_records.get(i) or {"image_id": i} for name in names for i in sheet.get(name, ())]
+                    return rows("wrong_ids"), rows("right_ids", "right_elsewhere_ids")
+
+                # The rule that is checked first. None, if no rule is worth it.
+                anchors, aligned_anchors = _examples(to_check[0].sheet if to_check else {})
             else:
                 max_anchors = args.max_anchors
                 if args.screen_alpha < 1:
@@ -2608,9 +2615,7 @@ def main(argv: list[str] | None = None) -> int:
                         written = json.loads((exp_dir / "agents" / f"k{rule.step}-writer{rule.writer}.json")
                                              .read_text(encoding="utf-8"))
                         messages, raw = written["messages"], written["raw_response"]
-                        _note_examples([look_records.get(i) or {"image_id": i} for i in rule.sheet["wrong_ids"]],
-                                       [look_records.get(i) or {"image_id": i} for name in (
-                                           "right_ids", "right_elsewhere_ids") for i in rule.sheet[name]])
+                        _note_examples(*_examples(rule.sheet))
                     else:
                         try:
                             # Other single-rule drafts use only the configured draft attempts.

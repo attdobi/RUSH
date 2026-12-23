@@ -108,7 +108,7 @@ def development_inputs(plan, *, expanded=False):
         path = r.absolute_path.resolve()
         check(path.is_relative_to(MNIST_SAMPLE_MANIFEST.parents[1].resolve())
               and sha256(path.read_bytes()).hexdigest() == r.sha256, "Development image mismatch")
-        hashes[r.sample_id] = prepare_image_for_labeling(path).sha256
+        hashes[r.sample_id] = prepare_image_for_labeling(path, digits_as_they_are=True).sha256
     check(len(set(hashes.values())) == len(records), "Repeated model input")
     return records, hashes
 

@@ -67,6 +67,7 @@ data/tree-forests/
 data/kg-subgraph/
 data/tie-breaks/
 data/uploads/
+data/shape-checks/
 
 # Private role assignments and cross-run exclusion lists.
 data/split-plans/local/

@@ -281,6 +281,7 @@ def test_a_stop_ends_every_pass_that_runs(monkeypatch):
 
     monkeypatch.setattr(graph_cli, "_CHILDREN", [child("one"), child("over", 0), child("two")])
     monkeypatch.setattr(graph_cli, "_STOP_REQUESTED", False)
+    monkeypatch.setattr(graph_cli.retries, "stopping", threading.Event())
     graph_cli._forward_signal(15, None)
     assert ended == ["one", "two"] and graph_cli._STOP_REQUESTED
 

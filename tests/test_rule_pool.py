@@ -10,6 +10,7 @@ import pytest
 from pipeline import experiment as exp
 from pipeline.experiment import judge_pass, rule_pool
 from pipeline.manifest import load_policy_markdown
+from pipeline.providers import anthropic_files
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree import question_pool
 from scripts import run_experiment as graph_cli
@@ -103,12 +104,15 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     truth = grow["truth"]
     flagged = sorted(i for i in truth if truth[i] == "flag")
     one, two = set(flagged[::2]), set(flagged[1::2])
+    # Mistakes that a second reading does not make.
+    shaky: set[str] = set()
     reads: dict[str, list[str]] = {}
 
     def judge(*, sample_ids, label, models, run_id, policy_version, policy_dir=None, **_):
         reads[label] = list(sample_ids)
         rules = load_policy_markdown(policy_dir or tmp_path / "policy-graph" / AREA / policy_version)
         caught = (one if "Half one" in rules else set()) | (two if "Half two" in rules else set())
+        caught |= shaky if label.endswith("current r2") else set()
         folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
         records = [dict(image_id=i, sme_truth=truth[i], votes=[
@@ -142,7 +146,7 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
-    return dict(go=go, reads=reads, truth=truth, out=tmp_path / "data/experiments")
+    return dict(go=go, reads=reads, truth=truth, two=two, shaky=shaky, out=tmp_path / "data/experiments")
 
 
 def test_rules_are_kept_one_a_step_and_the_pool_needs_no_new_writer(wide):
@@ -160,6 +164,28 @@ def test_rules_are_kept_one_a_step_and_the_pool_needs_no_new_writer(wide):
     assert state["growth_stopped"] == (
         "Growth ended after iteration 3: no kind of mistake was left with two lasting mistakes.")
     assert state["status"] == "completed" and steps[1]["metrics"]["test"]["system"]["accuracy"] == 1
+
+
+def test_a_rule_from_the_pool_can_be_checked_when_the_mistakes_it_was_written_for_come_and_go(wide, monkeypatch):
+    real = rule_pool.sorted_answers
+
+    def sorted_answers(images, *rest):
+        # The writers have their sheets now. From the next step on, some of these mistakes do not last.
+        wide["shaky"].update(sorted(wide["two"] & set(images))[4:])
+        return real(images, *rest)
+
+    monkeypatch.setattr(rule_pool, "sorted_answers", sorted_answers)
+    monkeypatch.setenv(anthropic_files.FILES_VAR, "unused")
+    state, steps, _ = wide["go"]("Half one", "Half two", "Nothing", options=["--k-max", "2"])
+    second = next(r for r in state["pool"] if r["title"] == "Half two")
+    assert [c["status"] for c in steps] == ["accepted", "accepted"] and "pool" not in steps[1]
+    shown = steps[1]["anchor_ids"]
+    gone = wide["shaky"] & set(shown)
+    # The step still shows every image its writer saw, with votes only where a mistake is left.
+    assert gone and {a["image_id"] for a in steps[1]["anchors"] if not a["votes"]} == gone
+    assert second["status"] == "kept" and second["trial"]["fixed"] == 4
+    # How photos went to Claude is on the record of the run.
+    assert state["claude_photos"] == anthropic_files.BY_FILE_ID
 
 
 def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):

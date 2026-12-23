@@ -705,9 +705,7 @@ class RegistryRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(
-                image.path, max_size=image.max_image_size,
-                min_edge=self._label_client.min_image_edge)
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             do_call, label = self._request(
                 prepared, render_questions_block(questions),
                 router_ontology(image.max_image_size),
@@ -1035,8 +1033,7 @@ class DecisionsRouter:
             return _unknown_call(self.model_id, image, questions, error="no_image_path")
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
-                                                  min_edge=self._digit_client.spec["min_image_edge"])
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             response = self._create(self.build_payload(prepared.to_data_url(), questions))
         except BaseException as exc:  # noqa: BLE001 - a router never raises
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
@@ -1229,8 +1226,7 @@ class GeminiDecisionsRouter:
         attempts = {"n": 0}
         start = time.monotonic()
         try:
-            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
-                                                  min_edge=self._digit_client.spec["min_image_edge"])
+            prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
             payload = self.build_payload(
                 base64.b64encode(prepared.bytes_).decode("ascii"), prepared.mime_type, questions)
 
@@ -1356,7 +1352,7 @@ RATE_LIMIT_RETRIES = 5
 # comes as a 429 with type insufficient_quota, so these are read first.
 _BILLING_TEXT = re.compile(
     r"insufficient_quota|billing_not_active|billing_disabled|billing account|"
-    r"requires billing|credit balance|out of credits?|payment required|\b402\b|"
+    r"requires billing|credit.balance|no credits|out of credits?|payment required|\b402\b|"
     r"permission_denied|\b403\b|api key not valid|api_key_invalid|invalid_api_key|"
     r"incorrect api key|billing_refusal",
     re.IGNORECASE)

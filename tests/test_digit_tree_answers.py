@@ -61,8 +61,7 @@ def test_choice_matches_the_direct_payload_and_survives_reload(route, image, tmp
         entry["probabilities"] = [dict(value=d, probability=p) for d, p in scores.items()]
     result = router.ask(image, [DIGIT])
     client = DecisionsClient(router.model_id)
-    prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size,
-                                          min_edge=client.spec["min_image_edge"])
+    prepared = prepare_image_for_labeling(image.path, max_size=image.max_image_size)
     assert calls == [client.build_payload(prepared.bytes_, prepared.mime_type, BASE)]
     assert result.error is None and not result.question_errors
     assert result.answers == {"digit_root": digit}
