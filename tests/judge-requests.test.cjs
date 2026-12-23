@@ -184,7 +184,7 @@ test('the audit words follow how the run counted, also when no draft reached the
   assert.equal(view.trainingWords({flips_good: 1, flips_bad: 0}), '1 training image turned right, 0 turned wrong.');
   assert.equal(view.trainingWords({flips_good: 0, flips_bad: 0, first_reading: {good: 0, bad: 0}}), 'No answer on any training image changed.');
   assert.equal(view.ruleWords('7 training image(s) were right more often and 6 less often, +2 right answers over 3 readings, could be chance on the images its writer was not shown (p 0.409, limit 0.050)'),
-    '7 training images right more often, 6 less often, 2 right answers gained over 3 readings. On the images its writer was not shown, the gain could be chance (p 0.409, limit 0.05).');
+    '7 training images right more often, 6 less often, 2 right answers gained over 3 readings. On the images it was not made from, the gain could be chance (p 0.409, limit 0.05).');
 
   const gate = {objective: 'recall_fpr', flip_alpha: .05, rule: {flip_checked: true, flip_ok: true},
     comparison: {rates_basis: 'positive class gen_ai'},
@@ -214,6 +214,6 @@ test('the audit words follow how the run counted, also when no draft reached the
   assert.equal(view.ruleWords('of those that changed to or from gen_ai, 27 and 13, +43 (p 0.002)'),
     'Of the images whose answer changed to or from “AI”, 27 got better and 13 worse, +43 right answers (p 0.002).');
   assert.match(view.ruleWords('of those that changed to or from 3, 24 and 11, +39, more than chance on the images its writer was not shown (p 0.013, limit 0.050)'),
-    /from “3”, 24 got better and 11 worse, \+39 right answers\. On the images its writer was not shown, the gain is more than chance \(p 0.013, limit 0.05\)\.$/);
+    /from “3”, 24 got better and 11 worse, \+39 right answers\. On the images it was not made from, the gain is more than chance \(p 0.013, limit 0.05\)\.$/);
   assert.equal(view.ruleWords('no rule set 3 more answers right than wrong when it was tried out'), 'No rule fixed at least 3 more answers than it broke when it was tried out.');
 });

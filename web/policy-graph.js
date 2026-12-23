@@ -723,13 +723,14 @@
 
   // The labeled example pictures that a rule can come with.
   const inWords = text => window.rushStudyFormat?.inWords(text) ?? text;
+  const titled = title => window.rushStudyFormat?.titled(title) ?? title;
   const picturesOf = markdown => window.rushStudyFormat?.picturesHtml(window.rushStudyFormat.picturesIn(markdown)) || '';
 
   function renderGuideline(node) {
     // Some files repeat the title already displayed above the metadata.
     const body = inWords(stripFrontmatter(node.markdown));
     const heading = /^#\s+(.+)$/m.exec(body);
-    return renderMarkdown(heading?.index === 0 && heading[1].trim() === node.title
+    return renderMarkdown(heading?.index === 0 && titled(heading[1].trim()) === node.title
       ? body.slice(heading[0].length) : body) + picturesOf(node.markdown);
   }
 
@@ -1035,10 +1036,13 @@
       node.halo = node.r;
       node.pictureSize = 0;
       if (node.pictures.length) {
-        const [size, slot, apart] = width < COMPACT_BELOW ? [20, 24, 14] : [32, 40, 26];
-        node.pictureSize = size;
-        node.pictureRing = Math.max(node.r + size / 2 + apart, node.pictures.length * slot / (Math.PI * 2 * PICTURE_ARC));
-        node.halo = node.pictureRing + size / 2 + 18;
+        const small = width < COMPACT_BELOW, [least, slot, apart] = small ? [20, 24, 14] : [32, 40, 26];
+        // A photo needs more room than a digit, as long as the ring stays small enough for the drawing.
+        const photos = node.pictures.some(picture => answerOf(picture).length > 2), arc = Math.PI * 2 * PICTURE_ARC, gap = photos && !small ? 12 : slot - least;
+        const size = photos ? Math.max(least, Math.min(small ? 34 : 50, (small ? 66 : 125) * arc / node.pictures.length - gap)) : least;
+        node.pictureSize = Math.round(size);
+        node.pictureRing = Math.max(node.r + size / 2 + apart, node.pictures.length * (size + gap) / arc);
+        node.halo = node.pictureRing + size / 2 + (photos ? 26 : 18);
       }
       node.labelWidth = node.lines.length ? Math.max(...node.lines.map(line => textWidth(line, LABEL_FONT))) * 1.05 + 2 : 0;
       node.labelHeight = node.lines.length * 15;
@@ -1572,24 +1576,31 @@
 
   // The pictures of a rule stand around it, open towards the middle where its link comes in. Each has
   // its right answer outside.
+  const answerOf = picture => window.rushStudyFormat?.label?.(picture.label) || picture.label;
+  const pictureAngle = ({ at, pictures }, index) => (at.angle ?? -Math.PI / 2)
+    + (index - (pictures.length - 1) / 2) * Math.min(0.85, Math.PI * 2 * PICTURE_ARC / Math.max(1, pictures.length));
   function drawPictures(group, node) {
     const { pictures, pictureSize: size, pictureRing: ring } = node;
-    const step = Math.min(0.85, Math.PI * 2 * PICTURE_ARC / Math.max(1, pictures.length));
+    const word = pictures.some(one => answerOf(one).length > 2);
     const picture = group.selectAll('g.policy-picture').data(pictures, d => d.src);
     picture.exit().remove();
     const enter = picture.enter().append('g').attr('class', 'policy-picture').style('--pg-picture', (d, index) => `${index * 45}ms`);
     enter.append('line');
     enter.append('image').attr('href', d => `/api/thumbnail?path=${encodeURIComponent(d.src)}`);
     enter.append('rect').attr('rx', 4);
-    enter.append('text').attr('text-anchor', 'middle').attr('dy', '.36em').text(d => window.rushStudyFormat?.label?.(d.label) || d.label);
+    enter.append('text').attr('dy', '.36em').text(answerOf);
     enter.merge(picture).each(function(d, index) {
-      const angle = (node.at.angle ?? -Math.PI / 2) + (index - (pictures.length - 1) / 2) * step;
+      const angle = pictureAngle(node, index);
       const at = far => [Math.cos(angle) * far, Math.sin(angle) * far].map(value => Math.round(value * 10) / 10);
-      const [x, y] = at(ring), from = at(node.r + 2), to = at(ring - size / 2), out = at(ring + size / 2 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) + 9);
+      const [x, y] = at(ring), from = at(node.r + 2), to = at(ring - size / 2);
+      // The answer stands outside the ring. One of several letters goes beside, above or below its picture.
+      const beside = Math.abs(Math.cos(angle)) > 0.5, side = Math.sign(beside ? Math.cos(angle) : Math.sin(angle));
+      const out = word ? beside ? [x + side * (size / 2 + 5), y] : [x, y + side * (size / 2 + 10)]
+        : at(ring + size / 2 / Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))) + 9);
       const item = d3.select(this);
       item.select('line').attr('x1', from[0]).attr('y1', from[1]).attr('x2', to[0]).attr('y2', to[1]);
       item.selectAll('image,rect').attr('x', x - size / 2).attr('y', y - size / 2).attr('width', size).attr('height', size);
-      item.select('text').attr('x', out[0]).attr('y', out[1]);
+      item.select('text').attr('x', out[0]).attr('y', out[1]).attr('text-anchor', word && beside ? side > 0 ? 'start' : 'end' : 'middle');
     });
   }
 
@@ -1985,7 +1996,9 @@
       { x: node.x - w / 2, y: node.y - reach - h },
       { x: node.x - w / 2, y: node.y + reach },
       { x: node.x + reach, y: node.y - h / 2 },
-      { x: node.x - reach - w, y: node.y - h / 2 }
+      { x: node.x - reach - w, y: node.y - h / 2 },
+      // A few images stand on one side of their rule only, so the other side is free close to it.
+      ...(node.pictures.length ? [{ x: node.x - w / 2, y: node.y + node.r + 14 }, { x: node.x - w / 2, y: node.y - node.r - 14 - h }] : [])
     ];
     let spot = null;
     let spotCost = Infinity;
@@ -1996,6 +2009,11 @@
       v.model.nodes.forEach(other => {
         const px = Math.max(x0, Math.min(other.x, x0 + w));
         const py = Math.max(y0, Math.min(other.y, y0 + h));
+        // The labeled images around a rule should stay in view as well.
+        other.pictures.forEach((_, at) => {
+          const [ix, iy] = [Math.cos, Math.sin].map(way => way(pictureAngle(other, at)) * other.pictureRing), half = other.pictureSize / 2;
+          if (other.x + ix + half > x0 && other.x + ix - half < x0 + w && other.y + iy + half > y0 && other.y + iy - half < y0 + h) cost += 5;
+        });
         if ((px - other.x) ** 2 + (py - other.y) ** 2 >= (other.r + 3) ** 2) return;
         cost += other.id === node.id ? 40 : linked.has(other.id) ? 3 : 1;
       });
@@ -2402,6 +2420,7 @@
       // A run that is still learning can keep a rule after the list was read.
       if (!made[payload.version] && !/^v0\./.test(payload.version || 'v0.')) await loadPolicyVersionsForArea();
       // The file of the main question has a short title. A learned graph shows what judges are asked.
+      payload.nodes?.forEach(node => { if (node.title) node.title = titled(node.title); });
       const root = isLearned(payload) && payload.nodes.find(node => node.id === policyGraphRootId());
       if (root) root.title = await window.rushStudyFormat.simpleQuestion(area) || root.title;
       if (token !== loadToken) return;

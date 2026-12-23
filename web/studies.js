@@ -138,8 +138,8 @@
 
   const groupsHtml = (record, waiting) => grouped(record.steps, (group, steps) => {
     const results = (record.results || []).filter((r) => (r.group || '') === group);
-    const beside = window.rushStudyVerdicts.beside(steps);
-    const inner = `${steps.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
+    const tests = window.rushStudyVerdicts.joined(steps), beside = window.rushStudyVerdicts.beside(tests);
+    const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s)).join('')}
       ${window.rushStudyVerdicts.tables(results, here, record.steps)}
       <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;

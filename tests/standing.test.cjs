@@ -86,6 +86,45 @@ test('a second final test on other images stands beside the verdict and does not
   assert.match(top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>.*read 1,000 final images.*<h3>Photos of two &lt;new&gt; generators<\/h3><p>A second final test, on other images\. It stands beside the verdict and does not change it\.<\/p>.*read 600 final images.*Better</s);
 });
 
+test('two final steps on the same images are one test, and what the first compared keeps its verdict', async () => {
+  const first = { verdict: 'better', n: 2500, readings: 1, right_before: 2280, right_after: 2410 }, later = { ...first, verdict: 'better, not proven' };
+  const study = grown({ verdicts: { 'graph against simple question': first }, best_start: null, against_best_start: null }, { status: 'completed', split_fingerprint: 'photos' });
+  const second = { ...study.steps[0], title: 'With <Opus>', status: 'running', final: undefined };
+  const running = await page([{ ...study, status: 'running', steps: [study.steps[0], second] }, baseline]);
+  assert.match(running.top.innerHTML, /<h2>A learned graph beat the simple question<\/h2>/);
+  second.status = 'completed';
+  second.final = { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }, { name: 'tree with two readers', learned: 2 }], best_start: 'anthropic/opus', best_start_readings: 1,
+    against_best_start: { graph: { ...first, right_before: 2400 } }, verdicts: { 'graph against simple question': later, 'tree with two readers against simple question': { ...first, right_after: 2420 } } };
+  const { line, top } = await page([{ ...study, steps: [study.steps[0], second] }, baseline]);
+  assert.match(line.innerHTML, /A learned graph and a learned tree with two readers beat the simple question in the newest test\.$/);
+  assert.match(top.innerHTML, /<b>Graph against the simple question<\/b><span class="ui-chip ui-chip--good">Better<\/span>.*<b>Tree with two readers against the simple question<\/b>.*<p>opus did best with the simple question alone\./s);
+  assert.equal(top.innerHTML.match(/read 2,500 final images/g).length, 1);
+  assert.doesNotMatch(top.innerHTML, /not proven|other images|earlier final test/);
+});
+
+test('a graph that beat the tree of the same test is named for it, and a control counts against a gain only when it gets as far', async () => {
+  const v = (verdict, right_before, right_after) => ({ verdict, n: 2500, readings: 1, right_before, right_after, p_adjusted: 0.03 });
+  const TUNED = 'simple question, tuned cutoff', TWICE = 'simple question asked twice, one yes is enough';
+  const final = { verdicts: { 'graph against simple question': v('better', 2276, 2409), 'graph against tree': v('better', 2387, 2409), 'tree against simple question': v('better, not proven', 2276, 2387) },
+    controls_against_simple: { [TUNED]: v('better, not proven', 2276, 2381), [TWICE]: v('better', 2276, 2288) }, cutoff: { cutoff: 0.32 },
+    against_tuned_cutoff: { graph: v('better', 2381, 2409), tree: v('no answer', 2381, 2387) }, against_asked_twice: { graph: v('better', 2288, 2409), tree: v('better, not proven', 2288, 2387) },
+    best_start: 'anthropic/opus', best_start_readings: null, against_best_start: { graph: v('no answer', 2400, 2409) } };
+  const { top, card } = await page([grown(final), baseline]);
+  assert.match(top.innerHTML, /<h2>A learned graph beat the simple question, and the graph beat the tree<\/h2>/);
+  assert.match(card.innerHTML, /from 2,276 to <b>2,409 of 2,500<\/b> right and beat the learned tree, which got 2,387\./);
+  assert.match(top.innerHTML, /<p>A tuned cutoff gets this far too, so the gain is no sign of learning\.<\/p>/);
+  assert.match(top.innerHTML, /On these images it got 2,400 of 2,500 right\.<\/p>/);
+});
+
+test('a model that got worse with a learned policy, and one that has yet to answer, are named in the open', async () => {
+  const v = (right_before, right_after, p) => ({ n: 5000, readings: 1, right_before, right_after, fixed: 1, broken: 2, p, verdict: 'better' });
+  const reader = 'anthropic/haiku', luna2 = { 'graph against simple question': v(4668, 4426, 1e-26), 'tree against simple question': v(4668, 4221, 1e-77), 'graph against tree': v(4221, 4426, 1e-11) };
+  const study = grown({ primary_reader: reader, best_start: 'google/flash', verdicts: { 'graph against simple question': v(4673, 4866, 1e-30) }, other_comparisons: { [luna]: luna2, other: { 'graph against simple question': v(4000, 3990, 0.4) } } });
+  const { top } = await page([study, baseline]);
+  assert.match(top.innerHTML, /<\/ul><p><b>It did not help every model\.<\/b> gpt-6-luna-low got worse: 4,668 right with the simple question, 4,426 with the graph and 4,221 with the tree\.<\/p>/);
+  assert.equal(top.innerHTML.match(/It did not help every model/g).length, 1);
+});
+
 test('a gain inside the tolerance is named, and named as not proven', async () => {
   const gain = { verdict: 'better, not proven', why: 'recall rose, and FPR slipped less than 0.03', right_before: 886, right_after: 899, n: 1000, readings: 5, fixed: 60, broken: 41 };
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': gain, 'tree against simple question': { ...gain, verdict: 'no answer' } } }), baseline]);

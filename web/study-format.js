@@ -19,12 +19,15 @@
   // (kg_label.BY_EXAMPLE).
   const BY_EXAMPLE = 'Compare the image with the labeled examples of this rule.';
   const inWords = (text) => (String(text ?? '').includes(BY_EXAMPLE) ? text.replace(BY_EXAMPLE, 'It has no words. The judges see only its pictures.') : text);
+  // The program names a rule without a writer after the answers as the data spells them, such as
+  // "gen_ai or not_gen_ai by example". Titles say them in words. The text of a rule stays as judges read it.
+  const titled = (title) => String(title ?? '').replace(/\b(not_)?gen_ai\b/g, (_, real, at) => (real ? `${at ? 'r' : 'R'}eal photo` : 'AI image'));
   const wordless = (markdown) => String(markdown || '').split(BY_EXAMPLE).length - 1;
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, questionIn, picturesIn, picturesHtml, inWords, wordless,
+    esc, count, questionIn, picturesIn, picturesHtml, inWords, titled, wordless,
     // The simple question of a dataset in the exact words the judges get. Learned rules come after it
     // and never change it.
     simpleQuestion(area) {

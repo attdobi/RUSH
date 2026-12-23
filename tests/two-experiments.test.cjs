@@ -46,7 +46,7 @@ test('a run that began better than the earlier test of all judges says so first'
 test('example pictures are read from the header of a rule and shown with their labels', () => {
   const window = {};
   runInNewContext(source('study-format.js'), { window, Intl });
-  const { picturesIn, picturesHtml, inWords, wordless } = window.rushStudyFormat;
+  const { picturesIn, picturesHtml, inWords, titled, wordless } = window.rushStudyFormat;
   const file = '---\ntitle: A\ncanonical_examples:\n  - 8 data/a.png\n  - gen_ai data/b c.jpg\n---\n# A\n  - 9 no/picture.png\n';
   const found = picturesIn(`${file}${file}---\ncanonical_examples: []\n---\n`);
   assert.equal(JSON.stringify(found), '[{"label":"8","src":"data/a.png"},{"label":"gen_ai","src":"data/b c.jpg"}]', 'an image of two rules is shown once');
@@ -56,6 +56,7 @@ test('example pictures are read from the header of a rule and shown with their l
   // The judges do not get the sentence that stands for a rule without words.
   const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source('../pipeline/providers/kg_label.py'))[1];
   assert.equal(inWords(`# A ${alone}`), '# A It has no words. The judges see only its pictures.');
+  assert.deepEqual(['gen_ai or not_gen_ai by example', 'not_gen_ai unless at least 60% sure', '4 or 9 by example', undefined].map(titled), ['AI image or real photo by example', 'Real photo unless at least 60% sure', '4 or 9 by example', '']);
   assert.deepEqual([inWords('A bar is a 7.'), inWords(undefined), wordless(`${alone}\n${alone}`), wordless('A bar')], ['A bar is a 7.', undefined, 2, 0]);
 });
 
@@ -119,6 +120,11 @@ test('the example says in one line what the run learned and leads to the newest 
     'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 }, 'tree against simple question': { verdict: 'better, not proven', right_before: 4673, right_after: 4700, n: 5000 } } } });
   events['rush-studies-changed']({ detail: { records: [learned] } });
   assert.match(host.innerHTML, /#lab">Newest run: 4,673 → 4,866 of 5,000 right <.*#policy-tree">Newest run </);
+  // A newer study that grows only a graph is the newest one on the Graph tab alone. One that only read the question is none.
+  const onlyGraph = { ...over('study-6', 1), steps: over('study-6', 1).steps.slice(0, 1) }, reads = running('study-7', [{ kind: 'graph', status: 'completed' }]);
+  onlyGraph.steps.push({ area: 'Generative_AI', kind: 'final', status: 'completed', final: { verdicts: { 'graph against simple question': { verdict: 'better', right_before: 2276, right_after: 2409, n: 2500 } } } });
+  events['rush-studies-changed']({ detail: { records: [reads, onlyGraph, learned] } });
+  assert.match(host.innerHTML, /#lab">Newest run: 2,276 → 2,409 of 2,500 right <.*#policy-tree">Newest run </);
 });
 
 test('with nothing learned yet, the lab shows the exact question and what the judges get right', async () => {
@@ -203,7 +209,7 @@ test('a tree that starts from the answers of an earlier graph is shown with that
 test('numbers of a final test count only when the test is finished', async () => {
   const study = (status) => { const one = grew('MNIST_Digits', 'digits', 2);
     one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status, final: { primary_reader: 'luna', verdicts: { 'graph against simple question': { right_before: 4703, right_after: 4755, n: 5000, verdict: 'better' } } } }); return one; };
-  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { word: (verdict) => verdict, unfinished: ({ status }) => status === 'stopped' } } } })).host.innerHTML;
+  const shown = async (status) => (await lab([study(status), baseline], { more: { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (verdict) => verdict, unfinished: ({ status }) => status === 'stopped' } } } })).host.innerHTML;
   const done = await shown('completed'), open = await shown('stopped');
   assert.match(done, /4,703 → 4,755 of 5,000 right.*from 4,703 to 4,755 of 5,000 new digits right \(better\)\./s);
   assert.match(open, /965 → 978 of 1,000 right.*from 965 to 978 of 1,000 validation digits right\. Its final test is not finished\./s);

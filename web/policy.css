@@ -173,6 +173,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
   #policyGraphSvg .policy-node:is(.is-grown-added,.is-grown-edited) .policy-node-grow {animation:pg-grow 1.6s var(--ease,ease) 2}
 }
 @keyframes pg-grow {0%,100% {stroke-opacity:1} 50% {stroke-opacity:.35}}
+#policyGraphSvg .policy-node .policy-picture text {pointer-events:auto}
 #policyGraphSvg .policy-node text {pointer-events:none;opacity:1;transition:none;stroke-linejoin:round}
 #policyGraphSvg .policy-node .policy-map-id {display:block;font:700 14px/1 var(--font-sans);fill:var(--text);stroke:none;font-variant-numeric:tabular-nums}
 #policyGraphSvg.is-compact .policy-node .policy-map-id {font-size:14.5px}
@@ -216,7 +217,7 @@ html[data-theme] #policyGraphSvgWrap button.policy-legend-trace:focus-visible {o
 #policyGraphPanel .policy-rules h3 {margin:0 0 10px;font-size:17px;font-weight:620;color:var(--text)}
 #policyGraphPanel .policy-rules-question {margin:0;font-size:16px;line-height:1.5;color:var(--text)}
 #policyGraphPanel .policy-rules ol {margin:16px 0 0;padding:0 0 0 22px}
-#policyGraphPanel .policy-rules li + li {margin-top:14px}
+#policyGraphPanel .policy-rules ol > li + li {margin-top:14px}
 #policyGraphPanel .policy-rules li::marker {font-weight:640;color:var(--nav-ink)}
 #policyGraphPanel .policy-rules li button {min-height:0;margin:0 8px 0 0;padding:0;border:0;background:none;box-shadow:none;font:620 15.5px/1.45 var(--font-sans);color:var(--nav-ink);text-align:left;white-space:normal;cursor:pointer}
 #policyGraphPanel .policy-rules li p {margin:4px 0 0;font-size:15px;line-height:1.6;color:var(--text)}

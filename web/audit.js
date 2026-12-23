@@ -113,7 +113,7 @@
     const refused = (c?.draft_validation || []).flatMap((item) => item.refused || []);
     if (!screens.length && !refused.length) return '';
     return `<ul class="audit-drafts">${screens.map((s) => {
-      const names = (s.learned || []).map((l) => l.title).filter(Boolean).join(', ');
+      const names = (s.learned || []).map((l) => titled(l.title)).filter(Boolean).join(', ');
       const saw = s.counterexample_ids?.length;
       return `<li><b>Draft ${esc(s.attempt)}${names ? `: ${esc(names)}` : ''}</b> <span class="ui-chip${s.pass ? ' ui-chip--good' : ''}">${s.pass ? 'passed training' : 'failed training'}</span>
         <small>${trainingWords(s)}${saw ? ` The drafter then saw ${saw === 1 ? 'the one it broke' : `${saw} of those it broke`}: ${s.counterexample_ids.map(esc).join(', ')}.` : ''}</small></li>`;
@@ -212,14 +212,14 @@
     }
     // The training check since December 23 also says how sure the gain is on images the writer never saw.
     const [, seen, sure, ownP, ownLimit] = text.match(/^(\d+ training image\(s\) .+ readings), (more than|could be) chance on the images its writer was not shown \(p (\d*\.?\d+), limit (\d*\.?\d+)\)$/) || [];
-    if (seen) return `${ruleWord(seen, alone)} On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (p ${Number(ownP) > 0 ? +Number(ownP).toFixed(4) : 'below 0.001'}, limit ${+Number(ownLimit).toFixed(4)}).`;
+    if (seen) return `${ruleWord(seen, alone)} On the images it was not made from, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (p ${Number(ownP) > 0 ? +Number(ownP).toFixed(4) : 'below 0.001'}, limit ${+Number(ownLimit).toFixed(4)}).`;
     // A rule written for one kind of mistake is judged on the images that changed to or from that answer.
     const about = text.match(/^of those that changed to or from (\S+), (\d+) and (\d+), ([+-]\d+)(?:, (more than|could be) chance on the images its writer was not shown)?(?: \(p (\d*\.?\d+)(?:(?:, limit| >) (\d*\.?\d+))?\))?$/);
     if (about) {
       const [, label, better, worse, gain, sure, p, limit] = about, answer = answerWord(label);
       const odds = p && `p ${Number(p) > 0 ? +Number(p).toFixed(4) : 'below 0.001'}${limit ? `, limit ${+Number(limit).toFixed(4)}` : ''}`;
       return `Of the images whose answer changed to or from “${answer}”, ${better} got better and ${worse} worse, ${gain} right answers${sure || !odds ? '' : ` (${odds})`}.${
-        sure ? ` On the images its writer was not shown, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (${odds}).` : ''}`;
+        sure ? ` On the images it was not made from, ${sure === 'could be' ? 'the gain could be chance' : 'the gain is more than chance'} (${odds}).` : ''}`;
     }
     const few = text.match(/^no (rule|question) set (\d+) more answers right than wrong when it was tried out$/);
     if (few) return `No ${few[1]} fixed at least ${few[2]} more answers than it broke when it was tried out.`;
@@ -298,6 +298,7 @@
     const about = typeof f.about?.label === 'string' && f.about.good + f.about.bad < f.good + f.bad ? f.about.label : null;
     return { good: f.good, bad: f.bad, p, alpha, checked, ok, split, about, lost: summed(f) && f.gain <= 0, sum: summed(f) ? f : null };
   }
+  const titled = (title) => window.rushStudyFormat?.titled(title) ?? String(title || '');
   const answerWord = (label) => ({ gen_ai: 'AI', not_gen_ai: 'real photo' }[label] || label.replace(/_/g, ' '));
   const pText = (v) => (v < 0.0001 ? 'below 0.0001' : String(+v.toFixed(4)));
   function flipsKv(g, esc = String) {
@@ -386,7 +387,7 @@
     ]).then(([graph, text]) => {
       // The render opens with "… · 20367 chars (~5091 tokens)".
       const m = /\(~([\d,]+) tokens\)/.exec(String(text).slice(0, 400));
-      (graph?.nodes || []).forEach((node) => { if (node?.id && node.title) state.titles.set(node.id, String(node.title)); });
+      (graph?.nodes || []).forEach((node) => { if (node?.id && node.title) state.titles.set(node.id, titled(node.title)); });
       const size = {
         tokens: m ? Number(m[1].replace(/,/g, '')) : (text ? Math.round(text.length / 4) : null)
       };
@@ -658,7 +659,7 @@
   function learned(c) {
     if (Array.isArray(c.learned) && c.learned.length) {
       return c.learned.filter((row) => row && (row.kind === 'node' || row.node_id))
-        .map((row) => ({ id: row.node_id, change: row.change, title: row.title || ruleName(row.node_id) }));
+        .map((row) => ({ id: row.node_id, change: row.change, title: titled(row.title) || ruleName(row.node_id) }));
     }
     return (c.edit_summary || []).map((e) => {
       const id = String(e.path || '').replace(/\.md$/, '');
@@ -733,7 +734,7 @@
     const esc = api()?.esc || ((t) => String(t));
     if (!ex.lines.length) { quote.innerHTML = '<p class="audit-story-small">Only its settings changed, not its wording.</p>'; return; }
     const lead = ex.kind === 'gained' ? 'What it now says' : ex.section ? ex.section : 'What it says';
-    quote.innerHTML = `<small>${esc(lead)}</small><ul>${ex.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${ex.more ? `<small>and ${plural(ex.more, 'more line')}</small>` : ''}`;
+    quote.innerHTML = `<small>${esc(lead)}</small><ul>${ex.lines.map((l) => `<li>${esc(window.rushStudyFormat?.inWords(l) ?? l)}</li>`).join('')}</ul>${ex.more ? `<small>and ${plural(ex.more, 'more line')}</small>` : ''}`;
   }
   const missOf = (p) => (p && typeof p.recall === 'number' ? 1 - p.recall : null);
 
@@ -1038,7 +1039,7 @@
       const { stackKs, groups, summary } = stepRules(c, cycles);
       const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
         : groups.length > 1 ? `Shared result for ${groups.length} guidelines`
-          : summary || groups[0]?.title || 'View the edit';
+          : titled(summary) || groups[0]?.title || 'View the edit';
       return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
         <span>Iteration ${c.k} · ${a.esc(a.policyName(p.from.version))} → ${a.esc(a.policyName(p.version))}</span>
         ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
@@ -1365,7 +1366,7 @@
       parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}"${kept && p?.version && key.change !== 'removed' ? ` data-key-id="${esc(String(key.id).split('/').pop())}" data-key-after="${esc(p.version)}" data-key-before="${esc(before)}" data-key-change="${esc(key.change || '')}"` : ''}>
           <h5>${head}</h5>
           <p class="audit-story-key-title"><i>${esc(CHANGE_MARK[key.change] || '·')}</i><b>${esc(key.title)}</b>${kindWord ? `<small>${kindWord}${stackKs ? ` · ${key.ks.length > 1 ? `iterations ${esc(key.ks.join(', '))}` : `iteration ${esc(key.k)}`}` : ''}</small>` : ''}</p>
-          ${summary ? `<p>${esc(summary)}</p>` : ''}
+          ${summary ? `<p>${esc(titled(summary))}</p>` : ''}
           ${kept && key.change !== 'removed' ? '<div class="audit-story-quote"><small>Reading the rule…</small></div>' : ''}
           ${together ? `<p class="audit-story-small">${esc(together)}</p>` : ''}
         </div>`);
@@ -1388,13 +1389,16 @@
       const cause = [];
       const packet = c.drafter_evidence;
       const lasting = c.repeated_mistakes;
-      if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. The drafter saw only mistakes that repeated.`);
-      else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
       // Since the second growth round many writers draft at once, each from its own kind of mistake,
       // and an iteration can check what an earlier one wrote.
       const pooled = exp.pool?.length > 0, sheets = c.pool?.sheets?.length;
-      if (pooled) cause.push(sheets ? `${sheets === 1 ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
+      // The program makes the rules that count and those that show labeled images. No model writes them.
+      const made = pooled ? exp.pool.filter((d) => d.step === c.k && (d.by_example || d.by_count)) : [], shows = made.filter((d) => d.by_example).length;
+      if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. ${pooled && !sheets ? 'Only mistakes that repeated were used to make a rule.' : 'The drafter saw only mistakes that repeated.'}`);
+      else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
+      if (pooled) cause.push(sheets ? `${sheets === 1 ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : made.length ? '' : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
       else if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
+      if (made.length) cause.push(`The program itself made ${[shows && `${plural(shows, sheets ? 'more draft' : 'draft')} with labeled training images`, made.length > shows && `${plural(made.length - shows, sheets && !shows ? 'more draft' : 'draft')} on how sure a judge must be`].filter(Boolean).join(' and ')}.`);
       if (packet?.mode === 'text_only') cause.push('This draft used text alone.');
       if (packet?.mode === 'text_and_images') {
         cause.push(`Images attached for ${packet.misaligned_images} difficult and ${packet.aligned_images} correct examples.`);
@@ -1404,7 +1408,7 @@
       if (check) cause.push(check);
       if (pooled && screen) cause.push(screen.n_drafts > 0 ? `${screen.n_drafts === 1 ? 'The best draft' : `The best ${screen.n_drafts} drafts`} got the full check on the training images${screen.passed ? '' : screen.n_drafts === 1 ? ' and did not pass' : ' and none passed'}.` : 'No draft did well enough in its first try to get the full check.');
       else if (screen && screen.n_drafts > 0) cause.push(screen.passed ? `Its draft passed the check on the training images${screen.n_drafts > 1 ? ` on try ${screen.n_drafts}` : ''}.` : `No draft passed the check on the training images in ${plural(screen.n_drafts, 'try', 'tries')}.`);
-      if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.join(' '))}</p></div>`);
+      if (cause.length) parts.push(`<div class="audit-story-sec"><h5>What led to it</h5><p>${esc(cause.filter(Boolean).join(' '))}</p></div>`);
       const drafts = pooled && window.rushGrowthMap?.draftList(exp, c.k, 'graph');
       if (drafts) parts.push(`<div class="audit-story-sec">${drafts}</div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
@@ -1721,7 +1725,10 @@
     const [alone, ...more] = Object.entries(c.metrics?.train || {}).filter(([who]) => who !== 'system').map(([, scores]) => scores);
     const partly = c.repeated_mistakes && alone && !more.length && (1 - alone.accuracy) * alone.n > c.repeated_mistakes.wrong_once * 1.2;
     const drafter = exp.drafter_model ? a.modelHtml(a.withEffort(exp.drafter_model, exp.drafter_effort)) : 'The drafter';
-    const thought = c.drafter?.reasoning_tokens;
+    // A draft that the program made itself: its labeled images, or a count of how sure a judge must be.
+    const byProgram = (screen) => { const draft = screen?.rule_id && exp.pool?.find((d) => d.rule_id === screen.rule_id); return draft?.by_example ? 'images' : draft?.by_count ? 'count' : ''; };
+    const screens = c.draft_screen?.screens || [], shown = byProgram(screens[0]) === 'images';
+    const thought = byProgram(screens.at(-1)) ? 0 : c.drafter?.reasoning_tokens;
     const proposed = c.n_changes_proposed ?? (c.edit_summary || []).length;
     const applied = c.n_changes_applied ?? proposed;
     const g = c.gate || {};
@@ -1738,17 +1745,17 @@
       </ol>`;
     }
     return `${head}<ol class="audit-steps">
-      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.${partly ? ' They come from the part of the batch that the writers learn from. The other images only check the drafts.' : ''}`}`, '')}
-      ${step(2, 'evidence', 'Evidence', exp.pool?.length && !stored ? c.status === 'stopped' ? 'The run stopped before it had tried out the drafts.' : 'No draft did well enough to be checked, so there is no writer to look at.' : `${exp.pool?.length ? 'What the writer of the first draft to be checked had seen: images that were read wrong at that time. A rule kept since then may have put some of them right' : 'The wrong answers the edit had to fix'}${!exp.pool?.length && stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
+      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.${partly ? ' They come from the part of the batch that new rules are made from. The other images only check the drafts.' : ''}`}`, '')}
+      ${step(2, 'evidence', 'Evidence', exp.pool?.length && !stored ? c.status === 'stopped' ? 'The run stopped before it had tried out the drafts.' : 'No draft did well enough to be checked, so there is no evidence to look at.' : `${shown ? 'The program made the first draft to be checked from these labeled images. The judge had read them wrong again and again' : exp.pool?.length ? 'What the writer of the first draft to be checked had seen: images that were read wrong at that time. A rule kept since then may have put some of them right' : 'The wrong answers the edit had to fix'}${!exp.pool?.length && stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
         `<div class="audit-anchors" data-audit-anchors><p class="hint">Loading the evidence…</p></div>
-         ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
+         ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${shown ? `${plural(aligned.length, 'image')} of the same draft that the judge read right` : `${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them`}</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
       ${c.status === 'stopped' && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', 'The run stopped before the drafter proposed an edit.', '')
         : failed && /failed structural validation/i.test(c.error || '')
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : failed && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
-        : step(3, 'edit', 'Edit', `${drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.${thought ? ` It spent ${thought.toLocaleString('en-US')} tokens on reasoning.` : ''}`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
+        : step(3, 'edit', 'Edit', `${byProgram(screens.at(-1)) ? 'The program itself, without a model,' : drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.${thought ? ` It spent ${thought.toLocaleString('en-US')} tokens on reasoning.` : ''}`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
       ${step(4, 'gate', 'Check on validation images', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${record(6)}

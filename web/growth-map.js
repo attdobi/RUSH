@@ -15,6 +15,7 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
   const wordsOf = (draft) => esc(window.rushStudyFormat?.inWords(draft.text) || draft.text || 'Its text was not recorded.');
+  const titled = (title) => window.rushStudyFormat?.titled(title) ?? (title || '');
   const pictures = (draft) => window.rushStudyFormat?.picturesHtml(draft.examples) || '';
   const words = (text) => { const said = text ? window.rushAudit?.ruleWords?.(text) || text : ''; return /[.!?]$/.test(said) || !said ? said : `${said}.`; };
 
@@ -67,8 +68,8 @@
   function graphSteps(run, { written } = {}) {
     if (run?.pool?.length) {
       const cycle = (k) => run.cycles.find((c) => c.k === k);
-      return fromPool(run, { written, id: (d) => d.rule_id, text: (d) => d.rule, title: (d) => d.title || '', dry: 'No usable draft was written.',
-        origin: (d, kept, find) => { const older = find(d.improves); return d.by_count ? { words: 'No model wrote it. The program counted on the training images how sure a judge should be.' } : older ? { from: d.improves, words: `A rewrite of ${older.named} from iteration ${older.step}.` } : {}; },
+      return fromPool(run, { written, id: (d) => d.rule_id, text: (d) => d.rule, title: (d) => titled(d.title), dry: 'No usable draft was written.',
+        origin: (d, kept, find) => { const older = find(d.improves); return d.by_count ? { words: 'No model wrote it. The program counted on the training images how sure a judge should be.' } : d.by_example ? { words: 'No model wrote it. The program picked labeled training images around mistakes that repeat.' } : older ? { from: d.improves, words: `A rewrite of ${older.named} from iteration ${older.step}.` } : {}; },
         // All mistakes were read again, but only a sample of the right answers, so the loss is counted up to all of them.
         trial: ({ trial: t }) => (t ? { merit: t.net, short: t.net < (run.pool_min_net || 1), tryout: `Tried out on ${plural(t.n_images, 'training image')}: ${plural(t.fixed, 'mistake')} fixed and ${t.broke ? `about ${plural(Math.round(t.broke_in_all ?? t.broke), 'right answer')}` : 'no right answer'} lost.` } : {}),
         reason: (d, k) => (cameTo(d, 'refused at validation') ? cycle(k)?.gate?.rule?.reason : (cycle(k)?.draft_screen?.screens || []).find((s) => s.rule_id === d.rule_id)?.reason) });
@@ -77,10 +78,10 @@
       const kept = c.status === 'accepted', screens = c.draft_screen?.screens || [];
       const drafts = screens.map((s, i) => {
         const [rule = {}] = s.learned || [], last = s.pass && i === screens.length - 1;
-        return { title: rule.title, text: rule.rule, kept: kept && last, passed: Boolean(s.pass),
+        return { title: titled(rule.title), text: rule.rule, kept: kept && last, passed: Boolean(s.pass),
           why: kept && last ? '' : s.pass ? words(c.gate?.rule?.reason || c.error) || 'It did not pass the check on validation images.' : words(s.reason) };
       });
-      if (!drafts.length && c.learned?.length) drafts.push({ title: c.learned[0].title, text: c.learned[0].rule, kept, passed: true, why: kept ? '' : words(c.gate?.rule?.reason || c.error) });
+      if (!drafts.length && c.learned?.length) drafts.push({ title: titled(c.learned[0].title), text: c.learned[0].rule, kept, passed: true, why: kept ? '' : words(c.gate?.rule?.reason || c.error) });
       return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : 'No usable draft was written.', ...(isOpen(c) && { open: true }) };
     });
   }
@@ -174,7 +175,7 @@
     if (host.dataset.grown === key) return;
     host.dataset.grown = key;
     const about = state === 'loading' ? `Loading the ${word}s` : `${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`;
-    host.innerHTML = `${titled ? `<h3 class="gm-title">${state === 'loading' ? `Every ${word} it wrote` : `${plural(tried, word)} written, ${kept.length || 'none'} kept`}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(about)}"></svg></div>
+    host.innerHTML = `${titled ? `<h3 class="gm-title">${state === 'loading' ? `Every ${word} it tried` : `${plural(tried, word)} tried, ${kept.length || 'none'} kept`}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(about)}"></svg></div>
       <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, a bigger dot did better' : 'dropped'}</li></ul>
       <div class="gm-said" aria-live="polite"></div>`;
     const svg = host.querySelector('svg'), stage = host.querySelector('.gm-stage'), said = host.querySelector('.gm-said');

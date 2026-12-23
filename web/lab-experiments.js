@@ -17,6 +17,8 @@
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
   const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  // A graph step without iterations only reads the simple question.
+  function grows(step) { return Boolean(step.growth || step.progress?.of || step.kind === 'tree'); }
   const runOf = (step) => step?.records?.find((r) => r.kind === step.kind)?.id || step?.run_id || null;
 
   // Prompt lab opens on the fullest graph and tree of earlier runs (demos.js). One line says what they
@@ -30,7 +32,7 @@
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
-      const all = (records || []).filter((r) => step(r, 'tree') && step(r, kind)), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
+      const all = (records || []).filter((r) => step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
       // A graph or tree that won its final test says so here.
@@ -57,10 +59,10 @@
       found.get(key).steps.push(step);
     }
     return [...found.values()].reverse().map((one) => {
-      const grows = one.steps.some((s) => s.growth || s.progress?.of || s.kind === 'tree');
+      const grown = one.steps.some(grows);
       const begun = (s) => s.status !== 'waiting' || record.status === 'running';
-      const grew = (kind) => (grows ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
-      const tested = one.steps.find((s) => s.kind === 'final'), open = Boolean(tested?.final) && window.rushStudyVerdicts?.unfinished(tested);
+      const grew = (kind) => (grown ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
+      const tested = (window.rushStudyVerdicts?.joined(one.steps) || one.steps).find((s) => s.kind === 'final'), open = Boolean(tested?.final) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
       return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request };
@@ -126,7 +128,8 @@
     if (r.state === 'waiting') return `<b>${name}:</b> waiting to start.`;
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
     if (r.state === 'nothing') return `<b>${name}:</b> learned nothing.`;
-    return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.` : '';
+    const duel = r.fresh && window.rushStudyVerdicts.duel?.({ final: one.final }), beaten = duel && duel.ahead === kind && !one[duel.behind] ? ` It beat the ${duel.behind} of an earlier study, which got ${count(duel.other)}.` : '';
+    return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.${beaten}` : '';
   }
   function sentence(one) {
     const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});

@@ -6,7 +6,7 @@
 // It weighs recall against FPR. Digits have ten labels, so there right answers alone decide.
 (() => {
   'use strict';
-  const { esc, count, plural, pct, capital, area: areaName, readerName, picturesHtml, inWords } = window.rushStudyFormat;
+  const { esc, count, plural, pct, capital, area: areaName, readerName, picturesHtml, inWords, titled } = window.rushStudyFormat;
   // What each verdict is called, and its chip colour.
   const WORDS = {
     better: ['Better', 'good'], worse: ['Worse', 'risk'],
@@ -59,6 +59,23 @@
     const grew = steps.filter((s) => s.kind === 'graph' || s.kind === 'tree');
     return how === 'canceled' && grew.length > 0 && !steps.some((s) => s.final) && grew.every((s) => s.status === 'completed' && s.growth && !s.growth.kept);
   }
+  // Two final steps can read the same images. The later one takes over the answers of the first and adds
+  // a model or a policy. Together they are one test, and what the first compared keeps its verdict.
+  const alike = (a, b) => a.kind === 'final' && b.kind === 'final' && a.area === b.area && (a.group || '') === (b.group || '')
+    && Boolean(a.split_fingerprint) && a.split_fingerprint === b.split_fingerprint;
+  function joined(steps) {
+    const tests = [];
+    for (const step of steps) {
+      const at = tests.findIndex((one) => alike(one, step));
+      if (at < 0) tests.push(step);
+      // Until the later step is done, the first one stands alone.
+      else if (step.final && !(tests[at].final && unfinished(step))) tests[at] = tests[at].final ? { ...tests[at], final: bothOf(tests[at].final, step.final) } : step;
+    }
+    return tests;
+  }
+  const isTable = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+  const bothOf = (first, later) => Object.fromEntries(Object.entries({ ...first, ...later }).map(([key, value]) => [key,
+    ['verdicts', 'comparisons', 'controls_against_simple', 'against_control', 'against_tuned_cutoff', 'against_asked_twice', 'against_best_start'].includes(key) && isTable(value) && isTable(first[key]) ? { ...value, ...first[key] } : value ?? first[key]]));
   // A study can read a second set of final images, such as photos of other generators. The first
   // final test gives the verdict. Those after it stand beside it and change nothing.
   const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
@@ -85,6 +102,11 @@
 
   // Those that surely got more images right, but only with more false alarms.
   const trades = (step) => against(step, (v) => v.verdict === 'no answer' && v.right_after > v.right_before && v.fpr?.change > 0 && (v.p_adjusted ?? v.p) <= 0.05);
+  // A graph and a tree that were tested together: the one that beat the other, and by how much.
+  function duel({ final }) {
+    const v = final.verdicts?.['graph against tree'], ahead = { better: 'graph', worse: 'tree' }[v?.verdict];
+    return ahead && { ahead, behind: ahead === 'graph' ? 'tree' : 'graph', other: ahead === 'graph' ? v.right_before : v.right_after };
+  }
   // The judge that did best with the simple question alone, when it still beats what `arm` taught another.
   function ahead({ final }, arm) {
     const v = final.against_best_start?.[arm];
@@ -104,14 +126,14 @@
   // neutral rule against the graph and a repeated question against the tree.
   const rivals = ({ against_tuned_cutoff: tuned, against_asked_twice: twice, against_control: own }, control) => (control === TUNED ? tuned || {}
     : control === TWICE ? twice || {} : Object.fromEntries(Object.entries(own || {}).filter(([arm]) => (arm === 'graph') === (control === NEUTRAL))));
-  // The controls that may explain a gain: one that a winner did not beat, or one that gets as far as
-  // a gain that is not proven.
+  // The controls that may explain a gain: one that a winner did not beat, or one that got better as well
+  // and that a gain which is not proven does not go beyond.
   function doubts({ final }, arm) {
     const { verdict } = final.verdicts?.[arm + SIMPLE] || {};
     return Object.keys(CONTROLS).filter((control) => {
       const rival = rivals(final, control)[arm];
       return rival && (verdict === 'better' ? rival.verdict !== 'better'
-        : verdict === 'better, not proven' && final.controls_against_simple?.[control]?.verdict?.startsWith('better'));
+        : verdict === 'better, not proven' && !rival.verdict.startsWith('better') && final.controls_against_simple?.[control]?.verdict?.startsWith('better'));
     }).map((control) => CONTROLS[control]);
   }
 
@@ -150,7 +172,7 @@
     const [[, { right_before: right, n, readings }]] = rows;
     return `<h4>Against the best model without any learning</h4>
       <p>${later ? 'A later study asked this. ' : ''}${esc(readerName(id))} did best with the simple question alone. On these images it got ${count(right)} of ${count(n)} right.${
-        own < readings ? ` It read them ${own === 1 ? 'once' : `${count(own)} times`}, which stands beside ${count(readings)} readings of the graph and the tree.` : readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
+        own && own < readings ? ` It read them ${own === 1 ? 'once' : `${count(own)} times`}, which stands beside ${count(readings)} readings of the graph and the tree.` : readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
       <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(armName(step, arm))}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
         <p>${count(v.right_after)} right, against ${count(v.right_before)}.</p>${factsHtml(v)}</li>`).join('')}</ul>`;
   }
@@ -159,6 +181,18 @@
     const doubt = arm ? doubts(step, arm) : [];
     return rowHtml(esc(question(step, name)) + (reader ? `, read by ${esc(readerName(reader))}` : ''), v, [arm && step.tested_before?.includes(arm) && 'An earlier study tested this on the same images, and it counts there.', arm && step.remarks?.[arm] && esc(step.remarks[arm]), doubt.length && (v.verdict === 'better'
       ? `It did not surely beat ${list(doubt)}, so that may explain the gain.` : `${capital(list(doubt))} gets this far too, so the gain is no sign of learning.`)]);
+  }
+
+  // A policy can harm a model that did not learn it. That belongs beside the verdict, not in a closed part.
+  function harmed(step) {
+    if (unfinished(step) || !step.final.verdicts) return '';
+    const rows = others(step.final).filter(([name, v]) => name.endsWith(SIMPLE) && !Object.keys(CONTROLS).includes(name.slice(0, -SIMPLE.length)) && heard(step, v)), worse = rows.filter(([, v]) => v.right_after < v.right_before && v.p < 0.05 / rows.length);
+    const said = [...new Set(worse.map(([, , reader]) => reader))].map((reader) => {
+      const mine = worse.filter((row) => row[2] === reader);
+      return `${esc(readerName(reader))} got worse: ${count(mine[0][1].right_before)} right with the simple question, ${
+        list(mine.map(([name, v]) => `${count(v.right_after)} with the ${esc(armName(step, name.slice(0, -SIMPLE.length)))}`)).replace(' or ', ' and ')}.`;
+    });
+    return said.length ? `<p><b>It did not help every model.</b> ${said.join(' ')}</p>` : '';
   }
 
   // What can take the edge off a verdict. A control learned nothing: how far does it get, and does the
@@ -206,14 +240,14 @@
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${bestStart(step)}
+      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step)}${bestStart(step)}
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step)}</div>`;
   }
 
   // What a growth step kept, or has kept so far, in the drafter's words.
   const words = (step, shown = Infinity) => {
     const { learned = [] } = step.growth || step.progress || {};
-    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples }) => `<li><q>${esc(examples && title ? `${title}. ${inWords(text)}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
+    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples }) => `<li><q>${esc(examples && title ? `${titled(title)}. ${inWords(text)}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
 
@@ -247,7 +281,11 @@
   // One table per dataset and image set, `here` first. The final images, read once, come before the rest.
   // Of two final tests each has its own table, named after its step.
   function tables(results, here, steps = []) {
-    const setOf = (r) => [r.area, r.images || 'validation', r.images === 'final' ? r.step ?? '' : ''].join('|');
+    // Two steps that read the same images share one table. What the later one took over stands there once.
+    const testOf = (r) => (steps[r.step] ? steps.findIndex((s) => s === steps[r.step] || alike(s, steps[r.step])) : r.step ?? '');
+    const isFinal = (r) => r.images === 'final';
+    results = results.filter((r) => !isFinal(r) || !results.some((o) => isFinal(o) && o.step > r.step && testOf(o) === testOf(r) && ['policy', 'reader', 'reading'].every((key) => o[key] === r[key])));
+    const setOf = (r) => [r.area, r.images || 'validation', isFinal(r) ? testOf(r) : ''].join('|');
     const sets = [...new Set(results.map(setOf))].map((key) => key.split('|'))
       .sort(([a, x], [b, y]) => (b === here) - (a === here) || (y === 'final') - (x === 'final'));
     return sets.map(([area, images, at]) => {
@@ -257,6 +295,9 @@
       const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
       // Nor has a model that answered nothing. Its rows would look like a score of 0.
       const silent = [...new Set(mine.map((r) => r.reader))].filter((reader) => !found.some((r) => r.reader === reader));
+      // The best model that a test asks for can have no row at all.
+      const best = images === 'final' && steps[at]?.final?.best_start;
+      if (best && !mine.some((r) => r.reader === best)) silent.push(best);
       if (!found.length) return '';
       const policies = [...new Set(found.map((r) => r.policy))];
       const several = policies.length > 1;
@@ -280,5 +321,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, tested, nothingToTest, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

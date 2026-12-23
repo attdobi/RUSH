@@ -162,12 +162,12 @@ test('a study that ended because nothing grew is finished, and has nothing to go
 });
 
 test('a final test that the learning model has finished can go on for the others', async () => {
-  const final = { readings_due: 5, primary_reader: 'openai/gpt-6-luna-low', verdicts: { 'graph against simple question': { verdict: 'better', readings: 5, n: 1000, right_before: 900, right_after: 950, fixed: 60, broken: 10 } } };
-  const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
+  const final = { readings_due: 5, primary_reader: 'openai/gpt-6-luna-low', best_start: 'google/gemini-3.5-flash-lite', verdicts: { 'graph against simple question': { verdict: 'better', readings: 5, n: 1000, right_before: 900, right_after: 950, fixed: 60, broken: 10 } } };
+  const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', step: 0, policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
   const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped', records: [], final }],
     results: [row('openai/gpt-6-luna-low', 900, 0), row('decisions/gemini-decision-2', 0, 1000)] }] });
   assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
-  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2/s);
+  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2 · Decisions API, gemini-3\.5-flash-lite\./s);
   assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
 });
 
@@ -334,6 +334,19 @@ test('two final tests of one dataset have a table each, and the second says that
   const { host } = await page({ running: false, studies: [], records: [study] }, { demo: 'flag' });
   assert.match(host.innerHTML, /<h3>Other &lt;hands&gt;<\/h3><p>A second final test, on other images\..*read 90 final images/s);
   assert.deepEqual(host.innerHTML.match(/<caption>[^<]*final images[^<]*/g).map((caption) => caption.split(' · ')[1]), ['200 final images: Final reading', '90 final images: Other &lt;hands&gt;']);
+});
+
+test('two final steps on the same images share a table, and each keeps its own record', async () => {
+  const step = (title, id, policies) => ({ title, kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', split_fingerprint: 'same', records: [{ kind: 'final', id }],
+    final: { primary_reader: luna, verdicts: Object.fromEntries(policies.map((name) => [`${name} against simple question`, { verdict: 'better', n: 200, right_before: 102, right_after: 180 }])) } });
+  const row = (at, policy, right) => ({ ...growth.results[0], step: at, policy, n: 200, right });
+  const study = { ...growth, steps: [step('First', 'final-1', ['graph']), step('Second', 'final-2', ['graph', 'tree'])],
+    results: [row(0, 'simple question', 102), row(0, 'graph', 180), row(1, 'simple question', 102), row(1, 'graph', 180), row(1, 'tree', 190)] };
+  const { host } = await page({ running: false, studies: [], records: [study] }, { demo: 'flag' });
+  assert.deepEqual(host.innerHTML.match(/<caption>[^<]*final images[^<]*/g).map((caption) => caption.split(' · ')[1]), ['200 final images']);
+  assert.deepEqual([102, 180, 190].map((right) => host.innerHTML.split(`<td>${right}</td>`).length - 1), [1, 1, 1]);
+  assert.match(host.innerHTML, /data-reading="final-1".*data-reading="final-2"/s);
+  assert.doesNotMatch(host.innerHTML, /on other images/);
 });
 
 test('ten digits get their comparisons without a verdict, and no comparison when nothing grew', async () => {

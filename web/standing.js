@@ -29,14 +29,14 @@
   // The studies with a final reading of this dataset, newest first. One that still runs shows the
   // readings it has.
   const growth = (records, area) => records.map((record) => {
-    const beside = window.rushStudyVerdicts.beside(record.steps), tested = record.steps.filter((s) => s.area === area && s.final);
+    const tests = window.rushStudyVerdicts.joined(record.steps), beside = window.rushStudyVerdicts.beside(tests), tested = tests.filter((s) => s.area === area && s.final);
     return { record, steps: tested.filter((s) => !beside.includes(s)), beside: tested.filter((s) => beside.includes(s)) };
   }).filter(({ steps }) => steps.length);
   // Each study's newest reading. An area has one study for each model that learns there.
   const newest = (grown) => grown.filter((one, at) => grown.findIndex((other) => other.record.study === one.record.study) === at);
   // The study that grows something from this dataset's simple question right now, and the steps it is at.
   function growing({ records = [], studies = [] }, area) {
-    const record = records.find((r) => r.status === 'running' && r.steps.some((s) => s.area === area && s.kind === 'tree'));
+    const record = records.find((r) => r.status === 'running' && r.steps.some((s) => s.area === area && (s.kind === 'tree' || s.growth || s.progress?.of)));
     return record && { record, learner: record.learner, steps: record.steps.filter((s) => s.area === area && s.status === 'running') };
   }
   // A tree can start from the answers of a graph that an earlier study grew.
@@ -75,6 +75,10 @@
     const ahead = steps.flatMap((s) => window.rushStudyVerdicts.winners(s).map((arm) => window.rushStudyVerdicts.ahead(s, arm)));
     return ahead.length && ahead.every(Boolean) ? `, but ${readerName(ahead[0])} is still ahead without any learning` : doubted(steps) ? ', but a simpler change may explain it' : '';
   }
+
+  // Whether the graph beat the tree of the same test, or the other way round.
+  const beat = (steps) => { const won = steps.length === 1 && window.rushStudyVerdicts.duel(steps[0]); return won && window.rushStudyVerdicts.winners(steps[0]).includes(won.ahead) ? `, and the ${won.ahead} beat the ${won.behind}` : ''; };
+  const rival = ({ arm, kind, step }) => { const won = window.rushStudyVerdicts.duel(step); return kind === 'proven' && won?.ahead === arm ? ` and beat the learned ${won.behind}, which got ${count(won.other)}` : ''; };
 
   // The numbers to beat in one sentence.
   function scoresLine({ numbers: [{ row: first }, ...more] }) {
@@ -125,7 +129,7 @@
       const steps = tests.filter((s) => s.final.primary_reader === reader), top = best(steps);
       // Two models may have read other images, so each result then names its study.
       const study = top && models.length > 1 ? `In “${esc(done.find((one) => one.steps.includes(top.step)).record.title)}”, a` : 'A';
-      return top ? `${study} learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${
+      return top ? `${study} learned ${esc(window.rushStudyVerdicts.armName(top.step, top.arm))} took ${esc(readerName(top.reader))} from ${count(top.v.right_before)} to <b>${count(top.v.right_after)} of ${count(top.v.n)}</b> right${rival(top)}${
       { unproven: ', which is not proven', trade: ', but with more false alarms' }[top.kind] ?? esc(but([top.step]))}.${steps.length > 1 ? ` That is the best of ${count(steps.length)} final tests.` : ''}`
         : `No learned graph or tree has beaten the simple question yet${models.length > 1 ? ` with ${esc(readerName(reader))}` : ''}${steps.length > 1 ? `, in ${count(steps.length)} final tests` : ''}.`;
     });
@@ -149,7 +153,7 @@
   function growthHtml({ record, steps, beside }, records) {
     const [won, gain, trade] = [beaten, gained, traded].map((find) => find(steps, 'the simple question'));
     // A study with several rules has no single outcome, so its question stands above them.
-    const title = steps.some((s) => s.group) ? record.title : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${but(steps)}` : gain ? `${gain}, not proven`
+    const title = steps.some((s) => s.group) ? record.title : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${beat(steps)}${but(steps)}` : gain ? `${gain}, not proven`
       : trade ? `${trade}, but with more false alarms` : 'No learned rule beat the simple question';
     const learnedHtml = (step) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
