@@ -208,8 +208,10 @@ def test_a_run_file_leaves_without_the_folders_of_this_host(secure_web_server, t
     """Judge passes store where their image list was. Scoring needs that path, a reader does not."""
     run = tmp_path / "data/runs/run-1"
     run.mkdir()
-    # The host's disk may take any spelling of a name.
-    for name in ("run_manifest.json", "run_manifest.JSON", "llm_outputs.jsonl"):
+    (run / "chart.png").write_bytes(b"\x89PNG\xff")
+    assert _request(secure_web_server, "GET", "/data/runs/run-1/chart.png")[1] == b"\x89PNG\xff"
+    # The host's disk may take any spelling of a name, so the name does not decide.
+    for name in ("run_manifest.json", "run_manifest.JSON", "llm_outputs.jsonl", "notes.log"):
         (run / name).write_text(json.dumps(dict(sample_manifest_path=f"{tmp_path}/study/list.jsonl", beside=f"{tmp_path}-ui/list", sign="→")))
         status, body, headers = _request(secure_web_server, "GET", f"/data/runs/run-1/{name}")
         found = json.loads(body)
