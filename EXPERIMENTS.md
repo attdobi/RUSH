@@ -4,6 +4,74 @@
 
 **[Results report for 20 to 22 December](docs/RESULTS-2026-12-22.md)** · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
+## The answer · 22 and 23 December 2026
+
+**The question: can a policy that our drafter grows, as a graph or as a tree, beat the simple question?** Digits and AI photos are two separate studies, and each has its own answer. The experiments have ended.
+
+- **Digits, Haiku alone: yes, both.** Graph and tree beat the simple question in all three final tests. With rules in words the two tie. In test 3 the graph is ahead of the tree, but there only the graph could also show labeled digits, so test 3 does not say which shape is better.
+- **AI photos, Haiku alone: no proven gain.** Haiku already gets 96% to 98% right with the simple question. What graph and tree added could be chance, or nothing was kept.
+- **Majority vote of Haiku, Luna and Gemini: not shown.** One of seven comparisons is a clear gain, the tree in digit test 1. The tree in digit test 2 did not repeat it.
+- **What limits this answer.** While the policies grew, Claude Haiku 5.5 alone labeled, against the true labels. The [README](README.md) has all judges label every image and sends the ones they get wrong or disagree on to the drafter. So this log says what grows from Haiku's mistakes, not what would grow from the panel's.
+- **Runs with Claude Sonnet and Opus as labelers do not count toward it.** The owner had not agreed to them. They stand in [a section of their own](#side-tests-with-sonnet-and-opus-not-part-of-the-agreed-experiment--23-december-2026).
+
+**The final tests, Haiku alone,** on images that no growth step had seen. Right answers are the mean of five readings. Digits and photos are not to be compared with each other.
+
+| Test, and its record | Images: training, validation, final | Simple question | Graph | Tree | What it says | Growing graph, tree | Whole run |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| **Digits** | | | | | | | |
+| Test 1, [third round](#the-third-round-digits--23-december-2026) | 20,000, 10,000, 5,000 | 4,695 | 4,746 | 4,740 | Both better, p < 0.001. Graph against tree could be chance, p 0.49 | $36.08, $36.19 | $125.59 |
+| Test 2, [another tree](#the-new-digit-tree--23-december-2026) | The same, 5,000 other final ones | 4,705 | 4,751, the same graph | 4,744 | Both better, p < 0.001. Graph against tree p 0.47 | none, $16.19 | $40.62 |
+| Test 3, [fourth round](#the-fourth-round-digits--23-december-2026), one digit per request | The same, 5,000 others, 4,590 of them read for the first time | 4,673 | 4,866 | 4,804 | Both better, p < 0.001. Graph ahead of the tree, p < 0.001, but only it could show labeled digits | $47.47, $43.13 | $119.65 |
+| Beside them: [a tree below the graph of test 1](#a-tree-that-starts-from-the-graph--23-december-2026) | The same, 5,000 others | 4,693 | 4,748, the same graph | 4,755, graph included | The tree adds 6 to the graph, p 0.022 | | $28.51 |
+| **AI photos, older generators** | | | | | | | |
+| Test 1, [third round](#the-third-round-ai-photos--23-december-2026) | 5,760, 5,000, 1,000 | 962 | 965 | nothing kept | Could be chance, p 0.43 | $31.06, $35.12 | $72.61 |
+| Test 2, [another tree](#the-new-photo-tree--23-december-2026) | 5,760, 5,000, the same 1,000 | 961 | 963, the same graph | 963 | Could be chance, p 0.55 and 0.42 | none, $43.00 | $49.28 |
+| Test 3, [fourth round](#the-fourth-round-ai-photos--23-december-2026), one photo per request | 5,760, 2,500, 3,500 | 3,433 | nothing kept | nothing kept | Nothing to test | $26.57, $25.49 | $59.65 |
+
+### The three judges together
+
+Counted on 23 December from the stored final answers of four tests, with no new call. The majority is scored on the images that all three judges answered. Where all three differ there is no majority, and the image counts as wrong. Luna and Gemini 3.5 Flash-Lite read each policy once and the simple question twice, so the policies are compared with both readings together. In test 3 of both areas Gemini's answers are missing, because Google's monthly spend cap was reached.
+
+| Majority right | Images | Simple question, two readings | Graph | Tree | Price of 1,000 images: question, graph, tree |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Digits, test 1 | 5,000 | 4,793 and 4,804 | 4,811 (+13, p 0.22) | 4,821 (+23, p < 0.001) | $0.57, $0.58, $2.59 |
+| Digits, test 2 | 5,000 | 4,797 and 4,789 | 4,804 (+11, p 0.31) | 4,799 (+6, p 0.43) | $0.57, $0.58, $0.71 |
+| AI photos, test 1 | 999 | 940 and 950 | 944 (-1, p 0.89) | nothing kept | $0.67, $0.68 |
+| AI photos, test 2 | 999 | 940 and 947 | 939 (-5, p 0.43) | 950 (+6, p 0.05) | $0.67, $0.68, $0.98 |
+
+- **The same question asked twice already moves the majority by 7 to 12 images.** So a p near 0.05 is no result here, and the photo tree's gain is not proven.
+- **On digits the vote helps more than the rules in words.** With the simple question alone the majority gets 4,789 to 4,804 right, and Haiku with the graph 4,746 and 4,751. The vote costs $0.57 per 1,000 digits and Haiku with the graph $0.04.
+- **On photos the vote is worse than Haiku alone,** which gets 961 and 962 of 1,000. Luna and Gemini miss more AI photos.
+
+**How often the judges agree,** with the simple question, first reading:
+
+| | Images | All three agree | Two agree | All differ | Haiku's mistakes where the judges disagree | Cost of the three readings |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Digits, test 1 | 5,000 | 4,482 (90%), 99.3% right | 447 (9%), 76% right | 71 (1%) | 274 of 307 | $2.84 |
+| Digits, test 2 | 5,000 | 4,475 (90%), 99.3% right | 463 (9%), 76% right | 62 (1%) | 267 of 297 | $2.84 |
+| AI photos, test 1 | 999 | 750 (75%), 99.3% right | 249 (25%), 78% right | not possible | 31 of 36 | $0.87 |
+| AI photos, test 2 | 999 | 764 (76%), 99.2% right | 235 (24%), 78% right | not possible | 35 of 41 | $0.67 |
+
+Agreement shows which images are hard, without any true label. One digit in ten and one photo in four split the judges, and these hold 85% to 90% of Haiku's mistakes. The runs did not use this to weight images or to choose what the drafter sees.
+
+### What the README says and what ran
+
+The README describes the agreed setup. The runs differed from it, mostly without the owner's yes. The README is unchanged.
+
+| The README says | What ran | What this does to the result |
+| --- | --- | --- |
+| All judges label every image: Luna, Gemini 3.5 Flash-Lite and Haiku | Haiku alone while growing. In the first photo round Luna alone | The rules fit Haiku. The digit graphs make Luna worse, 4,589 in place of 4,692 of 5,000 in test 1 |
+| The drafter first gets images that the majority got wrong, then split votes, with the votes of all judges | Images that Haiku got wrong in all three of its readings | The panel's agreement did not pick or weight the hard cases |
+| The gate scores the majority vote | The gate scored Haiku | No rule was tried on the panel before it was kept |
+| A rule is a sentence with its exception | In digit test 3 the graph could also keep labeled digits, the tree could not | Graph and tree cannot be compared fairly in test 3 |
+| Ten images per request | Ten in tests 1 and 2, one in test 3 | Test 3 has its own simple question to beat, and other prices |
+| 200 training digits in 5 steps of 40, or 80 photos in 5 steps of 16, and 200 validation images | 20,000 and 10,000 digits, 5,760 and up to 5,000 photos, all of them in every step | Gains below one point can be measured. Each step costs more |
+| One draft per step and one retry | Up to twelve drafts at a time, at most one kept per step | More ideas tried, more money for the drafter |
+| Drafter at medium effort | High effort | Dearer drafts. The effect on the result was not measured |
+| A change must be unlikely as chance, p up to 0.10 | p up to 0.05, counted by request | Small real gains may have been refused |
+| The Decisions API walks the tree, 4 levels and 16 ends | Haiku walked it, 6 levels as the owner asked, up to 320 ends | Graph and tree had the same reader |
+| A person can review each new version | Nobody reviewed the kept rules | They were judged by numbers alone |
+
 ## Baseline on 1,000 images · 22 December 2026
 
 **The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.
@@ -42,21 +110,7 @@ These are validation images, so later runs will choose rules on them. They are n
 
 **AI photos and digits are separate studies,** each with its own result and next step. Each grows one graph and one tree from the simple question, with the same loop, and ends with images that no step has used. [How the winner is decided](docs/graph-vs-tree-rule.md) was written before either ran.
 
-**The final tests in one table.** Every row is a set of final images that no growth step had seen. Digits and AI photos are not to be compared with each other.
-
-| | Final images | Simple question | Graph | Tree | What it says |
-| --- | ---: | ---: | ---: | ---: | --- |
-| **Digits,** Haiku learned | | | | | |
-| [Third round](#the-third-round-digits--23-december-2026) | 5,000 | 4,695 | 4,746 | 4,740 | Both better than the question, a tie between them |
-| [Another tree](#the-new-digit-tree--23-december-2026) | 5,000 others | 4,705 | 4,751, the same graph | 4,744 | The same again |
-| [A tree below that graph](#a-tree-that-starts-from-the-graph--23-december-2026) | 5,000 others | 4,693 | 4,748, the same graph | 4,755, graph included | The tree adds a little |
-| [**Fourth round**](#the-fourth-round-digits--23-december-2026) | 5,000 others, 4,590 of them fresh | 4,673 | **4,866** | 4,804 | **The graph wins.** Its rules may now be labeled pictures |
-| **AI photos** | | | | | |
-| [Third round](#the-third-round-ai-photos--23-december-2026), Haiku learned | 1,000 | 962 | 965 | nothing kept | Nothing proven |
-| [Another tree](#the-new-photo-tree--23-december-2026) | the same 1,000 | 961 | 963 | 963 | Nothing proven |
-| [Fourth round](#the-fourth-round-ai-photos--23-december-2026), one photo per request | 3,500 | 3,433 | nothing kept | nothing kept | Nothing left to learn there |
-| [**Newer generators**](#the-study-on-newer-photos--23-december-2026), Sonnet learned | 1,500 | 1,359 | 1,413 | 1,427 | Both better. The tree finds more, the graph accuses less |
-| [**Newer generators, second graph**](#the-second-photo-graph-grown-from-labeled-photos--23-december-2026), Sonnet learned | 2,500 others | 2,276 | **2,409** | 2,387, the same tree | **The graph wins.** Its rules may now be labeled photos |
+Haiku learned in all rounds but the first photo round. The final tests of all rounds stand [in one table](#the-answer--22-and-23-december-2026) at the top.
 
 **First round, stopped by the owner at 02:44 UTC on 23 December** to start again with a much wider search. No final image was read.
 
@@ -89,6 +143,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **The photo rule** speaks for a real photo when a close portrait shows matching reflections in both eyes and the skin differs a little from side to side.
 - **The digit rule:** "Favor 8 when the stroke rounds the bottom and returns toward the waist along a distinct second side, even if the lower loop is narrow, slanted or filled in, or the upper loop is open. Keep 9 when a single descending stroke ends freely, even if it hooks left."
 - **The digit tree's questions,** asked one below the other of digits that were read as 9: does the stroke below the middle end in a single free tip? If not, is there a closed loop in the lower half? If so, is there a second patch of dark background, completely enclosed, below the upper loop? Then it is an 8.
+- **The 339 digits that Haiku got wrong in its first reading** were read by the two other judges as well, with the simple question at 28 pixels. Haiku had seen them at 224. 68 of them had been read before. The owner asked for the other 271 on 23 December, as examples for a review. GPT-6 Luna got 166 right (`20261223T161204-01d5b824`, $0.02) and Gemini 3.5 Flash-Lite 167 (`20261223T163637-0011ff5f`, $0.13). On 122 both are right, so a majority vote corrects Haiku there. On 45 only Gemini is right, on 44 only Luna, on 60 neither. On 20 all three give the same wrong digit, so a vote cannot flag those. The digits were picked because Haiku missed them, so this does not compare the judges.
 - **The photo tree lost its best question to a reading fault.** 37 of 55 answers that counted as worse were photos that Haiku had left out. Without them the question about small marks on the skin was 41 better and 18 worse (p 0.002).
 
 **20 minutes of digit growth before that do not count.** They were stopped because refused questions came back in the tree and used up its steps ([the entry of 06:07 UTC](docs/graph-vs-tree-rule.md#changes-to-this-page)). By then the graph had two rules after four steps, 9,355 to 9,489 right on validation, for $15.05. The tree had four kept changes after eleven steps, 9,366 to 9,445, for $9.64. Both records stay readable.
@@ -121,7 +176,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 **On validation** the graph went from 4,825 to 4,838 right of 5,000, false alarms from 5.0% to 4.6%, recall from 98.0% to 98.1%. The rule came in its second step, after 9 minutes. Graph and tree took seven steps each and ended after five rounds of twelve writers without a kept draft, in 29 and 35 minutes. The tree's writers had handed in 120 questions. All were asked in mixed requests, which [turned out to be the wrong way](#asking-a-trees-question-branch-by-branch--23-december-2026).
 
-**Costs:** simple question $3.17, graph $31.06, tree $35.12, final reading $3.25. By model: Astra as writer $40.04, Haiku $30.47, Gemini 3.5 Flash-Lite $1.32, Luna $0.53, Gemini Decision 2 $0.24. Reading 1,000 photos costs $0.045 with the simple question and $0.055 with the graph.
+**Costs:** simple question $3.17, graph $31.06, tree $35.12, final reading $3.25. By model: Astra as writer $40.04, Haiku $30.47, Gemini 3.5 Flash-Lite $1.32, Luna $0.53, Gemini Decision 2 $0.24. Reading 1,000 photos costs $0.045 with the simple question and $0.055 with the graph, with the photos already in the provider's cache.
 
 ### The new photo tree · 23 December 2026
 
@@ -154,7 +209,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 **On validation** the tree went from 4,821 to 4,831 right of 5,000, false alarms from 5.1% to 4.5%, recall from 97.9% to 97.7%. It grew for 15 steps and 36 minutes, and ended after five rounds of twelve writers without a kept draft. Its three questions reach level 4, with the starting question as level 1.
 
-**Costs:** simple question $1.42, tree $43.00, final reading $4.87. By model: Astra as writer $22.88, Haiku $23.70, Gemini 3.5 Flash-Lite $1.50, Luna $0.73, Gemini Decision 2 $0.46. Reading 1,000 photos costs $0.255 with the tree, $0.055 with the graph and $0.045 with the simple question.
+**Costs:** simple question $1.42, tree $43.00, final reading $4.87. By model: Astra as writer $22.88, Haiku $23.70, Gemini 3.5 Flash-Lite $1.50, Luna $0.73, Gemini Decision 2 $0.46. Reading 1,000 photos costs $0.255 with the tree, $0.055 with the graph and $0.045 with the simple question, with the photos already in the provider's cache.
 
 ### The fourth round, AI photos · 23 December 2026
 
@@ -176,7 +231,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **Neither order is better.** With the question first 67 photos are right more often and 52 less often (p 0.36). The two make opposite mistakes: the photo first misses AI photos, the question first accuses real ones.
 - **49 photos are wrong in all five readings,** 35 of them AI photos.
 - **GPT-6 Luna** reads the same photos in this form once: 3,254 right, 93.0%, with 88.6% recall and 2.7% false alarms. Gemini did not answer because of the spend cap.
-- **Costs so far:** $59.65, of it Astra as writer $33.30, Haiku $24.46 and Luna $1.89.
+- **Costs:** $59.65, of it Astra as writer $33.30, Haiku $24.46 and Luna $1.89.
 
 | Source | The photo first: right, recall, false alarms | The question first |
 | --- | ---: | ---: |
@@ -197,42 +252,11 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 
 The photo first is right more often on 48 photos and less often on 21 (p 0.011, counted by the requests of ten 0.009), against the second row on 52 and 21 (0.007 and 0.006). The question first has 39 and 3, 42 and 5 (p < 0.001). The gain is fewer false alarms. The photo first pays for it with recall, 96.8% against 98.5% (p 0.03) and 98.3% (p 0.06).
 
-### A third look where two readings disagree · 23 December 2026
-
-Haiku reads a photo twice, once with the photo first and once with the question first. Where the answers differ, a stronger model decides. This is a fixed order of models, not a grown graph or tree. It ran outside the studies, by [a rule set before](docs/graph-vs-tree-rule.md#photos-one-per-request).
-
-**The best result on photos so far: 3,476 of 3,500 final photos right (99.3%),** with 99.6% recall and 1.0% false alarms, for about $0.55 per 1,000 photos.
-
-| One reading each | Validation, right of 5,000 | Final, right of 3,500 | Final: recall | Final: false alarms |
-| --- | ---: | ---: | ---: | ---: |
-| The photo first | 4,917 | 3,431 | 96.9% | 0.9% |
-| The question first | 4,931 | 3,443 | 99.6% | 2.9% |
-| **Claude Opus 5.6 decides where they differ** | **4,967** | **3,476** | 99.6% | 1.0% |
-
-- **Against the photo first** 49 final photos are better and 4 worse, against the question first 33 and 0 (both p < 0.001).
-- **The 1,000 final photos that no earlier test of this had used** agree: 991 right, against 978 with the photo first (14 better, 1 worse, p 0.001) and 980 with the question first (11 and 0, p 0.001). With ten photos per request it had been 962. The other 2,500 were among the validation photos of this test.
-- **Opus sees few photos.** 2.0% of the validation photos and 2.5% of the final ones. It gets 93 of 100 and 82 of 86 right.
-- **By source:** Midjourney 1,395 of 1,409, Stable Diffusion 1.4 1,498 of 1,500, WFIR portraits 583 of 591.
-- **Where the two orders differ,** nearly all photos that only the photo first gets right are real (24 of 24 on training, 43 of 43 on validation), and nearly all that only the question first gets right are AI photos (40 of 41, 54 of 57).
-- **Free ways to decide** do less. On 2,880 training photos: Haiku's higher score 2,837 right, a second reading with the photo first 2,833, the question first alone 2,842.
-
-**Who should decide** was chosen on the 65 training photos where the two orders differ:
-
-| Model | Right of 65 | All 2,880 photos | Cost of the 65 |
-| --- | ---: | ---: | ---: |
-| **Claude Opus 5.6, low** | **61** | **2,862** | $0.48 |
-| GPT-6.3 Astra, medium | 53 | 2,854 | $0.97 |
-| Claude Fable 5.2, low | 49 | 2,850 | $0.95 |
-| GPT-6 Luna, low | 49 | 2,850 | $0.01 |
-| Claude Haiku 5.5, high | 40 | 2,841 | $0.03 |
-
-**Per 1,000 photos** Haiku costs $0.20 with the photo first and $0.19 with the question first, and Opus $0.17. The test itself cost $3.76, and five more readings of the final photos with the question first $3.37.
-
 ### Photos of newer generators, a trial · 23 December 2026
 
 On the photos so far little is left to learn. Their AI pictures come from Midjourney, Stable Diffusion 1.4 and the WFIR portraits. So Haiku read 1,000 pictures out of [DailyBench](https://huggingface.co/datasets/WhiteJiangzz/DailyBench), a public collection in which newer generators remade real pictures from their description. 100 pairs of a real and an AI picture for each of five generators, one picture per request, one reading. [How pairs were chosen](docs/graph-vs-tree-rule.md#photos-of-newer-generators).
 
-**Haiku gets 87% right there, against 98% on our photos.** So there is something to learn, and [one more study](docs/graph-vs-tree-rule.md#photos-of-newer-generators) grows a graph and a tree on such photos.
+**Haiku gets 87% right there, against 98% on our photos.** Labeled pictures, written rules and small questions did not help it, as shown below. So no graph or tree was grown there with Haiku, and there was no final test. All tests on these photos cost about $45, readings by [larger models](#larger-models-on-the-trial-photos--23-december-2026) included.
 
 | Right, recall, false alarms | The photo first | The question first |
 | --- | ---: | ---: |
@@ -276,216 +300,9 @@ The best one goes from 439 to 447 of 500 (17 better, 9 worse, p 0.17) and on the
 
 **Nor do 150 small questions, weighed together.** A [paper of March 2026](https://arxiv.org/html/2603.28508) gets its gain on AI images from a tree that weighs several weak detectors. So Haiku answered 150 yes/no questions about all 1,000 photos, written for the photo trees so far. Cross-checked by pair, boosted trees over all answers get 882 right, and the question first alone 879. The questions are too narrow. Half of them get a yes on fewer than 2 photos in 100.
 
-**Larger models see more.** One reading each of the 1,000 photos, the photo first, at low effort:
-
-| Reader | Right | Recall | False alarms | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: |
-| Claude Haiku 5.5 | 867 | 79.6% | 6.2% | $0.14 |
-| Claude Sonnet 5.6 | 912 | 84.0% | 1.6% | $2.20 |
-| Claude Opus 5.6 | 959 | 93.0% | 1.2% | $4.04 |
-| GPT-6.1 Terra | 828 | 84.4% | 18.8% | $0.90 |
-| GPT-6 Luna | 742 | 74.6% | 26.2% | |
-
-**Sonnet sees the evidence and draws the line in the wrong place.** It misses 80 AI photos and accuses 8 real ones, and it is unsure about most of those it misses. Counting an answer as "AI" unless Sonnet is about 70% sure that the photo is real gets 960 of 1,000 right (recall 96.0%, false alarms 4.0%, cross-checked). The same trick gains nothing for Haiku or Opus.
-
-**So Sonnet can learn from words.** The other half again, 500 photos, the rule after the question:
-
-| Rule | Right of 500 | Recall | False alarms | Better / worse |
-| --- | ---: | ---: | ---: | ---: |
-| None | 454 | 82.8% | 1.2% | |
-| "Choose gen_ai unless you are at least 70% sure that the image is not_gen_ai." | 469 | 89.6% | 2.0% | 18 / 3, p 0.001 |
-| The same with 80% | 474 | 92.4% | 2.8% | 25 / 5, p < 0.001 |
-| The best of 12 written rules | 468 | 88.8% | 1.6% | 16 / 2, p 0.001 |
-| The 80% rule and that one | **480** | 94.4% | 2.4% | 8 / 2 against the 80% rule alone, p 0.11 |
-| *For comparison:* no rule, a cutoff learned on the first half | 476 | 92.8% | 2.4% | |
-
-All six rules by today's writers help (74 better, 21 worse together). With a changed instruction for the writers three of six did (43 and 44), so the instruction stays. The written rule was picked as the best of twelve on these same photos, so expect less of it on others.
-
-**What we take from this.** A rule helps where the reader sees the evidence and weighs it wrongly, as with Sonnet here and with Haiku on the digit 8. It does not help where the reader does not see enough. There is a cheap test for it before any growth: does a cross-checked cutoff on the reader's own confidence gain anything? The new study follows from it. Sonnet learns, and the program itself tries rules about how sure the reader must be ([how](docs/graph-vs-tree-rule.md#photos-of-newer-generators)). All tests of this section cost about $45.
-
-### The study on newer photos · 23 December 2026
-
-`genai-pairs`, record `study-20261223T112952-e86e0c`. Claude Sonnet 5.6 learned from 1,200 photos, one per request with the photo first, and 1,500 validation photos decided what stays. Half of each set is AI, from [five newer generators](#photos-of-newer-generators-a-trial--23-december-2026). At the end it read 1,500 fresh photos of the same kind, and then 372 of Nano Banana 2 and GPT-Image 2, two generators that no training photo came from.
-
-**Growing helps on photos for the first time. Graph and tree learned the same thing, how sure Sonnet has to be before it calls a photo real.** Final photos, mean of two readings:
-
-| Sonnet with | Right of 1,500 | Recall (95% range) | False alarms (95% range) | Against the simple question: right more / less often | p |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| the simple question | 1,359.0 (90.6%) | 82.1% (79.2 to 84.6) | 0.9% (0.4 to 1.8) | | |
-| **the graph, one rule** | **1,412.5** (94.2%) | 90.3% (87.9 to 92.2) | 1.9% (1.2 to 3.2) | 85 / 17 | < 0.001 |
-| **the tree, one question** | **1,427.0** (95.1%) | 93.5% (91.5 to 95.0) | 3.2% (2.2 to 4.7) | 105 / 24 | < 0.001 |
-| *Control:* a cutoff tuned on the training answers | 1,427.5 | 93.5% | 3.2% | 112 / 25 | < 0.001 |
-| *Control:* asked twice, one "AI" is enough | 1,368.5 | 83.6% | 1.1% | 23 / 4 | < 0.001 |
-| *Control:* the simple question again | 1,351.5 | 81.1% | 0.9% | 17 / 28 | 0.06 |
-
-- **Verdicts, by the rule set before.** The graph is better than the simple question. The tree is better, not proven: its false alarms rise by 2.3 points, and the range reaches 3.3, past the limit of 3. The tree gets more right than the graph (38 / 20, p 0.010) and pays with more false alarms.
-- **What they kept.** The graph: "Choose gen_ai unless you are at least 80% sure that the image is not_gen_ai." (1,366 to 1,426 of 1,500 on validation). The tree, below the answer "real": "Was the judge at least 70% sure of its first answer?", no means AI (1,372 to 1,439). The program offered both lines itself. No written rule or question passed after that, and growth ended after three rounds of six writers, within ten minutes.
-- **The tree is a cutoff by another name.** Against the tuned cutoff it has 18 photos right more often and 18 less often. So this gain comes from moving one line, not from knowledge about photos.
-
-**It holds for generators that nobody learned from.** Right of 372, mean of two readings:
-
-| Sonnet with | Right | Recall | False alarms | Against the simple question | p |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| the simple question | 344.0 (92.5%) | 87.6% | 2.7% | | |
-| **the graph** | **356.0** (95.7%) | 95.4% | 4.0% | 21 / 4 | 0.005 |
-| **the tree** | **356.0** (95.7%) | 96.2% | 4.8% | 21 / 4 | 0.010 |
-| *Control:* the tuned cutoff | 355.5 | 96.0% | 4.8% | 20 / 4 | 0.007 |
-
-Both are better, not proven, because 186 real photos leave a wide range for the false alarms.
-
-| Generator, photos | Simple question: right, recall, false alarms | Graph | Tree |
-| --- | ---: | ---: | ---: |
-| FLUX.1, 300 | 298.5, 99.3%, 0.3% | 297.5, 100%, 1.7% | 295.5, 100%, 3.0% |
-| FLUX.2, 300 | 273.5, 82.7%, 0.3% | 280.5, 88.3%, 1.3% | 285.5, 92.0%, 1.7% |
-| Qwen-Image, 298 | 268.0, 80.5%, 0.7% | 283.0, 92.3%, 2.3% | 284.0, 94.6%, 4.0% |
-| Stable Diffusion 3.5, 302 | 268.5, 80.8%, 3.0% | 284.5, 92.4%, 4.0% | 286.0, 95.7%, 6.3% |
-| Z-Image, 300 | 250.5, 67.0%, 0.0% | 267.0, 78.3%, 0.3% | 276.0, 85.0%, 1.0% |
-| *Unseen:* Nano Banana 2, 208 | 194.0, 90.4%, 3.8% | 200.0, 98.1%, 5.8% | 200.0, 98.1%, 5.8% |
-| *Unseen:* GPT-Image 2, 164 | 150.0, 84.1%, 1.2% | 156.0, 92.1%, 1.8% | 156.0, 93.9%, 3.7% |
-
-- **Z-Image stays the hardest.** Even with the tree 15% of its photos pass as real.
-- **The graph's rule fits Sonnet only.** One reading each on the 1,500: Haiku falls from 1,290 to 1,169 with it, its false alarms rise from 6.0% to 37.1%, and Luna falls from 1,124 to 1,081. The tree changes little for them (1,303 and 1,122). A rule about being sure depends on how a model judges its own confidence.
-- **Costs:** $73.03. The starting question three times $14.85, graph $24.48, tree $15.41, final readings $14.58 and $3.70. Sonnet reads 1,000 photos for $2.20 with any of the three policies, Haiku for $0.14.
-
-### Two readers in one tree · 23 December 2026
-
-**Sonnet and Opus make mostly different mistakes on the newer photos.** Of the 1,000 trial photos Opus gets 41 wrong and Sonnet with its best cutoff 38, and only 12 are the same. So a tree that hears both should beat either. The [paper of March 2026](https://arxiv.org/html/2603.28508) gets its gain on AI images from such a tree over several weak readers. Everything here is arithmetic on answers that were there already.
-
-**On the trial photos,** trees over how sure each reader was that a photo is AI, right of 1,000, cross-checked by pair:
-
-| Readers | One question | Two levels | Three levels | Weighed together |
-| --- | ---: | ---: | ---: | ---: |
-| Sonnet | 961 | 961 | 961 | 962 |
-| Opus | 955 | 955 | 954 | 959 |
-| **Sonnet and Opus** | 948 | **971** | **972** | 973 |
-| Haiku in both orders, Sonnet and Opus | 948 | 971 | 971 | 972 |
-| All seven, with GPT-6.1 Terra and Luna | 952 | 970 | 969 | 972 |
-
-A third, cheaper reader adds nothing. The best of 35 variants on the same photos looks better than it is, so the next step used others.
-
-**On photos that had no part in it.** Opus answered the starting question once for the training and validation photos of `genai-pairs` ($17.29). The trees grew on the 1,200 training photos and all three of Sonnet's readings, and then read the 1,500 validation photos:
-
-| | Right of 1,500 | Recall | False alarms | Photos that need Opus | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Sonnet, the simple question | 1,376 | 84.0% | 0.6% | 0% | $2.20 |
-| Opus, the simple question | 1,433 | 93.1% | 2.0% | 100% | $4.04 |
-| Sonnet, "at least 70% sure of its first answer?" | 1,442 | 94.6% | 2.3% | 0% | $2.20 |
-| **The same, then Opus where Sonnet is sure that a photo is real** | **1,452** | 97.6% | 4.0% | 52% | $4.28 |
-| Opus wherever Sonnet says "real", then the 70% question | 1,453 | 97.7% | 4.0% | 58% | $4.53 |
-
-- **The tree with both readers beats Opus alone** (38 better, 17 worse, p 0.007) for about the same price.
-- **The free question does most of it.** It brings 66 photos. Asking Opus as well brings 10 more for twice the price (26 better, 13 worse, p 0.053).
-- **Under the program's own strict checks** both questions are kept, the second one narrowly: 5 better and 0 worse on the training photos that check, 26 and 12 on validation (p 0.036). If a photo right is worth 50 answers of Opus, Opus is never asked.
-
-**Then the program grew it, and the final photos were read.** `genai-readers`, record `study-20261223T121018-3d7560`, [written down before any final number was known](docs/graph-vs-tree-rule.md#photos-of-newer-generators-two-readers-in-one-tree). The tree came out as in the test: if Sonnet says "AI", the answer is AI. If Sonnet says "real" and was less than 70% sure, it is AI too. Else Opus decides. The first answers are the ones from [the study before](#the-study-on-newer-photos--23-december-2026), so only Opus had to read.
-
-| Final photos | Right of 1,500 | Recall (95% range) | False alarms (95% range) | Right of 372 from unseen generators | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Sonnet, the simple question | 1,359.0 | 82.1% (79.2 to 84.6) | 0.9% (0.4 to 1.8) | 344.0 | $2.20 |
-| Sonnet's graph | 1,412.5 | 90.3% (87.9 to 92.2) | 1.9% (1.2 to 3.2) | 356.0 | $2.20 |
-| Sonnet's tree | 1,427.0 | 93.5% (91.5 to 95.0) | 3.2% (2.2 to 4.7) | 356.0 | $2.20 |
-| **The tree with both readers** | **1,444.0** | **96.8%** (95.3 to 97.8) | 4.3% (3.0 to 6.0) | 356.0 | $4.29 |
-| **Opus, the simple question** | **1,436** | 92.7% (90.6 to 94.3) | **1.2%** (0.6 to 2.3) | 358 | $4.04 |
-
-![False alarms against missed AI photos, for the five ways to read the newer photos](docs/figures/photos-newer-generators.svg)
-
-- **The second reader makes the tree better.** Against Sonnet's own tree 31 of the 1,872 photos are right more often and 12 less often (p 0.006). All of that comes from the five known generators.
-- **But the tree does not beat asking Opus alone.** 38 photos are right more often and 33 less often (p 0.49). On validation, where the tree was chosen, it had led by 38 to 17.
-- **They fail in opposite ways.** The tree misses fewer AI photos, most of all from Z-Image (recall 91% against 82%). It accuses more real ones, 4.3% against 1.2%, for the same money. Who needs few false alarms should ask Opus.
-- **Verdict by the rule set before:** no answer, also against Sonnet's simple question (128 better, 31 worse). The false alarms rise by 3.4 points there, and 3 is the limit.
-- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. What if Opus decided those as well, that is wherever Sonnet says "real"? Arithmetic on the same final photos, so a hint and no test: 1,442 of 1,500 right, recall 94.4%, false alarms 2.1%, and 357.5 of the 372 (96.2% and 4.0%), for $4.58 per 1,000. That halves the false alarms and misses more AI photos. As many are right as with the tree (p 0.78), and the lead on Opus alone could be chance (6 photos, p 0.18). So one more tree of this kind is not worth new photos.
-- **Why the tree did not find this itself:** the half of the training photos that ranks questions had 43 at that place, 35 of them AI. The best question about Opus set 6 right and 4 wrong there, and a check needs a lead of 3.
-- **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
-- Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
-
-**Is it enough to ask Opus where Sonnet is unsure?** The tree calls those photos AI without asking. So the other way round, again from stored answers and at no cost: clearly real for Sonnet stays real, clearly AI stays AI, and Opus decides only in between. The two limits are the ones with the most right answers on the training photos, in the first of Sonnet's three readings, for at most 10, 20, 30, 40 or 50% of photos sent to Opus. From 20% on they are the same, because more questions bring nothing there. [`ask_where_unsure.py`](scripts/ask_where_unsure.py) does this arithmetic for any two readers.
-
-| Final photos, mean of two readings | Right of 1,500 | Recall | False alarms | Right of 372 from unseen generators | Asked Opus | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Sonnet alone | 1,359.0 | 82.1% | 0.9% | 344.0 | | $2.19 |
-| Sonnet with a tuned cutoff | 1,427.5 | 93.5% | 3.2% | 355.5 | | $2.19 |
-| **Opus where Sonnet is unsure, up to 10%** | 1,443.0 | 94.7% | 2.3% | 356.5 | 9% | $2.55 |
-| **The same, 20% and more** | **1,444.5** | 94.9% | **2.3%** | 356.5 | 12.5% | **$2.69** |
-| The tree with both readers | 1,443.5 | 96.8% | 4.3% | 356.0 | 52% | $4.27 |
-| Opus alone | 1,436.0 | 92.7% | 1.2% | 358.0 | all | $4.04 |
-
-- **As many right as the tree, with about half its false alarms and for 63% of its price.** It misses more AI photos.
-- **Against Opus alone** 29 photos are right more often and 16 less often (p 0.07), for two thirds of the price. On the unseen generators it is no better than Opus.
-- **This is no fresh test.** The limits come from the training photos alone, but we knew the results on these final photos when we thought of it. [The fresh test](#the-second-photo-graph-grown-from-labeled-photos--23-december-2026) is in.
-
-### Labeled photos for Sonnet · 23 December 2026
-
-Labeled pictures were the strongest help for Haiku [on digits](#example-pictures--23-december-2026). On these photos they [gave Haiku nothing](#photos-of-newer-generators-a-trial--23-december-2026), because it does not see enough there. Do they teach Sonnet, which does? It read the 1,500 validation photos of `genai-pairs` with 12 labeled training photos in front. They are six pairs, an AI photo and the real one it was made from. In two draws the AI photos are ones that Sonnet had called real three times out of three. A third draw is random. No writer, no final photo, one reading each. [Written down before its numbers](docs/graph-vs-tree-rule.md#changes-to-this-page).
-
-| In front of the photo | Right of 1,500 | Recall | False alarms | Against nothing: better / worse | With a cutoff learned on the other half of the pairs |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Nothing | 1,372 | 83.7% | 0.8% | | 1,443 |
-| The graph's rule, "at least 80% sure" | 1,426 | 92.1% | 2.0% | 64 / 10 | 1,443 |
-| **Six pairs Sonnet had misread, first draw** | 1,440 | 93.3% | 1.3% | 76 / 8 | 1,455 |
-| **The same, second draw** | 1,447 | 94.3% | 1.3% | 82 / 7 | 1,457 |
-| Six random pairs | 1,430 | 91.3% | 0.7% | 65 / 7 | 1,458 |
-| **The second draw and the graph's rule** | **1,459** | 97.6% | 3.1% | 105 / 18 | 1,459 |
-
-- **Twelve labeled photos find 8 to 11 more of 100 AI photos, and false alarms hardly move.** The second draw beats the graph's rule (32 better, 11 worse, p 0.002) with fewer false alarms. The first does so narrowly (29 / 15, p 0.049).
-- **They cost next to nothing.** The 12 photos are read from the cache, $2.19 to $2.28 per 1,000 photos in place of $2.18.
-- **They need not be mistakes.** Six random pairs do nearly as well, and just as well once a cutoff is learned. On digits half of the gain came from picking the mistakes.
-- **Do they teach more than where to draw the line? Not shown.** With a cutoff on both sides the better draw gets 14 more right (p 0.029). We had asked for 15 and p below 0.025. All four variants separate the two labels better than Sonnet alone (area under the curve 0.993 to 0.995, against 0.988), so a small real gain may be there. One reading each cannot settle it: with a cutoff Sonnet alone gets 1,443, 1,442 and 1,452 in its three readings.
-- **It fits what others found in 2026.** On portraits the best models now beat young adults, and [where they draw the line is what differs](https://arxiv.org/abs/2608.30210). Other labeled examples flip about one answer in four there, so the draw matters. About ten labeled examples in the prompt, among them pairs of like images with opposite labels, are also the core of [ArtifactLens](https://arxiv.org/abs/2602.09475), which finds faults in AI images better than models trained for it.
-- **These photos chose the draw and the graph's rule,** so this is a hint and no final result. The cost was $13.79.
-
-### The second photo graph, grown from labeled photos · 23 December 2026
-
-`genai-pairs-2`, record `study-20261223T142603-50c22b`. Claude Sonnet 5.6 grew the graph of [`genai-pairs`](#the-study-on-newer-photos--23-december-2026) once more, and this time a rule may show labeled photos. No model wrote rules. [Written down before any of its numbers](docs/graph-vs-tree-rule.md#photos-of-newer-generators-a-graph-that-may-show-photos). At the end Sonnet read 2,500 photos that no model had judged, half of them AI, 250 pairs from each of the five generators.
-
-**The graph with labeled photos beats the tree and the simple question.** It finds 94.2% of the AI photos in place of 83.5%, and its false alarms stay where they were. One reading each:
-
-| Sonnet with | Right of 2,500 | Recall (95% range) | False alarms (95% range) | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: |
-| the simple question | 2,276 (91.0%) | 83.5% (81.4 to 85.5) | 1.4% (0.9 to 2.3) | $2.20 |
-| the tree of `genai-pairs` | 2,387 (95.5%) | 94.9% (93.5 to 96.0) | 3.9% (3.0 to 5.1) | $2.20 |
-| **the graph, 12 labeled photos** | **2,409** (96.4%) | 94.2% (92.7 to 95.3) | **1.4%** (0.9 to 2.3) | $2.24 |
-| *Control:* a cutoff tuned on the training answers | 2,381 (95.2%) | 94.2% (92.8 to 95.4) | 3.8% (2.8 to 5.0) | $2.20 |
-| *Control:* the simple question again | 2,266 (90.6%) | 82.5% (80.3 to 84.5) | 1.2% (0.7 to 2.0) | $2.20 |
-
-| | Better / worse | p, corrected | Verdict, by the rule set before |
-| --- | ---: | ---: | --- |
-| **Graph against the simple question** | 145 / 12 | < 0.001 | **Better** |
-| **Graph against the tree** | 59 / 37 | 0.031 | **Better** |
-| Tree against the simple question | 142 / 31 | < 0.001 | Better, not proven. 2.5 points more false alarms |
-| **Graph against the tuned cutoff** | 62 / 34 | 0.011 | **Better** |
-| Tree against the tuned cutoff | 17 / 11 | 0.35 | No answer |
-
-- **What it kept:** six AI photos that Sonnet had called real in all three training readings, each next to the real photo it was made from. Two pairs each are from FLUX.2 and Z-Image, one each from Stable Diffusion 3.5 and Qwen-Image. On validation 78 photos went from wrong to right and 3 the other way, recall 83.7% to 91.7%, false alarms 0.8% to 0.7%.
-- **The lead on the tree is in the false alarms:** 2.5 points fewer (1.6 to 3.4). In AI photos found the two are level (0.7 points fewer, with a range from 2.0 fewer to 0.5 more).
-- **It learned more than where to draw the line.** That was open [in the test before](#labeled-photos-for-sonnet--23-december-2026). The tuned cutoff finds exactly as many AI photos, 94.2%, and calls 3.8% of the real ones AI. The graph does so with 1.4%. The tree still is a cutoff by another name.
-- **What it refused:** 14 other sets of photos and three rules about how sure Sonnet must be. In the first round two more sets of pairs came close, with 16 and 17 mistakes fixed and none broken. On top of the kept photos nothing helped any more. Of the 600 training photos to learn from, only 14 are still wrong in all three readings, before it was 45. Growth ended by itself after three rounds, within three minutes, for $26.37.
-- **What this does not show.** The tree had no place for photos, so the photos are the likely reason, not the shape of the graph. A control with random photos was left out for money, and [in the test before](#labeled-photos-for-sonnet--23-december-2026) random pairs did nearly as well. We knew from the validation photos that this kind of draft helps. No answer to the final ones was known. All five generators were in the training photos. Of the two that were not, no unused photo is left.
-
-| Right of 500, by generator (AI photos found of 250, false alarms of 250) | FLUX.1 | FLUX.2 | Qwen-Image | Stable Diffusion 3.5 | Z-Image |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| The simple question | 494 (248, 4) | 458 (212, 4) | 452 (202, 0) | 456 (211, 5) | 416 (171, 5) |
-| The tree | 484 (248, 14) | 469 (231, 12) | 485 (240, 5) | **486** (244, 8) | 463 (223, 10) |
-| **The graph** | **495** (250, 5) | **478** (233, 5) | **487** (239, 2) | 484 (236, 2) | **465** (219, 4) |
-
-**Then Claude Opus 5.6 read the same 2,500 photos once.** So there is a fresh test for the best model alone, for [the tree with two readers](#two-readers-in-one-tree--23-december-2026), and for asking Opus only where Sonnet is unsure. All limits come from training photos and were fixed before a final photo was read with them: 0.145 and 0.39 with the simple question, 0.265 and 0.465 with the graph.
-
-| Policy | Right of 2,500 | Recall (95% range) | False alarms (95% range) | Asked Opus | Per 1,000 photos |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| **The graph, and Opus where Sonnet is unsure** | **2,442** (97.7%) | 97.3% (96.2 to 98.0) | 1.9% (1.3 to 2.8) | 5.2% | **$2.45** |
-| The tree with two readers | 2,410 (96.4%) | 97.4% (96.4 to 98.2) | 4.6% (3.6 to 6.0) | 50.6% | $4.24 |
-| The graph, Sonnet alone | 2,409 (96.4%) | 94.2% (92.7 to 95.3) | 1.4% (0.9 to 2.3) | | $2.24 |
-| The simple question, and Opus where Sonnet is unsure | 2,406 (96.2%) | 95.5% (94.2 to 96.5) | 3.0% (2.2 to 4.1) | 10.8% | $2.63 |
-| Opus alone | 2,400 (96.0%) | 93.3% (91.8 to 94.5) | 1.3% (0.8 to 2.1) | all | $4.04 |
-
-- **The graph with Opus behind it is the best way to read these photos so far.** It is better than Opus alone (62 better, 20 worse, p < 0.001) and better than the tree with two readers (48 / 16, p < 0.001), and it costs less than both. On the 130 photos in between, Opus is right 105 times and the graph 72 times.
-- **With the simple question it is a saving and no gain,** as in the earlier test: as many right as Opus alone (46 / 37, p 0.98) for two thirds of the price.
-- **Sonnet with twelve labeled photos is on a level with Opus** (67 / 58, p 0.60), for a little over half of its price.
-- **58 photos are still wrong,** and Opus alone gets 38 of them wrong too.
-- The study cost $55.14: growth $26.37, Sonnet's final reading $18.67 and Opus $10.10. The price per 1,000 is for a single reading that keeps no photo in the cache.
-
 ### The third round, digits · 23 December 2026
 
-`mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59 so far.
+`mnist-growth-3`, record `study-20261223T054448-eba98c`, digits at 280 pixels, 20,000 to learn from, 10,000 for validation and 5,000 fresh ones, read once at the end. Haiku learned. $125.59.
 
 **Growing helps, as a graph and as a tree, and neither is better than the other.** On the final digits, five readings each:
 
@@ -514,12 +331,12 @@ Labeled pictures were the strongest help for Haiku [on digits](#example-pictures
 | --- | ---: | ---: | ---: | ---: |
 | Gemini 3.5 Flash-Lite | 4,767 | 4,772 | **4,817** | 4,772 |
 | GPT-6 Luna | 4,692 | 4,711 | 4,589 | 4,720 |
-| Luna through the Decisions API | 4,637 | | not read yet | not read yet |
-| Gemini Decision 2 | not read yet | | not read yet | not read yet |
+| Luna through the Decisions API | 4,637 | | not read | not read |
+| Gemini Decision 2 | not read | | not read | not read |
 
-With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in its second reading and loses 72 (p 0.003). That is the best score of the study. Luna loses 183 and wins 61 with the same rules. The tree changes nothing for Gemini (9 / 9) and helps Luna a little (9 / 0). The reading of the two decision models was stopped at 09:05 UTC by Google's monthly spend cap and goes on when Gemini answers again.
+With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in its second reading and loses 72 (p 0.003). That is the best score of the study. Luna loses 183 and wins 61 with the same rules. The tree changes nothing for Gemini (9 / 9) and helps Luna a little (9 / 0). The reading of the two decision models was stopped at 09:05 UTC by Google's monthly spend cap and was not taken up again.
 
-**Costs so far:** simple question $3.62, graph $36.08, tree $36.19, final reading $25.02, without most of the two decision models. By model: Haiku $90.63, Astra as writer $16.97, Gemini 3.5 Flash-Lite $15.61, Luna $1.68, Luna through the Decisions API $0.48, Gemini Decision 2 $0.22. Reading 1,000 digits with Haiku costs $0.040 with the simple question, $0.041 with the graph and $0.200 with the tree.
+**Costs:** simple question $3.62, graph $36.08, tree $36.19, final reading $25.02, without most of the two decision models. By model: Haiku $90.63, Astra as writer $16.97, Gemini 3.5 Flash-Lite $15.61, Luna $1.68, Luna through the Decisions API $0.48, Gemini Decision 2 $0.22. Reading 1,000 digits with Haiku costs $0.040 with the simple question, $0.041 with the graph and $0.200 with the tree.
 
 **On validation** both arms ended after five rounds of twelve writers without a kept draft:
 
@@ -545,7 +362,7 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 
 ### The new digit tree · 23 December 2026
 
-`mnist-tree-5`, record `study-20261223T072519-6e2467`, grew once more from nothing, with every question asked [among digits of its own branch and by yes or no alone](#asking-a-trees-question-branch-by-branch--23-december-2026). Same digits, writers and checks as in the third round. $40.62 so far.
+`mnist-tree-5`, record `study-20261223T072519-6e2467`, grew once more from nothing, with every question asked [among digits of its own branch and by yes or no alone](#asking-a-trees-question-branch-by-branch--23-december-2026). Same digits, writers and checks as in the third round. $40.62.
 
 **The third round's result holds on 5,000 other fresh digits, and the new tree is as good as the old one at a fourteenth of its cost.** Five readings each:
 
@@ -562,9 +379,9 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 - **Why it stopped.** Of the 70 questions checked after that, 25 had no gain on the other half of the training digits, 36 were too close to chance, and 9 were refused only because digits in one request lean the same way, so chance is counted by request.
 - **The third round's tree,** read once here, gets 4,739.
 - **What others found.** [MYOPIA](https://arxiv.org/abs/2610.21573), a paper of October 2026, let three vision models walk through trees of questions, one question per request, on four datasets. The trees lost to the direct question in all 12 cases. On 1,000 MNIST digits GPT-4o fell from 91.5% to 34.6%. Those trees were written from the names of the classes and decide everything by questions. Ours start with the reader's own answer and ask only where training showed repeated mistakes.
-- **The other models,** one reading each. The graph lifts Gemini 3.5 Flash-Lite again, 4,797 in place of 4,756 (131 / 82 against its second reading, p 0.002), and harms Luna again, 4,611 in place of 4,708. The new tree suits only Haiku: Gemini 3.5 Flash-Lite falls to 4,688 with it (9 / 69) and Luna to 4,682 (12 / 39). Most of the Decisions models' reading is still open, for the same reason as above.
+- **The other models,** one reading each. The graph lifts Gemini 3.5 Flash-Lite again, 4,797 in place of 4,756 (131 / 82 against its second reading, p 0.002), and harms Luna again, 4,611 in place of 4,708. The new tree suits only Haiku: Gemini 3.5 Flash-Lite falls to 4,688 with it (9 / 69) and Luna to 4,682 (12 / 39). Most of the Decisions models' reading is missing, for the same reason as above.
 
-**Costs so far:** simple question $3.62, tree $16.19, final reading $20.81. By model: Haiku $18.50, Gemini 3.5 Flash-Lite $13.30, Astra as writer $6.07, Luna $2.23, Luna through the Decisions API $0.48, Gemini Decision 2 $0.04. The new tree's questions cost $0.011 per 1,000 digits, the old tree's $0.159. With the first answer that is $0.051 per 1,000, against $0.040 for the simple question and for the graph.
+**Costs:** simple question $3.62, tree $16.19, final reading $20.81. By model: Haiku $18.50, Gemini 3.5 Flash-Lite $13.30, Astra as writer $6.07, Luna $2.23, Luna through the Decisions API $0.48, Gemini Decision 2 $0.04. The new tree's questions cost $0.011 per 1,000 digits, the old tree's $0.159. With the first answer that is $0.051 per 1,000, against $0.040 for the simple question and for the graph.
 
 ### A tree that starts from the graph · 23 December 2026
 
@@ -584,7 +401,7 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 
 ### The fourth round, digits · 23 December 2026
 
-`mnist-round-4`, record `study-20261223T094113-3a4e0b`. Haiku learned again, in the forms that had won the tests before: [one digit per request](#one-image-per-request--23-december-2026), [labeled digits of its own mistakes](#example-pictures--23-december-2026) as rules of the graph, and [tree questions by yes or no alone](#yes-or-no-alone). Same 20,000 training and 10,000 validation digits. The final test has 5,000 others, 4,590 of them fresh ([why not all](docs/graph-vs-tree-rule.md#digits-one-per-request)). $119.65 so far, $47.47 of it for growing the graph and $43.13 for the tree.
+`mnist-round-4`, record `study-20261223T094113-3a4e0b`. Haiku learned again, in the forms that had won the tests before: [one digit per request](#one-image-per-request--23-december-2026), [labeled digits of its own mistakes](#example-pictures--23-december-2026) as rules of the graph, and [tree questions by yes or no alone](#yes-or-no-alone). Same 20,000 training and 10,000 validation digits. The final test has 5,000 others, 4,590 of them fresh ([why not all](docs/graph-vs-tree-rule.md#digits-one-per-request)). $119.65, $47.47 of it for growing the graph and $43.13 for the tree.
 
 **On the final test,** 5,000 digits, five readings each. "Better / worse" counts digits that are right more often and less often than with the simple question.
 
@@ -599,15 +416,15 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 | *Beside it:* the third round's graph, ten digits per request | 4,748.8 | 95.0% | | $0.040 |
 | *Beside it:* 27 random labeled digits and no rule, one digit per request | 4,775.2 | 95.5% | | $0.086 |
 
-**Verdicts:** graph "better", tree "better", and **the graph beats the tree** (160 better, 59 worse, 62 more digits right, p < 0.001).
+**Verdicts, by the rule set before:** graph "better", tree "better", and the graph ahead of the tree (160 better, 59 worse, 62 more digits right, p < 0.001).
 
-- **The graph wins for the first time.** With rules in words the two had tied twice. Now a rule may be a set of labeled pictures, and a tree's yes or no question cannot carry any. In the tests before, pictures next to a tree's question had added nothing.
+- **This does not say which shape is better, because only the graph could show labeled digits.** With rules in words the two had tied twice. A tree's yes or no question has no place for pictures here. In the tests before, pictures next to a tree's question had added nothing.
 - **Half of the gain comes from any labeled digits.** 27 random ones bring 101.8 more right answers than the simple question in the same form. Choosing them by Haiku's own mistakes, together with the one written rule, brings another 90.6 (136 better, 40 worse, p < 0.001).
 - **The tree is only just ahead of 27 random digits** (117 better, 111 worse, 28.6 more right, p 0.011) and costs three times as much.
 - **Both are ahead of the third round's graph:** the new graph by 117.0 (215 better, 41 worse), the tree by 55.0 (186 better, 112 worse), each p < 0.001.
 - **A digit alone in its request does nothing for the simple question.** It only pays together with pictures or with a tree's questions.
 - **Without the 410 fives** that are not fresh, 4,590 digits remain: 4,283.2 for the simple question, 4,407.0 for the tree, 4,472.2 for the graph. Every verdict stays the same.
-- **Haiku's policies do harm to GPT-6 Luna,** in one reading each: 4,668 with the simple question, 4,426 with the graph, 4,221 with the tree. Through the Decisions API Luna gets 4,636 with the question. Gemini 3.5 Flash-Lite and Gemini Decision 2 wait for Google's spend cap, so the comparison with the best model is still open.
+- **Haiku's policies do harm to GPT-6 Luna,** in one reading each: 4,668 with the simple question, 4,426 with the graph, 4,221 with the tree. Through the Decisions API Luna gets 4,636 with the question. Gemini 3.5 Flash-Lite and Gemini Decision 2 did not answer because of Google's spend cap, so there is no comparison with the best model and no majority vote here.
 
 Right of 500 by digit:
 
@@ -901,7 +718,7 @@ On the 5,000 validation photos the usual form had 4,821, 4,825 and 4,829 right. 
 - **Reading every photo in both orders** and taking the second answer where the first says "real" gives 4,928, no more than the question first alone.
 - **A rule does not move to another form.** The eye rule was good among ten photos. Read alone with one photo it makes Haiku miss 237 AI images in place of 46. So a graph has to grow in the form it is read in.
 - **GPT-6 Luna gains, too:** 913 of 1,000 training photos in place of 882 (67 better, 36 worse, p 0.003).
-- **Cost per 1,000 photos:** $0.044 with ten per request, $0.20 with one, $0.07 when the photo is still in the provider's cache.
+- **Cost per 1,000 photos.** A single reading that keeps no photo costs about $0.14 with ten per request and $0.20 with one. With the photos already in the provider's cache it is $0.044 and $0.07. An earlier version of this page put $0.044 next to $0.20, which are not alike.
 
 **Digits, the simple question and the two rules of the third round's graph,** on 10,000 training digits:
 
@@ -951,7 +768,7 @@ A graph's rule can also show something: labeled training images in front of the 
 - **Mistakes teach more than other digits.** Digits that Haiku reads right anyway bring less among ten (131 against 94, p 0.016, and 100 against 89, p 0.47). With one digit per request they do help a lot. In [the fourth round's final test](#the-fourth-round-digits--23-december-2026) 27 random labeled digits bring half of the graph's gain.
 - **Rules and pictures add up among ten digits, not with one alone.** There the rules are applied too widely again (89 better, 107 worse, p 0.22).
 - **A tree's question needs no pictures.** Four of them add nothing when each digit comes alone: 184 more right than wrong, against 186 and 187 without. Among ten digits of a branch they help (from about 100 to 148 and 137), but they do so with wrong answers next to them as well (130 and 146).
-- **What we do with it:** [the fourth round of the digits](docs/graph-vs-tree-rule.md#digits-one-per-request) grew a graph from such pictures, step by step, next to written rules. [It won.](#the-fourth-round-digits--23-december-2026)
+- **What we do with it:** [the fourth round of the digits](docs/graph-vs-tree-rule.md#digits-one-per-request) grew a graph from such pictures, step by step, next to written rules. [Its result](#the-fourth-round-digits--23-december-2026).
 - **Cost per 1,000 digits:** $0.069 with 12 pictures, $0.082 with 24, $0.111 with 48. The usual simple question costs $0.040.
 
 **Photos** gain little. Among ten photos, eight pictures bring 2,795 right in place of 2,764 of 2,880 (57 against 26, p < 0.001). The third round's rule alone has 2,791, and the rule with the pictures 2,784. With one photo per request eight pictures do harm: 2,758 in place of 2,825. So the photos' fourth round shows none.
@@ -974,7 +791,277 @@ The fourth round's graph shows the same 27 labeled digits in front of every digi
 - **Haiku does not just copy.** Where it goes against the majority of its six, it is right 412 of 557 times and the six 117 times. Only when all six agree does it not pay to go against them.
 - **It also knows better when it is unsure.** Where it is under 90% sure, or differs from the graph, are 1,280 digits with 146 of the 178 mistakes. The other 8,720 are 99.6% right.
 - **Balanced examples are no better than near ones** (61 / 76, p 0.23).
-- **One reading each, on training digits.** The graph's rules were checked on these same digits while it grew, which can only flatter the graph. The cost was $5.31. [What we do with it](docs/graph-vs-tree-rule.md#digits-the-nearest-labeled-digits-join-the-graph): the six nearest become a rule of the graph, and 5,000 final digits decide.
+- **One reading each, on training digits.** The graph's rules were checked on these same digits while it grew, which can only flatter the graph. The cost was $5.31. A test on final digits was [written down](docs/graph-vs-tree-rule.md#digits-the-nearest-labeled-digits-join-the-graph) and never run, because the owner has ended the experiments.
+
+## Side tests with Sonnet and Opus, not part of the agreed experiment · 23 December 2026
+
+The agreed labelers are Haiku, Luna and Gemini 3.5 Flash-Lite. Haiku learned nothing on [photos of newer generators](#photos-of-newer-generators-a-trial--23-december-2026). The agent that ran the studies then put Claude Sonnet 5.6 and Claude Opus 5.6 in its place without asking the owner. **That was not agreed, and nothing in this section counts toward [the answer](#the-answer--22-and-23-december-2026).**
+
+- **Why it cannot count.** A dearer labeler changes the simple question's own score, so nothing here can be compared with the agreed tests. The second graph had no drafter, only labeled photos that a program picked. The tree had no place for labeled photos, so graph and tree cannot be compared either.
+- **What it cost.** $153.01 for the four runs. With the tests beside them Sonnet cost $149.57 and Opus $40.79. Reading 1,000 of the newer photos once costs $2.20 with Sonnet, $4.04 with Opus and $0.14 with Haiku.
+- **Why it is still here.** The records exist and were paid for. "Better" in this section means better for Sonnet.
+
+| Final photos of newer generators | Images: training, validation, final | Simple question | Graph | Tree | Cost of the run |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Sonnet labels, Astra drafts](#the-study-on-newer-photos--23-december-2026) | 1,200, 1,500, 1,500 and 372 | 1,359 of 1,500 | 1,413 | 1,427 | $73.03 |
+| [Sonnet labels, no drafter](#the-second-photo-graph-grown-from-labeled-photos--23-december-2026) | 1,200, 1,500, 2,500 others | 2,276 of 2,500 | 2,409 | 2,387, the first run's tree | $55.14 |
+| [Opus as a second reader in the tree](#two-readers-in-one-tree--23-december-2026), two runs | 1,200, 1,500, the 1,500 and 372 | | | 1,444 of 1,500 | $24.85 |
+
+### A third look where two readings disagree · 23 December 2026
+
+Haiku reads a photo twice, once with the photo first and once with the question first. Where the answers differ, a stronger model decides. This is a fixed order of models, not a grown graph or tree. It ran outside the studies, by [a rule set before](docs/graph-vs-tree-rule.md#photos-one-per-request).
+
+**With Opus for the photos on which Haiku's two readings differ, 3,476 of 3,500 final photos are right (99.3%),** with 99.6% recall and 1.0% false alarms, for about $0.55 per 1,000 photos.
+
+| One reading each | Validation, right of 5,000 | Final, right of 3,500 | Final: recall | Final: false alarms |
+| --- | ---: | ---: | ---: | ---: |
+| The photo first | 4,917 | 3,431 | 96.9% | 0.9% |
+| The question first | 4,931 | 3,443 | 99.6% | 2.9% |
+| **Claude Opus 5.6 decides where they differ** | **4,967** | **3,476** | 99.6% | 1.0% |
+
+- **Against the photo first** 49 final photos are better and 4 worse, against the question first 33 and 0 (both p < 0.001).
+- **The 1,000 final photos that no earlier test of this had used** agree: 991 right, against 978 with the photo first (14 better, 1 worse, p 0.001) and 980 with the question first (11 and 0, p 0.001). With ten photos per request it had been 962. The other 2,500 were among the validation photos of this test.
+- **Opus sees few photos.** 2.0% of the validation photos and 2.5% of the final ones. It gets 93 of 100 and 82 of 86 right.
+- **By source:** Midjourney 1,395 of 1,409, Stable Diffusion 1.4 1,498 of 1,500, WFIR portraits 583 of 591.
+- **Where the two orders differ,** nearly all photos that only the photo first gets right are real (24 of 24 on training, 43 of 43 on validation), and nearly all that only the question first gets right are AI photos (40 of 41, 54 of 57).
+- **Free ways to decide** do less. On 2,880 training photos: Haiku's higher score 2,837 right, a second reading with the photo first 2,833, the question first alone 2,842.
+
+**Who should decide** was chosen on the 65 training photos where the two orders differ:
+
+| Model | Right of 65 | All 2,880 photos | Cost of the 65 |
+| --- | ---: | ---: | ---: |
+| **Claude Opus 5.6, low** | **61** | **2,862** | $0.48 |
+| GPT-6.3 Astra, medium | 53 | 2,854 | $0.97 |
+| Claude Fable 5.2, low | 49 | 2,850 | $0.95 |
+| GPT-6 Luna, low | 49 | 2,850 | $0.01 |
+| Claude Haiku 5.5, high | 40 | 2,841 | $0.03 |
+
+**Per 1,000 photos** Haiku costs $0.20 with the photo first and $0.19 with the question first, and Opus $0.17. The test itself cost $3.76, and five more readings of the final photos with the question first $3.37.
+
+### Larger models on the trial photos · 23 December 2026
+
+They read the 1,000 photos of [the trial with Haiku](#photos-of-newer-generators-a-trial--23-december-2026).
+
+**Larger models see more.** One reading each of the 1,000 photos, the photo first, at low effort:
+
+| Reader | Right | Recall | False alarms | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: |
+| Claude Haiku 5.5 | 867 | 79.6% | 6.2% | $0.14 |
+| Claude Sonnet 5.6 | 912 | 84.0% | 1.6% | $2.20 |
+| Claude Opus 5.6 | 959 | 93.0% | 1.2% | $4.04 |
+| GPT-6.1 Terra | 828 | 84.4% | 18.8% | $0.90 |
+| GPT-6 Luna | 742 | 74.6% | 26.2% | |
+
+**Sonnet sees the evidence and draws the line in the wrong place.** It misses 80 AI photos and accuses 8 real ones, and it is unsure about most of those it misses. Counting an answer as "AI" unless Sonnet is about 70% sure that the photo is real gets 960 of 1,000 right (recall 96.0%, false alarms 4.0%, cross-checked). The same trick gains nothing for Haiku or Opus.
+
+**So Sonnet can learn from words.** The other half again, 500 photos, the rule after the question:
+
+| Rule | Right of 500 | Recall | False alarms | Better / worse |
+| --- | ---: | ---: | ---: | ---: |
+| None | 454 | 82.8% | 1.2% | |
+| "Choose gen_ai unless you are at least 70% sure that the image is not_gen_ai." | 469 | 89.6% | 2.0% | 18 / 3, p 0.001 |
+| The same with 80% | 474 | 92.4% | 2.8% | 25 / 5, p < 0.001 |
+| The best of 12 written rules | 468 | 88.8% | 1.6% | 16 / 2, p 0.001 |
+| The 80% rule and that one | **480** | 94.4% | 2.4% | 8 / 2 against the 80% rule alone, p 0.11 |
+| *For comparison:* no rule, a cutoff learned on the first half | 476 | 92.8% | 2.4% | |
+
+All six rules by today's writers help (74 better, 21 worse together). With a changed instruction for the writers three of six did (43 and 44), so the instruction stays. The written rule was picked as the best of twelve on these same photos, so expect less of it on others.
+
+**What this suggests, not tested on its own:** a rule may help where the reader sees the evidence and weighs it wrongly, and not where the reader does not see enough. A cheap look before any growth is whether a cross-checked cutoff on the reader's own confidence gains anything. The study below followed from this. Sonnet labels, and the program itself tries rules about how sure it must be ([how](docs/graph-vs-tree-rule.md#photos-of-newer-generators)).
+
+### The study on newer photos · 23 December 2026
+
+`genai-pairs`, record `study-20261223T112952-e86e0c`. Claude Sonnet 5.6 learned from 1,200 photos, one per request with the photo first, and 1,500 validation photos decided what stays. Half of each set is AI, from [five newer generators](#photos-of-newer-generators-a-trial--23-december-2026). At the end it read 1,500 fresh photos of the same kind, and then 372 of Nano Banana 2 and GPT-Image 2, two generators that no training photo came from.
+
+**With graph and tree Sonnet gets more photos right than with its own simple question. Both learned the same thing, how sure it has to be before it calls a photo real.** Final photos, mean of two readings:
+
+| Sonnet with | Right of 1,500 | Recall (95% range) | False alarms (95% range) | Against the simple question: right more / less often | p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| the simple question | 1,359.0 (90.6%) | 82.1% (79.2 to 84.6) | 0.9% (0.4 to 1.8) | | |
+| **the graph, one rule** | **1,412.5** (94.2%) | 90.3% (87.9 to 92.2) | 1.9% (1.2 to 3.2) | 85 / 17 | < 0.001 |
+| **the tree, one question** | **1,427.0** (95.1%) | 93.5% (91.5 to 95.0) | 3.2% (2.2 to 4.7) | 105 / 24 | < 0.001 |
+| *Control:* a cutoff tuned on the training answers | 1,427.5 | 93.5% | 3.2% | 112 / 25 | < 0.001 |
+| *Control:* asked twice, one "AI" is enough | 1,368.5 | 83.6% | 1.1% | 23 / 4 | < 0.001 |
+| *Control:* the simple question again | 1,351.5 | 81.1% | 0.9% | 17 / 28 | 0.06 |
+
+- **Verdicts, by the rule set before.** The graph is better than the simple question. The tree is better, not proven: its false alarms rise by 2.3 points, and the range reaches 3.3, past the limit of 3. The tree gets more right than the graph (38 / 20, p 0.010) and pays with more false alarms.
+- **What they kept.** The graph: "Choose gen_ai unless you are at least 80% sure that the image is not_gen_ai." (1,366 to 1,426 of 1,500 on validation). The tree, below the answer "real": "Was the judge at least 70% sure of its first answer?", no means AI (1,372 to 1,439). The program offered both lines itself. No written rule or question passed after that, and growth ended after three rounds of six writers, within ten minutes.
+- **The tree is a cutoff by another name.** Against the tuned cutoff it has 18 photos right more often and 18 less often. So this gain comes from moving one line, not from knowledge about photos.
+
+**It holds for generators that nobody learned from.** Right of 372, mean of two readings:
+
+| Sonnet with | Right | Recall | False alarms | Against the simple question | p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| the simple question | 344.0 (92.5%) | 87.6% | 2.7% | | |
+| **the graph** | **356.0** (95.7%) | 95.4% | 4.0% | 21 / 4 | 0.005 |
+| **the tree** | **356.0** (95.7%) | 96.2% | 4.8% | 21 / 4 | 0.010 |
+| *Control:* the tuned cutoff | 355.5 | 96.0% | 4.8% | 20 / 4 | 0.007 |
+
+Both are better, not proven, because 186 real photos leave a wide range for the false alarms.
+
+| Generator, photos | Simple question: right, recall, false alarms | Graph | Tree |
+| --- | ---: | ---: | ---: |
+| FLUX.1, 300 | 298.5, 99.3%, 0.3% | 297.5, 100%, 1.7% | 295.5, 100%, 3.0% |
+| FLUX.2, 300 | 273.5, 82.7%, 0.3% | 280.5, 88.3%, 1.3% | 285.5, 92.0%, 1.7% |
+| Qwen-Image, 298 | 268.0, 80.5%, 0.7% | 283.0, 92.3%, 2.3% | 284.0, 94.6%, 4.0% |
+| Stable Diffusion 3.5, 302 | 268.5, 80.8%, 3.0% | 284.5, 92.4%, 4.0% | 286.0, 95.7%, 6.3% |
+| Z-Image, 300 | 250.5, 67.0%, 0.0% | 267.0, 78.3%, 0.3% | 276.0, 85.0%, 1.0% |
+| *Unseen:* Nano Banana 2, 208 | 194.0, 90.4%, 3.8% | 200.0, 98.1%, 5.8% | 200.0, 98.1%, 5.8% |
+| *Unseen:* GPT-Image 2, 164 | 150.0, 84.1%, 1.2% | 156.0, 92.1%, 1.8% | 156.0, 93.9%, 3.7% |
+
+- **Z-Image stays the hardest.** Even with the tree 15% of its photos pass as real.
+- **The graph's rule fits Sonnet only.** One reading each on the 1,500: Haiku falls from 1,290 to 1,169 with it, its false alarms rise from 6.0% to 37.1%, and Luna falls from 1,124 to 1,081. The tree changes little for them (1,303 and 1,122). A rule about being sure depends on how a model judges its own confidence.
+- **Costs:** $73.03. The starting question three times $14.85, graph $24.48, tree $15.41, final readings $14.58 and $3.70. Sonnet reads 1,000 photos for $2.20 with any of the three policies, Haiku for $0.14.
+
+### Two readers in one tree · 23 December 2026
+
+**Sonnet and Opus make mostly different mistakes on the newer photos.** Of the 1,000 trial photos Opus gets 41 wrong and Sonnet with its best cutoff 38, and only 12 are the same. So a tree that hears both should beat either. The [paper of March 2026](https://arxiv.org/html/2603.28508) gets its gain on AI images from such a tree over several weak readers. Everything here is arithmetic on answers that were there already.
+
+**On the trial photos,** trees over how sure each reader was that a photo is AI, right of 1,000, cross-checked by pair:
+
+| Readers | One question | Two levels | Three levels | Weighed together |
+| --- | ---: | ---: | ---: | ---: |
+| Sonnet | 961 | 961 | 961 | 962 |
+| Opus | 955 | 955 | 954 | 959 |
+| **Sonnet and Opus** | 948 | **971** | **972** | 973 |
+| Haiku in both orders, Sonnet and Opus | 948 | 971 | 971 | 972 |
+| All seven, with GPT-6.1 Terra and Luna | 952 | 970 | 969 | 972 |
+
+A third, cheaper reader adds nothing. The best of 35 variants on the same photos looks better than it is, so the next step used others.
+
+**On photos that had no part in it.** Opus answered the starting question once for the training and validation photos of `genai-pairs` ($17.29). The trees grew on the 1,200 training photos and all three of Sonnet's readings, and then read the 1,500 validation photos:
+
+| | Right of 1,500 | Recall | False alarms | Photos that need Opus | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sonnet, the simple question | 1,376 | 84.0% | 0.6% | 0% | $2.20 |
+| Opus, the simple question | 1,433 | 93.1% | 2.0% | 100% | $4.04 |
+| Sonnet, "at least 70% sure of its first answer?" | 1,442 | 94.6% | 2.3% | 0% | $2.20 |
+| **The same, then Opus where Sonnet is sure that a photo is real** | **1,452** | 97.6% | 4.0% | 52% | $4.28 |
+| Opus wherever Sonnet says "real", then the 70% question | 1,453 | 97.7% | 4.0% | 58% | $4.53 |
+
+- **The tree with both readers beats Opus alone** (38 better, 17 worse, p 0.007) for about the same price.
+- **The free question does most of it.** It brings 66 photos. Asking Opus as well brings 10 more for twice the price (26 better, 13 worse, p 0.053).
+- **Under the program's own strict checks** both questions are kept, the second one narrowly: 5 better and 0 worse on the training photos that check, 26 and 12 on validation (p 0.036). If a photo right is worth 50 answers of Opus, Opus is never asked.
+
+**Then the program grew it, and the final photos were read.** `genai-readers`, record `study-20261223T121018-3d7560`, [written down before any final number was known](docs/graph-vs-tree-rule.md#photos-of-newer-generators-two-readers-in-one-tree). The tree came out as in the test: if Sonnet says "AI", the answer is AI. If Sonnet says "real" and was less than 70% sure, it is AI too. Else Opus decides. The first answers are the ones from [the study before](#the-study-on-newer-photos--23-december-2026), so only Opus had to read.
+
+| Final photos | Right of 1,500 | Recall (95% range) | False alarms (95% range) | Right of 372 from unseen generators | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sonnet, the simple question | 1,359.0 | 82.1% (79.2 to 84.6) | 0.9% (0.4 to 1.8) | 344.0 | $2.20 |
+| Sonnet's graph | 1,412.5 | 90.3% (87.9 to 92.2) | 1.9% (1.2 to 3.2) | 356.0 | $2.20 |
+| Sonnet's tree | 1,427.0 | 93.5% (91.5 to 95.0) | 3.2% (2.2 to 4.7) | 356.0 | $2.20 |
+| **The tree with both readers** | **1,444.0** | **96.8%** (95.3 to 97.8) | 4.3% (3.0 to 6.0) | 356.0 | $4.29 |
+| **Opus, the simple question** | **1,436** | 92.7% (90.6 to 94.3) | **1.2%** (0.6 to 2.3) | 358 | $4.04 |
+
+![False alarms against missed AI photos, for the five ways to read the newer photos](docs/figures/photos-newer-generators.svg)
+
+- **The second reader makes the tree better.** Against Sonnet's own tree 31 of the 1,872 photos are right more often and 12 less often (p 0.006). All of that comes from the five known generators.
+- **But the tree does not beat asking Opus alone.** 38 photos are right more often and 33 less often (p 0.49). On validation, where the tree was chosen, it had led by 38 to 17.
+- **They fail in opposite ways.** The tree misses fewer AI photos, most of all from Z-Image (recall 91% against 82%). It accuses more real ones, 4.3% against 1.2%, for the same money. Who needs few false alarms should ask Opus.
+- **Verdict by the rule set before:** no answer, also against Sonnet's simple question (128 better, 31 worse). The false alarms rise by 3.4 points there, and 3 is the limit.
+- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. What if Opus decided those as well, that is wherever Sonnet says "real"? Arithmetic on the same final photos, so a hint and no test: 1,442 of 1,500 right, recall 94.4%, false alarms 2.1%, and 357.5 of the 372 (96.2% and 4.0%), for $4.58 per 1,000. That halves the false alarms and misses more AI photos. As many are right as with the tree (p 0.78), and the lead on Opus alone could be chance (6 photos, p 0.18). So one more tree of this kind is not worth new photos.
+- **Why the tree did not find this itself:** the half of the training photos that ranks questions had 43 at that place, 35 of them AI. The best question about Opus set 6 right and 4 wrong there, and a check needs a lead of 3.
+- **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
+- Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
+
+**Is it enough to ask Opus where Sonnet is unsure?** The tree calls those photos AI without asking. So the other way round, again from stored answers and at no cost: clearly real for Sonnet stays real, clearly AI stays AI, and Opus decides only in between. The two limits are the ones with the most right answers on the training photos, in the first of Sonnet's three readings, for at most 10, 20, 30, 40 or 50% of photos sent to Opus. From 20% on they are the same, because more questions bring nothing there. [`ask_where_unsure.py`](scripts/ask_where_unsure.py) does this arithmetic for any two readers.
+
+| Final photos, mean of two readings | Right of 1,500 | Recall | False alarms | Right of 372 from unseen generators | Asked Opus | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sonnet alone | 1,359.0 | 82.1% | 0.9% | 344.0 | | $2.19 |
+| Sonnet with a tuned cutoff | 1,427.5 | 93.5% | 3.2% | 355.5 | | $2.19 |
+| **Opus where Sonnet is unsure, up to 10%** | 1,443.0 | 94.7% | 2.3% | 356.5 | 9% | $2.55 |
+| **The same, 20% and more** | **1,444.5** | 94.9% | **2.3%** | 356.5 | 12.5% | **$2.69** |
+| The tree with both readers | 1,443.5 | 96.8% | 4.3% | 356.0 | 52% | $4.27 |
+| Opus alone | 1,436.0 | 92.7% | 1.2% | 358.0 | all | $4.04 |
+
+- **As many right as the tree, with about half its false alarms and for 63% of its price.** It misses more AI photos.
+- **Against Opus alone** 29 photos are right more often and 16 less often (p 0.07), for two thirds of the price. On the unseen generators it is no better than Opus.
+- **This is no fresh test.** The limits come from the training photos alone, but we knew the results on these final photos when we thought of it. [The fresh test](#the-second-photo-graph-grown-from-labeled-photos--23-december-2026) is in.
+
+### Labeled photos for Sonnet · 23 December 2026
+
+Labeled pictures were the strongest help for Haiku [on digits](#example-pictures--23-december-2026). On these photos they [gave Haiku nothing](#photos-of-newer-generators-a-trial--23-december-2026), because it does not see enough there. Do they teach Sonnet, which does? It read the 1,500 validation photos of `genai-pairs` with 12 labeled training photos in front. They are six pairs, an AI photo and the real one it was made from. In two draws the AI photos are ones that Sonnet had called real three times out of three. A third draw is random. No writer, no final photo, one reading each. [Written down before its numbers](docs/graph-vs-tree-rule.md#changes-to-this-page).
+
+| In front of the photo | Right of 1,500 | Recall | False alarms | Against nothing: better / worse | With a cutoff learned on the other half of the pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nothing | 1,372 | 83.7% | 0.8% | | 1,443 |
+| The graph's rule, "at least 80% sure" | 1,426 | 92.1% | 2.0% | 64 / 10 | 1,443 |
+| **Six pairs Sonnet had misread, first draw** | 1,440 | 93.3% | 1.3% | 76 / 8 | 1,455 |
+| **The same, second draw** | 1,447 | 94.3% | 1.3% | 82 / 7 | 1,457 |
+| Six random pairs | 1,430 | 91.3% | 0.7% | 65 / 7 | 1,458 |
+| **The second draw and the graph's rule** | **1,459** | 97.6% | 3.1% | 105 / 18 | 1,459 |
+
+- **Twelve labeled photos find 8 to 11 more of 100 AI photos, and false alarms hardly move.** The second draw beats the graph's rule (32 better, 11 worse, p 0.002) with fewer false alarms. The first does so narrowly (29 / 15, p 0.049).
+- **They cost next to nothing.** The 12 photos are read from the cache, $2.19 to $2.28 per 1,000 photos in place of $2.18.
+- **They need not be mistakes.** Six random pairs do nearly as well, and just as well once a cutoff is learned. On digits half of the gain came from picking the mistakes.
+- **Do they teach more than where to draw the line? Not shown.** With a cutoff on both sides the better draw gets 14 more right (p 0.029). We had asked for 15 and p below 0.025. All four variants separate the two labels better than Sonnet alone (area under the curve 0.993 to 0.995, against 0.988), so a small real gain may be there. One reading each cannot settle it: with a cutoff Sonnet alone gets 1,443, 1,442 and 1,452 in its three readings.
+- **It fits what others found in 2026.** On portraits the best models now beat young adults, and [where they draw the line is what differs](https://arxiv.org/abs/2608.30210). Other labeled examples flip about one answer in four there, so the draw matters. About ten labeled examples in the prompt, among them pairs of like images with opposite labels, are also the core of [ArtifactLens](https://arxiv.org/abs/2602.09475), which finds faults in AI images better than models trained for it.
+- **These photos chose the draw and the graph's rule,** so this is a hint and no final result. The cost was $13.79.
+
+### The second photo graph, grown from labeled photos · 23 December 2026
+
+`genai-pairs-2`, record `study-20261223T142603-50c22b`. Claude Sonnet 5.6 grew the graph of [`genai-pairs`](#the-study-on-newer-photos--23-december-2026) once more, and this time a rule may show labeled photos. No model wrote rules. [Written down before any of its numbers](docs/graph-vs-tree-rule.md#photos-of-newer-generators-a-graph-that-may-show-photos). At the end Sonnet read 2,500 photos that no model had judged, half of them AI, 250 pairs from each of the five generators.
+
+**With twelve labeled photos in front Sonnet gets more right than with its own simple question, and more than with the first run's tree, which had no place for photos.** It finds 94.2% of the AI photos in place of 83.5%, and its false alarms stay where they were. One reading each:
+
+| Sonnet with | Right of 2,500 | Recall (95% range) | False alarms (95% range) | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: |
+| the simple question | 2,276 (91.0%) | 83.5% (81.4 to 85.5) | 1.4% (0.9 to 2.3) | $2.20 |
+| the tree of `genai-pairs` | 2,387 (95.5%) | 94.9% (93.5 to 96.0) | 3.9% (3.0 to 5.1) | $2.20 |
+| **the graph, 12 labeled photos** | **2,409** (96.4%) | 94.2% (92.7 to 95.3) | **1.4%** (0.9 to 2.3) | $2.24 |
+| *Control:* a cutoff tuned on the training answers | 2,381 (95.2%) | 94.2% (92.8 to 95.4) | 3.8% (2.8 to 5.0) | $2.20 |
+| *Control:* the simple question again | 2,266 (90.6%) | 82.5% (80.3 to 84.5) | 1.2% (0.7 to 2.0) | $2.20 |
+
+| | Better / worse | p, corrected | Verdict, by the rule set before |
+| --- | ---: | ---: | --- |
+| **Graph against the simple question** | 145 / 12 | < 0.001 | **Better** |
+| **Graph against the tree** | 59 / 37 | 0.031 | **Better** |
+| Tree against the simple question | 142 / 31 | < 0.001 | Better, not proven. 2.5 points more false alarms |
+| **Graph against the tuned cutoff** | 62 / 34 | 0.011 | **Better** |
+| Tree against the tuned cutoff | 17 / 11 | 0.35 | No answer |
+
+- **What it kept:** six AI photos that Sonnet had called real in all three training readings, each next to the real photo it was made from. Two pairs each are from FLUX.2 and Z-Image, one each from Stable Diffusion 3.5 and Qwen-Image. On validation 78 photos went from wrong to right and 3 the other way, recall 83.7% to 91.7%, false alarms 0.8% to 0.7%.
+- **The lead on the tree is in the false alarms:** 2.5 points fewer (1.6 to 3.4). In AI photos found the two are level (0.7 points fewer, with a range from 2.0 fewer to 0.5 more).
+- **It learned more than where to draw the line.** That was open [in the test before](#labeled-photos-for-sonnet--23-december-2026). The tuned cutoff finds exactly as many AI photos, 94.2%, and calls 3.8% of the real ones AI. The graph does so with 1.4%. The tree still is a cutoff by another name.
+- **What it refused:** 14 other sets of photos and three rules about how sure Sonnet must be. In the first round two more sets of pairs came close, with 16 and 17 mistakes fixed and none broken. On top of the kept photos nothing helped any more. Of the 600 training photos to learn from, only 14 are still wrong in all three readings, before it was 45. Growth ended by itself after three rounds, within three minutes, for $26.37.
+- **What this does not show.** The tree had no place for photos, so the photos are the likely reason, not the shape of the graph. A control with random photos was left out for money, and [in the test before](#labeled-photos-for-sonnet--23-december-2026) random pairs did nearly as well. We knew from the validation photos that this kind of draft helps. No answer to the final ones was known. All five generators were in the training photos. Of the two that were not, no unused photo is left.
+
+| Right of 500, by generator (AI photos found of 250, false alarms of 250) | FLUX.1 | FLUX.2 | Qwen-Image | Stable Diffusion 3.5 | Z-Image |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The simple question | 494 (248, 4) | 458 (212, 4) | 452 (202, 0) | 456 (211, 5) | 416 (171, 5) |
+| The tree | 484 (248, 14) | 469 (231, 12) | 485 (240, 5) | **486** (244, 8) | 463 (223, 10) |
+| **The graph** | **495** (250, 5) | **478** (233, 5) | **487** (239, 2) | 484 (236, 2) | **465** (219, 4) |
+
+**Then Claude Opus 5.6 read the same 2,500 photos once.** So there is a fresh test for the best model alone, for [the tree with two readers](#two-readers-in-one-tree--23-december-2026), and for asking Opus only where Sonnet is unsure. All limits come from training photos and were fixed before a final photo was read with them: 0.145 and 0.39 with the simple question, 0.265 and 0.465 with the graph.
+
+| Policy | Right of 2,500 | Recall (95% range) | False alarms (95% range) | Asked Opus | Per 1,000 photos |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **The graph, and Opus where Sonnet is unsure** | **2,442** (97.7%) | 97.3% (96.2 to 98.0) | 1.9% (1.3 to 2.8) | 5.2% | **$2.45** |
+| The tree with two readers | 2,410 (96.4%) | 97.4% (96.4 to 98.2) | 4.6% (3.6 to 6.0) | 50.6% | $4.24 |
+| The graph, Sonnet alone | 2,409 (96.4%) | 94.2% (92.7 to 95.3) | 1.4% (0.9 to 2.3) | | $2.24 |
+| The simple question, and Opus where Sonnet is unsure | 2,406 (96.2%) | 95.5% (94.2 to 96.5) | 3.0% (2.2 to 4.1) | 10.8% | $2.63 |
+| Opus alone | 2,400 (96.0%) | 93.3% (91.8 to 94.5) | 1.3% (0.8 to 2.1) | all | $4.04 |
+
+- **The graph with Opus behind it gets most right here.** It is better than Opus alone (62 better, 20 worse, p < 0.001) and better than the tree with two readers (48 / 16, p < 0.001), and it costs less than both. On the 130 photos in between, Opus is right 105 times and the graph 72 times.
+- **With the simple question it is a saving and no gain,** as in the earlier test: as many right as Opus alone (46 / 37, p 0.98) for two thirds of the price.
+- **Sonnet with twelve labeled photos is on a level with Opus** (67 / 58, p 0.60), for a little over half of its price.
+- **58 photos are still wrong,** and Opus alone gets 38 of them wrong too.
+- The study cost $55.14: growth $26.37, Sonnet's final reading $18.67 and Opus $10.10. The price per 1,000 is for a single reading that keeps no photo in the cache.
+
+### What reading the newer photos costs
+
+Real time, one reading that keeps no photo:
+
+| Newer photos | Right | Recall / false alarms | Per 1,000 |
+| --- | ---: | ---: | ---: |
+| Haiku, simple question | 86.0%, 1,500 others | 78.0% / 6.0% | $0.14 |
+| Sonnet, simple question | 91.0% | 83.5% / 1.4% | $2.20 |
+| Sonnet with the graph | 96.4% | 94.2% / 1.4% | $2.24 |
+| The same, and Opus for the 5% where it is unsure | 97.7% | 97.3% / 1.9% | $2.45 |
+| Opus, simple question | 96.0% | 93.3% / 1.3% | $4.04 |
+
+**Haiku first does not make it cheaper.** Haiku keeps what it is sure of and Sonnet, then Opus, read the rest. To stay within about a point it has to pass on two thirds of the photos: 95.3% right in place of 96.4%, 4.1% false alarms in place of 2.3%, for a quarter less. Limits were learned on one half of 1,500 final photos and tried on the other, 100 times.
 
 ## What 22 December cost, tests included
 
@@ -1013,7 +1100,33 @@ Later tests, also outside the site's counter: a tree question asked four ways $1
 
 ## What the whole push cost · 22 and 23 December 2026
 
-Every paid call from 17:00 UTC on 22 December to the last one at 14:37 UTC on 23 December, inside and outside the studies. The owner paused all experiments at 14:41. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the row of side tests. [What of it was needed](#what-the-push-could-have-cost--23-december-2026) comes after the table.
+Every paid call from 17:00 UTC on 22 December to 14:37 UTC on 23 December, inside and outside the studies. The owner paused all experiments at 14:41 and ended them later that day. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the row of side tests. [What of it was needed](#what-the-push-could-have-cost--23-december-2026) comes after the tables. [Two readings of 271 digits](#the-second-round--23-december-2026) after that count cost $0.15 more.
+
+**The agreed experiment is $625.60 of the $966.09.** An image answer is one image answered once. The same image counts again in every reading, and in a tree once for every question.
+
+| | Image answers | Labels | Drafter | Sum |
+| --- | ---: | ---: | ---: | ---: |
+| Digits: simple question before growth | 591,800 | $34.78 | | $34.78 |
+| Digits: growing graphs | 1,574,428 | $81.43 | $17.58 | $99.01 |
+| Digits: growing trees | 1,657,578 | $110.64 | $31.42 | $142.06 |
+| Digits: final tests | 457,220 | $48.15 | | $48.15 |
+| Digits: tries that broke off (graphs $17.04, trees $12.08, final tests $22.21) | 611,658 | $47.21 | $4.12 | $51.33 |
+| AI photos: simple question before growth | 129,380 | $11.32 | | $11.32 |
+| AI photos: growing graphs | 468,947 | $33.81 | $62.59 | $96.40 |
+| AI photos: growing trees | 1,491,433 | $74.00 | $55.27 | $129.27 |
+| AI photos: final tests | 123,928 | $13.28 | | $13.28 |
+| **The agreed experiment** | **7,106,372** | **$454.62** | **$170.98** | **$625.60** |
+| Baseline of 22 December, five models | 19,076 | $3.29 | | $3.29 |
+| Test with a hidden rule, stopped | 15,860 | $1.35 | $2.57 | $3.92 |
+| [Not agreed](#side-tests-with-sonnet-and-opus-not-part-of-the-agreed-experiment--23-december-2026): four runs with Sonnet and Opus as labelers | 76,516 | $147.53 | $5.49 | $153.01 |
+| Tests beside the runs | not counted | | | $180.27 |
+| **All** | | | | **$966.09** |
+
+- **Growing cost more than labeling.** In the agreed experiment trees cost $271.33 and graphs $195.41 to grow. About half of that went into trying drafts out on training images and a third to the drafter. First answers with the simple question cost $46.10 and final tests $61.43.
+- **One finished run,** with graph, tree and final test, cost $73 for photos and $101 to $115 for digits.
+- **An earlier version of this page** split the studies into $289 for growing trees, $247 for growing graphs, $131 for first answers and $117 for final readings. It counted the runs with Sonnet and Opus, and put tries that broke off under first answers. The total is the same.
+
+**By study and model:**
 
 | Study, or tests | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 | Gemini 3.5 Flash-Lite | GPT-6 Luna | Decisions models | Writer, GPT-6.3 Astra | Other | Sum |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -1033,10 +1146,10 @@ Every paid call from 17:00 UTC on 22 December to the last one at 14:37 UTC on 23
 | Photos, round four (`genai-round-4`) | $24.46 |  |  |  | $1.31 | $0.58 | $33.30 |  | $59.65 |
 | Digits, round four (`mnist-round-4`) | $104.54 |  |  |  | $2.68 | $0.48 | $11.95 |  | $119.65 |
 | Digits, tree below the new graph (`mnist-graph-tree-4`) | $20.73 |  |  |  |  |  | $2.99 |  | $23.72 |
-| Newer photos, Sonnet learns (`genai-pairs`) | $0.69 | $65.94 |  |  | $0.91 |  | $5.49 |  | $73.03 |
-| Newer photos, Opus answers (`genai-second-reader`) |  |  | $17.29 |  |  |  |  |  | $17.29 |
-| Newer photos, tree with two readers (`genai-readers`) |  |  | $7.56 |  |  |  |  |  | $7.56 |
-| Newer photos, second graph (`genai-pairs-2`) |  | $45.04 | $10.10 |  |  |  |  |  | $55.14 |
+| *Not agreed:* newer photos, Sonnet learns (`genai-pairs`) | $0.69 | $65.94 |  |  | $0.91 |  | $5.49 |  | $73.03 |
+| *Not agreed:* newer photos, Opus answers (`genai-second-reader`) |  |  | $17.29 |  |  |  |  |  | $17.29 |
+| *Not agreed:* newer photos, tree with two readers (`genai-readers`) |  |  | $7.56 |  |  |  |  |  | $7.56 |
+| *Not agreed:* newer photos, second graph (`genai-pairs-2`) |  | $45.04 | $10.10 |  |  |  |  |  | $55.14 |
 | In no study: mostly other models on doubtful digits | $0.25 |  |  | $0.10 | $0.44 |  |  | $24.43 | $25.22 |
 | Side tests, before and between the studies | $74.13 | $38.59 | $5.84 | $7.35 | $2.81 | $1.80 | $13.09 | $6.14 | $149.75 |
 | Second look at digits, GPT-6.2 Sol, paused |  |  |  |  |  |  |  | $5.30 | $5.30 |
@@ -1044,91 +1157,66 @@ Every paid call from 17:00 UTC on 22 December to the last one at 14:37 UTC on 23
 
 - **By agent:** judges with the simple question or a graph $514.29, readers of single tree questions $259.67, writers $192.13.
 - **By provider:** Anthropic $664.51, never cut off. OpenAI $244.09, out of credit between 13:21 and 13:37 UTC. Google $57.49, refusing since its monthly spend cap was reached between 08:27 and 09:13 UTC.
-- **Paused, and only on the owner's word:** Gemini's part of five studies, about $30, the rest of the second look at digits, about $2, and the six nearest digits as a rule of the graph, about $13.
+- **Left undone:** Gemini's part of five studies, the rest of the second look at digits, and the six nearest digits as a rule of the graph. The owner has ended the experiments.
 - **About $139 brought no result of its own:** the first two rounds and the stopped tries ($109.87), growth that was thrown away when the third round was started again ($24.69) and once in the fourth ($4.43).
 - **An earlier count said $873.** It had counted side tests for $65.72 twice and left out others for $36.94. So tests outside `data/` need one list that every new test is added to at once.
 
 ## What the push could have cost · 23 December 2026
 
-The owner asked where we can save. The answer comes from stored records alone. [`cost_review.py`](scripts/cost_review.py) counts them, and no model was called.
+The owner asked where we could have saved. The answer comes from stored records alone. [`cost_review.py`](scripts/cost_review.py) counts them, and no model was called. The experiments have ended, so nothing here is a plan.
 
-**Short answer.** The $966 brought two graphs that beat the simple question and the tree. Grown again today, each would cost about $50, final test included. Most of the difference is runs we would not start again. The rest is half price for calls that can wait, one request setting we had missed, and stopping when a result is clear.
-
-| Where the money went | Spent | Today, estimated | Why |
+| What would have cost less | Spent | Needed | Why |
 | --- | ---: | ---: | --- |
-| Older photos, five growth studies | $250 | $1 | Haiku gets 98% of them right without any rule. Reading 2,500 photos three times shows that before anything grows |
-| Digits and hidden rule: stopped rounds ($41) and growth that was thrown away ($29) | $70 | $0 | The loop works now, and every study is rehearsed first |
-| Digits, third round and the three trees after it | $194 | $0 | Rules in words alone. The labeled digits of the fourth round replaced them |
-| Digits, fourth round | $115 | $54 | The graph alone. First answers $5, growth $47 as it was, final test $2 |
-| Newer photos, four studies | $153 | $50 | The graph alone. First answers $9, growth $26 as it was, Opus's limits $3, final test $12 |
-| Baseline, five models | $3 | $2 | Half price |
-| Tests beside the studies | $180 | $90 | Half price, if all of them wait |
-| **Sum** | **$966** | **about $200** | |
+| A look before growing on the older photos | $250 | about $1 | Haiku gets 96% to 98% of them right without any rule. Three readings of 2,500 photos show that before anything grows |
+| No dearer labelers | $190 | $0 | Sonnet and Opus [were not agreed](#side-tests-with-sonnet-and-opus-not-part-of-the-agreed-experiment--23-december-2026) |
+| No stopped rounds, no second starts and no broken-off final readings | $161 | $0 | The loop works now, and every study is rehearsed first |
 
-"Today" is an estimate from measured pieces and list prices. Growing a tree next to each graph again would add about $60.
+The first and the last row overlap by $69, the two stopped rounds on photos.
 
-**1. Look before growing.** Two things to check on about 2,500 images, for $1 with Haiku: how many mistakes are left, and whether [a cutoff on the reader's own confidence](#photos-of-newer-generators-a-trial--23-december-2026) gains anything. If neither leaves room, nothing grows.
+**1. Look before growing.** Two things to check on about 2,500 images, for $1 with Haiku: how many mistakes are left, and whether a cutoff on the reader's own confidence gains anything. If neither leaves room, nothing should grow.
 
-**2. Grow one arm.** Growing trees cost $289 and growing graphs $247. The graph has won in both areas, so a new area does not need both. On digits a tree is also the dearest policy to use, $0.26 per 1,000 against $0.10, because it asks several times per image.
-
-**3. On photos, labeled pictures before a writer.** Writers cost $192, and 90% of that is what they read: 14,400 tokens in and 310 out for one draft. In the studies $123 went to photos, and nothing written there has held up on final photos. The best photo graph had no writer. On digits the writers cost $49 and words did help, the fourth round's first rule is one. Where a writer is needed, asking for four rules in one call would cut the price of a rule to a third. That is not tested.
+**2. The drafter's bill is what it reads.** It cost $192 in all, and 90% of that is input: 14,400 tokens in and 310 out for one draft. Asking for four rules in one call would cut the price of a rule to a third. That is not tested. How many drafts were kept:
 
 | Drafts | Tried | Kept | |
 | --- | ---: | ---: | --- |
 | Graph, rules in words | 384 | 6 | Four on digits. The two on photos brought nothing on final photos |
-| Graph, labeled pictures | 87 | 3 | Two on digits, one on newer photos |
+| Graph, labeled pictures | 87 | 3 | Two on digits, one in a run with Sonnet |
 | Tree, questions | 1,527 | 28 changes | 26 on digits |
 
 The first round is not in this table. Its drafts were recorded in another form, and one digit rule was kept.
 
-**4. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $131 and final readings $117 in the studies, and tests beside them $180. Since this review our code can do it for Claude's first answers and final readings ([`--half-price`](docs/TECHNICAL-REFERENCE.md#half-price)). No paid run has used it yet, and Luna and Gemini still need the same. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
+**3. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $46 and final readings $61 in the agreed experiment. Since this review our code can do it for Claude's first answers and final readings ([`--half-price`](docs/TECHNICAL-REFERENCE.md#half-price)). No paid run has used it, and Luna and Gemini still need the same. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
 
-**5. The start of every request can be kept.** Haiku's simple question on a digit sends 748 new tokens, and about 610 of them are the same each time. Claude keeps a shared start [from 512 tokens on](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), at a tenth of the price. We had not marked it, because older models needed 4,096. The code does so since this review. The simple question should then cost $0.053 per 1,000 digits in place of $0.108, and a photo $0.09 in place of $0.14. This comes from token counts. No bill has shown it yet, so the first paid run has to: its records must list cached tokens for the simple question.
+**4. The start of every request can be kept.** Haiku's simple question on a digit sends 748 new tokens, and about 610 of them are the same each time. Claude keeps a shared start [from 512 tokens on](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), at a tenth of the price. We had not marked it, because older models needed 4,096. The code does so since this review. The simple question should then cost $0.053 per 1,000 digits in place of $0.108, one digit per request, and a photo $0.09 in place of $0.14. This comes from token counts. No bill has shown it yet.
 
-**6. Stop when it is clear.** The stored answers, read again in 1,000 random orders. Every 250 images we look, and stop when p is below 0.001:
+**5. Stop when it is clear.** The stored answers of the digits' fourth round, read again in 1,000 random orders. Every 250 images we look, and stop when p is below 0.001:
 
-| Comparison | Images we read | Clear after, on average | In nine of ten orders |
+| Comparison, Haiku alone | Images we read | Clear after, on average | In nine of ten orders |
 | --- | ---: | ---: | ---: |
-| Newer photos, second graph against the simple question | 2,500 | 371 | 500 |
-| Newer photos, first graph and tree against it | 1,500 | 570 and 502 | 750 |
-| Newer photos, second graph against the tree | 2,500 | 2,476 | 2,500 |
-| Digits, fourth graph against the simple question | 5,000 | 478 | 750 |
-| Digits, fourth tree against it | 5,000 | 837 | 1,250 |
-| Digits, fourth graph against the tree | 5,000 | 1,348 | 2,000 |
+| Graph against the simple question | 5,000 | 478 | 750 |
+| Tree against the simple question | 5,000 | 837 | 1,250 |
+| Graph against the tree | 5,000 | 1,348 | 2,000 |
 
-- **Whether a policy beats the simple question is clear early.** Which of two good policies is better takes nearly all images.
-- **False alarms need more than that.** To know them within one point takes about 500 real photos. So a final test on photos should read at least 1,000 in any case.
+- **Whether a policy beats the simple question is clear early.** These rows use five readings together, so one reading would need somewhat more.
+- **False alarms need more than that.** To know them within one point takes about 500 real photos.
 - **Hopeless drafts:** checks of drafts that failed on training images cost $31. Stopping one that is not ahead at half way saves $13 and would have stopped about 3 of the 25 that passed.
-- The digit rows use five readings together, so one reading would need somewhat more.
 
-**7. Keep a photo only if it is read three times.** Keeping it for an hour doubles its price once. Sonnet's two readings of the simple question on 2,500 photos cost $11.13 that way, and $10.99 without.
-
-**8. Fewer other models in the final reading.** Gemini, Luna and the Decisions models cost at least $31 there. They mostly showed that a policy helps the model that learned it. One reading on 1,000 images is enough for that.
+**6. Keep a photo in the cache only if it is read three times.** Keeping it for an hour doubles its price once.
 
 **What would not save anything**
 
-- **Haiku first on newer photos.** Haiku keeps what it is sure of and Sonnet, then Opus, read the rest. To stay within about a point it has to pass on two thirds of the photos: 95.3% right in place of 96.4%, 4.1% false alarms in place of 2.3%, for a quarter less. Limits were learned on one half of 1,500 final photos and tried on the other, 100 times.
+- **Leaving judges out.** Every labeler has to label every image, or their majority and their disagreement are not known. With the simple question all three together cost $0.57 per 1,000 digits and $0.67 per 1,000 photos, most of it Gemini.
 - **Turning thinking off.** Haiku thinks on 0.8% of the digits and 4% of the newer photos. That is 1.5 of 67 tokens per digit.
 
-**What reading costs, by how good it is.** Real time, one reading that keeps no photo:
+**What reading 1,000 digits costs with Haiku, by how good it is.** Real time, one reading:
 
-| Digits, Haiku | Right | Per 1,000 |
+| | Right | Per 1,000 |
 | --- | ---: | ---: |
 | Simple question, ten per request | 93.6% | $0.040 |
-| **The graph, 27 labeled digits** | **97.3%** | **$0.096** |
-| The graph and the six nearest digits | 98.2%, training digits | $0.166 |
-
-| Newer photos | Right | Recall / false alarms | Per 1,000 |
-| --- | ---: | ---: | ---: |
-| Haiku, simple question | 86.0%, 1,500 others | 78.0% / 6.0% | $0.14 |
-| Sonnet, simple question | 91.0% | 83.5% / 1.4% | $2.20 |
-| **Sonnet with the graph** | **96.4%** | 94.2% / 1.4% | **$2.24** |
-| **The same, and Opus for the 5% where it is unsure** | **97.7%** | 97.3% / 1.9% | **$2.45** |
-| Opus, simple question | 96.0% | 93.3% / 1.3% | $4.04 |
+| The graph of the fourth round, 27 labeled digits | 97.3% | $0.096 |
+| That graph and the six nearest digits | 98.2%, training digits | $0.166 |
 
 A small network trained on MNIST itself reads digits better than any of these, 99.5 to 99.7% right, and costs nothing to run (thread "Reach leading MNIST accuracy", on its own branch).
-
-**What changes from now on:** a look before every growth, one arm, labeled pictures first, final tests in blocks with at least 1,000 images, no second reading and no kept photos in a final test. The mark for the shared start and half price for Claude are in the code. The first paid run with each has to show in its records that the bill is lower.
 
 ## Question format check · 22 December 2026
 
