@@ -794,6 +794,39 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 
 Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27, the second look on photos $0.78, yes or no alone $0.53 on digits and $3.79 on photos, and the tree below the graph $0.52, all Haiku.
 
+## What the whole push cost · 22 and 23 December 2026
+
+Every paid call since 18:00 UTC on 22 December, inside and outside the studies, as of 12:25 UTC on 23 December. Two digit studies were still running then. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the two last rows.
+
+| Study, or tests | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 | Gemini 3.5 Flash-Lite | GPT-6 Luna | Decisions models | Writer, GPT-6.3 Astra | Other | Sum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline: five models, simple question (`baseline`) | $0.47 |  |  | $1.98 | $0.46 | $0.38 |  |  | $3.29 |
+| Hidden-rule test, dropped (`hidden-rule`) | $0.03 |  |  | $0.24 | $1.02 | $0.06 | $2.57 |  | $3.92 |
+| Photos, round one, Luna learns, stopped (`genai-growth`) |  |  |  |  | $13.19 |  | $4.44 |  | $17.62 |
+| Digits, round one, first try (`mnist-growth`) | $1.01 |  |  |  |  | $0.15 | $0.31 |  | $1.48 |
+| Digits, round one (`mnist-growth`) | $4.93 |  |  | $0.73 | $0.08 | $0.15 | $3.47 |  | $9.37 |
+| Digits, round two, stopped (`mnist-growth-2`) | $12.44 |  |  |  |  |  | $3.40 |  | $15.84 |
+| Photos, round two, stopped (`genai-growth-2`) | $33.91 |  |  |  |  |  | $17.19 |  | $51.10 |
+| Digits, round three (`mnist-growth-3`) | $90.63 |  |  | $15.61 | $1.68 | $0.70 | $16.97 |  | $125.59 |
+| Photos, round three (`genai-growth-3`) | $30.47 |  |  | $1.32 | $0.38 | $0.39 | $40.04 |  | $72.61 |
+| Digits, second tree, first try, stopped (`mnist-tree-4`) | $8.65 |  |  |  |  |  | $1.89 |  | $10.54 |
+| Photos, second tree (`genai-tree-4`) | $23.71 |  |  | $1.50 | $0.46 | $0.73 | $22.88 |  | $49.28 |
+| Digits, second tree (`mnist-tree-5`) | $18.51 |  |  | $13.30 | $2.23 | $0.52 | $6.07 |  | $40.62 |
+| Digits, tree below the graph (`mnist-graph-tree`) | $15.92 |  |  | $5.21 | $0.83 | $0.48 | $6.07 |  | $28.51 |
+| Photos, round four (`genai-round-4`) | $24.46 |  |  |  | $1.31 | $0.58 | $33.30 |  | $59.65 |
+| Digits, round four (`mnist-round-4`) | $94.40 |  |  |  | $0.54 | $0.32 | $11.95 |  | $107.20 |
+| Newer photos, Sonnet learns (`genai-pairs`) | $0.69 | $65.94 |  |  | $0.91 |  | $5.49 |  | $73.03 |
+| Newer photos, Opus answers (`genai-second-reader`) |  |  | $17.29 |  |  |  |  |  | $17.29 |
+| Newer photos, tree with two readers (`genai-readers`) |  |  | $7.56 |  |  |  |  |  | $7.56 |
+| In no study: mostly other models on doubtful digits | $0.32 |  |  | $0.10 | $0.78 | $0.16 |  | $24.43 | $25.79 |
+| Side tests, before and between the studies | $64.65 | $24.80 | $5.84 | $7.35 | $2.81 | $1.80 | $13.09 | $6.14 | $126.49 |
+| **All** | **$425.20** | **$90.74** | **$30.69** | **$47.34** | **$26.68** | **$6.42** | **$189.13** | **$30.57** | **$846.78** |
+
+- **By agent:** judges with the simple question or a graph $414.74, readers of single tree questions $242.90, writers $189.14.
+- **By provider:** Anthropic $555.30, OpenAI $233.99, Google $57.49.
+- **About $139 brought no result of its own:** the first two rounds and the stopped tries ($109.87), growth that was thrown away when the third round was started again ($24.69) and once in the fourth ($4.43).
+- **An earlier count said $873.** It had counted side tests for $65.72 twice and left out others for $36.94. So tests outside `data/` need one list that every new test is added to at once.
+
 ## Question format check · 22 December 2026
 
 **A judge needs the same request for a tree's question as for a policy.** With one digit per request and a bare question, Luna said yes to 8 of 100 digits where the answer was no. With ten digits per request and the judges' instructions it said yes to none of them. On photos, two made-up questions about visible faults were answered yes on 8% and 10% of real photos, so a photo question needs care. Trees read by a judge now send ten images per request (`--question-shape judge`, [`question_shape_check.py`](scripts/question_shape_check.py)). Cost $0.43. These were training images.
