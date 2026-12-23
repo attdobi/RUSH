@@ -75,9 +75,12 @@ def _ids(args: argparse.Namespace) -> list[str]:
     return [str(i) for i in plan[ROLES[args.role]]]
 
 
+def _task(args: argparse.Namespace):
+    return MNIST_MULTICLASS if args.area == "MNIST_Digits" else GENAI_BINARY
+
+
 def _truth(args: argparse.Namespace, ids: list[str]) -> dict[str, str]:
-    task = MNIST_MULTICLASS if args.area == "MNIST_Digits" else GENAI_BINARY
-    return exp.load_truth_labels(Path(args.manifest), task=task, restrict_ids=ids)
+    return exp.load_truth_labels(Path(args.manifest), task=_task(args), restrict_ids=ids)
 
 
 def _levels(text: str) -> list[float]:
@@ -116,7 +119,8 @@ def learn(args: argparse.Namespace) -> dict[str, Any]:
               "training": policy.training, "leaves": policy.leaves, "cross_validation": checked}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "policy.json").write_text(json.dumps(policy.to_dict(), indent=2) + "\n", encoding="utf-8")
+    (out / "policy.json").write_text(json.dumps(policy.to_dict(), indent=2) + "\n",
+                                     encoding="utf-8")
     (out / "learned.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     t = policy.training
     print(f"first reader alone: {_share(t['first_right'], t['n'])}")
@@ -157,7 +161,8 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
     for spec, other in zip(args.first, seconds, strict=True):
         first = reading(spec)
         readings.append(sl.score(policy, truth, {i: first[i] for i in ids if i in first},
-                                 reading(other) if other else None, looker, requests=requests))
+                                 reading(other) if other else None, looker, requests=requests,
+                                 positive=_task(args).positive_class))
     report = {"schema": "rush-second-look-score/1", "area": args.area, "role": args.role,
               "looker": policy.looker, "readings": readings}
     for n, result in enumerate(readings, 1):
@@ -165,6 +170,10 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
               f"with the second look {_share(result['right'], result['n'])}; "
               f"{result['looked']} looked at again ({result['not_read']} not read), "
               f"{result['better']} better, {result['worse']} worse, p {result['p']}")
+        if "rates" in result:
+            was, now = result["first_rates"], result["rates"]
+            print(f"  recall {was['recall']} to {now['recall']}, "
+                  f"false positive rate {was['fpr']} to {now['fpr']}")
     if args.out:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
@@ -180,7 +189,8 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.set_defaults(run=run)
         p.add_argument("--plan", required=True)
-        p.add_argument("--role", choices=sorted(ROLES), default="fit" if name == "learn" else "gate")
+        p.add_argument("--role", choices=sorted(ROLES),
+                       default="fit" if name == "learn" else "gate")
         p.add_argument("--allow-benchmark", action="store_true")
         p.add_argument("--first", action="append", required=True)
         p.add_argument("--second", action="append", default=[])

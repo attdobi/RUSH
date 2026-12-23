@@ -152,3 +152,19 @@ def test_a_missing_score_or_second_reading_is_an_unknown_answer() -> None:
     assert len(texts) == 3
     assert set(answers[("x", sl.STORED)].values()) == {"unknown"}
     assert list(answers[("y", sl.STORED)].values()) == ["yes", "yes", "no"]
+
+
+def test_a_yes_or_no_area_gets_its_two_rates() -> None:
+    truth = {"a": "yes", "b": "yes", "c": "no", "d": "no", "e": "no"}
+    first = {"a": Reading("yes", 0.9), "b": Reading("no", 0.6), "c": Reading("yes", 0.6),
+             "d": Reading("no", 0.9), "e": Reading("no", 0.9)}
+    looker = {i: Reading(label) for i, label in truth.items()}
+    policy = sl.learn(truth, first, None, {"strong": looker}, levels=[0.8], min_leaf=1)
+
+    result = sl.score(policy, truth, first, None, looker, positive="yes")
+
+    assert policy.looker == "strong"
+    assert result["first_rates"] == {"recall": 0.5, "fpr": round(1 / 3, 6),
+                                     "positives": 2, "negatives": 3}
+    assert result["rates"] == {"recall": 1.0, "fpr": 0.0, "positives": 2, "negatives": 3}
+    assert "rates" not in sl.score(policy, truth, first, None, looker)

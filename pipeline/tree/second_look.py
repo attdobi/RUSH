@@ -266,13 +266,27 @@ def decide(policy: Policy, first: Readings, second: Readings | None = None,
     return out
 
 
+def rates(truth: Mapping[str, str], labels: Mapping[str, str], positive: str) -> dict[str, Any]:
+    """Recall and false positive rate of ``labels`` for a yes or no area."""
+    yes = [i for i in labels if str(truth[i]) == positive]
+    no = [i for i in labels if str(truth[i]) != positive]
+    caught = sum(1 for i in yes if labels[i] == positive)
+    flagged = sum(1 for i in no if labels[i] == positive)
+    return {"recall": round(caught / len(yes), 6) if yes else None,
+            "fpr": round(flagged / len(no), 6) if no else None,
+            "positives": len(yes), "negatives": len(no)}
+
+
 def score(policy: Policy, truth: Mapping[str, str], first: Readings,
           second: Readings | None = None, looker: Readings | None = None, *,
-          requests: Sequence[Sequence[str]] | None = None) -> dict[str, Any]:
+          requests: Sequence[Sequence[str]] | None = None,
+          positive: str | None = None) -> dict[str, Any]:
     """The policy against the first reader alone, on images with a true label.
 
     ``p`` is the chance of a gain this large if the second look helped nothing,
     with each of ``requests`` counted as one draw (each image, without them).
+    For a yes or no area, ``positive`` adds recall and false positive rate of
+    both, because one count of right answers can hide a rate that slipped.
     """
     ids = [i for i in sorted(truth) if i in first]
     decided = decide(policy, {i: first[i] for i in ids}, second, looker)
@@ -282,7 +296,11 @@ def score(policy: Policy, truth: Mapping[str, str], first: Readings,
     gains = {i: int(now[i]) - int(was[i]) for i in ids}
     draws = pool.draws_of(ids, requests)
     sums = [sum(gains[i] for i in group) for group in draws]
+    both = {} if positive is None else {
+        "first_rates": rates(truth, {i: first[i].label for i in ids}, positive),
+        "rates": rates(truth, {i: decided[i]["label"] for i in ids}, positive)}
     return {
+        **both,
         "n": len(ids), "first_right": sum(was.values()), "right": sum(now.values()),
         "looked": len(wanted), "not_read": sum(1 for i in wanted if decided[i]["source"] != LOOK),
         "first_right_of_looked": sum(was[i] for i in wanted),
@@ -345,6 +363,7 @@ __all__ = [
     "decide",
     "learn",
     "panel",
+    "rates",
     "readings_from_votes",
     "score",
     "score_question",
