@@ -2241,13 +2241,18 @@ class TreeCrank:
         A question that changes answers is tested for chance by the training
         check. One that waits changes none, so what counts is how well its
         branches separate the labels, on images its drafter was not shown.
+        If both branches agree on a label that the leaf does not have, the
+        question decides nothing and is refused.
         """
         cfg = self.config
-        ask = dict(n_candidates=n_drafts, k=k, require_label_change=not cfg.waiting_questions)
-        ev = self._score(question, rationale, leaf_id, members, alpha=0.0, **ask)
+        ask = dict(n_candidates=n_drafts, k=k)
+        ev = self._score(question, rationale, leaf_id, members, alpha=0.0,
+                         require_label_change=not cfg.waiting_questions, **ask)
         if ev.valid and ev.yes_label == ev.no_label:
+            waits = ev.yes_label == self.working.node(leaf_id).label
             ev = self._score(question, rationale, leaf_id, members, alpha=cfg.screen_alpha,
-                             test_members=[m for m in members if m.image_id not in shown], **ask)
+                             test_members=[m for m in members if m.image_id not in shown],
+                             require_label_change=not waits, **ask)
         return ev
 
     def _evaluate(self, tested: Sequence[tuple[str, str]], leaf_id: str,
@@ -2336,7 +2341,7 @@ class TreeCrank:
         cfg = self.config
         if chance_level is not None and ev.yes_label == ev.no_label:
             return {"pass": ev.valid, "flips_good": 0, "flips_bad": 0, "good_ids": [], "bad_ids": [],
-                    "n_common": len(seen), "reason": f"both branches still predict {ev.yes_label}"
+                    "n_common": len(seen), "reason": f"both branches predict {ev.yes_label}"
                     + (", so it waits for a question below it" if ev.valid else "")}
         truth = {i: self.truth[i] for i in seen}
         trees = self.working, growth.apply_split(self.working, ev, version="draft")

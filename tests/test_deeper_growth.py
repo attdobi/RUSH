@@ -180,6 +180,23 @@ def test_a_question_is_validated_without_those_that_wait_elsewhere(tmp_path):
     assert steps[0]["stack"] == {"outcome": "kept", "gated_at": 4}
 
 
+def test_a_question_that_only_relabels_its_branch_is_refused(tmp_path):
+    """The simple question flags every real image here, and half of the AI images. Under "yes", both
+    branches of the next question predict "not AI", so it would turn every answer and ask nothing."""
+    def answer(i, question):
+        n = int(i[-3:])
+        if question == ROOT:
+            return "yes" if REAL in i or n % 2 else "no"
+        return "yes" if REAL in i and n % 3 == 0 else "no"
+
+    crank, state, _ = _tree(tmp_path, (HINT,), answer=answer, k_max=1, refine_rounds=0)
+    (split,) = state["cycles"][1]["splits"]
+    (draft,) = split["candidates"]
+    assert (split["leaf_id"], draft["yes_label"], draft["no_label"]) == ("r.y", REAL, REAL)
+    assert split["status"] == "no_valid_split" and draft["reject_reason"].startswith("both children would be labeled")
+    assert crank.working.fingerprint() == crank.base_tree.fingerprint()
+
+
 def test_a_broad_question_passes_training_and_fails_validation(tmp_path):
     _, state, _ = _tree(tmp_path / "new", (BROAD,), k_max=1, refine_rounds=0)
     (split,) = state["cycles"][1]["splits"]

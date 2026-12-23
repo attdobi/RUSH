@@ -257,6 +257,27 @@ def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
     assert [step["status"] for step in state["steps"]] == ["stopped", "waiting"]
 
 
+@pytest.mark.parametrize("readings, reason", [
+    ([1.0, 1.0, OSError("busy"), 4.0], "cost_cap"),     # one unreadable moment
+    ([1.0, 1.0, OSError("gone")], "step_failed")])      # never readable again
+def test_the_limit_of_the_day_survives_a_record_that_cannot_be_read(runner, monkeypatch, readings, reason):
+    monkeypatch.setattr(run_study, "WATCH_S", .01)
+    monkeypatch.setattr(run_study, "graph_command", lambda *_, **__: [
+        sys.executable, "-c", "import time; print('on', flush=True); time.sleep(60)"])
+    job = run_study.Runner(runner.study, plans=runner.plans, live=True)
+
+    def spent():
+        value = readings.pop(0) if len(readings) > 1 else readings[0]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    job._spent_today = spent
+    began = time.monotonic()
+    assert job.run() == 1 and time.monotonic() - began < 30
+    assert _record(job)["stop_reason"] == reason
+
+
 def test_a_study_that_has_used_up_the_day_asks_no_judge_again(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
