@@ -177,6 +177,8 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 | **One, the photo first** | **977** | 96.8% | 1.3% |
 | One, the question first | 979 | 99.6% | 3.8% |
 
+![False alarms against missed AI photos, for the ways to show Haiku a photo](docs/figures/photos-one-at-a-time.svg)
+
 The photo first is right more often on 48 photos and less often on 21 (p 0.011, counted by the requests of ten 0.009), against the second row on 52 and 21 (0.007 and 0.006). The question first has 39 and 3, 42 and 5 (p < 0.001). The gain is fewer false alarms. The photo first pays for it with recall, 96.8% against 98.5% (p 0.03) and 98.3% (p 0.06).
 
 ### A third look where two readings disagree · 23 December 2026
@@ -369,11 +371,14 @@ A third, cheaper reader adds nothing. The best of 35 variants on the same photos
 | **The tree with both readers** | **1,444.0** | **96.8%** (95.3 to 97.8) | 4.3% (3.0 to 6.0) | 356.0 | $4.29 |
 | **Opus, the simple question** | **1,436** | 92.7% (90.6 to 94.3) | **1.2%** (0.6 to 2.3) | 358 | $4.04 |
 
+![False alarms against missed AI photos, for the five ways to read the newer photos](docs/figures/photos-newer-generators.svg)
+
 - **The second reader makes the tree better.** Against Sonnet's own tree 31 of the 1,872 photos are right more often and 12 less often (p 0.006). All of that comes from the five known generators.
 - **But the tree does not beat asking Opus alone.** 38 photos are right more often and 33 less often (p 0.49). On validation, where the tree was chosen, it had led by 38 to 17.
 - **They fail in opposite ways.** The tree misses fewer AI photos, most of all from Z-Image (recall 91% against 82%). It accuses more real ones, 4.3% against 1.2%, for the same money. Who needs few false alarms should ask Opus.
 - **Verdict by the rule set before:** no answer, also against Sonnet's simple question (128 better, 31 worse). The false alarms rise by 3.4 points there, and 3 is the limit.
-- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. Sending these photos to Opus as well is the next idea. It needs photos that nobody has used for choosing.
+- **Where the false alarms come from:** mostly from the free question, which calls every photo AI where Sonnet is unsure. What if Opus decided those as well, that is wherever Sonnet says "real"? Arithmetic on the same final photos, so a hint and no test: 1,442 of 1,500 right, recall 94.4%, false alarms 2.1%, and 357.5 of the 372 (96.2% and 4.0%), for $4.58 per 1,000. That halves the false alarms and misses more AI photos. As many are right as with the tree (p 0.78), and the lead on Opus alone could be chance (6 photos, p 0.18). So one more tree of this kind is not worth new photos.
+- **Why the tree did not find this itself:** the half of the training photos that ranks questions had 43 at that place, 35 of them AI. The best question about Opus set 6 right and 4 wrong there, and a check needs a lead of 3.
 - **The other judges gain a lot from Opus,** because it decides for most of what they call real: Haiku goes from 1,290 to 1,404, Luna from 1,124 to 1,257.
 - Opus was needed for 52% of the photos. The study cost $7.56, all of it Opus.
 
@@ -421,6 +426,8 @@ With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in
 | --- | --- | ---: | ---: | ---: | ---: |
 | Graph | 2 rules | 15 | 57 | 9,372 to 9,456 | $36.08 |
 | Tree | 6 changes | 54 | 86 | 9,366 to 9,445 | $36.19 |
+
+![Right answers on validation while the third round's graph and tree and the new digit tree grow](docs/figures/growth-digits-round-three.svg)
 
 - **The graph's rules.** Step 1: "Favor 8 when the upper strokes converge at a narrow waist and widen again below into a loop or rounded teardrop, even if the top is open or the lower loop is filled in. Keep 7 when the descending stroke remains a single stem, even with a crossbar or short terminal hook." Step 3: "Trace the apparent tail below the waist. If it returns to the waist around even a tiny dark hole or narrow slit, choose 8, even when the upper loop is angular or partly open. Keep 9 when the upper loop leads to a single free-ended stroke that bends or thickens without enclosing a lower space."
 - **The tree's questions** look for an 8 below the answers 9, 7 and 4 (does the digit narrow in the middle and widen again, is there a closed loop in the lower half) and below 2 and 6 (do two strokes cross in the middle). The first four changes came in the first 18 minutes, the last at 44. The six changes hold eleven questions: three each below 2 and 9, two each below 4 and 6, one below 7. The deepest one is on level 4, with the starting question as level 1. Six levels were allowed.
@@ -786,6 +793,39 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 | Label alone against full answers | Haiku $1.46 | $1.46 |
 
 Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole digit tree and the second look $1.85, the photo tree's questions $1.27, the second look on photos $0.78, yes or no alone $0.53 on digits and $3.79 on photos, and the tree below the graph $0.52, all Haiku.
+
+## What the whole push cost · 22 and 23 December 2026
+
+Every paid call since 18:00 UTC on 22 December, inside and outside the studies, as of 12:25 UTC on 23 December. Two digit studies were still running then. Counted once from the token numbers in every raw answer, at list prices. The tests in the section above are part of the two last rows.
+
+| Study, or tests | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 | Gemini 3.5 Flash-Lite | GPT-6 Luna | Decisions models | Writer, GPT-6.3 Astra | Other | Sum |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline: five models, simple question (`baseline`) | $0.47 |  |  | $1.98 | $0.46 | $0.38 |  |  | $3.29 |
+| Hidden-rule test, dropped (`hidden-rule`) | $0.03 |  |  | $0.24 | $1.02 | $0.06 | $2.57 |  | $3.92 |
+| Photos, round one, Luna learns, stopped (`genai-growth`) |  |  |  |  | $13.19 |  | $4.44 |  | $17.62 |
+| Digits, round one, first try (`mnist-growth`) | $1.01 |  |  |  |  | $0.15 | $0.31 |  | $1.48 |
+| Digits, round one (`mnist-growth`) | $4.93 |  |  | $0.73 | $0.08 | $0.15 | $3.47 |  | $9.37 |
+| Digits, round two, stopped (`mnist-growth-2`) | $12.44 |  |  |  |  |  | $3.40 |  | $15.84 |
+| Photos, round two, stopped (`genai-growth-2`) | $33.91 |  |  |  |  |  | $17.19 |  | $51.10 |
+| Digits, round three (`mnist-growth-3`) | $90.63 |  |  | $15.61 | $1.68 | $0.70 | $16.97 |  | $125.59 |
+| Photos, round three (`genai-growth-3`) | $30.47 |  |  | $1.32 | $0.38 | $0.39 | $40.04 |  | $72.61 |
+| Digits, second tree, first try, stopped (`mnist-tree-4`) | $8.65 |  |  |  |  |  | $1.89 |  | $10.54 |
+| Photos, second tree (`genai-tree-4`) | $23.71 |  |  | $1.50 | $0.46 | $0.73 | $22.88 |  | $49.28 |
+| Digits, second tree (`mnist-tree-5`) | $18.51 |  |  | $13.30 | $2.23 | $0.52 | $6.07 |  | $40.62 |
+| Digits, tree below the graph (`mnist-graph-tree`) | $15.92 |  |  | $5.21 | $0.83 | $0.48 | $6.07 |  | $28.51 |
+| Photos, round four (`genai-round-4`) | $24.46 |  |  |  | $1.31 | $0.58 | $33.30 |  | $59.65 |
+| Digits, round four (`mnist-round-4`) | $94.40 |  |  |  | $0.54 | $0.32 | $11.95 |  | $107.20 |
+| Newer photos, Sonnet learns (`genai-pairs`) | $0.69 | $65.94 |  |  | $0.91 |  | $5.49 |  | $73.03 |
+| Newer photos, Opus answers (`genai-second-reader`) |  |  | $17.29 |  |  |  |  |  | $17.29 |
+| Newer photos, tree with two readers (`genai-readers`) |  |  | $7.56 |  |  |  |  |  | $7.56 |
+| In no study: mostly other models on doubtful digits | $0.32 |  |  | $0.10 | $0.78 | $0.16 |  | $24.43 | $25.79 |
+| Side tests, before and between the studies | $64.65 | $24.80 | $5.84 | $7.35 | $2.81 | $1.80 | $13.09 | $6.14 | $126.49 |
+| **All** | **$425.20** | **$90.74** | **$30.69** | **$47.34** | **$26.68** | **$6.42** | **$189.13** | **$30.57** | **$846.78** |
+
+- **By agent:** judges with the simple question or a graph $414.74, readers of single tree questions $242.90, writers $189.14.
+- **By provider:** Anthropic $555.30, OpenAI $233.99, Google $57.49.
+- **About $139 brought no result of its own:** the first two rounds and the stopped tries ($109.87), growth that was thrown away when the third round was started again ($24.69) and once in the fourth ($4.43).
+- **An earlier count said $873.** It had counted side tests for $65.72 twice and left out others for $36.94. So tests outside `data/` need one list that every new test is added to at once.
 
 ## Question format check · 22 December 2026
 

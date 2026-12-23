@@ -92,7 +92,8 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
     listed = {s["id"]: s["blocked"] for s in _request(web_server, "GET", "/api/studies")[1]["studies"]}
     assert listed == {"baseline": True, "genai-growth-3": True, "genai-tree-4": True, "genai-round-4": True,
                       "mnist-growth-3": False, "mnist-tree-5": False, "mnist-graph-tree": False,
-                      "mnist-round-4": False, "genai-pairs": True, "genai-second-reader": True, "genai-readers": True}
+                      "mnist-round-4": False, "genai-pairs": True, "genai-second-reader": True, "genai-readers": True,
+                      "mnist-graph-tree-4": False}
     for study in ("genai-growth-3", "genai-tree-4", "baseline"):
         assert _start(web_server, study=study, allow_spend=True)[1]["error"]["code"] == "run_in_flight"
     assert _start(web_server, study="mnist-growth-3", allow_spend=True)[0] == 202 and len(launched) == 1
@@ -217,7 +218,8 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         "baseline": None, "genai-second-reader": None, "genai-pairs": "anthropic/claude-sonnet-5-6-low",
         "genai-readers": "anthropic/claude-sonnet-5-6-low",
         **dict.fromkeys(("genai-growth-3", "mnist-growth-3", "genai-tree-4", "mnist-tree-5",
-                         "mnist-graph-tree", "genai-round-4", "mnist-round-4"), "anthropic/claude-haiku-5-5-low")}
+                         "mnist-graph-tree", "genai-round-4", "mnist-round-4", "mnist-graph-tree-4"),
+                        "anthropic/claude-haiku-5-5-low")}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]

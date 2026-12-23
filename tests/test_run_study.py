@@ -1081,9 +1081,10 @@ def test_every_listed_study_is_runnable():
                 gemini, haiku = "google/gemini-3.5-flash-lite", "anthropic/claude-haiku-5-5-low"
                 newer = study["id"] in ("genai-pairs", "genai-readers")
                 second = earlier[grown["second_reader"]]["models"][0] if "second_reader" in grown else None
+                # One digit study asks Haiku alone. The best model read the same digits in the study before it.
+                best = gemini if step["area"] == "MNIST_Digits" and gemini in args.judges.split(",") else None
                 assert (args.readings, args.primary, args.best_start) == (
-                    (2, "anthropic/claude-sonnet-5-6-low", second) if newer else
-                    (5, haiku, gemini if step["area"] == "MNIST_Digits" else None))
+                    (2, "anthropic/claude-sonnet-5-6-low", second) if newer else (5, haiku, best))
                 assert run_study.learner(study) == args.primary
                 # The site takes the first graph step of a group for the grown graph. A step that only
                 # reads the simple question needs a group of its own.
@@ -1219,6 +1220,29 @@ def test_the_later_tree_differs_only_in_how_it_asks():
     # The tree below the graph has the same settings. Only its first answers come from the graph.
     same = ("plan", "models", "at_once", "options", "start")
     assert all(trees["mnist-graph-tree"][key] == trees["mnist-tree-5"][key] for key in same)
+
+
+def test_the_tree_below_the_new_graph_grows_like_the_tree_beside_it():
+    """Same digits, writers and checks as in the fourth round. It starts from the graph and ends earlier."""
+    from scripts import run_final_reading, run_tree_experiment
+    studies = {study["id"]: study for study in _listed()}
+    old, new = studies["mnist-round-4"], studies["mnist-graph-tree-4"]
+    haiku, files = "anthropic/claude-haiku-5-5-low", dict(plan=Path("p"), manifest=Path("m"), key="k", budget=1, live=True)
+    start, tree, final = new["steps"]
+    graph = start["policy"]
+    before, after = (vars(run_tree_experiment.parse_args(run_study.tree_command(
+        step, evidence=[], start=[Path("s")], policy=policy, **files)[3:]))
+        for step, policy in ((old["steps"][2], None), (tree, graph)))
+    assert {key: after[key] for key in after if after[key] != before[key]} == {
+        "start_policy": graph, "idle_rounds": 3, "k_max": 30}
+    same = ("plan", "models", "readings", "per_request")
+    assert all(start[key] == old["steps"][0][key] for key in same) and new["example_uploads"]
+    before, after = (vars(run_final_reading.parse_args(run_study.final_command(
+        step, policies={}, tune=[], **files)[3:])) for step in (old["steps"][3], final))
+    assert {key: after[key] for key in after if after[key] != before[key]} == {
+        "judges": haiku, "apis": "", "best_start": None, "side_by_side": False, "concurrency": new["at_once"]}
+    # Only Haiku is asked, five times, on the same final digits. The graph is the one the tree starts from.
+    assert final["plan"] == old["steps"][3]["plan"] and final["policies"]["graph"] == graph
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

@@ -2364,7 +2364,11 @@ class TreeCrank:
             context["rules_behind_the_first_answer"] = {
                 "note": "The judges had these rules when they gave the first answer on the path and the cues "
                         "beside the examples. The rules stay. Ask about what they miss or get wrong.",
-                "rules": start["rules"]}
+                "rules": [rule for rule in start["rules"] if rule != kg_label.BY_EXAMPLE]}
+            if shown := start.get("example_pictures"):
+                context["rules_behind_the_first_answer"]["labeled_pictures"] = {
+                    "note": "They also saw this many labeled training images, by true label, in front of the "
+                            "one to judge.", "by_label": shown}
         return context
 
     def _write_sheet(self, n: int, sheet: question_pool.Sheet, members: Sequence[growth.Sample],

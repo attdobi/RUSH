@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.experiment import judge_pass
 from pipeline.experiment.spend import UsageLog, own_usage
+from pipeline.providers.kg_label import BY_EXAMPLE
 from pipeline.scoring.tasks import GENAI_BINARY
 from pipeline.tree import first_answer, question_pool
 from pipeline.tree.answers import FakeRouter
@@ -333,6 +334,12 @@ def test_a_writer_below_a_graph_sees_the_rules_behind_the_first_answer(tmp_path)
         _, state, seen = _run(tmp_path / str(len(notes)), lambda wrong: [SKIN], k_max=1, notes=notes)
         told = seen[0]["gate_context"].get("rules_behind_the_first_answer")
         assert (told and told["rules"]) == rules and state["notes"].get("start_policy") == notes.get("start_policy")
+        assert "labeled_pictures" not in (told or {})
+    # A rule that only shows has no words for a writer. It hears how many pictures of which label there were.
+    shows = {**graph, "rules": [BY_EXAMPLE, *graph["rules"], BY_EXAMPLE], "example_pictures": {"2": 3, "8": 1}}
+    _, _, seen = _run(tmp_path / "shows", lambda wrong: [SKIN], k_max=1, notes={"start_policy": shows})
+    told = seen[0]["gate_context"]["rules_behind_the_first_answer"]
+    assert told["rules"] == graph["rules"] and told["labeled_pictures"]["by_label"] == {"2": 3, "8": 1}
 
 
 def test_two_questions_that_only_help_together_are_checked_as_one_change(tmp_path):

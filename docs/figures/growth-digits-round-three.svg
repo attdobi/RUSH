@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
+<title id="title">Digits: right answers while graph and trees grow</title>
+<desc id="desc">Graph: from 9,372 to 9,456 right of 10,000 with 2 kept changes in 57 minutes. First tree: from 9,366 to 9,445 right of 10,000 with 6 kept changes in 86 minutes. Second tree: from 9,362 to 9,443 right of 10,000 with 4 kept changes in 34 minutes.</desc>
+<rect width="960" height="430" fill="#f9f8f4" rx="14"/>
+<g font-family="system-ui,sans-serif" fill="#222435">
+<text x="30" y="42" font-size="22" font-weight="700">Digits: right answers while graph and trees grow</text>
+<text x="30" y="68" font-size="15" fill="#5c6072">10,000 validation digits, Claude Haiku 5.5. Every dot is a kept rule or question. All start from the simple question.</text>
+<path d="M76 366.0H710" stroke="#d5d5d2"/><text x="66" y="370.5" font-size="13" fill="#5c6072" text-anchor="end">9,360</text>
+<path d="M76 313.6H710" stroke="#d5d5d2"/><text x="66" y="318.1" font-size="13" fill="#5c6072" text-anchor="end">9,380</text>
+<path d="M76 261.2H710" stroke="#d5d5d2"/><text x="66" y="265.7" font-size="13" fill="#5c6072" text-anchor="end">9,400</text>
+<path d="M76 208.8H710" stroke="#d5d5d2"/><text x="66" y="213.3" font-size="13" fill="#5c6072" text-anchor="end">9,420</text>
+<path d="M76 156.4H710" stroke="#d5d5d2"/><text x="66" y="160.9" font-size="13" fill="#5c6072" text-anchor="end">9,440</text>
+<path d="M76 104.0H710" stroke="#d5d5d2"/><text x="66" y="108.5" font-size="13" fill="#5c6072" text-anchor="end">9,460</text>
+<text x="76.0" y="388" font-size="13" fill="#5c6072" text-anchor="middle">0</text>
+<text x="186.6" y="388" font-size="13" fill="#5c6072" text-anchor="middle">15</text>
+<text x="297.2" y="388" font-size="13" fill="#5c6072" text-anchor="middle">30</text>
+<text x="407.7" y="388" font-size="13" fill="#5c6072" text-anchor="middle">45</text>
+<text x="518.3" y="388" font-size="13" fill="#5c6072" text-anchor="middle">60</text>
+<text x="628.9" y="388" font-size="13" fill="#5c6072" text-anchor="middle">75</text>
+<text x="76" y="410" font-size="13" fill="#5c6072">Minutes of growth</text>
+<path d="M76.0 334.6H132.0V135.4H199.9V114.5H496.9" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="132.0" cy="135.4" r="4.5" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="199.9" cy="114.5" r="4.5" fill="#257de0" stroke="#f9f8f4" stroke-width="2"/>
+<rect x="495.4" y="108.5" width="3" height="12" fill="#257de0"/>
+<circle cx="724" cy="88.4" r="4.5" fill="#257de0"/>
+<text x="736" y="93.4" font-size="15" font-weight="650">Graph: 9,456</text>
+<text x="736" y="110.4" font-size="13" fill="#5c6072">2 changes kept, +84</text>
+<path d="M76.0 350.3H127.6V261.2H167.4V224.5H184.4V190.5H210.2V164.3H387.1V151.2H401.8V143.3H710.0" fill="none" stroke="#c2571a" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="127.6" cy="261.2" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="167.4" cy="224.5" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="184.4" cy="190.5" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="210.2" cy="164.3" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="387.1" cy="151.2" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="401.8" cy="143.3" r="4.5" fill="#c2571a" stroke="#f9f8f4" stroke-width="2"/>
+<rect x="708.5" y="137.3" width="3" height="12" fill="#c2571a"/>
+<circle cx="724" cy="130.4" r="4.5" fill="#c2571a"/>
+<text x="736" y="135.4" font-size="15" font-weight="650">First tree: 9,445</text>
+<text x="736" y="152.4" font-size="13" fill="#5c6072">6 changes kept, +79</text>
+<path d="M76.0 360.8H92.2V248.1H100.3V216.7H109.9V172.1H126.1V148.5H323.0" fill="none" stroke="#0f8f6b" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="92.2" cy="248.1" r="4.5" fill="#0f8f6b" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="100.3" cy="216.7" r="4.5" fill="#0f8f6b" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="109.9" cy="172.1" r="4.5" fill="#0f8f6b" stroke="#f9f8f4" stroke-width="2"/>
+<circle cx="126.1" cy="148.5" r="4.5" fill="#0f8f6b" stroke="#f9f8f4" stroke-width="2"/>
+<rect x="321.5" y="142.5" width="3" height="12" fill="#0f8f6b"/>
+<circle cx="724" cy="172.4" r="4.5" fill="#0f8f6b"/>
+<text x="736" y="177.4" font-size="15" font-weight="650">Second tree: 9,443</text>
+<text x="736" y="194.4" font-size="13" fill="#5c6072">4 changes kept, +81</text>
+</g>
+</svg>

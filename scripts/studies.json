@@ -275,6 +275,31 @@
                      "--judges", "anthropic/claude-sonnet-5-6-low,anthropic/claude-haiku-5-5-low,openai/gpt-6-luna-low",
                      "--side-by-side"]}
       ]
+    },
+    {
+      "id": "mnist-graph-tree-4",
+      "title": "Digits: a tree below the fourth round's graph",
+      "asks": "Do the new graph and a tree do better together than the graph alone? The tree asks its questions below the graph's answers, one digit per request.",
+      "estimate_usd": 40,
+      "at_once": 64,
+      "per_request": 1,
+      "example_uploads": true,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "start",
+         "title": "Haiku reads 20,000 training and 10,000 validation digits three times with the rules and pictures of round four's graph",
+         "models": ["anthropic/claude-haiku-5-5-low"], "readings": 3, "policy": "exp-20261223T095940-d490fb"},
+        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-20000.validation.json", "id": "tree",
+         "title": "Haiku and twelve writers grow a tree below the graph's answers", "models": ["anthropic/claude-haiku-5-5-low"],
+         "start": "start",
+         "options": ["--short-trials", "--short-answers", "--question-shape", "alone",
+                     "--idle-rounds", "3", "--k-max", "30"]},
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-20000.fourth.final.json",
+         "title": "Haiku reads round four's 5,000 final digits with the simple question, the graph and the tree below it",
+         "policies": {"graph": "exp-20261223T095940-d490fb", "tree": "tree",
+                      "tree without the graph": "texp-20261223T095940-f4b462"},
+         "options": ["--primary", "anthropic/claude-haiku-5-5-low", "--readings", "5", "--apis", "",
+                     "--judges", "anthropic/claude-haiku-5-5-low", "--concurrency", "64"]}
+      ]
     }
   ]
 }

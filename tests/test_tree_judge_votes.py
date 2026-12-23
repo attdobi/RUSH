@@ -129,8 +129,13 @@ def test_a_tree_names_the_graph_whose_answers_it_starts_from(tmp_path, manifest,
     assert "with the rules of v1.1" in capsys.readouterr().err
     assert cli.main(argv) == 0
     state = json.loads((tmp_path / "out/below/experiment.json").read_text())
-    assert state["notes"]["start_policy"] == {
-        "record": "exp-20261223T000000-aaaaaa", "version": "v1.1", "rules": ["Look at both eyes."]}
+    noted = {"record": "exp-20261223T000000-aaaaaa", "version": "v1.1", "rules": ["Look at both eyes."]}
+    assert state["notes"]["start_policy"] == noted
+    # Which labeled pictures the graph shows is noted by label. Their files are on the graph's own record.
+    graph = GrownGraph({}, "v1.1", tmp_path, ["Look at both eyes."], (("gen_ai", "b"), ("gen_ai", "a"), ("not_gen_ai", "c")))
+    assert cli.main(["shows" if a == "below" else a for a in argv]) == 0
+    state = json.loads((tmp_path / "out/shows/experiment.json").read_text())
+    assert state["notes"]["start_policy"] == {**noted, "example_pictures": {"gen_ai": 2, "not_gen_ai": 1}}
 
 
 def test_refuses_votes_that_do_not_cover_the_run(tmp_path, manifest, plan, capsys):  # noqa: F811
