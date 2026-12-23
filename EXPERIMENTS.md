@@ -175,6 +175,39 @@ It helps the digits a little and harms the photos, a lot once rules are there. S
 - **The two orders disagree on a quarter to a third of the photos.** So one study uses one order throughout.
 - **The place in the request matters more:** AI portraits among the first five of ten got yes more often than those among the last five (43% against 28%, 70% against 46%, 61% against 57%). Every photo keeps its place in all readings of a study, so this does not favor a draft.
 
+## Asking a tree's question branch by branch · 23 December 2026
+
+A tree asks a question only on one branch, but Haiku got it in the usual requests of ten random images, and the answers for the other branches were thrown away. These tests on training digits show what that cost, with Haiku at 280 x 280 pixels. No final image was read, and the running studies did not change.
+
+**One question, four ways.** 1,096 digits that Haiku had called a 9. After a first question, 198 of them are on one branch: 82 eights, 96 nines and 20 others. The question there: "Does the digit narrow at the middle and then widen again into a rounded or teardrop-shaped bulge near the bottom?"
+
+| How it is asked | Yes on eights | Yes on nines | Right of 198 |
+| --- | ---: | ---: | ---: |
+| Not at all | | | 96 |
+| Ten random digits, read twice | 70, then 72 of 82 | 47, then 51 of 96 | 119, then 117 |
+| Ten random digits, yes or no alone | 67 | 27 | 136 |
+| Ten digits that Haiku called a 9 | 66 | 5 | 157 |
+| Ten digits of the branch itself | 76 | 9 | 163 |
+| The same, yes or no alone | 69 | 2 | 163 |
+
+Read twice, 15% of the answers change among random digits, and under 2% among digits of one branch. It also takes a sixth of the requests.
+
+**The whole tree, and a second look without any learned question.** The digit tree of the third round as it stood at its step 19, on the 10,000 training digits that no writer saw:
+
+| | Right of 10,000 | Set right / broken |
+| --- | ---: | ---: |
+| Simple question, read three times | 9,357, 9,361, 9,367 | |
+| **Control:** the simple question again, among digits with the same first answer, twice | 9,317, 9,321 | 240 / 280, 234 / 270 |
+| The tree, asked among random digits | 9,427 | 82 / 12 |
+| The tree, asked branch by branch, twice | 9,436, 9,438 | 99 / 20, 97 / 16 |
+| The same, and each branch gives the label that the other half of the training digits shows there, twice | 9,464, 9,465 | 148 / 41, 148 / 40 |
+
+- **The learned questions do the work.** A second look by itself makes things worse. It helps where Haiku had said 9 (57 set right, 24 broken) and 7 (43 / 26), a little at 3 and 6, and it breaks 83 of 716 eights. Haiku seems to expect some variety among ten digits.
+- **Questions must be chosen in the form they are asked in.** One kept question only repaired what random requests had broken: 32 / 9 there, and 0 / 5 branch by branch. At 7 the old form was better (18 / 1 against 25 / 16).
+- **So the tree grows again** instead of being moved over: [what changes and what stays](docs/graph-vs-tree-rule.md#the-tree-that-asks-branch-by-branch).
+
+**A step back, and our own doing.** The first round asked branch by branch. Its images were too few for that: some branches had four requests, and the chance test counts by request. We then moved every question into the mixed requests, and did not measure what that did to the answers. With 10,000 validation digits a branch has enough requests of its own.
+
 ## What 22 December cost, tests included
 
 The site's counter reads the records in `data/`. The tests that prepared the second round ran outside it, so they are listed here. The day is a Pacific day and had cost $71.72 when the second round was ready to start.
@@ -207,6 +240,8 @@ The site's counter reads the records in `data/`. The tests that prepared the sec
 | Every model at 280 pixels, the same 1,920 digits | Gemini 3.5 Flash-Lite $0.92, Haiku $0.31, Gemini Decision 2 $0.25, Luna $0.09 as judge and $0.06 through the Decisions API | $1.63 |
 | Unread photos, asked again | Haiku $0.06 | $0.06 |
 | Label alone against full answers | Haiku $1.46 | $1.46 |
+
+Later tests, also outside the site's counter: a tree question asked four ways $1.03, the whole tree and the second look $1.85, all Haiku.
 
 ## Question format check · 22 December 2026
 
