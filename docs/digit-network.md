@@ -29,6 +29,26 @@ python scripts/train_digit_network.py score --out <folder> \
 
 The official test digits are scored only with `--official-test --allow-benchmark`, and then as counts alone. No answer for a single test digit is kept, so the sealed benchmark stays unread for everything that learns rules.
 
+## The official test digits
+
+Written down on 23 December 2026 at 05:08 UTC, before any network was scored on an official test digit. The owner allowed one score of this line there (decision card, 23 December 2026, 05:06 UTC).
+
+- **The networks scored there are trained as the published records are,** with `--all-official-training`: all 60,000 official training digits, the same recipe, 150 epochs, the three networks, seed 0. No digit is held out and nothing is chosen on a score.
+- **They have seen the studies' validation and final digits,** which are official training digits. So they are scored on the official test digits and on nothing else, and no answer of theirs is written. `score` refuses any other use of such a folder.
+- **One score:** the three networks together, once. The count of each network alone is printed beside it and is not the line's figure.
+- The networks trained without the studies' digits, by the protocol above, are scored on validation digits only and never on the official test digits.
+
+```sh
+python scripts/train_digit_network.py train --out <folder> --all-official-training
+python scripts/train_digit_network.py score --out <folder> --official-test --allow-benchmark
+```
+
 ## Results
 
-None yet. Fill this in from a run's `score-<role>.json`, never from memory, and name the number of epochs and of training digits with every figure.
+Fill this in from a run's `score-<role>.json`, never from memory, and name the number of epochs and of training digits with every figure. Digits are read at their original 28 pixels. No figure here is on the official test digits.
+
+| run | epochs | training digits | held-out digits (3,000) | validation digits of MNIST-1920 (1,000) | validation digits of MNIST-5760 (5,000) |
+| --- | --- | --- | --- | --- | --- |
+| first short run, 23 December 2026 | 10 | 49,400 | 2,978 (99.27%) | 992 (99.20%) | 4,971 (99.42%) |
+
+The short run took under 15 minutes for the three networks. Each network alone: 2,981, 2,979 and 2,975 of the held-out digits, 994, 993 and 992 of the 1,000, and 4,971, 4,964 and 4,964 of the 5,000, so after 10 epochs the three together are no better than the best one alone. On the 4,000 validation digits of MNIST-5760 that are not among the 1,000 of MNIST-1920 the three together have 3,979 right (99.47%).

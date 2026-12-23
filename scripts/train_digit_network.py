@@ -17,6 +17,10 @@ The protocol is fixed before any training:
   are an honest check during development. Nothing is chosen on them by default.
 * ``--only-plan-training`` trains on the plans' own training digits and nothing
   else: what a network learns from the very digits the rules were learned from.
+* ``--all-official-training`` is the protocol of the published records: all
+  60,000 official training digits, the studies' validation and final digits
+  among them. Such networks are scored on the official test digits and on
+  nothing else, and no answer of theirs is ever written.
 * Recipe after An et al. 2020 (arXiv 2008.10400): plain convolutional networks
   with 3x3, 5x5 and 7x7 kernels, no pooling, batch normalisation after every
   layer. Adam at 0.001, falling to a twentieth over the run. Batches of 120.
@@ -266,16 +270,28 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
     names = [name for name in args.networks.split(",") if name]
     if any(name not in SHAPES for name in names):
         raise SystemExit(f"networks are {', '.join(SHAPES)}")
-    known = manifest_rows(args.manifest)
-    rows, held, counts = training_rows(
-        known, plan_ids(args.plan, "fit"), holdout=args.holdout, seed=args.split_seed,
-        keep_out_training=args.keep_out_training, only_plan_training=args.only_plan_training)
+    if args.all_official_training:
+        if args.manifest or args.plan or args.keep_out_training or args.only_plan_training:
+            raise SystemExit("--all-official-training takes every official training digit: "
+                             "give no manifest, no plan and no other choice of digits")
+        rows, held = list(range(TRAINING_ROWS)), []
+        counts = {"official_training": TRAINING_ROWS, "left_out_for_studies": 0,
+                  "held_out": 0, "trained_on": TRAINING_ROWS}
+    else:
+        known = manifest_rows(args.manifest)
+        rows, held, counts = training_rows(
+            known, plan_ids(args.plan, "fit"), holdout=args.holdout, seed=args.split_seed,
+            keep_out_training=args.keep_out_training,
+            only_plan_training=args.only_plan_training)
     if args.limit:
         rows = rows[:args.limit]
         counts["trained_on"] = len(rows)
     split = {"split_seed": args.split_seed, "keep_out_training": bool(args.keep_out_training),
              "only_plan_training": bool(args.only_plan_training), "limit": args.limit or None,
              "digits": counts, "held_out_rows": held}
+    if args.all_official_training:
+        # Only then, so that the record of a folder trained before this choice existed still fits.
+        split["all_official_training"] = True
     out = Path(args.out)
     record = out / "training.json"
     before = json.loads(record.read_text(encoding="utf-8")) if record.exists() else None
@@ -296,12 +312,14 @@ def train(args: argparse.Namespace) -> dict[str, Any]:
                 continue
             model, note = train_one(name, images[index], labels[index], epochs=args.epochs,
                                     seed=seed, torch=torch)
-            note["held_out_right"] = _right(probabilities(model, images[held_index], torch),
-                                            labels[held_index])
+            said = f"{name} seed {seed}: {note['seconds']:.0f} s"
+            if held:
+                note["held_out_right"] = _right(
+                    probabilities(model, images[held_index], torch), labels[held_index])
+                said += f", {note['held_out_right']} of {len(held)} held-out digits right"
             torch.save({"network": name, "state": model.state_dict(), "note": note}, file)
             members[file.name] = note
-            print(f"  {name} seed {seed}: {note['held_out_right']} of {len(held)} held-out "
-                  f"digits right, {note['seconds']:.0f} s")
+            print(f"  {said}")
             report = {"schema": SCHEMA, "recipe": RECIPE, "split": split, "device": device.type,
                       "torch": torch.__version__, "networks": members}
             record.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -318,11 +336,16 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
     if not files:
         raise SystemExit(f"no trained network in {out.name}")
     training = json.loads((out / "training.json").read_text(encoding="utf-8"))
+    seen_all = bool(training["split"].get("all_official_training"))
+    if seen_all and not args.official_test:
+        raise SystemExit(f"{out.name} was trained on all official training digits, the studies' "
+                         "validation and final digits among them: it can be scored on the "
+                         "official test digits alone")
     known = manifest_rows(args.manifest)
     torch, device, images, labels = _load(args)
-    ids = [i for i in plan_ids(args.plan, args.role) if i in known]
-    sets = {"held_out": list(training["split"]["held_out_rows"]),
-            args.role: [known[i] for i in ids]}
+    ids = [] if seen_all else [i for i in plan_ids(args.plan, args.role) if i in known]
+    sets = {} if seen_all else {"held_out": list(training["split"]["held_out_rows"]),
+                                args.role: [known[i] for i in ids]}
     if args.official_test:
         sets["official_test"] = list(range(TRAINING_ROWS, ALL_ROWS))
     index = {name: torch.tensor(rows, device=device, dtype=torch.long)
@@ -352,8 +375,9 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
                   "confidence": round(float(row.max()), 6)} for image_id, row in zip(ids, mean)]
         (out / f"answers-{args.role}.jsonl").write_text(
             "".join(json.dumps(vote) + "\n" for vote in votes), encoding="utf-8")
-    (out / f"score-{args.role}.json").write_text(json.dumps(report, indent=2) + "\n",
-                                                 encoding="utf-8")
+    name = "official-test" if seen_all else args.role
+    (out / f"score-{name}.json").write_text(json.dumps(report, indent=2) + "\n",
+                                            encoding="utf-8")
     return report
 
 
@@ -377,6 +401,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             p.add_argument("--holdout", type=int, default=3000)
             p.add_argument("--keep-out-training", action="store_true")
             p.add_argument("--only-plan-training", action="store_true")
+            p.add_argument("--all-official-training", action="store_true")
             p.add_argument("--limit", type=int, default=0)
             p.add_argument("--again", action="store_true")
         else:

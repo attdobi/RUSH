@@ -80,6 +80,24 @@ def test_the_official_test_digits_are_refused_without_the_flag(tmp_path: Path) -
         net.main(["score", "--out", str(tmp_path), "--role", "benchmark"])
 
 
+def test_networks_that_saw_every_training_digit_are_scored_on_the_test_digits_alone(
+        tmp_path: Path) -> None:
+    manifest, plan = _files(tmp_path)
+    with pytest.raises(SystemExit, match="no manifest"):
+        net.main(["train", "--out", str(tmp_path / "new"), "--all-official-training",
+                  "--manifest", str(manifest)])
+    out = tmp_path / "published"
+    out.mkdir()
+    (out / "m7-seed0.pt").write_bytes(b"")
+    (out / "training.json").write_text(json.dumps(
+        {"split": {"all_official_training": True, "held_out_rows": []}}), encoding="utf-8")
+
+    with pytest.raises(SystemExit, match="official test digits alone"):
+        net.main(["score", "--out", str(out), "--manifest", str(manifest), "--plan", str(plan),
+                  "--role", "gate"])
+    assert not list(out.glob("answers-*")) and not list(out.glob("score-*"))
+
+
 def test_a_small_network_trains_and_answers_like_a_reader(tmp_path: Path) -> None:
     torch = pytest.importorskip("torch")
     pytest.importorskip("numpy")
@@ -105,6 +123,13 @@ def test_a_small_network_trains_and_answers_like_a_reader(tmp_path: Path) -> Non
     with pytest.raises(SystemExit, match="other digits"):
         net.main(["train", *common, "--networks", "m7", "--epochs", "1", "--limit", "120",
                   "--holdout", "200"])
+
+    published = tmp_path / "published"
+    net.main(["train", "--out", str(published), "--device", "cpu", "--networks", "m7",
+              "--epochs", "1", "--limit", "240", "--all-official-training"])
+    split = json.loads((published / "training.json").read_text(encoding="utf-8"))["split"]
+    assert split["all_official_training"] is True and split["held_out_rows"] == []
+    assert "all_official_training" not in training["split"]
 
     pictures = torch.rand((6, 1, 28, 28))
     moved = net.shift_and_turn(pictures, torch, torch.Generator().manual_seed(1))
