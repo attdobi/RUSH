@@ -177,7 +177,7 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
         Line2D([], [], marker="s", ls="", color=COLOR["one_question"], markersize=8,
                label="One question, no policy"),
         Line2D([], [], marker="s", ls="", color=COLOR["graph"], markersize=8,
-               label="Knowledge graph v0.1 (hand-written policy)"),
+               label="Knowledge graph v0.1 (AI-drafted policy)"),
         Line2D([], [], marker="s", ls="", color=COLOR["tree"], markersize=8,
                label="Decision tree (best built so far)"),
         Line2D([], [], marker="o", ls="", color=INK_2, markersize=7, label="Chat model (reads the policy text)"),
@@ -194,7 +194,7 @@ def plot_labeling(table: dict[str, Any], out: Path) -> Path:
              "flatters the trees. Wall time as run, with the calls in flight shown. "
              "Models: gemini-decision-2 (Google Decisions API, 15 Dec 2026); gpt-6-luna (OpenAI; "
              "its Decisions API, or chat at reasoning low); gemini-3.1-flash-lite (chat; 3.5 "
-             "Flash-Lite is newer, 3.1 chosen for the project). "
+             "Flash-Lite is newer and the standard judge since 22 December). "
              "Source: docs/data/tree-vs-graph.comparison.json.",
              fontsize=7.5, color=INK_2, ha="left", wrap=True)
     path = out / "tree-vs-graph-labeling.png"
