@@ -128,12 +128,35 @@
     return `<p class="stove-verdict is-${kind}"><b>${word}</b><small>${STOVE_KIND[kind]}</small></p><p class="stove-why">${why}</p>`;
   };
 
+  // The two datasets as drawn samples: digits the way MNIST has them, and two photos beside one that
+  // a model made. The card of the dataset on show is marked (app.js, applyDemoChrome).
+  const tile = (inside, kind) => `<svg class="data-tile is-${kind}" viewBox="0 0 28 28">${inside}</svg>`;
+  const DATASETS = [
+    ['genai', 'GenAI images', 'Is this image AI-generated, or a real photo?', [
+      ['<circle class="sun" cx="20" cy="8" r="2.6"/><path class="far" d="M0 21 8 11l6 7 4-4 10 9v5H0z"/><path class="near" d="M0 25l9-5 8 4 11-3v7H0z"/>', 'photo'],
+      ['<circle class="face" cx="14" cy="11.5" r="4.6"/><path class="near" d="M4.5 28c.6-6.4 4.6-9.5 9.5-9.5s8.9 3.1 9.5 9.5z"/>', 'photo'],
+      ['<path class="spark" d="M13 5.5l1.9 5.1 5.1 1.9-5.1 1.9L13 19.5l-1.9-5.1L6 12.5l5.1-1.9zM20.5 16.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/>', 'made']]],
+    ['mnist', 'MNIST digits', 'Which handwritten digit is this, 0 to 9?', [
+      ['<path d="M9.5 5.5C9 10 8 13 7.5 15.5c4 .4 8.5-.2 12.5-.8M17.5 7c-.6 5.5-1.5 10.5-1.8 16"/>', 'digit'],
+      ['<path d="M18.5 9.5c-1-3.2-8-3.6-8.8.4-.6 3.4 5.3 4.6 8.3 1.1.9-1 .7-1.8.5-1.5-.3 5-1.3 9.5-3 13.8"/>', 'digit'],
+      ['<path d="M7.5 7.5c4 .5 8.5-.4 12.5-.7-2.7 5-5.7 10-7.3 16.2"/>', 'digit']]]
+  ];
+  const datasetCards = DATASETS.map(([id, name, question, tiles]) => `
+          <button type="button" class="data-card" data-demo-id="${id}" aria-pressed="${id === window.rushActiveDemo()?.id && !window.rushActiveDemo().task}">
+            <span class="data-tiles" aria-hidden="true">${tiles.map((one) => tile(...one)).join('')}</span>
+            <span class="data-words"><strong>${name}</strong><span>${question}</span>
+              <em class="is-open">${tick}Showing now</em><em class="is-other">Switch to ${name} ${right}</em></span>
+          </button>`).join('');
+
   host.innerHTML = `
     <div class="intro-spread">
       <div class="intro-copy">
         <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
         <h1>How AI judges learn <br>from <em>human feedback</em></h1>
         <p class="intro-text">RUSH finds where AI judges disagree with experts, then tests whether clearer instructions reduce errors.</p>
+        <div class="intro-data" role="group" aria-labelledby="introData">
+          <h2 id="introData">Two datasets to explore</h2>${datasetCards}
+        </div>
         <p class="intro-standing" id="introStanding"></p>
         <div class="intro-actions">
           <a class="ui-btn ui-btn--primary intro-main" href="#lab">Open Prompt lab ${right}</a>

@@ -69,3 +69,24 @@ test('the opening view has three tabs, and every other part of the lab is one ta
   assert.deepEqual(row('labParts'), ['history', 'rules', 'drafter', 'prompt', 'sandbox', 'runs']);
   assert.ok(html.indexOf('src="grow-bar.js') < html.indexOf('src="policy-graph.js') && html.includes('href="grow-bar.css'), 'the bar loads before the drawings that use it');
 });
+
+test('the part of the top bar that stays is measured, not its place before the scroll', () => {
+  const window = {}, bar = { offsetHeight: 117 };
+  runInNewContext(read('grow-bar.js'), { window, document: { querySelector: () => bar }, getComputedStyle: () => ({ top: '-58px' }) });
+  assert.equal(window.rushGrowBar.barEnd(), 59);
+});
+
+test('a step of the graph without a known run is told by comparing it with the one before', () => {
+  const source = read('policy-graph.js');
+  const part = source.slice(source.indexOf('  function sinceTheStepBefore('), source.indexOf('  // The first use of the bar fetches'));
+  const told = new Function('esc', `${part}; return sinceTheStepBefore;`)(String);
+  const few = (what, all) => (all.length ? `${what} ${all.join(' and ')}` : '');
+  const graph = (...names) => ({ nodes: names.map((name) => ({ id: name.toLowerCase(), title: name })) });
+  const before = (...names) => ({ nodes: new Set(names.map((name) => name.toLowerCase())), names: new Map(names.map((name) => [name.toLowerCase(), name])) });
+  assert.equal(told(graph('A', 'B'), before('A'), few), 'added “B”');
+  assert.equal(told(graph('A', 'C'), before('A', 'B'), few), 'added “C” and took out “B”');
+  assert.equal(told(graph('A'), before('A'), few), 'left the list of rules as it was');
+  // Not loaded yet, or told by the records of a run.
+  assert.equal(told(graph('A'), undefined, few), '');
+  assert.equal(told({ ...graph('A', 'B'), growth: {} }, before('A'), few), '');
+});

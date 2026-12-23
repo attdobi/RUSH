@@ -56,5 +56,12 @@
     if (to) { event.preventDefault(); to.focus(); }
   }
 
-  window.rushGrowBar = { mount, hold };
+  // Where the bar at the top of the page ends once the page has scrolled. On a phone only its menu stays,
+  // so its place before the scroll says too much.
+  function barEnd() {
+    const bar = document.querySelector('.topbar');
+    return bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).top) || 0) : 0;
+  }
+
+  window.rushGrowBar = { mount, hold, barEnd };
 })();

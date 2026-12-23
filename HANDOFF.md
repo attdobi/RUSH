@@ -856,13 +856,24 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 ### 23 December 2026 · Prompt lab with three tabs and one bar
 
-Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Built, not live.** The owner approved the pictures of the idea (16:49 UTC). He sees the finished pages before a release.
+Claude thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Built, not live.** The owner approved the pictures of the idea (16:49 UTC) and sees the finished pages before a release. The same release brings the [clear switch between the two datasets](#23-december-2026--a-clear-switch-between-the-two-datasets).
 
 - **Three tabs:** Graph, Tree and Details. Details has a second row with everything else: Traces, Rules, Drafter, Judge, Sandbox and Other runs (`#labParts` in `web/index.html`, `VIEW` and `setMode` in `web/lab.js`). Nothing was deleted, and every old address still opens its part. New addresses are `#lab-runs` and, for the list of rules, `#lab-records`.
 - **One bar** under the graph and the tree, `web/grow-bar.js` and `web/grow-bar.css`: "Watch it grow", a track to drag, the full screen. It replaces the stepper, the chips, the size switch and the layout switch. The hidden `#policyGraphVersion` stays the source of the graph's version, and only the Archive shows it.
 - **One line** below it says which step is on show and what it changed. For a run that judges several questions together it names what validation kept by comparing the trees, because the record's `stack_gate` can say "rejected" for an iteration whose own question was kept.
 - **The tree always fits as a whole** (`fitStage` in `web/tree-view.js`). The stage has the height of the last version, so the bar does not move while the tree grows. Larger working trees are drawn smaller.
-- **On a phone** a card opens only on a tap, or on a walk, and the page moves so that the chosen rule or question stays above it. Search, zoom and the list of rules are in the full screen and under Details.
+- **Steps without a run.** The older graphs of the photo example have no run record, so the line compares each with the one before it (`sinceTheStepBefore` in `web/policy-graph.js`). The first use of the bar fetches all steps, three at a time, so that the drawing keeps up.
+- **On a phone** a card opens only on a tap, or on a walk, and the page moves so that the chosen rule or question stays above it (`barEnd` in `web/grow-bar.js` measures the part of the top bar that stays). Search, zoom and the list of rules are in the full screen and under Details.
 - **Another run's tree,** chosen under Details, is named in the line at the top with a way back to the example.
 - **Tests.** `tests/grow-bar.test.cjs` is new. `tests/smoke.cjs`, `layout.cjs` and `prompt-lab.cjs` use the new tabs. In a clone without the private images `smoke.cjs` ends on their missing files, after all its page checks passed, and `tree-and-axes.cjs` needs the recorded digit runs.
 - **Left.** The owner's yes to the release. Then the idea for Results (Findings, All runs, Review), with pictures of its own first.
+
+### 23 December 2026 · A clear switch between the two datasets
+
+Same thread and branch. **Built, not live.** The owner (17:27 UTC): the dropdown with MNIST and GenAI is hidden, the home page has to say that there are two datasets to explore, and the switch between them has to be clearer.
+
+- **On every page** both datasets stand side by side in the top bar, and the one on show is filled (`#demoSelector` in `web/index.html`, `.demo-menu` in `web/system.css`). The dropdown is gone. On a phone the buttons say GenAI and MNIST.
+- **On the Overview** "Two datasets to explore" stands under the title: one card per dataset with drawn samples and its question (`DATASETS` in `web/about.js`, `.data-card` in `web/overview.css`). The samples are drawings, not images from the sets.
+- **Any element with `data-demo-id`** switches the dataset (`bindDemoSelector` in `web/app.js`), and `applyDemoChrome` marks the open one with `aria-pressed`. In the archived side test neither is marked.
+- **Tests.** `tests/dataset-switch.test.cjs` is new. `tests/smoke.cjs` switches with the card.
+- **Left.** The owner's yes to the release.

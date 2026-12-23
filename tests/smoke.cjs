@@ -115,11 +115,12 @@ async function testScreen(browser, width, height) {
     for (const dataset of ['genai','mnist']) {
       if (dataset === 'mnist') {
         await Promise.all([page.waitForURL(url => url.searchParams.get('demo') === dataset && url.hash === '#about'),
-          at('#demoSelector').selectOption(dataset)]);
+          at('.data-card[data-demo-id="mnist"]').click()]);
       }
       await at('body[data-rush-demo="' + dataset + '"]').waitFor();
       await checkTheme('light');
-      assert.equal(await at('#demoSelector').inputValue(), dataset);
+      // The switch in the bar and the cards of the Overview name the same dataset.
+      assert.deepEqual(await at('[data-demo-id][aria-pressed="true"]').evaluateAll(all => all.map(one => one.dataset.demoId)), [dataset, dataset]);
       await at('a[href="#about-example"]:visible').first().click();
       await page.waitForURL(/#about-example$/);
       await at('#case-body').waitFor();
@@ -366,7 +367,7 @@ async function testScreen(browser, width, height) {
     await at('#policy-tree:not([hidden]) #tvSvg g.tv-node').first().waitFor();
     assert.equal(await at('.policy-graph-block').isVisible(), false);
     assert.equal(await at('#treeStudy').isVisible(), false);
-    assert.match(await at('#tvVersions').innerText(), /^(Question \d+ of \d+\.|The tree that was kept:)/, 'One line says what the tree on show learned');
+    assert.match(await at('#tvVersions').innerText(), /^(Step \d+ of \d+\.|The tree that was kept:)/, 'One line says what the tree on show learned');
     assert.ok((await at('#tvSvg').boundingBox()).y < height * 0.75, 'Tree is visible at entry');
     await fit('decision tree');
     await shot('tree');

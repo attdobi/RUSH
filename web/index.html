@@ -67,14 +67,12 @@
         <button class="view-switcher-option" type="button" data-view="findings" data-views="findings summary adjudicate benchmarks" aria-pressed="false">Results</button>
       </div>
       <div class="tools">
-        <label class="demo-menu">
-          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>
-          <select id="demoSelector" aria-label="Dataset">
-            <option value="genai">GenAI images</option>
-            <option value="mnist">MNIST digits</option>
-          </select>
-          <svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-        </label>
+        <!-- Both datasets stand side by side on every page. The one on show is filled (app.js, applyDemoChrome). -->
+        <div class="demo-menu" id="demoSelector" role="group" aria-label="Dataset">
+          <span class="demo-menu-name" aria-hidden="true">Dataset</span>
+          <button type="button" data-demo-id="genai" aria-pressed="false"><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M3 4h18v16H3zM3 17l5-5 4 4 4-5 5 6M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/></svg><span>GenAI<span class="demo-more"> images</span></span></button>
+          <button type="button" data-demo-id="mnist" aria-pressed="false"><svg viewBox="0 0 24 24" class="glyph" aria-hidden="true"><path d="M9 3 5 21M19 3l-4 18M3 9h18M2 15h18"/></svg><span>MNIST<span class="demo-more"> digits</span></span></button>
+        </div>
         <button class="icon-link" id="themeToggle" type="button" aria-label="Switch to dark mode">
           <svg viewBox="0 0 24 24" class="glyph sun" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
           <svg viewBox="0 0 24 24" class="glyph moon" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 4a8.5 8.5 0 1 0 10 10Z"/></svg>

@@ -25,7 +25,7 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
    animated stage as the showpiece below them. */
 .intro-spread {
   position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;
-  gap:clamp(34px,4.4vw,60px);padding:clamp(44px,6vw,88px) 0 clamp(40px,4.6vw,64px);text-align:center;
+  gap:clamp(34px,4.4vw,60px);padding:clamp(30px,2.8vw,52px) 0 clamp(40px,4.6vw,64px);text-align:center;
 }
 .intro-spread::before {
   content:'';position:absolute;z-index:-1;inset:0;pointer-events:none;
@@ -38,25 +38,46 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
 }
 .intro-copy {min-width:0;display:grid;justify-items:center}
 .intro-chip {
-  display:inline-flex;align-items:center;gap:9px;margin:0 0 26px;padding:7px 14px 7px 12px;
+  display:inline-flex;align-items:center;gap:9px;margin:0 0 20px;padding:7px 14px 7px 12px;
   border:1px solid color-mix(in srgb,var(--nav-ink) 26%,var(--line));border-radius:var(--r-pill);
   background:color-mix(in srgb,var(--panel) 70%,transparent);
   font:600 12px/1.3 var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--nav-ink);
 }
 .intro-chip i {width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
 .intro-spread h1 {
-  margin:0 0 24px;font-family:var(--font-display);font-size:calc(clamp(38px,6.1vw,82px) * var(--display-scale));
+  margin:0 0 18px;font-family:var(--font-display);font-size:calc(clamp(38px,6.1vw,82px) * var(--display-scale));
   font-weight:var(--display-weight);line-height:var(--display-leading);letter-spacing:var(--display-tracking);
   color:var(--text);text-wrap:balance;
 }
 .intro-text {
   max-width:54ch;margin:0;font-size:clamp(16.5px,1.5vw,20px);line-height:1.55;letter-spacing:-.008em;color:var(--muted);text-wrap:pretty;
 }
+/* The two datasets. One tap switches the whole site, like the switch in the bar. */
+.intro-data {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;width:100%;max-width:860px;margin-top:26px;text-align:left}
+.intro-data h2 {grid-column:1/-1;margin:0;font:640 17px/1.4 var(--font-sans);letter-spacing:-.01em;color:var(--text);text-align:center}
+.data-card {
+  display:flex;align-items:center;gap:18px;min-width:0;margin:0;padding:16px 18px;border:1.5px solid var(--edge);border-radius:var(--r-lg);
+  background:var(--panel);box-shadow:var(--shadow-1);color:var(--text);text-align:left;cursor:pointer;
+  transition:border-color var(--fast),box-shadow var(--fast),transform var(--base) var(--ease);
+}
+.data-card:hover {border-color:var(--nav-ink);box-shadow:var(--shadow-2)}
+.data-card[aria-pressed=true] {border-color:var(--action);box-shadow:0 0 0 3px color-mix(in srgb,var(--action) 16%,transparent);cursor:default}
+.data-tiles {display:flex;flex:none;gap:5px}
+.data-tile {width:46px;height:58px;border-radius:9px;background:#0b0b1a;box-shadow:0 0 0 1px var(--edge)}
+.data-tile.is-digit {fill:none;stroke:#f4f4fb;stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round}
+.data-tile.is-photo {background:linear-gradient(180deg,#8fb7dd,#dbe8f0)}
+.data-tile.is-made {background:radial-gradient(circle at 70% 25%,#a78bff,#4b2bd6 60%,#191046)}
+.data-tile .sun {fill:#ffe9a8}.data-tile .far {fill:#5f86a4}.data-tile .near {fill:#2f5a4d}.data-tile .face {fill:#c98f6b}.data-tile .spark {fill:#fff}
+.data-words {display:grid;gap:3px;min-width:0;font-size:15px;line-height:1.4;color:var(--muted)}
+.data-words strong {font-size:18px;font-weight:660;letter-spacing:-.015em;color:var(--text)}
+.data-words em {display:inline-flex;align-items:center;gap:6px;margin-top:4px;font-style:normal;font-size:14.5px;font-weight:620;color:var(--nav-ink)}
+.data-words em .glyph {width:15px;height:15px}
+.data-card[aria-pressed=true] .is-other, .data-card:not([aria-pressed=true]) .is-open {display:none}
 /* Where the experiments stand (web/standing.js). Its place is kept while the studies load. */
-.intro-standing {min-height:3em;margin:14px 0 0;font-size:16px;line-height:1.5;color:var(--muted);text-wrap:balance}
+.intro-standing {min-height:3em;margin:22px 0 0;font-size:16px;line-height:1.5;color:var(--muted);text-wrap:balance}
 .intro-standing b {color:var(--text);font-weight:650}
 .intro-standing[hidden] {display:none}
-.intro-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:34px}
+.intro-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:24px}
 .intro-actions .ui-btn {min-height:52px;padding:0 24px;border-radius:var(--r-pill);font-size:15.5px}
 .intro-actions .glyph {width:17px;height:17px}
 .intro-also {margin:16px 0 0;font-size:14.5px;color:var(--muted)}
@@ -417,6 +438,10 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .intro-spread h1 br {display:none}
   .intro-spread h1 {margin-bottom:16px;font-size:calc(clamp(34px,10.6vw,56px) * var(--display-scale));line-height:1}
   .intro-text {max-width:40ch;font-size:16px;line-height:1.55}
+  .intro-data {grid-template-columns:minmax(0,1fr);gap:10px;margin-top:22px}
+  .data-card {gap:14px;padding:12px 14px}
+  .data-tile {width:40px;height:52px}
+  .data-tile:nth-child(2) {display:none}
   .intro-actions {margin-top:24px;width:100%}
   .intro-actions .ui-btn {flex:1 1 100%}
   .intro-spread .loop-hero {max-width:440px}

@@ -127,6 +127,8 @@ async function checkDataset(page, demo, label, other, source) {
   await at('body.view-loop').waitFor();
   await page.waitForTimeout(1500);
   if (await at('.experiment-kg-link').count()) {
+    // The ledger is in the closed block of run records.
+    await at('#previousRunRecords').evaluate(block => { block.open = true; });
     const ledgerLink = at('.experiment-kg-link').first();
     const cycle = await ledgerLink.getAttribute('data-cycle');
     const linked = await ledgerLink.getAttribute('data-version');

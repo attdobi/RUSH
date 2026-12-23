@@ -9,7 +9,7 @@ Every view has its own address, the part after `#`. You can open it in two place
 - **Hosted site.** Each section below has an "Open on the hosted site" link. The hosted site runs the last release, which can trail `main` by a few changes.
 - **Your own checkout.** Start the server as in the [README quickstart](../README.md#quickstart), then open `http://127.0.0.1:8876/web/` followed by the view's `?demo=…#…` part. That address exists only on the machine running the server, so it is not a link here.
 
-The site holds two separate experiments. `?demo=genai` opens GenAI images (AI-generated or a real photograph?) and `?demo=mnist` opens MNIST digits (which digit is it?). Each has its own starting question, results and next step, and the dataset menu in the header switches between them. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds three pages, Findings (it opens there), Summary and Review, and the way to the [Archive](#archive).
+The site holds two separate experiments. `?demo=genai` opens GenAI images (AI-generated or a real photograph?) and `?demo=mnist` opens MNIST digits (which digit is it?). Each has its own starting question, results and next step, and the switch at the top of every page, **GenAI images** and **MNIST digits**, changes between them and stays on the page you are on. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds three pages, Findings (it opens there), Summary and Review, and the way to the [Archive](#archive).
 
 The pages show only the experiments that began on 22 December 2026 or later. Everything older, and one side test with made-up labels, is in the Archive.
 
@@ -28,7 +28,9 @@ The pages show only the experiments that began on 22 December 2026 or later. Eve
 
 ## The first screen
 
-One line under the title says where the experiments stand for the dataset on screen: how many new images the simple question gets right, and whether a learned rule has beaten it. It is read from the study records. While a graph or tree grows, the line says which iteration it is at and how much it has kept, and changes by itself. Below it, **Two experiments, each on its own** shows MNIST and GenAI with the exact question the judges get, how many images they get right with it, what was learned since, and a link into the Prompt lab.
+**Two datasets to explore** stands under the title: a card for GenAI images and one for MNIST digits, each with its question. The dataset on screen says "Showing now", and a tap on the other card opens it. The rest of the page then follows that dataset.
+
+One line below the cards says where the experiments stand for the dataset on screen: how many new images the simple question gets right, and whether a learned rule has beaten it. It is read from the study records. While a graph or tree grows, the line says which iteration it is at and how much it has kept, and changes by itself. Further down, **Two experiments, each on its own** shows MNIST and GenAI with the exact question the judges get, how many images they get right with it, what was learned since, and a link into the Prompt lab.
 
 ## The core idea
 
@@ -70,7 +72,7 @@ It has three tabs: **Graph**, **Tree** and **Details**. The first two show the d
 - **What the shapes mean** opens the legend. In the full screen the graph also has the search, zoom and the list of all rules.
 - Under the tree, **All its questions as a list**, **Every question it tried** and **Spending by agent and model** open on a tap.
 
-Versions have plain names here, such as "Version 6 of 6" or "Question 5 of 6". The version numbers in the repository appear only in the policy files. **Details** holds everything else, each part with its own address. Drafter shows recorded studies from before 22 December, so it stands there with the example that the lab opens on and in the Archive. Other runs stands there with the example only.
+Versions have plain names here, such as "Version 6 of 6" or "Step 2 of 3". The version numbers in the repository appear only in the policy files. **Details** holds everything else, each part with its own address. Drafter shows recorded studies from before 22 December, so it stands there with the example that the lab opens on and in the Archive. Other runs stands there with the example only.
 
 | Part | Address | What it shows |
 | --- | --- | --- |

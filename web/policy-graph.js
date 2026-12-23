@@ -40,11 +40,14 @@
   let availableVersions = [];
   // Which run made each version, as the server read it from the runs: { run, from, change, of }.
   let made = {};
+  let listed = new Set();
   let view = null;
   let loadToken = 0;
   let measureContext = null;
   const pendingPulseNodeIds = new Set();
   const versionMemo = new Map();
+  // The replies of the server, by area and version. A version never changes.
+  const payloads = new Map();
   // What the selected run changed to make each version (audit.js sets it): version -> { from, k,
   // run, added, edited, removed }. Where it is known, the graph marks the guidelines a cycle
   // added or edited, and "new" means new since the version that cycle started from.
@@ -345,12 +348,41 @@
     const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
     const [added, edited] = [titles('added'), titles('edited')], removed = model.growth?.removed.length || 0;
     const few = (what, all) => (all.length > 2 ? `${what} ${count(all.length, 'rule')}` : all.length ? `${what} ${all.join(' and ')}` : '');
-    const step = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean).join(', ');
+    const step = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean).join(', ') || sinceTheStepBefore(model, versionMemo.get(memoKey(list[at - 1])), few);
     const total = kind => model.nodes.filter(node => node.learned === kind).length;
     const run = [total('added') && `added ${count(total('added'), 'rule')}`, total('edited') && `reworded ${total('edited')}`].filter(Boolean).join(' and ');
     const said = last && list.length > 1 && run ? `The run ${run}.` : step ? `This step ${step}.` : !at && list.length > 1 ? 'Where the growth begins.' : '';
     const trace = model.growth ? ` <button type="button" class="grow-trace" data-trace="${esc(model.growth.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change <span aria-hidden="true">→</span></button>` : '';
     return `${name} ${said}${trace}`;
+  }
+
+  // No run is known for the older steps. There the graph is compared with the one before it.
+  function sinceTheStepBefore(model, before, few) {
+    if (!before || model.growth) return '';
+    const here = new Set(model.nodes.map(node => node.id));
+    const added = model.nodes.filter(node => !before.nodes.has(node.id)).map(node => `“${esc(node.title)}”`);
+    const gone = [...before.names].filter(([id]) => !here.has(id)).map(([, title]) => `“${esc(title)}”`);
+    return [few('added', added), few('took out', gone)].filter(Boolean).join(' and ') || 'left the list of rules as it was';
+  }
+
+  // The first use of the bar fetches the other steps, so that the drawing keeps up with it.
+  let ahead = false;
+  async function fetchAhead() {
+    if (ahead || !window.RUSH_API?.available) return;
+    ahead = true;
+    const waiting = playList().filter(version => !payloads.has(memoKey(version)));
+    const next = async () => {
+      while (waiting.length) {
+        const version = waiting.shift();
+        try {
+          const payload = backfillParentEdges(await graphPayload(version));
+          payload.nodes?.forEach(node => { if (node.title) node.title = titled(node.title); });
+          if (!versionMemo.has(memoKey(version))) buildModel(payload, DEFAULT_WIDTH);
+          renderBar();
+        } catch (error) { /* The step is fetched again when it is shown. */ }
+      }
+    };
+    await Promise.all([next(), next(), next()]);
   }
 
   function pickVersion(version) {
@@ -412,6 +444,7 @@
       const versions = Array.isArray(payload.versions) ? payload.versions : [];
       const current = payload.current || versions[versions.length - 1]?.version || versions[versions.length - 1] || fallbackVersion;
       made = payload.made_by || {};
+      listed = new Set(versions.map(version => version?.version || version));
       return { versions: versions.length ? versions : [fallbackVersion], current };
     } catch (error) {
       return { versions: [fallbackVersion], current: fallbackVersion };
@@ -766,6 +799,23 @@
     return `${policyGraphArea()}\n${version}`;
   }
 
+  async function graphPayload(version) {
+    const key = memoKey(version), known = payloads.has(key);
+    if (!known) {
+      const params = new URLSearchParams();
+      if (version) params.set('version', version);
+      params.set('area', policyGraphArea());
+      const reply = rushApiGetJson(`/api/policy/graph?${params.toString()}`);
+      if (!version) return reply;
+      payloads.set(key, reply);
+      reply.catch(() => payloads.delete(key));
+    }
+    const payload = structuredClone(await payloads.get(key));
+    // The list of versions can have grown since.
+    if (known && availableVersions.length) payload.available_versions = availableVersions;
+    return payload;
+  }
+
   function baselineFor(version) {
     // A version that a run made is compared with the one before it in that run. The number before it
     // can belong to another run.
@@ -833,7 +883,7 @@
 
     const nodeIds = new Set(nodes.map(node => node.id));
     const linkKeys = new Set(links.map(link => link.key));
-    if (payload.version) versionMemo.set(memoKey(payload.version), { nodes: nodeIds, links: linkKeys });
+    if (payload.version) versionMemo.set(memoKey(payload.version), { nodes: nodeIds, links: linkKeys, names: new Map(nodes.map(node => [node.id, node.title])) });
     let grown = payload.version ? growth.get(payload.version) || null : null;
     if (grown && grown.area && grown.area !== policyGraphArea()) grown = null;
     const learned = learnedSoFar(payload.version);
@@ -1249,8 +1299,8 @@
       searchCount: wrap.querySelector('#policyGraphSearchCount'),
       focusButton: wrap.querySelector('[data-scale=focus]'),
       bar: window.rushGrowBar?.mount(wrap.querySelector('#policyGraphGrow'), {
-        what: 'graph', id: 'policyGraph', onPlay: () => (play.on ? stopPlay() : startPlay()),
-        onPick: index => { stopPlay(); pickVersion(playList()[index]); }, onFull: () => setExpanded(!isExpanded())
+        what: 'graph', id: 'policyGraph', onPlay: () => { fetchAhead(); if (play.on) stopPlay(); else startPlay(); },
+        onPick: index => { fetchAhead(); stopPlay(); pickVersion(playList()[index]); }, onFull: () => setExpanded(!isExpanded())
       }),
       note: wrap.querySelector('#policyGraphNote'),
       query: '',
@@ -2052,7 +2102,7 @@
   function clearTheCard() {
     const layout = view?.wrap.querySelector('.policy-graph-layout');
     if (!layout || isExpanded() || !isShown(view.canvas) || getComputedStyle(layout).flexDirection !== 'column') return;
-    const top = view.canvas.getBoundingClientRect().top - (qs('.topbar')?.getBoundingClientRect().bottom || 0) - 8;
+    const top = view.canvas.getBoundingClientRect().top - window.rushGrowBar.barEnd() - 8;
     if (Math.abs(top) > 4) window.scrollBy({ top, behavior: motionOk() ? 'smooth' : 'auto' });
   }
 
@@ -2350,20 +2400,16 @@
       return;
     }
     try {
-      const params = new URLSearchParams();
-      if (version) params.set('version', version);
-      params.set('area', policyGraphArea());
-      const query = `?${params.toString()}`;
       status('Loading policy graph…');
-      const payload = await rushApiGetJson(`/api/policy/graph${query}`);
+      const payload = await graphPayload(version);
       // Only the newest request is drawn, so quick stepping cannot land on a stale version.
       if (token !== loadToken) return;
       // A reply for another area or version is refused, so the map never shows one policy under another's name.
       const area = policyGraphArea();
       if (payload.area && payload.area !== area) throw new Error(`The server answered with the ${payload.area} policy, not ${area}.`);
       if (version && payload.version && payload.version !== version) throw new Error('The server answered with another graph.');
-      // A run that is still learning can keep a rule after the list was read.
-      if (!made[payload.version] && !/^v0\./.test(payload.version || 'v0.')) await loadPolicyVersionsForArea();
+      // A run that is still learning can keep a rule after the list was read. The example grows no more.
+      if (!made[payload.version] && !(example && listed.has(payload.version)) && !/^v0\./.test(payload.version || 'v0.')) await loadPolicyVersionsForArea();
       // The file of the main question has a short title. A learned graph shows what judges are asked.
       payload.nodes?.forEach(node => { if (node.title) node.title = titled(node.title); });
       const root = isLearned(payload) && payload.nodes.find(node => node.id === policyGraphRootId());

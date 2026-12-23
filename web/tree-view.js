@@ -1032,11 +1032,10 @@
       ? `Recall ${pct(gate.recall_before)} → ${pct(gate.recall_after)}, FPR ${pct(gate.fpr_before)} → ${pct(gate.fpr_after)}.` : '';
   }
 
-  // A question by its number, the way the drawing names it. Later versions can lose one again.
-  const questionsInAll = () => Math.max(...state.versions.map(v => v.tree.different));
+  // A question by its number, the way the drawing names it.
   const added = (version, places) => {
     const node = version.tree.nodes.get(version.split), number = state.qNumber.get(version.split);
-    return node?.question && number ? [`Question ${number} of ${questionsInAll()}.`, `Added${places > 1 ? ` in ${places} branches` : ''}: “${node.question}”`] : null;
+    return node?.question && number ? [`Step ${state.versions.indexOf(version)} of ${state.versions.length - 1}.`, `Added Q${number}${places > 1 ? ` in ${places} branches` : ''}: “${node.question}”`] : null;
   };
   const startNote = (version) => [`The start: ${plural(version.tree.different, 'question')}.`, version.tree.different === 1 ? `“${version.tree.root.question}”` : ''];
 
@@ -1208,7 +1207,7 @@
     const card = els.panel.getBoundingClientRect();
     if (card.left > canvas.getBoundingClientRect().left + 40) return;
     const y = els.svg.getBoundingClientRect().top + at.y * state.zoom;
-    const top = document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+    const top = window.rushGrowBar.barEnd();
     // The card sticks to the lower end of the screen while the tree is in view.
     const end = Math.min(card.top, window.innerHeight - 10 - card.height);
     if (y < top + 40 || y > end - 40) window.scrollBy({ top: y - (top + end) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
@@ -1436,7 +1435,7 @@
         : {x:link.to.x-link.to.w/2-12, y:link.to.y, label};
     }
     if (link.from.lines) return {x:link.to.x, y:link.from.y+link.from.h/2+55};
-    if (vertical) return { x: link.to.x + (link.from.x - link.to.x) * 0.12, y: (link.from.y + link.to.y) / 2 + 12 };
+    if (vertical) return { x: link.to.x + (link.from.x - link.to.x) * 0.12, y: Math.min((link.from.y + link.to.y) / 2 + 12, link.to.y - link.to.h / 2 - 10) };
     const gap = link.to.x - link.to.w / 2 - (link.from.x + link.from.w / 2);
     // On a phone the columns sit close together, so the branch is a single letter tucked beside the child.
     if (gap < 34) return { compact: true, x: link.to.x - link.to.w / 2 - 8, y: link.to.y + (link.branch === 'yes' ? -12 : 12) };
@@ -1467,9 +1466,8 @@
     const height = (tree, zoom = 1) => computeGeometry(tree, width / zoom).height * zoom;
     const fit = (tree, space, least, most) => {
       let zoom = Math.max(least, Math.min(most, space / height(tree)));
-      // In a wide drawing that still has room to grow, the width sets the limit.
-      const wide = computeGeometry(tree, width / zoom).width;
-      if (full && wide * zoom > width + 1) zoom = Math.max(least, width / wide);
+      // Drawn larger, a tree can get wider than the screen, or turn on its side. Then a little less.
+      while (full && zoom > least && computeGeometry(tree, width / zoom).width * zoom > width + 1) zoom = Math.max(least, zoom * 0.94);
       return zoom;
     };
     const tree = current().tree;
