@@ -112,7 +112,7 @@ Three comparisons form one family: graph against starting question, tree against
 - **Why there is a middle result.** The gate lets one rate slip by up to 0.03 when the other gains. With 500 real photos, a measured rise in FPR of 0.02 can really be 0.03, so a rule that does what the gate allows would often end as "no answer". The owner chose to name such a gain and to mark it as not proven. It is not a win. The correction covers both rates of all comparisons, so chance alone gives a middle result in at most 1 of 20 studies.
 - **No growth.** If either run keeps nothing, there is no graph against tree verdict. The correction counts only the comparisons that are made.
 - **Every recall and FPR** is reported with its 95% range. With 500 real photos, a measured FPR of 3% means about 2% to 5%.
-- **Missing answers** count as wrong for the policy that lost them. Failed calls are asked again first. A photo that a provider refuses to read stays in the set, for every model. A growth run does not use a reading in which one model leaves out more than 2% of the images (three in a small set).
+- **Missing answers** count as wrong for the policy that lost them. Failed calls are asked again first. A photo that a provider refuses to read stays in the set, for every model. No reading is used in which one model leaves out more than 2% of the images (three in a small set).
 - **Broken runs.** A run that dies for a technical reason starts again from the beginning with the same settings, and the notes log says so. A run that finishes is final, whatever it shows.
 - **The code** is [`pipeline/experiment/verdict.py`](../pipeline/experiment/verdict.py).
 

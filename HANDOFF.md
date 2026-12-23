@@ -38,7 +38,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 
 **Spending.** All paid calls together may cost $60 a day. The owner raised it to $130 for 22 December only. No run has a cap of its own.
 
-**Before they start.** The site needs a release with this code. So does the checkout that the judge worker runs from, because it must know the new names of digit rules (`MD.learned.rule_001`). The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
+**Before they start.** The site needs a release with this code. A study runs everything from that release, the judge worker too. The service checkout only supplies data, settings and Python. The image sets `GenAI-1920.*` and `MNIST-1920.*` go in the folder that holds `study.PLAN`. A study without its files shows as not ready and cannot start. `run_study.py`, `studies.json`, `run_zero_shot_baseline.py` and `run_experiment.py` must sit in one folder. The first rule a new area keeps creates that area's folder, so the data checkout's `policy-graph/` must be writable by the site's user.
 
 **Refused photos.** Gemini answers `PROHIBITED_CONTENT` for some harmless face portraits and drops the whole request of ten with them. It is not a prompt or safety setting: both photos were refused again with every adjustable filter off, and on 3.1 Flash-Lite. The judge worker now splits a refused group until the photo is alone. Expect a few in every large set. They stay in the set and count as unanswered.
 
@@ -533,10 +533,17 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 
 **The hidden-rule trees say nothing about trees.** Both runs of `study-20261222T212455-a7f6e9` refused good questions, among them "Is the handwritten digit one of 3, 5, or 8?". Luna misread single digits with a bare question, and the FPR limit applied to a few training images. Do not quote them as a loss for trees.
 
-**Rehearsed twice.** Both studies ran side by side to the end, with 1,920 made-up training images each. The real OpenAI, Anthropic and Gemini clients talked to stand-in servers that checked every request. What the first rehearsal found:
+**Rehearsed three times.** Both studies ran side by side, with 1,920 made-up training images each, twice to the end and once at the real models' pace. The real OpenAI, Anthropic and Gemini clients talked to stand-in servers that checked every request. What the first rehearsal found:
 
 - The digit tree kept nothing in 20 steps, and no question could have passed. The starting question splits digits into ten branches. In the first steps each held about 40 images in four requests, and the chance check counts by request. Haiku's mistakes are also spread: 40 of its 119 lasting mistakes in the baseline are eights, read as seven other digits. Hence `--every-branch`, the larger first step and the new minimum, for both areas. [Details](docs/graph-vs-tree-rule.md#how-both-arms-grow).
 - The graph's drafter was told, after a failed rule, to "edit the node the judges cite", although it may only add a rule. It also got the names of images it had never seen. Both are corrected (`exp.rule_redraft_message`).
 - The digit tree's drafter did not get the current recall and FPR, and the graph's did. Now both do.
 
-**Left.** The release with this code, on the site and in the checkout the judge worker runs from. Then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables.
+What the third one found, at the real models' pace and with the line cut now and then:
+
+- **Time.** The first stand-ins answered at once and hid it. Luna needs 10 seconds for ten photos. With 8 requests at a time the photo graph alone would have taken six hours. Now it is 24, and the checks of one change run side by side. Expect about four hours for the photos and two for the digits. Ten photos are 1.5 MB, so more than 24 would fill a home connection's upload line.
+- **Lost connections.** The clients try again for half a minute. After that a judges' pass counted as failed, a final reading would have scored the lost answers as wrong, and one lost call of a Decisions model or the drafter could end a reading or a step. Now all of them [wait and go on](docs/TECHNICAL-REFERENCE.md#studies).
+- **A stop** ends every pass that runs, counts what each has cost, and `--resume` starts the step again.
+- The offline digits study stopped at its tree, because the offline judge left out one digit in 11. It answers all of them now.
+
+**Left.** The release with this code, then both studies. `python -m scripts.summarize_study <study id>` prints a study as tables. A saving, not built: a draft that gains nothing in its first reading could stop there. In the rehearsals about seven of ten drafts did, and none of them passed later.

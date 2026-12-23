@@ -55,6 +55,9 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -78,6 +81,7 @@ from pipeline.io_paths import (  # noqa: E402
 from pipeline.labeling.image_prep import prepare_image  # noqa: E402
 from pipeline.manifest import SampleRecord, load_records, select_samples  # noqa: E402
 from pipeline.policy_diff import (  # noqa: E402
+    DRAFT_RETRIES,
     _call_chat_with_retries,
     _proposal_from_llm_json,
     call_and_parse_with_reask,
@@ -99,7 +103,8 @@ CHILD = "scripts/run_bulk_labeling.py"
 # Replies the drafter may give before one draft counts as failed for its format or wording.
 DRAFT_REPLIES = 3
 
-_CURRENT_CHILD: subprocess.Popen | None = None
+# The judge passes that run now. Small ones run side by side.
+_CHILDREN: list[subprocess.Popen] = []
 _STOP_REQUESTED = False
 # Comma-separated judge ids labeling under the compressed policy render;
 # set once in main() and appended to every child argv (see _run_child).
@@ -112,12 +117,13 @@ _LABEL_CACHE_ARG: bool = False
 
 
 def _forward_signal(signum: int, _frame: object) -> None:  # pragma: no cover - signal path
-    """Stop the in-flight child and let the loop finalize state as 'stopped'."""
+    """Stop the in-flight children and let the loop finalize state as 'stopped'."""
     global _STOP_REQUESTED
     _STOP_REQUESTED = True
-    child = _CURRENT_CHILD
-    if child is not None and child.poll() is None:
+    children = [child for child in list(_CHILDREN) if child.poll() is None]
+    for child in children:
         child.terminate()
+    for child in children:
         try:
             child.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -225,28 +231,6 @@ class BillingRefused(ExperimentStopped):
         self.detail = detail
 
 
-def _billing_refusals(votes_path: Path) -> list[str]:
-    """``model_id: error`` for every stored vote marked as a billing refusal."""
-    from pipeline.providers.base import BILLING_REFUSAL_MARK
-
-    found: list[str] = []
-    try:
-        with votes_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                if BILLING_REFUSAL_MARK not in line:
-                    continue
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                error = str(row.get("error") or row.get("reason") or "")
-                if BILLING_REFUSAL_MARK in error:
-                    found.append(f"{row.get('model_id')}: {error}"[:200])
-    except OSError:
-        return []
-    return found
-
-
 def _raise_if_billing(exc: BaseException, label: str) -> None:
     """Turn an agent call's billing refusal into a run stop."""
     from pipeline.providers.base import is_billing_refusal
@@ -329,6 +313,7 @@ def reask_flipped_gate(
     read: Callable[[str, int], dict[str, Any]],
     compare: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
     summed: Callable[[list[list[dict[str, Any]]], list[list[dict[str, Any]]]], dict[str, Any]] | None = None,
+    run_all: Callable[[Sequence[Callable[[], Any]]], list[Any]] = lambda calls: [call() for call in calls],
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Re-read the flipped gate images ``repeats`` more times under the current
     (``read("current", n)``) and candidate (``read("candidate", n)``) versions,
@@ -338,20 +323,20 @@ def reask_flipped_gate(
     no majority. It adds up the right answers of all readings of each side, and
     the vote lists stay as they were.
 
-    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. Returns the
-    new comparison, both vote lists as counted and the cycle's ``gate_reask``
-    record.
+    ``read`` returns ``{run_id, votes, cost_usd, errored_calls}``. ``run_all``
+    makes these calls, one after another unless the caller runs them side by
+    side. Returns the new comparison, both vote lists as counted and the
+    cycle's ``gate_reask`` record.
     """
     first_flips = comparison.get("flips") or {}
     again: dict[str, list[list[dict[str, Any]]]] = {"current": [], "candidate": []}
     runs: list[dict[str, Any]] = []
-    for r in range(1, repeats + 1):
-        for side in ("current", "candidate"):
-            got = read(side, r + 1)
-            again[side].append(got["votes"])
-            runs.append({"side": side, "reading": r + 1, "run_id": got["run_id"],
-                         "errored_calls": got.get("errored_calls") or 0,
-                         "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
+    asked = [(side, r + 1) for r in range(1, repeats + 1) for side in again]
+    for (side, reading), got in zip(asked, run_all([partial(read, *one) for one in asked])):
+        again[side].append(got["votes"])
+        runs.append({"side": side, "reading": reading, "run_id": got["run_id"],
+                     "errored_calls": got.get("errored_calls") or 0,
+                     "cost_usd": round(float(got.get("cost_usd") or 0.0), 6)})
     if summed is None:
         votes_before = exp.majority_over_readings(votes_before, again["current"], reask_ids)
         votes_after = exp.majority_over_readings(votes_after, again["candidate"], reask_ids)
@@ -369,6 +354,22 @@ def reask_flipped_gate(
         "cost_usd": round(sum(run["cost_usd"] for run in runs), 6),
     }
     return new, votes_before, votes_after, record
+
+
+def with_further_tries(one_pass: Callable[[], dict], *, pauses: Sequence[float],
+                       note: Callable[[str], None]) -> dict:
+    """Run a judge pass, and once more after each pause if it failed.
+
+    A lost connection or a busy provider must not end a run of some hours. A
+    stop or a refusal for money is no failure of the pass and goes on at once.
+    """
+    for pause in pauses:
+        try:
+            return one_pass()
+        except LabelPassFailed as exc:
+            note(f"a judge pass failed and starts again in {pause} seconds: {exc}"[:400])
+            judge_pass.wait(pause, stopped=lambda: _STOP_REQUESTED)
+    return one_pass()
 
 
 def _run_child(
@@ -442,13 +443,14 @@ def _run_child(
         raise ExperimentStopped(label)
 
     print(f"[experiment] {label}: {len(sample_ids)} images x {len(models)} judges", flush=True)
-    global _CURRENT_CHILD
     t0 = time.monotonic()
     proc = subprocess.Popen(
         argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         env={**os.environ, "RUSH_ANTHROPIC_PROMPT_CACHE": _ANTHROPIC_PROMPT_CACHE},
     )
-    _CURRENT_CHILD = proc
+    _CHILDREN.append(proc)
+    if _STOP_REQUESTED:  # The stop came while this child was starting.
+        proc.terminate()
     # Reader threads keep the pipes drained (a chatty child must never block
     # on a full pipe buffer) while the main thread polls vote-file growth.
     captured: dict[str, str] = {"out": "", "err": ""}
@@ -469,8 +471,12 @@ def _run_child(
     votes_path = _run_dir(child_run_id) / "label_votes.jsonl"
     last_done = -1
     try:
-        while proc.poll() is None:
-            time.sleep(2.0)
+        while True:
+            try:
+                proc.wait(timeout=2.0)
+                break
+            except subprocess.TimeoutExpired:
+                pass
             if on_progress is not None:
                 done = _count_jsonl_lines(votes_path)
                 if done != last_done:
@@ -482,14 +488,14 @@ def _run_child(
         for reader in readers:
             reader.join(timeout=10)
     finally:
-        _CURRENT_CHILD = None
+        _CHILDREN.remove(proc)
     stdout, stderr = captured["out"], captured["err"]
     if _STOP_REQUESTED:
         # Surface the terminated child's run id so its partial spend still
         # lands in the experiment's cost total.
         partial = _last_json_object(stdout) or {}
         raise ExperimentStopped(label, run_id=partial.get("run_id") or child_run_id)
-    refusals = _billing_refusals(votes_path) + _billing_refusals(votes_path.with_name("errors.jsonl"))
+    refusals = judge_pass.billing_refusals(votes_path.parent)
     if refusals:
         raise BillingRefused(label, f"{len(refusals)} refusal(s), first {refusals[0]}",
                              run_id=child_run_id)
@@ -1515,20 +1521,26 @@ def main(argv: list[str] | None = None) -> int:
         flush=True,
     )
 
+    # Judge passes that run side by side all note their progress and cost here.
+    noting = threading.RLock()
+
     def _write_state() -> None:
-        state["spend"] = graph_spend(exp_dir, ROOT / "data" / "runs", state)
-        # The web review endpoint writes into the same file from another
-        # process; fold its reviews in before every wholesale rewrite.
-        exp.merge_disk_reviews(ROOT, state)
-        exp.write_state(ROOT, state)
+        with noting:
+            state["spend"] = graph_spend(exp_dir, ROOT / "data" / "runs", state)
+            # The web review endpoint writes into the same file from another
+            # process; fold its reviews in before every wholesale rewrite.
+            exp.merge_disk_reviews(ROOT, state)
+            exp.write_state(ROOT, state)
 
     def _phase(text: str) -> None:
-        state["phase"] = text
-        _write_state()
+        with noting:
+            state["phase"] = text
+            _write_state()
         print(f"[experiment] {text}", flush=True)
 
     def _add_cost(amount: float) -> None:
-        state["cost_usd_total"] = round(state["cost_usd_total"] + (amount or 0.0), 6)
+        with noting:
+            state["cost_usd_total"] = round(state["cost_usd_total"] + (amount or 0.0), 6)
 
     def _progress_phase(base: str) -> Callable[[int, int, float], None]:
         # Live sub-phase while a child labels: "<base> · 137/500 judgments · $0.42".
@@ -1551,14 +1563,19 @@ def main(argv: list[str] | None = None) -> int:
             raise CostCapReached(f"{label}: spent ${state['cost_usd_total']:.2f} of the "
                                  f"${args.max_cost_usd:.2f} cap")
 
-    def _label_pass(*, step: int, stage: str, **kwargs) -> dict:
+    def _label_pass(**asked) -> dict:
+        return with_further_tries(partial(_one_pass, **asked), note=_phase,
+                                  pauses=judge_pass.PAUSES_S if live else ())
+
+    def _one_pass(*, step: int, stage: str, **kwargs) -> dict:
         _check_cap(kwargs["label"])
         # Noted before the first paid call, so a pass that dies midway still
         # shows up in the run's spend.
         launched = {"run_id": mint_run_id(), "step": step, "stage": stage}
-        state.setdefault("passes", []).append(launched)
+        with noting:
+            state.setdefault("passes", []).append(launched)
+            _write_state()
         kwargs["run_id"] = launched["run_id"]
-        _write_state()
         # A recheck must use the same instructions as both original readings.
         kwargs["judge_prompt"] = args.judge_prompt
         if args.gate_reask_original_groups:
@@ -1569,17 +1586,29 @@ def main(argv: list[str] | None = None) -> int:
                 _check_live_votes(result, kwargs, task=task)
         except (LabelPassFailed, ExperimentStopped) as exc:
             if exc.run_id:
-                record = _request_record(exc.run_id, kwargs["label"] + " (interrupted)")
-                if record:
-                    state.setdefault("judge_requests", []).append(record)
-                if isinstance(exc, LabelPassFailed):
-                    _add_cost(_run_cost(exc.run_id))  # stop handler accounts for ExperimentStopped
+                _note_requests(exc.run_id, kwargs["label"] + " (interrupted)")
+                _add_cost(_run_cost(exc.run_id))
             raise
-        launched["run_id"] = result["run_id"]
-        record = _request_record(result["run_id"], kwargs["label"])
-        if record:
-            state.setdefault("judge_requests", []).append(record)
+        with noting:
+            launched["run_id"] = result["run_id"]
+        _note_requests(result["run_id"], kwargs["label"])
         return result
+
+    def _note_requests(run_id: str, label: str) -> None:
+        record = _request_record(run_id, label)
+        if record:
+            with noting:
+                state.setdefault("judge_requests", []).append(record)
+
+    def _side_by_side(passes: Sequence[Callable[[], Any]]) -> list[Any]:
+        """Run these judge passes at the same time. All of them end before an error goes on."""
+        with ThreadPoolExecutor(max_workers=len(passes)) as pool:
+            ran = [pool.submit(one) for one in passes]
+        errors = [error for one in ran if (error := one.exception())]
+        if errors:
+            # A stop ends the run, and a failed pass only this step.
+            raise next((e for e in errors if isinstance(e, ExperimentStopped)), errors[0])
+        return [one.result() for one in ran]
 
     def _ingest(run_id: str) -> None:
         if live:
@@ -1821,14 +1850,18 @@ def main(argv: list[str] | None = None) -> int:
                          f"edit{'s' if len(stack) != 1 else ''}")
 
             def _read_again(ids: list[str], side: str, reading: int, *, what: str, label: str,
-                            stage: str, note: str = "", **policy: Any) -> dict[str, Any]:
-                """One more reading of some images. It never comes from the label cache."""
+                            stage: str, passes: int, note: str = "", **policy: Any) -> dict[str, Any]:
+                """One more reading of some images. It never comes from the label cache.
+
+                It is one of ``passes`` that run side by side and share the open requests.
+                """
                 text = (f"cycle {k}/{args.k_max}: re-asking {what}, {side} version, "
                         f"reading {reading}{note}")
                 _phase(text)
                 run = _label_pass(
                     models=models, area=area, sample_ids=ids, manifest=manifest,
-                    concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                    concurrency=max(1, args.concurrency // passes),
+                    batch_size=args.batch_size, live=live,
                     bypass_label_cache=True, policy_version=state["current_version"],
                     label=f"k{k} {label} {side} r{reading}", step=k, stage=stage,
                     on_progress=_progress_phase(text), **policy,
@@ -1942,9 +1975,10 @@ def main(argv: list[str] | None = None) -> int:
                 # Every image that has not been read again under this policy, right or
                 # wrong, so that a request holds the usual mix of ten.
                 todo = [i for i in draft_ids if any(i not in votes for votes in seen_again)]
-                again = [_read_again(todo, "current", n, what=f"{len(todo)} training images",
-                                     label="train batch", stage="training")
-                         for n in range(2, readings + 1)]
+                again = _side_by_side([
+                    partial(_read_again, todo, "current", n, what=f"{len(todo)} training images",
+                            label="train batch", stage="training", passes=args.gate_reask)
+                    for n in range(2, readings + 1)])
                 for votes, run in zip(seen_again, again):
                     votes.update(_votes_by_image(run["run_id"], todo))
                 n_first = sum(bool(exp.wrong_votes(r, task.abstain)) for r in opt_records)
@@ -2275,7 +2309,9 @@ def main(argv: list[str] | None = None) -> int:
                         read=lambda side, n: _read_again(
                             changed, side, n, what=f"{len(changed)} changed training images",
                             label=f"draft screen {attempt} re-ask", stage="draft_check",
+                            passes=2 * args.gate_reask,
                             **(draft_policy if side == "candidate" else {})),
+                        run_all=_side_by_side,
                         summed=lambda before, after: exp.summed_comparison(
                             before, after, changed, train_truth, task=task,
                             system_exclude=gate_exclude, basis=gate_basis, **asked))
@@ -2345,7 +2381,8 @@ def main(argv: list[str] | None = None) -> int:
                                 f"(attempt {attempt}/3: {str(exc)[:80]}) — re-asking"
                             ),
                             model_id=args.drafter_model,
-                            reasoning_effort="high", timeout_s=300.0, retries=2, backoff_s=2.0,
+                            reasoning_effort="high", timeout_s=300.0, retries=DRAFT_RETRIES,
+                            backoff_s=2.0,
                             **({"reasoning_effort_override": args.drafter_effort}
                                if args.drafter_effort else {}),
                             # OpenAI cache routing: the drafter prefix (system + policy
@@ -2705,13 +2742,14 @@ def main(argv: list[str] | None = None) -> int:
                             votes_before=gate_votes_before, votes_after=gate_votes_after,
                             read=lambda side, n: _read_again(
                                 read_ids, side, n, what=f"{len(reask_ids)} flipped gate images",
-                                label="gate re-ask", stage="recheck",
+                                label="gate re-ask", stage="recheck", passes=2 * args.gate_reask,
                                 note=(f" ({len(read_ids)} images including context)"
                                       if group_counts else ""),
                                 **(candidate_policy if side == "candidate" else {})),
                             compare=lambda b, a: exp.gate_comparison(
                                 b, a, gate_truth, task=task, system_exclude=gate_exclude,
                                 basis=gate_basis),
+                            run_all=_side_by_side,
                             summed=(lambda before, after: _summed_gate(before, after, reask_ids))
                             if args.sum_readings else None,
                         )
@@ -3080,9 +3118,6 @@ def main(argv: list[str] | None = None) -> int:
             state["error"] = f"stopped before {stop_exc}"[:600]
             print(f"[experiment] STOPPED {state['error']}", file=sys.stderr, flush=True)
         _archive_inflight_proposal("experiment stopped")
-        # Best-effort spend capture for a child terminated mid-flight.
-        if getattr(stop_exc, "run_id", None):
-            _add_cost(_run_cost(stop_exc.run_id))
         if state["cycles"] and state["cycles"][-1].get("status") == "open":
             state["cycles"][-1]["status"] = "stopped"
             state["cycles"][-1]["closed_at"] = exp.utcnow_iso()

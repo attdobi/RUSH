@@ -1,7 +1,9 @@
-"""Have judges answer a list of images under one policy, and ask once more for what they left out."""
+"""Have judges answer a list of images under one policy, and ask again for what they left out."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+import json
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +13,7 @@ from pipeline import experiment as exp
 from pipeline.experiment.spend import Spend, judge_rows
 from pipeline.io_paths import mint_run_id
 from pipeline.manifest import SampleRecord
+from pipeline.providers.base import BILLING_REFUSAL_MARK
 from pipeline.providers.kg_label import BRIEF
 from pipeline.runner import _chunked, _mixed_order
 from pipeline.scoring import _common
@@ -18,6 +21,18 @@ from pipeline.scoring.tasks import ScoringTask
 
 SCRIPT = "scripts/run_bulk_labeling.py"
 PER_REQUEST = 10
+# How many requests a study keeps open for one model, by provider. Luna needs 10
+# seconds for ten photos, so with 8 the photo graph alone would take six hours.
+# More than 24 fills the upload line of a home connection (ten photos are 1.5 MB).
+AT_ONCE = {"openai": 24, "anthropic": 24, "decisions": 16}
+# The pauses before a paid reading that lost its connection, or met a busy
+# provider, goes on. The clients' own retries cover half a minute.
+PAUSES_S = (30, 120)
+
+
+def at_once(models: Iterable[str]) -> int:
+    """The open requests for each of these models. The most careful provider sets it for all."""
+    return min(AT_ONCE.get(model.partition("/")[0], 8) for model in models)
 
 
 @dataclass
@@ -26,6 +41,31 @@ class JudgePass:
     votes: list[dict[str, Any]] = field(default_factory=list)
     spend: Spend = field(default_factory=Spend)
     missing: dict[str, list[str]] = field(default_factory=dict)
+
+
+def wait(seconds: float, stopped: Callable[[], bool]) -> None:
+    """A pause that ends as soon as the run is stopped."""
+    until = time.monotonic() + seconds
+    while not stopped() and (left := until - time.monotonic()) > 0:
+        time.sleep(min(1.0, left))
+
+
+def billing_refusals(folder: Path) -> list[str]:
+    """``model_id: error`` for every answer in a run that a provider refused for money or access."""
+    found: list[str] = []
+    for name in ("label_votes.jsonl", "errors.jsonl"):
+        path = folder / name
+        for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
+            if BILLING_REFUSAL_MARK not in line:
+                continue
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            error = str(row.get("error") or row.get("reason") or "")
+            if BILLING_REFUSAL_MARK in error:
+                found.append(f"{row.get('model_id')}: {error}"[:200])
+    return found
 
 
 def vote_files(root: Path, run_ids: Sequence[str]) -> list[Path]:
@@ -47,22 +87,29 @@ def requests_of(ids: Iterable[str]) -> list[list[str]]:
 def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: ScoringTask,
         models: Sequence[str], ids: Sequence[str], manifest: Path, version: str = "v0.0",
         folder: Path | None = None, concurrency: int = 8, stage: str = "start",
-        paid: Sequence[str] = (), into: JudgePass | None = None) -> JudgePass:
+        paid: Sequence[str] = (), into: JudgePass | None = None,
+        stopped: Callable[[], bool] = lambda: False) -> JudgePass:
     """``call`` runs one worker. ``missing`` lists the images each judge still has no label for.
 
+    A few missing answers are asked for once more. More than a judge may leave
+    out (``exp.allowed_unanswered``) mean a lost connection or a busy provider:
+    the next try comes after a pause, and there is a second one (``PAUSES_S``).
+    Nothing is asked again after a refusal for money, or when a judge was paid
+    and gave no usable answer at all. That would only cost money.
+
     ``folder`` holds a policy that is not one of the saved versions. ``version``
-    is then only its name. A judge that answered nothing at all is not asked
-    again. Something is wrong with it, and a second try would only cost money.
-    ``into`` is filled as the pass goes on, so that a caller whose ``call``
-    raises still knows what was paid.
+    is then only its name. ``into`` is filled as the pass goes on, so that a
+    caller whose ``call`` raises still knows what was paid.
     """
     out = JudgePass() if into is None else into
     policy = (["--policy-version", version] if folder is None else
               ["--policy-dir", str(folder), "--policy-graph-version-label", f"{area}.{version}"])
     todo = [(list(models), list(ids))]
-    for _ in range(2):
+    for tries, pause in enumerate((*PAUSES_S, None), 1):
+        charged, refused = set(), False
         for readers, images in todo:
             run_id = mint_run_id()
+            run = root / "data" / "runs" / run_id
             out.run_ids.append(run_id)
             try:
                 call([SCRIPT, "--area", area, "--models", ",".join(readers),
@@ -71,14 +118,29 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
                       "--batch-size", str(PER_REQUEST), "--concurrency", str(concurrency),
                       "--run-id", run_id, *paid])
             finally:
-                for row in judge_rows(root / "data" / "runs" / run_id):
+                for row in judge_rows(run):
                     out.spend.add(step=0, stage=stage, role="judge", **row)
+                    if row.get("cost_usd"):
+                        charged.add(row["model_id"])
             for path in vote_files(root, [run_id]):
                 out.votes += exp.load_votes(path.parent)
+            refused = refused or bool(billing_refusals(run))
         answered = {(_common.labeler_id_for(v), str(v["image_id"])) for v in out.votes
                     if v.get("label") in task.classes}
         out.missing = {m: left for m in models if (left := [i for i in ids if (m, i) not in answered])}
-        if not out.missing or any(len(left) == len(ids) for left in out.missing.values()):
+        many = too_many(out.missing, ids)
+        if (not out.missing or refused or pause is None or (tries > 1 and not many)
+                or any(m in charged and len(left) == len(ids) for m, left in out.missing.items())):
             break
+        if many:
+            print(f"[judges] {sum(map(len, out.missing.values()))} answers are missing. "
+                  f"Asking again in {pause} seconds.", flush=True)
+            wait(pause, stopped)
         todo = [([m], left) for m, left in out.missing.items()]
     return out
+
+
+def too_many(missing: Mapping[str, Sequence[str]], ids: Sequence[str]) -> bool:
+    """Whether a judge left out all images, or more than a reading can do without."""
+    limit = min(exp.allowed_unanswered(len(ids)), len(ids) - 1)
+    return any(len(left) > limit for left in missing.values())

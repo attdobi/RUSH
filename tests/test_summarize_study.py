@@ -118,3 +118,16 @@ def test_comparisons_name_both_sides(study):
 def test_rates_come_with_their_range(study):
     line = next(line for line in study.splitlines() if line.startswith("| graph | gpt-6-luna-low | 196 of 200"))
     assert "| 96.0% (90.2 to 98.4) | 0.0% (0.0 to 3.7) | 2 | 0 |" in line
+
+
+def test_digits_are_compared_on_right_answers_alone():
+    truth = {i: str(n % 10) for n, i in enumerate(IDS)}
+    eights = [i for i in IDS if truth[i] == "8"]
+    read = lambda wrong: {i: "3" if i in eights[:wrong] else label for i, label in truth.items()}  # noqa: E731
+    reading = fr.summarize(truth, [
+        *[(fr.SIMPLE, HAIKU, read(12))] * 2, *[(fr.SIMPLE_AGAIN, HAIKU, read(12))] * 2,
+        *[(fr.GRAPH, HAIKU, read(2))] * 2, (fr.SIMPLE, LUNA, read(1)), (fr.GRAPH, LUNA, read(1))],
+        task=task_for_area("MNIST_Digits"), primary=HAIKU, best_start=LUNA, grew={fr.GRAPH: True, fr.TREE: False})
+    text = "".join(report.final({"primary_reader": HAIKU, "best_start": LUNA, **reading}))
+    line = next(line for line in text.splitlines() if line.startswith("| graph against simple question | claude"))
+    assert line.startswith("| graph against simple question | claude-haiku-5-5-low | +10 / -0 | +10 |  |  | ")

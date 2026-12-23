@@ -1,0 +1,122 @@
+"""A judges' reading outlasts a lost connection, and never pays for the same failure twice. No paid calls."""
+import json
+
+import pytest
+
+from pipeline import policy_diff
+from pipeline.experiment import judge_pass
+from pipeline.scoring.tasks import task_for_area
+
+LUNA, HAIKU = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+AREA = "Generative_AI"
+IDS = [f"p{i:03d}" for i in range(200)]
+
+
+@pytest.fixture
+def reading(tmp_path, monkeypatch):
+    """``reading(answered)``: ``answered(n, judge, images)`` gives the images that call ``n`` gets an answer for."""
+    waits, asked = [], []
+    monkeypatch.setattr(judge_pass, "wait", lambda seconds, stopped: waits.append(seconds))
+
+    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None):
+        def call(argv):
+            arg = lambda name: argv[argv.index(name) + 1]  # noqa: E731
+            judges, images = arg("--models").split(","), arg("--sample-ids").split(",")
+            asked.append((judges, images))
+            folder = tmp_path / "data/runs" / arg("--run-id")
+            folder.mkdir(parents=True)
+            rows = [dict(image_id=i, model_id=m, labeler_id=m, label="gen_ai")
+                    for m in judges for i in answered(len(asked), m, images)]
+            (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            if error:
+                (folder / "errors.jsonl").write_text(json.dumps(dict(model_id=judges[0], reason=error)) + "\n")
+            (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
+                per_model={m: dict(physical_requests=1, total_cost_usd=usd) for m in judges}))))
+
+        got = judge_pass.ask(call, tmp_path, area=AREA, task=task_for_area(AREA), models=list(models),
+                             ids=list(ids), manifest=tmp_path / "m.jsonl")
+        return got, asked, waits
+    return go
+
+
+def test_a_few_missing_answers_are_asked_for_once_more_at_once(reading):
+    got, asked, waits = reading(lambda n, judge, images: [] if n > 1 else images[4:])
+    assert [len(images) for _, images in asked] == [200, 4] and waits == []
+    assert got.missing == {LUNA: IDS[:4]} and not judge_pass.too_many(got.missing, IDS)
+    assert got.spend.split_usd == pytest.approx(.2)
+
+
+def test_a_lost_connection_is_waited_out_and_only_the_gap_is_asked_again(reading):
+    # The line goes down after 150 images, comes back for 20 and is then stable.
+    kept = {1: 150, 2: 20, 3: 200}
+    got, asked, waits = reading(lambda n, judge, images: images[:kept[n]])
+    assert [len(images) for _, images in asked] == [200, 50, 30] and waits == [30, 120]
+    assert got.missing == {} and len(got.votes) == 200
+
+
+def test_what_stays_missing_after_two_pauses_ends_the_reading(reading):
+    got, asked, waits = reading(lambda n, judge, images: images[:100] if n == 1 else [])
+    assert len(asked) == 3 and waits == [30, 120]
+    assert judge_pass.too_many(got.missing, IDS)
+
+
+def test_only_the_judge_with_a_gap_is_asked_again(reading):
+    got, asked, _ = reading(lambda n, judge, images: images[60:] if n == 1 and judge == HAIKU else images,
+                            models=(LUNA, HAIKU))
+    assert asked[1:] == [([HAIKU], IDS[:60])] and got.missing == {}
+
+
+@pytest.mark.parametrize("usd, tries", [(.1, 1), (0, 3)])
+def test_a_judge_without_any_answer_is_asked_again_only_if_it_cost_nothing(reading, usd, tries):
+    got, asked, waits = reading(lambda *_: [], usd=usd)
+    assert len(asked) == tries and len(waits) == tries - 1
+    assert judge_pass.too_many(got.missing, IDS)
+
+
+def test_a_refusal_for_money_is_never_asked_again(reading):
+    _, asked, waits = reading(lambda n, judge, images: images[:100], error="provider_error:X:billing_refusal")
+    assert len(asked) == 1 and waits == []
+
+
+def test_a_small_set_may_not_go_without_every_answer():
+    assert judge_pass.too_many({LUNA: ["a", "b"]}, ["a", "b"])
+    assert not judge_pass.too_many({LUNA: ["a"]}, ["a", "b"])
+    assert not judge_pass.too_many({LUNA: IDS[:4]}, IDS) and judge_pass.too_many({LUNA: IDS[:5]}, IDS)
+
+
+def test_a_stop_ends_the_pause(monkeypatch):
+    naps = []
+    monkeypatch.setattr(judge_pass.time, "sleep", naps.append)
+    judge_pass.wait(120, stopped=lambda: len(naps) == 2)
+    assert len(naps) == 2
+
+
+def test_a_drafter_waits_for_the_connection_but_not_for_money(monkeypatch):
+    naps, calls = [], []
+    monkeypatch.setattr(policy_diff.time, "sleep", naps.append)
+
+    class APIConnectionError(Exception):
+        """What the provider's library raises, by name."""
+
+    class Status(Exception):
+        def __init__(self, code):
+            super().__init__(f"status {code}")
+            self.status_code = code
+
+    def draft(errors):
+        calls.clear(), naps.clear()
+
+        def chat(messages, **_):
+            calls.append(1)
+            if len(calls) <= len(errors):
+                raise errors[len(calls) - 1]
+            return "a rule"
+        return policy_diff._call_chat_with_retries(
+            chat, [], model_id="m", reasoning_effort="high", retries=policy_diff.DRAFT_RETRIES, backoff_s=2)
+
+    assert draft([APIConnectionError("Connection error."), Status(503), Status(429), TimeoutError()]) == "a rule"
+    assert naps == [2, 4, 8, 16]
+    for error in (Status(402), Status(400), ValueError("bad reply")):
+        with pytest.raises(type(error)):
+            draft([error])
+        assert len(calls) == 1

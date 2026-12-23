@@ -1563,7 +1563,7 @@ class TreeCrank:
     def _draft(self, messages: list[dict[str, Any]], parse: Callable[[str], Any], *,
                k: int, tag: str) -> tuple[Any, dict[str, Any]]:
         """One drafter exchange (re-asked on malformed JSON), cost-accounted."""
-        from pipeline.policy_diff import call_and_parse_with_reask
+        from pipeline.policy_diff import DRAFT_RETRIES, call_and_parse_with_reask
         from pipeline.providers.pricing import compute_call_cost
 
         self._check_budget()
@@ -1574,7 +1574,7 @@ class TreeCrank:
             raw, parsed, convo = call_and_parse_with_reask(
                 self.drafter_chat, messages, parse=parse, parse_attempts=3,
                 model_id=self.config.drafter_model, reasoning_effort="high",
-                timeout_s=300.0, retries=2, backoff_s=2.0,
+                timeout_s=300.0, retries=DRAFT_RETRIES, backoff_s=2.0,
                 **({"reasoning_effort_override": self.config.drafter_effort}
                    if self.config.drafter_effort else {}),
             )

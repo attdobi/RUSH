@@ -177,10 +177,11 @@ def _compared(found: Iterable[tuple[str, Mapping[str, Any]]], reader: str) -> li
         if "fixed" not in c:        # An arm that did not grow has nothing to compare.
             rows.append([name, _short(reader), *[""] * 6, c["verdict"]])
             continue
-        rates = (c[rate] for rate in ("recall", "fpr"))
+        rates = (c.get(rate) for rate in ("recall", "fpr"))     # Digits are judged on right answers alone.
         rows.append([
             name, _short(reader), _moved(c["fixed"], c["broken"], None), f"{c['gain']:+g}",
-            *(f"{100 * r['change']:+.1f} ({100 * r['low']:+.1f} to {100 * r['high']:+.1f})" for r in rates),
+            *(f"{100 * r['change']:+.1f} ({100 * r['low']:+.1f} to {100 * r['high']:+.1f})" if r else ""
+              for r in rates),
             f"{c['p']:.3g}", f"{c['p_adjusted']:.3g}" if "p_adjusted" in c else "", c.get("verdict", "not judged")])
     return rows
 

@@ -208,7 +208,9 @@ class DeterministicFakeClient(LabelClient):
             # MNIST dry-runs must exercise the same 10-class pipeline as live
             # runs. Prefer the sample id's truth-ish digit prefix when present
             # only through a deterministic hash, never by reading filenames.
-            bucket = int(self._digest(request.image_id, "mnist-label")[:2], 16) % 11
+            # The short judge instructions ask for a digit and allow nothing else.
+            bucket = int(self._digest(request.image_id, "mnist-label")[:2], 16) % (
+                10 if request.prompt_version in kg_label.VERSIONS else 11)
             return "abstain" if bucket == 10 else str(bucket)
         yes, no = get_ontology(request.area).l1_classes
         # Cycle deterministically so test fixtures get a mix of labels.

@@ -1,6 +1,8 @@
 """Changed images are asked three times on each side and their right answers added up, in graph and tree."""
 from collections import Counter
 import json
+import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,9 +120,9 @@ def noisy(grow):  # noqa: F811
             return truth[i]
         return "flag" if i in chance and not first(label) else "no_flag"
 
-    def go(*replies, options=(), judge=judge):
+    def go(*replies, options=(), judge=judge, **more):
         grow["judge"](judge)
-        return grow["go"](*replies, options=["--sum-readings", *options])
+        return grow["go"](*replies, options=["--sum-readings", *options], **more)
 
     def redraft(label, i):
         """The second draft is right about everything, everybody else says no."""
@@ -186,6 +188,101 @@ def test_a_lucky_draft_fails_the_graphs_training_check(noisy):
     told = json.loads(messages[1][-1]["content"])
     assert "was asked 3 times with and without it" in told["instruction"]
     assert told["screen_result"]["gain"] == first["gain"]
+
+
+@pytest.fixture
+def meeting(noisy, monkeypatch):
+    """Each of the four rechecks of a change waits for the other three before it starts."""
+    read, others = graph_cli._run_child, threading.Barrier(4, timeout=20)
+
+    def judges(then=read):
+        def judge(**asked):
+            if "re-ask" not in asked["label"]:
+                return read(**asked)
+            others.wait()
+            return then(**asked)
+
+        monkeypatch.setattr(graph_cli, "_run_child", judge)
+
+    return judges
+
+
+def test_the_four_rechecks_of_a_change_run_side_by_side(noisy, meeting, monkeypatch):
+    meeting()
+    judge, open_requests = graph_cli._run_child, {}
+    monkeypatch.setattr(graph_cli, "_run_child", lambda **asked: (
+        open_requests.update({asked["label"]: asked["concurrency"]}), judge(**asked))[1])
+    state, _, _ = noisy["go"](reply(), options=["--concurrency", "24"])
+    (cycle,) = [c for c in state["cycles"] if c["k"]]
+    (screen,) = cycle["draft_screen"]["screens"]
+    # Together they keep no more requests open than one large pass.
+    assert open_requests["k1 draft screen 1"] == 24 and open_requests["k1 train batch current r2"] == 12
+    assert {n for label, n in open_requests.items() if "re-ask" in label} == {6}
+    # Whoever ends first, the record lists them in one order, and each pass once.
+    for runs in (screen["reask_runs"], cycle["gate_reask"]["runs"]):
+        assert [(run["side"], run["reading"]) for run in runs] == [
+            ("current", 2), ("candidate", 2), ("current", 3), ("candidate", 3)]
+    passes = [one["run_id"] for one in state["passes"]]
+    assert len(set(passes)) == len(passes) == len(open_requests)
+
+
+@pytest.mark.parametrize("error, ends_with, status", [
+    (graph_cli.ExperimentStopped, 130, "stopped"), (graph_cli.BillingRefused, 4, "stopped"),
+    (graph_cli.LabelPassFailed, 1, "failed")])
+def test_a_pass_that_ends_early_beside_others_counts_what_all_have_cost(
+        noisy, meeting, monkeypatch, error, ends_with, status):
+    read = graph_cli._run_child
+
+    def then(**asked):
+        if "current" in asked["label"]:
+            detail = ["out of credit"] if error is graph_cli.BillingRefused else []
+            raise error(asked["label"], *detail, run_id=asked["run_id"])
+        return read(**asked)
+
+    meeting(then)
+    monkeypatch.setattr(graph_cli, "_run_cost", lambda _: 1.0)
+    state, _, _ = noisy["go"](reply(), ends_with=ends_with)
+    assert state["status"] == state["cycles"][-1]["status"] == status
+    assert len(state["passes"]) == 9 and state["cost_usd_total"] == 9
+
+
+def test_a_failed_paid_pass_runs_again_after_a_pause(monkeypatch):
+    monkeypatch.setattr(graph_cli, "_STOP_REQUESTED", False)
+    notes, tries = [], []
+
+    def one_pass(works_at, error=graph_cli.LabelPassFailed("lost its connection", "run")):
+        tries.append(1)
+        if len(tries) < works_at:
+            raise error
+        return {"run_id": "run"}
+
+    def go(*args, pauses=(.01, .01)):
+        tries.clear()
+        return graph_cli.with_further_tries(lambda: one_pass(*args), pauses=pauses, note=notes.append)
+
+    assert go(3) == {"run_id": "run"} and len(tries) == 3
+    assert len(notes) == 2 and "starts again in 0.01 seconds: lost its connection" in notes[0]
+    with pytest.raises(graph_cli.LabelPassFailed):
+        go(4)
+    # A rehearsal has no pauses. A stop and a refusal for money end the run at once.
+    for error, pauses in ((graph_cli.LabelPassFailed("x", "run"), ()),
+                          (graph_cli.BillingRefused("x", "no credit"), (.01,)),
+                          (graph_cli.ExperimentStopped("x"), (.01,))):
+        with pytest.raises(type(error)):
+            go(2, error, pauses=pauses)
+        assert len(tries) == 1
+
+
+def test_a_stop_ends_every_pass_that_runs(monkeypatch):
+    ended = []
+
+    def child(name, code=None):
+        return SimpleNamespace(poll=lambda: code, terminate=lambda: ended.append(name), wait=lambda timeout: 0)
+
+    monkeypatch.setattr(graph_cli, "_CHILDREN", [child("one"), child("over", 0), child("two")])
+    monkeypatch.setattr(graph_cli, "_STOP_REQUESTED", False)
+    graph_cli._forward_signal(15, None)
+    assert ended == ["one", "two"] and graph_cli._STOP_REQUESTED
 
 
 def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
