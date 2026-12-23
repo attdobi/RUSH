@@ -63,6 +63,8 @@ def _behind(run_dir: Path, state: Mapping[str, Any], node: Mapping[str, Any],
         return {(split.get("chosen") or {}).get("question_id"), (pool.get("after") or {}).get("question_id")}
 
     split = next((split for split in splits if node.get("question_id") in asked(split)), splits[0])
+    # A question can wait in the pool of the run, and come in later and at another place than it was written for.
+    draft = next((one for one in state.get("pool") or [] if one.get("question_id") == node.get("question_id")), {})
     flips, chosen = (split.get("gate") or {}).get("flips"), split.get("chosen") or {}
     was, says = split.get("leaf_label"), [chosen.get("yes_label"), chosen.get("no_label")]
 
@@ -71,7 +73,8 @@ def _behind(run_dir: Path, state: Mapping[str, Any], node: Mapping[str, Any],
         return {"n": flips.get(way) or 0, "images": [
             {"id": image, "src": src} for image, src in spread([one for one in ids if one[1]], EACH * 2)]}
 
-    return {"k": k, "from": _written_from(run_dir, node, {k, (split.get("from_pool") or {}).get("step")}, source),
+    return {"k": k, "from": _written_from(run_dir, node, {k, draft.get("step")}, source),
+            "written": {"k": draft["step"], "label": draft.get("label")} if draft.get("leaf_id") not in (None, node["node_id"]) else None,
             # What every image here was called before the question, and what it can be called now.
             "was": was, "says": [label for label in says if label is not None and label != was],
             **({"right": turned("good"), "wrong": turned("bad"), "readings": flips.get("readings") or 1} if flips else {})}

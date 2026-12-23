@@ -329,13 +329,28 @@ def test_a_learned_question_names_the_images_behind_it(tmp_path: Path) -> None:
     source = "data/images/mnist-classification/hidden-rule-simple"
     # Of two drafts of a step, the one that wrote this question. An image without a picture here is named as such.
     assert status == 200 and body["learned"] == {"r": {
-        "k": 1, "was": "flag", "says": ["pass"], "readings": 3,
+        "k": 1, "written": None, "was": "flag", "says": ["pass"], "readings": 3,
         "from": [{"id": "hr1_training_001", "src": f"{source}/hr1_training_001.png", "truth": "flag"},
                  {"id": "hr1_training_009", "src": None, "truth": "flag"}],
         # The run counted nine, and only what the site shows is listed.
         "right": {"n": 9, "images": [{"id": "hr1_validation_001", "src": f"{source}/hr1_validation_001.png"}]},
         "wrong": {"n": 1, "images": []}}}
     assert "private words" not in json.dumps(body)
+
+    # A question that waited in the pool since step 1, was written for another place, and came in with step 4
+    # above the one that the step had chosen.
+    tree["nodes"][0]["provenance"] = {"cycle": 4}
+    (run / "trees/t1.json").write_text(json.dumps(tree), encoding="utf-8")
+    state["pool"] = [{"question_id": "q_1", "step": 1, "leaf_id": "r.y", "label": "pass"}]
+    split = state["cycles"][1].pop("splits")[0]
+    split.update(chosen={"question_id": "q_2", "yes_label": "flag", "no_label": "pass"}, from_pool={"question_id": "q_2", "step": 4, "after": {"question_id": "q_1"}})
+    state["cycles"].append({"k": 4, "status": "accepted", "splits": [split]})
+    (run / "experiment.json").write_text(json.dumps(state), encoding="utf-8")
+    handlers_tree._learned.cache_clear()
+    _, body = handlers_tree.handle_get_learned_images(tmp_path, "texp-behind")
+    found = body["learned"]["r"]
+    assert (found["k"], found["written"]) == (4, {"k": 1, "label": "pass"})
+    assert [image["id"] for image in found["from"]] == ["hr1_training_001", "hr1_training_009"]
 
 
 def test_a_question_that_no_step_of_the_run_kept_has_nothing_behind_it(tmp_path: Path) -> None:

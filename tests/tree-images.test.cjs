@@ -25,13 +25,15 @@ const few = rows => {
   rows.forEach((one, at) => { one.path.forEach(step=>add(step.node, step.answer, at)); add(one.leaf, one.label === one.truth ? 'right' : 'wrong', at); });
   return {rows, nodes, answers:rows.length, judges:new Set(rows.map(one=>one.judge)).size};
 };
+// A first question with ten answers, as the digits have it. The keys are not in the order of the page.
+SETS.t3 = [7,10,2,0].map((digit, i)=>({...row(i+1,'flag','y'),path:[{node:'r',answer:i === 1 ? 'unknown' : String(digit),p:null,reason:null}],leaf:`r.${digit}`}));
 const LEARNED = {'r.y':{k:3,was:'no_flag',says:['flag'],readings:3,
   from:[{id:'trn_1',src:'pictures/a.png',truth:'flag'},{id:'trn_2',src:null,truth:'no_flag'}],
   right:{n:9,images:[{id:'val_7',src:'pictures/c.png'}]},wrong:{n:0,images:[]}}};
 
-function page({traced=['t1','t2'], fail=0} = {}) {
+function page({traced=['t1','t2'], fail=0, version:first='t1'} = {}) {
   const calls = [], drawer = [], seen = {changed:0, closed:[]};
-  let version = {name:'t1'}, playing = false;
+  let version = {name:first}, playing = false;
   const scope = {window:{rushShowEvidence:record=>drawer.push(record), rushApiGetJson:async url=>{
     calls.push(url);
     if (calls.length <= fail) throw Error('offline');
@@ -41,7 +43,7 @@ function page({traced=['t1','t2'], fail=0} = {}) {
   runInNewContext(source, scope);
   const images = scope.window.rushTreeImages({
     esc:v=>String(v).replace(/</g,'&lt;'), icons:{close:'',prev:'',next:''}, label:v=>v, judge:v=>v,
-    answer:v=>v === 'yes' ? 'Yes' : 'No', number:()=>1, question:id=>`Question at ${id}`,
+    answer:v=>({yes:'Yes',no:'No'})[v] ?? v, number:()=>1, question:id=>`Question at ${id}`,
     version:()=>version, playing:()=>playing, changed:()=>{seen.changed+=1;}, closed:from=>seen.closed.push(from)
   });
   images.reset('texp-1',traced);
@@ -78,6 +80,15 @@ test('a card shows a few images by their answer at once, and all of them when so
   assert.match(images.block('r.y.n',true),/None of the 4 images end here/);
 });
 
+test('a question with many answers has a line for each, in the order of the digits',async()=>{
+  const {images,settle}=page({traced:['t1','t3'],version:'t3'});
+  images.block('r'); await settle();
+  const card=images.block('r');
+  assert.match(card,/All 4 images start here/);
+  assert.deepEqual([...card.matchAll(/<div class="tv-side"><h6>([^<]+)<small>1<\/small><small>all right<\/small>/g)].map(m=>m[1]),['0','2','7','No answer']);
+  assert.equal(shown(card),'4312');
+});
+
 test('a learned question shows the images it was written from, and apart from them those that it turned',async()=>{
   const {images,settle,click,drawer,show}=page();
   images.block('r.y'); await settle();
@@ -90,6 +101,11 @@ test('a learned question shows the images it was written from, and apart from th
   assert.deepEqual({...drawer[0],votes:0},{image_id:'trn_1',repo_rel_path:'pictures/a.png',sme_truth:'flag',run_id:'texp-1',votes:0,note:'A training image.'});
   // The questions of the first draft have no such images.
   assert.doesNotMatch(images.block('r'),/Written from/);
+  assert.doesNotMatch(card,/for another place/);
+  // A question from the pool can have been written for another branch, and the record can lack its images.
+  Object.assign(LEARNED['r.y'],{written:{k:1,label:'nine'},from:[]});
+  assert.match(images.block('r.y'),/iteration 3\. It was written in iteration 1 for another place in the tree, where images were called nine, and then tried here\. Before it.*The record does not name the images that its writer saw/s);
+  Object.assign(LEARNED['r.y'],{written:null,from:[{id:'trn_1',src:'pictures/a.png',truth:'flag'}]});
   // A step without the way of its images still shows what its question was written from.
   show('k3');
   assert.match(images.block('r.y'),/kept no answers of single images for this step.*Written from/s);

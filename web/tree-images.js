@@ -10,7 +10,10 @@
   const keyOf = (row) => `${row.id} ${row.judge}`;
   const isWrong = (row) => row.label !== row.truth;
   const passes = (row, id) => row.leaf === id || row.leaf.startsWith(`${id}.`);
-  const SIDES = ['yes', 'no', 'unknown', 'right', 'wrong'];
+  // The answers at a question in the order of the page: yes and no, or the ten digits of the first question.
+  const KNOWN = ['yes', 'no', '', 'unknown', 'right', 'wrong'];
+  const place = (side) => KNOWN.indexOf(KNOWN.includes(side) ? side : '');
+  const sidesOf = (sides) => Object.keys(sides).sort((a, b) => place(a) - place(b) || a.localeCompare(b, 'en', { numeric: true }));
 
   window.rushTreeImages = (host) => {
     const { esc, label, answer, number } = host;
@@ -53,7 +56,7 @@
     function listed(id) {
       if (asked) { const all = rows(); return Array.isArray(all) ? all.filter((row) => passes(row, id)) : []; }
       const some = few(), sides = some?.nodes?.[id] || {};
-      return [...new Set(SIDES.flatMap((side) => sides[side]?.rows || []))].map((at) => some.rows[at]);
+      return [...new Set(sidesOf(sides).flatMap((side) => sides[side].rows))].map((at) => some.rows[at]);
     }
 
     // An image stays open in another version of the tree, where the few can be others. All are read then.
@@ -79,16 +82,19 @@
       const read = few();
       if (read === 'loading') return '<div class="tv-block tv-images"><h5>Validation images</h5><p class="tv-fine">Loading the images…</p></div>';
       if (read === 'failed') return failed;
-      const sides = read.nodes[id] || {}, several = read.judges > 1, total = SIDES.reduce((n, side) => n + (sides[side]?.n || 0), 0);
+      const sides = read.nodes[id] || {}, order = sidesOf(sides), several = read.judges > 1, total = order.reduce((n, side) => n + sides[side].n, 0);
       const thing = several ? 'answer' : 'image';
-      const names = { yes: answer('yes'), no: answer('no'), unknown: 'No answer', right: 'Right', wrong: 'Wrong' };
-      const groups = SIDES.filter((side) => sides[side]).map((side) => {
+      const names = { unknown: 'No answer', right: 'Right', wrong: 'Wrong' }, many = order.length > 3;
+      const groups = order.map((side) => {
         const { n, wrong, rows: at } = sides[side];
-        return `<h6>${esc(names[side])}<small>${count(n)}${leaf ? '' : wrong ? `, ${count(wrong)} wrong in the end` : ', all right in the end'}</small></h6><ul>${at.map((one) => tile(read.rows[one], id, several)).join('')}</ul>`;
+        const numbers = many ? `${count(n)}</small><small>${wrong ? `${count(wrong)} wrong` : 'all right'}`
+          : `${count(n)}${leaf ? '' : wrong ? `, ${count(wrong)} wrong in the end` : ', all right in the end'}`;
+        const group = `<h6>${esc(names[side] || answer(side))}<small>${numbers}</small></h6><ul>${at.map((one) => tile(read.rows[one], id, several)).join('')}</ul>`;
+        return many ? `<div class="tv-side">${group}</div>` : group;
       }).join('');
       return `<div class="tv-block tv-images"><h5>Validation images</h5>${groups}
         <p class="tv-fine">${total ? `${total === read.answers ? `All ${plural(total, thing)}` : `${count(total)} of ${plural(read.answers, thing)}`} ${leaf ? 'end here' : id === 'r' ? 'start here' : 'come through here'}${several ? `, from ${count(read.judges)} judges` : ''}. Under each image is its right label. A red edge means that the tree gets it wrong.` : `None of the ${plural(read.answers, thing)} ${leaf ? 'end here' : 'come through here'}.`}</p>
-        ${total > new Set(SIDES.flatMap((side) => sides[side]?.rows || [])).size ? `<button type="button" class="tv-quiet" data-tv-images="ask">Show all ${count(total)}</button>` : ''}</div>`;
+        ${total > listed(id).length ? `<button type="button" class="tv-quiet" data-tv-images="ask">Show all ${count(total)}</button>` : ''}</div>`;
     }
     const failed = `<div class="tv-block tv-images"><h5>Validation images</h5><p class="tv-fine">The images could not be loaded.</p>
           <button type="button" class="tv-quiet" data-tv-images="retry">Try again</button></div>`;
@@ -101,9 +107,10 @@
       const row = (images, tone, words) => `<ul>${images.filter((image) => image.src).map((image) => `<li><button type="button" data-tv-behind="${esc(image.id)}" data-src="${esc(image.src)}" data-truth="${esc(image.truth ?? '')}" data-words="${esc(words)}"${tone ? ` class="is-${tone}"` : ''} aria-label="${esc(`${image.id}. ${words}`)}">${picture(image)}</button>${image.truth ? `<small>${esc(short(image.truth))}</small>` : ''}</li>`).join('')}</ul>`;
       const turned = (way, tone, words) => (one[way]?.n ? `<h6>${words}<small>${count(one[way].n)}${one[way].images.length < one[way].n ? `, ${count(one[way].images.length)} shown` : ''}</small></h6>${row(one[way].images, tone, `${words} when this question came in.`)}` : '');
       const now = one.says?.length ? ` Before it, every image that came here was called ${label(one.was)}. Now it can also be called ${one.says.map(label).join(' or ')}.` : '';
+      const elsewhere = one.written ? ` It was written in iteration ${count(one.written.k)} for another place in the tree${one.written.label ? `, where images were called ${label(one.written.label)}` : ''}, and then tried here.` : '';
       const right = turned('right', 'good', 'Turned right'), wrong = turned('wrong', 'wrong', 'Turned wrong');
-      return `<div class="tv-block tv-images"><h5>Where this question came from</h5><p class="tv-fine">The run learned it in iteration ${count(one.k)}.${esc(now)}</p>
-        ${one.from.length ? `<h6>Written from<small>${plural(one.from.length, 'training image')}, with the right labels</small></h6>${row(one.from, '', 'A training image that the writer of this question saw, with its right label.')}` : ''}
+      return `<div class="tv-block tv-images"><h5>Where this question came from</h5><p class="tv-fine">The run learned it in iteration ${count(one.k)}.${esc(elsewhere)}${esc(now)}</p>
+        ${one.from.length ? `<h6>Written from<small>${plural(one.from.length, 'training image')}, with the right labels</small></h6>${row(one.from, '', 'A training image that the writer of this question saw, with its right label.')}` : '<p class="tv-fine">The record does not name the images that its writer saw.</p>'}
         ${right || wrong ? `<p class="tv-fine">Then the check read validation images with and without it${one.readings > 1 ? `, ${count(one.readings)} times` : ''}.</p>${right}${wrong}` : ''}</div>`;
     }
 
