@@ -292,9 +292,8 @@ def _build_request(
     examples: tuple[tuple[str, Path], ...] = (),
     pictures_first: bool = False,
 ) -> LabelRequest:
-    # Area-aware downsampler cap: MNIST prepares tiny (~112px) images so image
-    # token cost stays low; GenAI keeps the 1024px baseline. Threaded from the
-    # ontology down to prepare_image_for_labeling via LabelRequest.max_image_size.
+    # The area sets the picture size: every digit goes out at 280 x 280 pixels, a photo
+    # at up to 1024. It reaches prepare_image_for_labeling as LabelRequest.max_image_size.
     max_image_size = get_ontology(area).max_image_size
     return LabelRequest(
         image_path=sample.absolute_path,

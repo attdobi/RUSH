@@ -136,7 +136,7 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 | Stable Diffusion 1.4, 334 | 330.0, 97.7%, 0.1% | 330.4, 98.2%, 0.4% | 331.8, 98.7%, 0.0% |
 | WFIR portraits, 332 | 313.8, 100.0%, 11.0% | 317.6, 99.4%, 8.1% | 314.8, 97.6%, 8.0% |
 
-**On validation** the tree went from 4,821 to 4,831 right of 5,000, false alarms from 5.1% to 4.5%, recall from 97.9% to 97.7%. It grew for 15 steps and 36 minutes, and ended after five rounds of twelve writers without a kept draft.
+**On validation** the tree went from 4,821 to 4,831 right of 5,000, false alarms from 5.1% to 4.5%, recall from 97.9% to 97.7%. It grew for 15 steps and 36 minutes, and ended after five rounds of twelve writers without a kept draft. Its three questions reach level 4, with the starting question as level 1.
 
 **Costs:** simple question $1.42, tree $43.00, final reading $4.87. By model: Astra as writer $22.88, Haiku $23.70, Gemini 3.5 Flash-Lite $1.50, Luna $0.73, Gemini Decision 2 $0.46. Reading 1,000 photos costs $0.255 with the tree, $0.055 with the graph and $0.045 with the simple question.
 
@@ -186,7 +186,7 @@ With the graph, Gemini 3.5 Flash-Lite gets 117 digits right that it had wrong in
 | Tree | 6 changes | 54 | 86 | 9,366 to 9,445 | $36.19 |
 
 - **The graph's rules.** Step 1: "Favor 8 when the upper strokes converge at a narrow waist and widen again below into a loop or rounded teardrop, even if the top is open or the lower loop is filled in. Keep 7 when the descending stroke remains a single stem, even with a crossbar or short terminal hook." Step 3: "Trace the apparent tail below the waist. If it returns to the waist around even a tiny dark hole or narrow slit, choose 8, even when the upper loop is angular or partly open. Keep 9 when the upper loop leads to a single free-ended stroke that bends or thickens without enclosing a lower space."
-- **The tree's questions** look for an 8 below the answers 9, 7 and 4 (does the digit narrow in the middle and widen again, is there a closed loop in the lower half) and below 2 and 6 (do two strokes cross in the middle). The first four changes came in the first 18 minutes, the last at 44.
+- **The tree's questions** look for an 8 below the answers 9, 7 and 4 (does the digit narrow in the middle and widen again, is there a closed loop in the lower half) and below 2 and 6 (do two strokes cross in the middle). The first four changes came in the first 18 minutes, the last at 44. The six changes hold eleven questions: three each below 2 and 9, two each below 4 and 6, one below 7. The deepest one is on level 4, with the starting question as level 1. Six levels were allowed.
 
 **What is left to win.** Haiku gets 736 of the 10,000 validation digits wrong in at least one of three readings of the simple question, and 535 in all three. The graph corrects 140 of these steady mistakes and the tree 94, 54 of them the same. 355 are untouched by both. The price: of 9,264 digits that were always right, the graph gets 61 wrong and the tree 20. Mistakes by true digit in the first reading, 1,000 of each:
 
@@ -213,7 +213,7 @@ The graph helps with 8s that were read as 2, 5 or 6, where the tree hardly does.
 
 - **Verdicts, by the rule set before:** graph better, tree better, graph against tree no answer (171 / 133, p 0.47). Against the control the graph has 178 / 101 and the tree 78 / 30, both p < 0.001. Against Gemini 3.5 Flash-Lite with the simple question (4,752) neither gives an answer: the graph has 3.5 more right (p 0.84), the tree 13 fewer (p 0.40).
 - **The 8 again.** Of 500, 372 are right with the simple question, 440 with the graph and 421 with the tree. The tree pays with a few 4s, 7s and 9s, the graph with a few of most digits.
-- **What the tree asks.** Below the answer 9: "Does the mark have a narrow waist near the middle where strokes spread apart on both sides below the waist as well as above it?" Below 7, 9 and 4: is there a dark spot in the lower part that the white stroke surrounds. All four came in the first seven minutes (9,362 to 9,443 right of 10,000 on validation). 28 more steps kept nothing.
+- **What the tree asks.** Below the answer 9: "Does the mark have a narrow waist near the middle where strokes spread apart on both sides below the waist as well as above it?" Below 7, 9 and 4: is there a dark spot in the lower part that the white stroke surrounds. All four came in the first seven minutes (9,362 to 9,443 right of 10,000 on validation). 28 more steps kept nothing. The deepest question is on level 3, with the starting question as level 1.
 - **Why it stopped.** Of the 70 questions checked after that, 25 had no gain on the other half of the training digits, 36 were too close to chance, and 9 were refused only because digits in one request lean the same way, so chance is counted by request.
 - **The third round's tree,** read once here, gets 4,739.
 - **The other models,** one reading each. The graph lifts Gemini 3.5 Flash-Lite again, 4,797 in place of 4,756 (131 / 82 against its second reading, p 0.002), and harms Luna again, 4,611 in place of 4,708. The new tree suits only Haiku: Gemini 3.5 Flash-Lite falls to 4,688 with it (9 / 69) and Luna to 4,682 (12 / 39). Most of the Decisions models' reading is still open, for the same reason as above.
