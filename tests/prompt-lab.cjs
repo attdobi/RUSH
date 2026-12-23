@@ -182,6 +182,8 @@ async function checkDataset(page, demo, label, other, source) {
     await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
     await at('#labAudit [data-audit-node="' + edited + '"]').click();
     await at('body.view-lab .policy-graph-block').waitFor();
+    // A graph of labeled digits opens a card of its own, which leads to the rule's whole record.
+    if (await at('#policyGraphPanel [data-whole-record]').count()) await at('#policyGraphPanel [data-whole-record]').click();
     // Play and the guideline's history follow the run's own versions, not every version of the area.
     const path = await page.evaluate(() => window.rushPolicyGraph.lineageFor()?.versions || null);
     if (path) {
