@@ -101,6 +101,23 @@ Written down on 23 December 2026 at 05:08 UTC, before any language model read an
 - The asynchronous batch modes of Anthropic and OpenAI both take these requests at half price, which would make it about $1.22. Neither is built into RUSH: the judge worker sends each request and waits for it, so a batch path is new code for each provider (send, wait up to a day, collect, write the same run records). OpenAI's cheaper waiting tier is not offered for Sol. No Google reader is in this policy.
 - The validation test already says what the reading would show: about 98%, give or take half a point. That is below the networks of 1998 (99.2%) and below the trained network on the same validation digits (99.47%). The reading can be done once, and the rules are still being grown. So the advice to the owner is to keep the one reading for the version of the rules that is meant to stand, and not to spend it on this one. The owner's coordinator agreed at 05:38 UTC: the language models stay off the official test digits until the grown rules are final. The owner's own condition was that the reading has to be worth its cost, and a later word of his goes here.
 
+## What the readings cost
+
+Every paid reading of this work, 23 December 2026 (UTC), all on digits. They ran as normal runs, 62 paid ones, so the site's count of that day includes them. Eleven more were refused by a provider for missing credit and cost nothing.
+
+| test | from | to | cost |
+| --- | --- | --- | ---: |
+| Which stronger model reads the digits Luna is unsure about, on 495 training digits | 03:26 | 03:37 | $3.11 |
+| Picture size, model by model, on the doubtful training digits (Luna on all 1,920 at 56 and 112 pixels) | 03:54 | 04:39 | $7.14 |
+| The second look at the old picture sizes: its one test on 1,000 validation digits | 04:19 | 04:20 | $0.70 |
+| Astra with one doubtful digit to a request in place of ten, 395 training digits | 04:22 | 04:42 | $1.57 |
+| Sonnet, Opus and Fable as second readers, on the doubtful training digits | 04:42 | 04:46 | $3.63 |
+| The second look at 280 pixels: two cheap readers on 1,920 training digits, five stronger readers on 622 | 05:04 | 05:22 | $7.99 |
+| The second look at 280 pixels: its one test on 4,000 validation digits | 05:25 | 05:31 | $0.98 |
+| all | | | $25.11 |
+
+By model, in the row of the 280 pixel training round: Fable $2.60, Astra $1.66, Helium $1.54, Opus $1.47, Sol $0.53, Luna $0.09, Haiku $0.08. The validation test: Sol $0.63, Luna $0.19, Haiku $0.16. The network cost nothing: it trains on the owner's machine.
+
 ## What did not help
 
 - Larger pictures for Luna as a judge: 1,867 right of 1,920 at 28 pixels, 1,852 at 56, 1,832 at 112.
