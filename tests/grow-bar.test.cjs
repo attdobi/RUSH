@@ -85,7 +85,7 @@ test('a step of the graph without a known run is told by comparing it with the o
   const before = (...names) => ({ nodes: new Set(names.map((name) => name.toLowerCase())), names: new Map(names.map((name) => [name.toLowerCase(), name])) });
   assert.equal(told(graph('A', 'B'), before('A'), few), 'added “B”');
   assert.equal(told(graph('A', 'C'), before('A', 'B'), few), 'added “C” and took out “B”');
-  assert.equal(told(graph('A'), before('A'), few), 'left the list of rules as it was');
+  assert.equal(told(graph('A'), before('A'), few), 'kept the same rules, though their wording can have changed');
   // A rule can keep its place in the graph and get a new name.
   const named = (...titles) => ({ nodes: titles.map((title, i) => ({ id: `r${i}`, title })) });
   const were = (...titles) => ({ nodes: new Set(titles.map((_, i) => `r${i}`)), names: new Map(titles.map((title, i) => [`r${i}`, title])) });

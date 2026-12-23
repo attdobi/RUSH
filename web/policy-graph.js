@@ -368,7 +368,7 @@
     const added = model.nodes.filter(node => !before.nodes.has(node.id)).map(node => name(node.title));
     const renamed = model.nodes.filter(node => before.nodes.has(node.id) && before.names.get(node.id) !== node.title);
     const names = renamed.length > 1 ? `renamed ${renamed.length} rules` : renamed.map(node => `renamed ${name(before.names.get(node.id))} to ${name(node.title)}`).join('');
-    return [[few('added', added), few('took out', gone)].filter(Boolean).join(names ? ', ' : ' and '), names].filter(Boolean).join(' and ') || 'left the list of rules as it was';
+    return [[few('added', added), few('took out', gone)].filter(Boolean).join(names ? ', ' : ' and '), names].filter(Boolean).join(' and ') || 'kept the same rules, though their wording can have changed';
   }
 
   // The first use of the bar fetches the other steps, so that the drawing keeps up with it.
@@ -2109,24 +2109,25 @@
   }
 
   // On a phone the card of a rule lies over the lower end of the screen, so the drawing moves up to the
-  // bar at the top, where both can be seen. In the full screen the drawing is taller than the room above
-  // the card, so it moves until the rule itself stands clear.
+  // bar at the top. In the full screen or on a short screen it is taller than the room above the card.
+  // Then it moves on until the rule itself stands clear.
   function clearTheCard(id, moving) {
     const layout = view?.wrap.querySelector('.policy-graph-layout');
     if (!layout || !isShown(view.canvas) || getComputedStyle(layout).flexDirection !== 'column') return;
-    const canvas = view.canvas.getBoundingClientRect(), behavior = motionOk() ? 'smooth' : 'auto';
+    const canvas = view.canvas.getBoundingClientRect(), card = layout.querySelector('.policy-graph-side').getBoundingClientRect(), behavior = motionOk() ? 'smooth' : 'auto';
+    const rule = view.nodes.selectAll('g.policy-node').filter(d => d.id === id).node();
+    const end = 10 + (moving || !rule ? canvas.top + canvas.height / 2 + 40 : rule.getBoundingClientRect().bottom);
     if (isExpanded()) {
-      const rule = view.nodes.selectAll('g.policy-node').filter(d => d.id === id).node();
-      const end = moving || !rule ? canvas.top + canvas.height / 2 + 40 : rule.getBoundingClientRect().bottom;
-      const top = end + 10 - layout.querySelector('.policy-graph-side').getBoundingClientRect().top;
-      if (top > 0) graphBlock().scrollBy({ top, behavior });
+      if (end > card.top) graphBlock().scrollBy({ top: end - card.top, behavior });
       return;
     }
-    const top = canvas.top - window.rushGrowBar.barEnd() - 8;
+    // The card sticks to the lower end of the screen while the drawing is in view.
+    const top = Math.max(canvas.top - window.rushGrowBar.barEnd() - 8, end - (window.innerHeight - 10 - card.height));
     if (Math.abs(top) > 4) window.scrollBy({ top, behavior });
   }
 
-  function applySelection(id, { keepPanel = false } = {}) {
+  // `still`: the page stays where it is, because the reader chose nothing just now.
+  function applySelection(id, { keepPanel = false, still = keepPanel } = {}) {
     const nodes = currentPayload?.nodes || [];
     const node = id ? nodes.find(n => n.id === id) : null;
     currentFocus = node ? node.id : null;
@@ -2145,7 +2146,7 @@
     const moving = revealNode(node.id);
     if (keepPanel && panel?.dataset.nodeId === node.id) return;
     openPanel(node);
-    if (!keepPanel) clearTheCard(node.id, moving);
+    if (!still) clearTheCard(node.id, moving);
   }
 
   function renderGraph(payload, focusId = null) {
@@ -2170,7 +2171,7 @@
       v.userZoomed = false;
     }
     draw({ animate: existing });
-    applySelection(currentFocus, { keepPanel: existing && sameVersion });
+    applySelection(currentFocus, { keepPanel: existing && sameVersion, still: existing });
     wake();
     playAfterRender();
     renderBar();

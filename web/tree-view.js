@@ -1352,7 +1352,8 @@
     const minGap = Math.max(MIN_DX, widest + 14);
     let pad = Math.max(PAD, widest / 2 + 8);
     // A tree that leans to one side is far narrower than all its ends side by side, so ask its real
-    // width. Growth keeps one direction from the first frame to the last.
+    // width. Growth keeps one direction from the first frame to the last, also where a frame is drawn
+    // smaller to fit the height: the screen decides, not the size of the frame.
     const spread = (top) => {
       let min = Infinity;
       let max = -Infinity;
@@ -1360,7 +1361,7 @@
       return max - min;
     };
     const frames = isStacked() ? state.versions.map(v => d3.hierarchy(v.tree.root, node => node.children)) : [];
-    const vertical = Math.max(spread(root.copy()), ...frames.map(spread)) + pad * 2 <= width;
+    const vertical = Math.max(spread(root.copy()), ...frames.map(spread)) + pad * 2 <= (frames.length ? state.across : width);
     const DY = width < 480 ? 66 : LEVEL;
     let size;
     if (vertical) {
@@ -1462,6 +1463,7 @@
   // of it, and a tree that is taller than the screen gets a little smaller on the page too.
   function fitStage() {
     const { canvas } = els, width = Math.max(260, Math.round(canvas.clientWidth || 640)), full = state.full;
+    state.across = width;
     const room = full ? canvas.clientHeight - 2 : window.innerHeight - 200;
     const height = (tree, zoom = 1) => computeGeometry(tree, width / zoom).height * zoom;
     const fit = (tree, space, least, most) => {
