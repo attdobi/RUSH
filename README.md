@@ -6,13 +6,16 @@
 
 **[Tree growth and larger cold starts](docs/tree-growth.md)** · Compare direct questions with learned splits. In Prompt Lab, open Graph for first-draft effects by difficulty or Tree for random and low-confidence examples.
 
-**What growing brought, 23 December 2026.** Digits and AI photos are two separate studies, and each has its own answer. Claude Haiku 5.5 labeled, our drafter wrote the rules, and no growth step had seen the final images. The experiments have ended.
+**What growing brought, 23 December 2026.** Can a policy that an AI drafter grows, as a graph or as a tree, improve labeling over one simple question? We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality. GPT-6 Luna and Gemini 3.5 Flash-Lite then labeled the final images with the same policies. Digits and AI photos are two separate studies, and each has its own answer.
 
-- **Digits: yes.** A grown graph and a grown tree both beat the simple question in all three final tests. With rules in words the two tie: 4,746 and 4,740 of 5,000 final digits right, against 4,695 with the question alone. In the third test the graph could also show labeled digits, and the tree could not: 4,866 with the graph, 4,804 with the tree, 4,673 with the question.
-- **AI photos: no proven gain.** Haiku gets 96% to 98% right with the question alone, and nothing that grew made a clear difference.
-- **The majority of all three judges: not shown.** One of seven comparisons is a clear gain. Haiku alone labeled while the policies grew, so they fit its mistakes and not the panel's.
+- **Digits: yes.** Haiku went from 94% right with the simple question to 95% with rules in words. Graph and tree tie there, with 4,746 and 4,740 of 5,000 final digits right against 4,695. In the third test the graph could also show labeled digits, and the tree could not: 97% with the graph, 96% with the tree.
+- **AI photos: no proven gain.** Haiku gets 96% to 98% right with the simple question alone.
+- **The rules do not carry over reliably.** Luna got worse with them in eight of nine comparisons. Gemini got better in two of seven and worse in one.
+- **Three labelers together know more than one.** With the simple question their majority vote got more digits right than any one of them. On photos Haiku alone was better. The images on which the three disagree hold 85% to 97% of each labeler's mistakes.
+- **The Decisions APIs on the grown tree.** The digit tree did not help the Decisions APIs of OpenAI and Google. In the third test OpenAI's fell from 92.7% right with the simple question to 78.3%. Google's shows no clear change, 95.2% and 94.8%. The tree had grown from Haiku's mistakes.
+- **Next.** We try to improve the decision quality of a group of labelers in place of one. It has not been started.
 
-[All final tests with their images and costs](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md)
+[What we tested, what we learned and what it cost](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [How the winner is decided](docs/graph-vs-tree-rule.md) · [Taking over the work](HANDOFF.md#taking-over--23-december-2026)
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
 

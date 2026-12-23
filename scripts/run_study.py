@@ -32,6 +32,12 @@ A stop signal is passed on to the running steps, so Cancel works.
 ``--end-growth`` lets a study that was stopped while it grew go on without the rest of the growth:
 what the graph and the tree have kept so far stands, and ``--resume`` starts the next step.
 
+Every labeler labels every image: a step without ``models`` has the standard panel, and a paid
+study in which a step leaves one of the three out does not start. The owner can decide otherwise.
+Then the study says so under ``fewer_labelers``, and its record repeats it.
+
+``max_usd`` is what the owner allows for the whole study, on top of the limit for the day.
+
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
 With one image per request, ``order`` says how its parts follow each other, if not image,
@@ -40,6 +46,10 @@ question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
 With ``example_uploads`` that holds for the example pictures of a graph alone.
+
+A ``judges`` step with ``half_price`` has Claude answer in batches, all its readings at once
+(``pipeline/providers/anthropic_batches.py``). That costs half and can take an hour, rarely a day.
+A final step does the same for what it can with the option ``--half-price``.
 
     python scripts/run_study.py --study baseline --plans DIR            # offline rehearsal
     python scripts/run_study.py --study baseline --plans DIR --live --allow-spend
@@ -200,6 +210,19 @@ def learner(study: dict) -> str | None:
 
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
+
+
+def left_out(study: dict) -> list[str]:
+    """The labelers of the standard panel that some step of the study does not ask."""
+    asked = []
+    for step in study["steps"]:
+        options = step.get("options", [])
+        named = dict(zip(options, options[1:])).get("--judges")
+        if step["kind"] == "final" and named is not None:
+            asked.append(named.split(","))
+        elif step["kind"] not in ("final", "direct"):    # Every other final reading asks the whole panel.
+            asked.append(_readers(step))
+    return [judge for judge in standard.PANEL if any(judge not in readers for readers in asked)]
 
 
 def _at_once(step: dict) -> int:
@@ -429,6 +452,7 @@ class Runner:
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
             **({"one_image_order": study["order"]} if "order" in study else {}),
+            **{key: study[key] for key in ("fewer_labelers", "max_usd") if key in study},
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -504,6 +528,11 @@ class Runner:
 
     def _limit(self) -> float:
         return daily_limit.read(ROOT / "data")
+
+    def _left(self) -> float:
+        """What the next step may spend: the rest of the day, and of what this study may cost."""
+        return min(self._limit() - self._spent_today(),
+                   self.study.get("max_usd", float("inf")) - self.state["cost_usd_total"])
 
     def _spent_today(self) -> float:
         """Every paid call of the day, from any run. The day starts at this computer's midnight."""
@@ -616,6 +645,8 @@ class Runner:
                     record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
             if "policy" in step:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
+            if step.get("half_price") and any(not judge.startswith("anthropic/") for judge in _readers(step)):
+                raise ValueError(f"{step['title']}: only Claude answers in batches")
             for source in step.get("policies", {}).values():
                 if (path := earlier_run(source)) and not path.is_file():
                     raise ValueError(f"{source} is not here")
@@ -679,12 +710,16 @@ class Runner:
         If the step names a ``policy``, a graph that grew in an earlier study, they answer with its rules.
         The two sets never share a run: the drafter may learn from one only. A second and third
         reading tell a change that repeats from chance. They wait for the first one, which fills
-        the provider's cache.
+        the provider's cache. With ``half_price`` all of them are sent at once.
         """
         plan, manifest = self._files(step)
         doc, models, spend = load_split_plan(plan), _readers(step), Spend()
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
         version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
+        readings, in_batches = step.get("readings", 1), bool(step.get("half_price"))
+        if in_batches and self.live and judge_pass.half_price_usd(
+                models, readings * sum(map(len, images.values()))) > budget:
+            raise StudyStopped("cost_cap")
 
         def read(reading: int, name: str, at_once: int) -> bool:
             got = judge_pass.JudgePass()
@@ -701,7 +736,8 @@ class Runner:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
                                models=models, ids=images[name], manifest=manifest, version=version,
                                concurrency=at_once, per_request=_per_request(step),
-                               stage=name, paid=_paid(self.live), into=got,
+                               stage=name, into=got,
+                               paid=[*_paid(self.live), *[judge_pass.HALF_PRICE] * (in_batches and self.live)],
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
                 with self.lock:
@@ -709,8 +745,7 @@ class Runner:
                     _note(record, record["records"], spend.block())
             return judge_pass.too_many(got.missing, images[name])
 
-        readings = step.get("readings", 1)
-        for numbers in ([1], range(2, readings + 1)):
+        for numbers in ([range(1, readings + 1)] if in_batches else [[1], range(2, readings + 1)]):
             passes = [(n, name) for n in numbers for name in images]
             share = max(1, 2 * _at_once(step) // max(1, len(passes)))
             if passes and any(side_by_side([partial(read, *one, share) for one in passes])):
@@ -781,7 +816,8 @@ class Runner:
             return code or 1
         _note(record, [{"kind": "final", "id": key}], state["spend"])
         primary = state["primary_reader"]
-        record["final"] = {
+        # Without one it tests no learned rule for a judge, so no page may lead with it.
+        record["final" if primary else "readers_final"] = {
             **{name: state.get(name) for name in FINAL_FIELDS},
             **{name: state[name].get(primary) for name in PRIMARY_FIELDS},
             "other_comparisons": {reader: rows for reader, rows in state["comparisons"].items()
@@ -833,7 +869,7 @@ class Runner:
                 left_over = [i for i in group if self.state["steps"][i]["status"] != "completed"]
                 if not left_over:
                     continue
-                left = self._limit() - self._spent_today()
+                left = self._left()
                 if self.live and left < MIN_STEP_USD:
                     raise StudyStopped("cost_cap")
                 side_by_side([partial(self._step, i, left) for i in left_over])
@@ -931,6 +967,8 @@ def main(argv: list[str] | None = None) -> int:
         study = load_study(args.study)
         if args.live and study.get("waits_for"):
             raise ValueError(f"it waits for {study['waits_for']}")
+        if args.live and not study.get("fewer_labelers") and (missing := left_out(study)):
+            raise ValueError("every labeler labels every image, and it leaves out " + ", ".join(missing))
         runner = Runner(study, plans=args.plans, live=args.live,
                         archives=args.count_runs_in, resume=args.resume)
         runner.check()

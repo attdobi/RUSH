@@ -23,8 +23,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import sys
+import time
 from pathlib import Path
+from typing import Any
 
 # Make `pipeline` importable when running the script directly.
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +48,9 @@ from pipeline.providers._config import resolve_temperature  # noqa: E402
 from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
     DEFAULT_PROMPT_VERSION,
+    ClientFactory,
     ModelSpec,
+    RunSummary,
     deterministic_fake_factory,
     run_completed_with_results,
     run_labeling,
@@ -170,6 +176,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="A label_votes.jsonl of an earlier run with the same policy, prompt and one image "
                              "per request. Its answers are taken over at no cost, and only the other images "
                              "are asked. Can be given more than once (pipeline/stored_answers.py).")
+    parser.add_argument("--half-price", action="store_true",
+                        help="Claude only, with a brief prompt: send all requests in batches and wait for the "
+                             "answers. That costs half and takes up to an hour, rarely a day "
+                             "(pipeline/providers/anthropic_batches.py).")
     parser.add_argument("--allow-holdout", action="store_true",
                         help="Required to dispatch against a locked benchmark (test) split (holdout or validation).")
     parser.add_argument("--live", action="store_true",
@@ -295,6 +305,31 @@ def _resolve_factory(
     return _factory
 
 
+def _label_at_half_price(options: dict[str, Any], folder: Path) -> RunSummary:
+    """Write all requests down, have them answered in batches, and label with those answers."""
+    from pipeline.providers import anthropic_batches, anthropic_files
+    from pipeline.providers.registry import build_client
+
+    def through(stand_in: Any) -> ClientFactory:
+        return lambda spec: build_client(spec.model_id, client=stand_in)
+
+    # To keep a photo costs more than half price saves, and in a batch the next request may not find it.
+    os.environ[anthropic_files.ONCE_VAR] = "1"
+    # Both passes have to send every photo in the same way, by its file id or in full.
+    os.environ[anthropic_files.UNTIL_VAR] = str(time.time() + anthropic_batches.ANSWERED_WITHIN_S)
+    # A run that is stopped leaves the block below, which cancels its batches.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("[X2] stopped"))
+    sdk = build_client(options["models"][0].model_id)._ensure_client()
+    with anthropic_batches.HalfPrice(sdk, folder) as batches:
+        # One after the other, so that the same images always make the same batches.
+        run_labeling(**{**options, "runs_root": batches.scratch, "concurrency": 1},
+                     client_factory=through(batches.keeping))
+        batches.send()
+        batches.wait()
+        return run_labeling(**options, client_factory=through(batches.answering),
+                            half_price=batches.on_record())
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
@@ -370,6 +405,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             enriched.append(ModelSpec(model_id=mid, resolved_temperature=resolve_temperature(mid)))
     model_specs = enriched
+    if args.half_price and not (args.live and args.prompt_version in kg_label.VERSIONS
+                                and all(spec.provider == "anthropic" for spec in model_specs)):
+        print("[X2] --half-price needs --live, Claude models and a brief prompt", file=sys.stderr)
+        return 2
     sample_ids = (
         [s.strip() for s in args.sample_ids.split(",") if s.strip()]
         if args.sample_ids
@@ -438,12 +477,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[X2] {exc}. No judge calls made.", file=sys.stderr)
             return 2
 
-    factory = _resolve_factory(
-        use_live=args.live,
-        reasoning_effort=args.reasoning_effort,
-        local_reasoning=local_reasoning,
-    )
-    summary = run_labeling(
+    options = dict(
         models=model_specs,
         sample_manifest_path=args.manifest,
         split=args.split,
@@ -456,7 +490,6 @@ def main(argv: list[str] | None = None) -> int:
         policy_version=args.policy_version,
         area=area,
         prompt_version=args.prompt_version,
-        client_factory=factory,
         concurrency=args.concurrency,
         batch_size=args.batch_size,
         batch_order=args.batch_order,
@@ -468,6 +501,18 @@ def main(argv: list[str] | None = None) -> int:
         label_cache=args.label_cache,
         stored_answers=args.stored_answers,
     )
+    if args.half_price:
+        from pipeline.experiment.judge_pass import REFUSED_FOR_MONEY
+        from pipeline.providers.anthropic_batches import RefusedForMoney
+
+        try:
+            summary = _label_at_half_price(options, args.runs_root.parent / "half-price")
+        except RefusedForMoney as exc:
+            print(f"[X2] {exc}", file=sys.stderr)
+            return REFUSED_FOR_MONEY
+    else:
+        summary = run_labeling(**options, client_factory=_resolve_factory(
+            use_live=args.live, reasoning_effort=args.reasoning_effort, local_reasoning=local_reasoning))
 
     completed_with_errors = summary.errored_calls > 0 and run_completed_with_results(summary)
     fatal_error = summary.fatal_error

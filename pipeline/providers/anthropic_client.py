@@ -17,7 +17,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,14 +51,21 @@ from pipeline.providers.base import (
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
-from pipeline.providers.pricing import compute_call_cost
+from pipeline.providers.pricing import BATCH_FACTOR, compute_call_cost
 from pipeline.providers.retries import retry_call
 
 logger = logging.getLogger(__name__)
 
+# What Claude keeps of a request for the next five minutes. Each use adds five more.
+FIVE_MINUTES = {"type": "ephemeral"}
+
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
+
+
+def _marks_allowed() -> bool:
+    return os.environ.get("RUSH_ANTHROPIC_PROMPT_CACHE", "on") == "on"
 
 
 def _haiku_format(ontology: Ontology, *, grouped: bool) -> dict[str, Any]:
@@ -165,10 +172,10 @@ class AnthropicClient(LabelClient):
         return self._client
 
     @staticmethod
-    def _policy_block(text: str) -> dict[str, Any]:
+    def _policy_block(text: str, mark: Mapping[str, str] = FIVE_MINUTES) -> dict[str, Any]:
         block: dict[str, Any] = {"type": "text", "text": text}
-        if os.environ.get("RUSH_ANTHROPIC_PROMPT_CACHE", "on") == "on":
-            block["cache_control"] = {"type": "ephemeral"}
+        if _marks_allowed():
+            block["cache_control"] = dict(mark)
         return block
 
     def _build_messages(
@@ -188,8 +195,8 @@ class AnthropicClient(LabelClient):
         # cache_control breakpoint caches system + this text block; each
         # subsequent call in the pass re-reads it at ~0.1x input price
         # instead of re-paying the full ~5-7k-token policy per image.
-        # Minimum cacheable prefix is model-dependent (Haiku 4.5: 4096
-        # tokens) — a tiny policy silently skips caching, which is harmless.
+        # Claude keeps nothing shorter than 512 tokens (Haiku 5.5, Sonnet 5.6,
+        # Opus 5.6). A shorter start is billed as usual, which is harmless.
         return [
             {
                 "role": "user",
@@ -308,24 +315,33 @@ class AnthropicClient(LabelClient):
         def words(part: str) -> dict[str, Any]:
             return {"type": "text", "text": part}
 
+        # One lifetime for every mark of a request: a shorter one may not stand before a longer one.
+        # An hour is for photos that will be read again.
+        an_hour = uploads is not None and anthropic_files.read_again()
+        mark = anthropic_files.CACHE if an_hour else FIVE_MINUTES
         with_file_id = anthropic_files.for_examples() if first.examples else None
         examples = example_pieces(first, words, lambda r: {
             "type": "image", "source": self._picture(r, with_file_id, prepare_example)[1]})
         if examples:
-            examples[-2]["cache_control"] = {"type": "ephemeral"} if uploads is None else dict(anthropic_files.CACHE)
+            examples[-2]["cache_control"] = dict(mark)
         before, after = kg_label.around_photos(text, first.area)
         order = kg_label.one_image_order(first.area) if len(requests) == 1 else None
-        if uploads is not None and not (order and after) and anthropic_files.read_again():
+        if an_hour and not (order and after):
             # Behind rules of its own a photo would be stored anew for every draft, and never read again.
-            pictures[-1]["cache_control"] = dict(anthropic_files.CACHE)
+            pictures[-1]["cache_control"] = dict(mark)
         if first.pictures_first or uploads is None or order:
             # Keep the instructions and policy before the variable image IDs.
-            blocks = in_order(first, words if first.pictures_first else self._policy_block, text,
-                              examples, pictures)
+            blocks = in_order(first, words if first.pictures_first else lambda part: self._policy_block(part, mark),
+                              text, examples, pictures)
         else:
             # What changes from run to run comes last, so that the photos stay in the cache.
             blocks = [*(words(part) for part in (before,) if part), *examples, *pictures,
                       *(words(part) for part in (after,) if part)]
+        start = blocks[:blocks.index(pictures[0]) + 1]
+        if _marks_allowed() and not any("cache_control" in block for block in start):
+            # The system text, Haiku's output format and all that stands before the first picture are the same in
+            # every request. For Haiku's simple question that is 610 of 750 tokens, enough for Claude to keep.
+            pictures[0]["cache_control"] = dict(mark)
         params = self._build_api_params(messages=[{"role": "user", "content": blocks}], ontology=ontology)
         params["system"] = system
         params["max_tokens"] = min(32_000, self.config.max_tokens * len(requests))
@@ -373,7 +389,8 @@ class AnthropicClient(LabelClient):
         return batch_results(requests, prepared, ontology, items, raw,
                              elapsed=elapsed, attempts=attempts, inputs=inputs, outputs=outputs,
                              cached=cached, written=written,
-                             **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if uploads else {}))
+                             **({"write_factor": anthropic_files.CACHE_WRITE_FACTOR} if an_hour else {}),
+                             **({"price_factor": BATCH_FACTOR} if self._was_in_a_batch(response) else {}))
 
     def _picture(self, request: LabelRequest, uploads: anthropic_files.Uploads | None,
                  prepare: Callable[..., PreparedImage] = prepare_image_for_labeling,
@@ -558,6 +575,13 @@ class AnthropicClient(LabelClient):
                 return None
 
         return _field("cache_read_input_tokens"), _field("cache_creation_input_tokens")
+
+    @staticmethod
+    def _was_in_a_batch(response: Any) -> bool:
+        """Whether this answer came at half price (``anthropic_batches``)."""
+        usage = response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+        tier = usage.get("service_tier") if isinstance(usage, dict) else getattr(usage, "service_tier", None)
+        return tier == "batch"
 
     @staticmethod
     def _extract_text(response: Any) -> str:

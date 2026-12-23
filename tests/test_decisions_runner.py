@@ -74,3 +74,48 @@ def test_unpriced_or_refused_questions_are_never_a_finished_run(
     if cost is None:
         assert run["cost_usd"] is None and run["usd_per_1000_images"] is None
         assert run["unpriced_calls"] == 1
+
+
+def _run(tmp_path, monkeypatch, *errors):
+    """One reading of four images, one at a time. ``errors`` are the replies to its first calls."""
+    left = list(errors)
+
+    def answer(self, image_path, question, **_):
+        error = left.pop(0) if left else None
+        if error:
+            return DecisionResult("stub", error=error)
+        return DecisionResult("stub", probabilities=dict.fromkeys(question.options, .1), top="1",
+                              provider_choice="1", cost_usd=.00001)
+    monkeypatch.setattr(zs.FakeDecisions, "ask", answer)
+    code = zs.main(ARGS + ["--limit", "2", "--concurrency", "1", "--out-dir", str(tmp_path)])
+    (folder,) = tmp_path.iterdir()
+    calls = [json.loads(line) for line in (folder / "calls.jsonl").read_text().splitlines()]
+    return code, json.loads((folder / "run.json").read_text()), calls
+
+
+def test_an_image_that_the_safety_filter_refuses_stays_unanswered_and_costs_nothing(tmp_path, monkeypatch):
+    code, run, calls = _run(tmp_path, monkeypatch, "safety_block:prohibited_content")
+    assert (code, run["status"], run["calls"], len(calls)) == (6, "incomplete", 4, 4)
+    refused = run["scores"]["validation"]
+    assert refused["safety_blocks"] == refused["plain_rule"]["unanswered"] == 1 and refused["coverage"] == .5
+    assert run["unpriced_calls"] == refused["unpriced_calls"] == 0
+    assert run["cost_usd"] == pytest.approx(.00003) and refused["cost_usd"] == pytest.approx(.00001)
+
+
+def test_a_call_without_a_reply_is_asked_once_more_at_the_end(tmp_path, monkeypatch):
+    lost = "provider_error:ReadTimeout:late"
+    code, run, calls = _run(tmp_path, monkeypatch, lost)
+    assert (code, run["status"], run["calls"], run["asked_again"]) == (0, "finished", 4, 1)
+    assert [c["error"] for c in calls] == [lost, *[None] * 4]
+    assert calls[0]["image_id"] == calls[-1]["image_id"] and len({c["image_id"] for c in calls}) == 4
+    # Nobody knows whether the first one was billed, but every image has an answer with a price.
+    assert run["cost_usd"] == pytest.approx(.00004) and run["unpriced_calls"] == 0
+
+
+@pytest.mark.parametrize("errors, limit, asked", [
+    (["provider_error:ReadTimeout:late", *[None] * 3, "provider_error:ReadTimeout:late"], 20, 5),
+    (["provider_error:ReadTimeout:late"] * 2, 1, 2)])
+def test_a_call_that_is_lost_twice_or_an_outage_ends_the_run(tmp_path, monkeypatch, errors, limit, asked):
+    monkeypatch.setattr(zs, "LOST_CALLS", limit)
+    code, run, calls = _run(tmp_path, monkeypatch, *errors)
+    assert (code, run["status"], len(calls), run["unpriced_calls"]) == (5, "stopped_unpriced", asked, 1)

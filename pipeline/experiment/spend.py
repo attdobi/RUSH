@@ -247,6 +247,11 @@ def direct_runs(folder: Path, *, before: Container[str], truth: Mapping[str, str
             and call["truth"] == truth.get(call["image_id"])]
 
 
+def direct_model(folder: Path) -> str:
+    """The Decisions model that a direct reading asked."""
+    return next(_read_jsonl(folder / "calls.jsonl"))["api"]
+
+
 def direct_spend(folders: Iterable[Path], *, stage: str = "start") -> Spend:
     """Direct readings by Decisions models, from their call logs.
 

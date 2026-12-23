@@ -113,15 +113,26 @@ def test_a_study_can_put_the_rules_or_the_question_in_front_of_a_single_image(tm
         {"image_id": "img001", "label": "8", "conf_score": .9, "reasoning": "A loop."}]})
     (asked,) = _requests(tmp_path, model, 1, MNIST_ONTOLOGY)
 
+    def marked():
+        return [n for n, part in enumerate(_blocks(model, send.call_args.kwargs)) if "cache_control" in part]
+
     def sent(order, policy=policy, area=AREA):
         monkeypatch.setenv(kg_label.ORDER_VAR, order)
         first = runner.picture_first(1, BRIEF, area)
         client.batch_label([replace(asked, prompt_version=BRIEF, policy_markdown=policy, pictures_first=first)])
         return _said(model, send.call_args.kwargs)
 
+    monkeypatch.setenv("RUSH_ANTHROPIC_PROMPT_CACHE", "on")
     assert rules.startswith("Rules\n- ") and sent("") == [*image, f"{question}\n\n{rules}"]
+    # Claude keeps all that is the same in front of the picture: here only the caption, behind the system text.
+    assert marked() == ([0] if model == HAIKU else [])
     assert sent(kg_label.RULES_FIRST) == [rules, *image, question]
+    assert marked() == ([1] if model == HAIKU else [])
     assert sent(kg_label.QUESTION_FIRST) == [f"{question}\n\n{rules}", *image]
+    assert marked() == ([0] if model == HAIKU else [])
+    monkeypatch.setenv("RUSH_ANTHROPIC_PROMPT_CACHE", "off")
+    sent("")
+    assert marked() == []
     # The simple question stays what it was before the first rule.
     plain = load_policy_markdown(START)
     assert sent(kg_label.RULES_FIRST, plain) == sent("", plain) == [*image, question]

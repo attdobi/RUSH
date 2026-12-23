@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 681" role="img" aria-labelledby="title desc">
-<title id="title">The digit graph that grew in round four</title>
+<title id="title">What the knowledge graph of test 3 contains</title>
 <desc id="desc">Three steps below the simple question. First a rule in words on telling an 8 from a 2, with four pictures. Then two sets of twelve labeled digits without words, each a digit that Haiku had read wrong. Right answers rise from 9,309 to 9,588, 9,645 and 9,677 of 10,000.</desc>
 <rect width="960" height="681" fill="#f9f8f4" rx="14"/>
 <g font-family="system-ui,sans-serif" fill="#222435">
-<text x="30" y="42" font-size="22" font-weight="700">The digit graph that grew in round four</text>
-<text x="30" y="68" font-size="15" fill="#5c6072">What Haiku gets with every digit: the question, one rule in words and 27 labeled digits, mostly its own mistakes.</text>
+<text x="30" y="42" font-size="22" font-weight="700">What the knowledge graph of test 3 contains</text>
+<text x="30" y="68" font-size="15" fill="#5c6072">What Haiku gets with every digit, all at once: the question, one rule in words and 27 labeled digits, mostly its own mistakes.</text>
 <path d="M114 370.8H126M126 198.5V543.0" stroke="#b9bac2" stroke-width="1.5" fill="none"/>
 <path d="M126 198.5H142" stroke="#b9bac2" stroke-width="1.5"/>
 <path d="M126 387.0H142" stroke="#b9bac2" stroke-width="1.5"/>

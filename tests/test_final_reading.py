@@ -1,6 +1,7 @@
 """The final reading: who answered what, what counts as wrong, who won. No paid calls."""
 import json
 import shutil
+import threading
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
@@ -247,7 +248,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ROOT", tmp_path)
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
-    script = {"dropped": 0, "dropped_for_good": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
+    script = {"dropped": 0, "dropped_for_good": 0, "refused": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
               "exits": [], "once": []}
     monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
@@ -292,15 +293,21 @@ def world(tmp_path, monkeypatch):
                 status="completed", cost_usd_total=.2,
                 traces=[dict(role="gate", file="traces/gate-t0.jsonl")])))
         else:
+            code = script["exits"].pop(0) if script["exits"] else 0
             for api in models:
+                broke = code and api == models[-1]    # Halfway. The ones before it were through.
                 folder = tmp_path / "data/zero-shot" / f"zs-{len(calls)}-{api[-1]}"
                 folder.mkdir(parents=True)
                 (folder / "calls.jsonl").write_text("".join(json.dumps(dict(
                     api=api, image_id=i, truth=truth[i], cost_usd=.001, input_tokens=9,
-                    pred_plain_rule=answer(i, "--policy-dir" in argv))) + "\n" for i in ids["final"]))
+                    pred_plain_rule=None if i in ids["final"][:script["refused"]]
+                    else answer(i, "--policy-dir" in argv))) + "\n"
+                    for i in ids["final"][:N // 2 if broke else N]))
+                (folder / "run.json").write_text(json.dumps(dict(
+                    status="stopped_unpriced" if broke else "incomplete" if script["refused"] else "finished")))
         if len(calls) == script["canceled_at"]:
             raise script["ending"]
-        return script["exits"].pop(0) if "--apis" in argv and script["exits"] else 0
+        return code if "--apis" in argv else 0
 
     monkeypatch.setattr(cli.Reading, "_call", call)
     tune = tmp_path / "tune/label_votes.jsonl"
@@ -310,10 +317,10 @@ def world(tmp_path, monkeypatch):
         confidence=.6 if truth[i] == "flag" else .9, prompt_version="kg-brief-v1",
         policy_graph_version=f"{AREA}.v0.0")) + "\n" for i in ids["fit"]))
 
-    def go(*extra, live=True, plan="final", tree_run=TREE_RUN):
+    def go(*extra, live=True, plan="final", tree_run=TREE_RUN, tuned=True):
         argv = ["--area", AREA, "--split-plan", str(tmp_path / f"{plan}.json"), "--manifest", str(manifest),
                 "--policy", "graph=exp-20261222T000000-aaaaaa", "--policy", f"tree={tree_run}",
-                "--tune-votes", str(tune), "--out-dir", str(tmp_path / "out"), *extra]
+                *(["--tune-votes", str(tune)] if tuned else []), "--out-dir", str(tmp_path / "out"), *extra]
         code = cli.main(argv + (["--live", "--allow-spend"] if live else []))
         found = sorted((tmp_path / "out").glob("*/final.json"))
         return code, json.loads(found[-1].read_text()) if found else None
@@ -343,6 +350,16 @@ def test_five_readers_three_policies_one_verdict(world):
     assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4)
     assert {row["stage"] for row in state["spend"]["rows"]} == {"final"}
     assert str(world["root"]) not in json.dumps(state)
+
+
+def test_without_a_judge_nobody_gets_a_verdict(world):
+    code, state = world["go"]("--judges", "", "--max-cost-usd", "5", tuned=False)
+    assert code == 0 and state["status"] == "completed"
+    assert state["primary_reader"] is None and state["verdicts"] is None
+    # Each Decisions model stands against its own simple question.
+    assert {r["reader"] for r in state["results"]} == set(state["comparisons"]) == set(cli.DECISIONS)
+    for rows in state["comparisons"].values():
+        assert rows["tree against simple question"]["gain"] > 0
 
 
 def test_only_the_judges_read_a_graph_that_comes_with_example_pictures(world):
@@ -589,6 +606,10 @@ def test_a_reading_that_breaks_counts_what_it_cost(world):
     assert state["cost_usd_total"] == pytest.approx(1.1)
 
 
+def _rows(state):
+    return sorted(state["results"], key=lambda r: (r["policy"], r["reader"]))
+
+
 def test_readers_side_by_side_give_the_same_result(world):
     paid = ("--max-cost-usd", "9", "--readings", "3", "--controls")
     _, one = world["go"](*paid)
@@ -598,22 +619,91 @@ def test_readers_side_by_side_give_the_same_result(world):
     assert code == 0 and all_at_once["status"] == "completed"
     for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
         assert all_at_once[key] == one[key]
+    assert _rows(all_at_once) == _rows(one)
+    # Each model has runs of its own, so the slowest does not hold up the others.
+    calls = [dict(zip(c, c[1:])) for c in world["calls"][before:]]
+    assert {c["--models"] for c in calls if "--models" in c} == {*cli.PANEL, *cli.DECISIONS}
+    assert {c["--apis"] for c in calls if "--apis" in c} == set(cli.DECISIONS)
 
-    def rows(state):
-        return sorted(state["results"], key=lambda r: (r["policy"], r["reader"]))
 
-    assert rows(all_at_once) == rows(one)
-    # Each judge has runs of its own, so the slowest does not hold up the others.
-    judges = [c[c.index("--models") + 1] for c in world["calls"][before:] if "--models" in c]
-    assert {j for j in judges if "," in j} == {",".join(cli.DECISIONS)} and set(cli.PANEL) < set(judges)
+@pytest.fixture
+def in_batches(world, monkeypatch):
+    """``in_batches(n, ...)``: a reading by Haiku alone. Its first ``n`` calls go on once all of them have begun."""
+    call = cli.Reading._call
+    tune = world["root"] / "tune/label_votes.jsonl"
+    tune.write_text(tune.read_text().replace(LUNA, HAIKU))
+
+    def go(n, *extra, cap="9", options=("--half-price",), **settings):
+        together = threading.Barrier(n, timeout=20)
+
+        def begin(self, argv, **kw):
+            if judge_pass.HALF_PRICE in argv:
+                together.wait()
+            with self.lock:
+                return call(self, argv, **kw)
+
+        monkeypatch.setattr(cli.Reading, "_call", begin)
+        before = len(world["calls"])
+        code, state = world["go"]("--max-cost-usd", cap, "--judges", HAIKU, "--primary", HAIKU, "--apis", "",
+                                  "--readings", "3", *options, *extra, **settings)
+        return code, state, world["calls"][before:]
+    return go
+
+
+def _by_kind(calls):
+    return Counter(("tree" if argv[0] != judge_pass.SCRIPT else argv[argv.index("--policy-version") + 1],
+                    judge_pass.HALF_PRICE in argv) for argv in calls)
+
+
+def test_readings_in_batches_are_all_sent_at_the_start(world, in_batches):
+    """Each can take an hour. Only a tree waits, for the answers that it starts from."""
+    _, usual, calls = in_batches(1, options=())
+    assert _by_kind(calls) == {("v0.0", False): 6, ("v1.1", False): 3, ("tree", False): 3}
+    shutil.rmtree(world["root"] / "out")
+    code, state, calls = in_batches(9)
+    assert code == 0 and state["status"] == "completed"
+    assert _by_kind(calls) == {("v0.0", True): 6, ("v1.1", True): 3, ("tree", False): 3}
+    for key in ("verdicts", "comparisons", "changed_on_second_reading", "cutoff", "cost_usd_total"):
+        assert state[key] == usual[key]
+    assert _rows(state) == _rows(usual)
+
+
+def test_a_graph_with_labeled_pictures_is_read_at_the_usual_price(world, in_batches):
+    (rule,) = (world["root"] / "policy-graph" / AREA / "v1.1").glob("*learned*")
+    rule.write_text(kg_label.with_examples(rule.read_text(), [("flag", "data/images/a.png")]))
+    code, _, calls = in_batches(6)
+    assert code == 0 and _by_kind(calls) == {("v0.0", True): 6, ("v1.1", False): 3, ("tree", False): 3}
+
+
+def test_batches_have_to_fit_under_the_cap_together_and_finished_ones_do_not_count(world, in_batches):
+    guess = judge_pass.half_price_usd([HAIKU], N)
+    assert guess == pytest.approx(N * (1100 * .1 + 100 * .5) / 1e6 / 2)
+    code, state, calls = in_batches(9, cap=f"{8.5 * guess:.6f}")
+    assert code != 0 and state["stop_reason"] == "cost_cap" and calls == []
+    shutil.rmtree(world["root"] / "out")
+    world["script"]["canceled_at"] = len(world["calls"]) + 10    # The first walk of the tree.
+    _, stopped, _ = in_batches(9)
+    assert stopped["status"] == "stopped" and len(stopped["runs"]) == 9
+    world["script"]["canceled_at"] = None
+    code, state, calls = in_batches(9, "--go-on-from", stopped["reading_id"], "--reading-id", "final-9", cap="1")
+    assert _by_kind(calls) == {("tree", False): 3} and state is not None and code == 0
+
+
+def test_half_price_is_for_claude_and_says_so(world, capsys):
+    assert world["go"]("--max-cost-usd", "5", "--half-price")[0] == 2 and not world["calls"]
+    assert "--side-by-side" in capsys.readouterr().err
+    code, _ = world["go"]("--max-cost-usd", "5", "--half-price", "--side-by-side")
+    halved = [argv[argv.index("--models") + 1] for argv in world["calls"] if judge_pass.HALF_PRICE in argv]
+    assert code == 0 and halved == [HAIKU] * 3
 
 
 def test_a_reader_that_breaks_off_does_not_stop_the_others_side_by_side(world):
-    world["script"]["exits"] = [4]    # A refusal for money, at the Decisions models.
+    world["script"]["exits"] = [4]    # A refusal for money, at one of the Decisions models.
     code, state = world["go"]("--max-cost-usd", "5", "--readings", "2", "--side-by-side")
     assert code != 0 and state["status"] == "stopped"
-    assert {r["reader"]: r["readings"] for r in state["results"] if r["policy"] == "tree"} == {
-        **dict.fromkeys(cli.PANEL, 1), LUNA: 2}
+    walked = {r["reader"]: r["readings"] for r in state["results"] if r["policy"] == "tree"}
+    (other,) = set(walked) & set(cli.DECISIONS)
+    assert walked == {**dict.fromkeys((*cli.PANEL, other), 1), LUNA: 2}
 
 
 def test_final_images_are_read_once(world):
@@ -643,10 +733,14 @@ def test_a_lost_call_of_a_decisions_model_does_not_end_a_reading_that_was_paid_f
     world["script"]["exits"] = [cli.DIRECT_LOST_CALL]
     code, state = world["go"]("--max-cost-usd", "5")
     assert code == 0 and state["status"] == "completed"
-    # The first try is paid for and on the record. Its answers are not used.
-    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4 + .2)
-    lost, again = [run for run in state["runs"] if run["kind"] == "direct"][:2]
-    assert lost["broke_off"] and "broke_off" not in again and not set(lost["ids"]) & set(again["ids"])
+    # The first try of the one that broke off is paid for and on the record. Its answers are not used.
+    assert state["cost_usd_total"] == pytest.approx(.9 + .4 + .4 + .05)
+    first, lost, again = [run for run in state["runs"] if run["kind"] == "direct"][:3]
+    assert lost["broke_off"] and "broke_off" not in first and "broke_off" not in again
+    assert [run["readers"] for run in (first, lost, again)] == [[api] for api in (*cli.DECISIONS, cli.DECISIONS[1])]
+    assert [argv[argv.index("--apis") + 1] for argv in world["calls"] if "--apis" in argv][:2] == [
+        ",".join(cli.DECISIONS), cli.DECISIONS[1]]
+    assert lost["ids"] != again["ids"]
     assert all(r["readings"] == 1 for r in state["results"] if r["reader"] in cli.DECISIONS)
 
 
@@ -655,6 +749,31 @@ def test_a_decisions_model_that_stays_away_ends_the_reading(world, exits):
     world["script"]["exits"] = list(exits)
     code, state = world["go"]("--max-cost-usd", "5")
     assert code != 0 and state["status"] != "completed" and world["script"]["exits"] == []
+    # Half of its answers are no result, and the one before it has its own.
+    assert {r["reader"] for r in state["results"] if r["reader"] in cli.DECISIONS} == {cli.DECISIONS[0]}
+
+
+def test_a_decisions_model_that_stays_away_does_not_take_the_other_one_along(world):
+    world["script"]["exits"] = [4]
+    code, state = world["go"]("--max-cost-usd", "5", "--judges", "", "--side-by-side", tuned=False)
+    assert code != 0 and state["status"] == "stopped"
+    assert Counter(r["reader"] for r in state["results"]) in [{api: 3} for api in cli.DECISIONS]
+    # Going on asks only the one that is missing.
+    (there,) = {r["reader"] for r in state["results"]}
+    code, state, calls = _go_on(world, state["reading_id"], "--max-cost-usd", "5", "--judges", "",
+                                "--side-by-side", tuned=False)
+    assert code == 0 and state["status"] == "completed" and not any(there in " ".join(argv) for argv in calls)
+    assert Counter(r["reader"] for r in state["results"]) == dict.fromkeys(cli.DECISIONS, 3)
+
+
+@pytest.mark.parametrize("refused, code", [(2, 0), (4, 1)])
+def test_a_decisions_model_may_leave_out_as_many_images_as_a_judge(world, refused, code):
+    world["script"]["refused"] = refused
+    ended, state = world["go"]("--max-cost-usd", "5")
+    assert ended == code
+    row = next(r for r in state["results"] if (r["policy"], r["reader"]) == (final.SIMPLE, cli.DECISIONS[0]))
+    assert (row["n"], row["missing"]) == (N, refused)
+    assert state["stop_reason"] == (None if code == 0 else "a Decisions model left out too many images")
 
 
 def test_a_judge_without_enough_answers_ends_the_reading(world):
@@ -689,7 +808,9 @@ def test_a_stopped_reading_goes_on_where_it_was(world):
         (r["policy"], r["ids"], 0) for r in stopped["runs"]]
     assert {r["taken_from"] for r in taken} == {stopped["reading_id"]}
     paid_for = [run for run in state["runs"] if not run.get("taken_from")]
-    assert len(calls) == len(paid_for) == len(whole["runs"]) - 5
+    assert len(paid_for) == len(whole["runs"]) - 5
+    # The Decisions models answered the simple question and the graph in one call each, with an entry per model.
+    assert len(calls) == len(paid_for) - 2
     assert state["cost_usd_total"] == pytest.approx(sum(run["cost_usd"] for run in paid_for))
     for key in ("results", "verdicts", "comparisons", "changed_on_second_reading", "cutoff"):
         assert state[key] == whole[key]
