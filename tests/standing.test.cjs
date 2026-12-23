@@ -75,6 +75,17 @@ test('a final reading also names what an earlier study grew', async () => {
   assert.match(top.innerHTML, /What the graph learned in an earlier experiment<\/b>.*A rule\..*What the tree learned<\/b>.*New question\?.*What the tree of the third round learned in an earlier experiment<\/b>.*Old question\?/s);
 });
 
+test('a second final test on other images stands beside the verdict and does not change it', async () => {
+  const first = { n: 1000, right_before: 965, right_after: 966, readings: 5, fixed: 9, broken: 8, verdict: 'no answer', why: 'about the same' };
+  const other = { title: 'Photos of two <new> generators', kind: 'final', area: 'MNIST_Digits', final: { primary_reader: luna, policies: [{ name: 'graph', learned: 1 }], verdicts: { 'graph against simple question': { ...first, n: 600, right_before: 500, right_after: 560, verdict: 'better' } } } };
+  const study = grown({ verdicts: { 'graph against simple question': first } });
+  study.steps.push(other);
+  const { line, top, card } = await page([study, baseline]);
+  assert.match(line.innerHTML, /No learned rule has beaten the simple question yet\.$/);
+  assert.match(card.innerHTML, /<p>No learned graph or tree has beaten the simple question yet\.<\/p>/);
+  assert.match(top.innerHTML, /<h2>No learned rule beat the simple question<\/h2>.*read 1,000 final images.*<h3>Photos of two &lt;new&gt; generators<\/h3><p>A second final test, on other images\. It stands beside the verdict and does not change it\.<\/p>.*read 600 final images.*Better</s);
+});
+
 test('a gain inside the tolerance is named, and named as not proven', async () => {
   const gain = { verdict: 'better, not proven', why: 'recall rose, and FPR slipped less than 0.03', right_before: 886, right_after: 899, n: 1000, readings: 5, fixed: 60, broken: 41 };
   const { line, top } = await page([grown({ verdicts: { 'graph against simple question': gain, 'tree against simple question': { ...gain, verdict: 'no answer' } } }), baseline]);

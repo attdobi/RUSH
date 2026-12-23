@@ -56,7 +56,7 @@
       const grows = one.steps.some((s) => s.growth || s.progress?.of || s.kind === 'tree');
       const begun = (s) => s.status !== 'waiting' || record.status === 'running';
       const grew = (kind) => (grows ? one.steps.find((s) => s.kind === kind && begun(s)) : undefined);
-      const tested = one.steps.find((s) => s.final), open = Boolean(tested) && window.rushStudyVerdicts?.unfinished(tested);
+      const tested = one.steps.find((s) => s.kind === 'final'), open = Boolean(tested?.final) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
       return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request };

@@ -309,6 +309,15 @@ test('each rule of a growth study shows its verdicts, its results and what grew'
   assert.equal(host.innerHTML.match(/<caption>[^<]*final images/g).length, 2);
 });
 
+test('two final tests of one dataset have a table each, and the second says that it decides nothing', async () => {
+  const study = { ...growth, steps: [growth.steps.find((s) => s.kind === 'final'), { title: 'Other <hands>', kind: 'final', group: 'Rule 1', area: 'Flagged_Digits', status: 'completed', records: [{ kind: 'final', id: 'final-3' }],
+    final: { primary_reader: luna, verdicts: { 'graph against simple question': { verdict: 'better', n: 90, right_before: 40, right_after: 80 } } } }],
+    results: [[0, 200, 102], [1, 90, 40]].map(([step, n, right]) => ({ ...growth.results[0], step, n, right })) };
+  const { host } = await page({ running: false, studies: [], records: [study] }, { demo: 'flag' });
+  assert.match(host.innerHTML, /<h3>Other &lt;hands&gt;<\/h3><p>A second final test, on other images\..*read 90 final images/s);
+  assert.deepEqual(host.innerHTML.match(/<caption>[^<]*final images[^<]*/g).map((caption) => caption.split(' · ')[1]), ['200 final images: Final reading', '90 final images: Other &lt;hands&gt;']);
+});
+
 test('ten digits get their comparisons without a verdict, and no comparison when nothing grew', async () => {
   const digits = (final) => ({ ...growth, results: [], steps: [{ title: 'Final reading', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], final }] });
   const against = { n: 1000, right_before: 965, right_after: 978, readings: 1, fixed: 16, broken: 3, p: 0.0044 };

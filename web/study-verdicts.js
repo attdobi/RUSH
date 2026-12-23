@@ -50,6 +50,11 @@
     const read = Object.values(final.verdicts || {}).map((v) => v.readings).filter(Boolean);
     return !final.readings_due || !read.length || read.some((n) => n < final.readings_due);
   }
+  // A study can read a second set of final images, such as photos of other generators. The first
+  // final test gives the verdict. Those after it stand beside it and change nothing.
+  const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
+  const besideHtml = (step) => (step.final ? `<h3>${esc(step.title)}</h3><p>A second final test, on other images. It stands beside the verdict and does not change it.</p>${final(step)}` : '');
+
   // The learned policies whose comparison with the simple question holds up, for each reader shown.
   function against(step, holds) {
     if (unfinished(step)) return [];
@@ -178,7 +183,7 @@
             count(v.right_before)} → ${count(v.right_after)}</td><td>${count(v.fixed)} / ${count(v.broken)}</td><td>${v.p < 0.001 ? '&lt; 0.001' : v.p.toFixed(v.p < 0.1 ? 3 : 2)}</td></tr>`).join('')}</tbody>`).join('')}
       </table></div>`);
   }
-  const fold = (key, step, title, inner) => `<details class="study-fold"><summary data-keep="${esc(`${key} ${step.group || ''}`)}">${title}</summary>${inner}</details>`;
+  const fold = (key, step, title, inner) => `<details class="study-fold"><summary data-keep="${esc(`${key} ${step.group || ''} ${step.title || ''}`)}">${title}</summary>${inner}</details>`;
 
   function final(step) {
     if (!step.final) return '';
@@ -229,11 +234,14 @@
     other: 'Recall: how many of the images to flag were flagged. FPR, the false positive rate: how many others were flagged by mistake.'
   };
   // One table per dataset and image set, `here` first. The final images, read once, come before the rest.
-  function tables(results, here) {
-    const sets = [...new Set(results.map((r) => `${r.area}|${r.images || 'validation'}`))].map((key) => key.split('|'))
+  // Of two final tests each has its own table, named after its step.
+  function tables(results, here, steps = []) {
+    const setOf = (r) => [r.area, r.images || 'validation', r.images === 'final' ? r.step ?? '' : ''].join('|');
+    const sets = [...new Set(results.map(setOf))].map((key) => key.split('|'))
       .sort(([a, x], [b, y]) => (b === here) - (a === here) || (y === 'final') - (x === 'final'));
-    return sets.map(([area, images]) => {
-      const mine = results.filter((r) => r.area === area && (r.images || 'validation') === images);
+    return sets.map(([area, images, at]) => {
+      const mine = results.filter((r) => setOf(r) === [area, images, at].join('|'));
+      const test = sets.filter(([where, kind]) => where === area && kind === images).length > 1 && steps[at]?.title;
       // A policy that nobody has read yet has no score.
       const found = mine.filter((r) => !(r.unanswered >= r.n)), unread = [...new Set(mine.map((r) => r.policy))].filter((name) => !found.some((r) => r.policy === name));
       if (!found.length) return '';
@@ -250,7 +258,7 @@
       const readers = [...new Set(found.map((r) => r.reader))].sort((a, b) => (b === 'panel') - (a === 'panel'));
       const body = readers.map((reader) => `<tbody>${several ? `<tr class="is-reader"><th scope="rowgroup" colspan="4">${esc(readerName(reader))}</th></tr>` : ''}${
         found.filter((r) => r.reader === reader).sort((x, y) => policies.indexOf(x.policy) - policies.indexOf(y.policy) || x.reading - y.reading).map(row).join('')}</tbody>`).join('');
-      return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images</caption>
+      return `<div class="study-table"><table><caption>${esc(areaName(area))} · ${count(found[0].n)} ${esc(images)} images${test ? `: ${esc(test)}` : ''}</caption>
         <thead><tr><th scope="col">${several ? 'Reader and policy' : 'Reader'}</th><th scope="col">Right</th><th scope="col">Recall</th><th scope="col">FPR</th></tr></thead>
         ${body}</table><p>${RATES[area] || RATES.other}</p>${ranged ? '<p>Below each rate stands its 95% range in percent: where the true rate probably lies, given this many images.</p>' : ''}${
         found.some((r) => r.unanswered) ? '<p>A tie or a missing answer is never counted as right.</p>' : ''}${
@@ -258,5 +266,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, ahead, best, unfinished, beside, besideHtml, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

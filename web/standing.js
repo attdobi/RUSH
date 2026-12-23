@@ -28,8 +28,10 @@
   }
   // The studies with a final reading of this dataset, newest first. One that still runs shows the
   // readings it has.
-  const growth = (records, area) => records.map((record) => ({ record, steps: record.steps.filter((s) => s.area === area && s.final) }))
-    .filter(({ steps }) => steps.length);
+  const growth = (records, area) => records.map((record) => {
+    const beside = window.rushStudyVerdicts.beside(record.steps), tested = record.steps.filter((s) => s.area === area && s.final);
+    return { record, steps: tested.filter((s) => !beside.includes(s)), beside: tested.filter((s) => beside.includes(s)) };
+  }).filter(({ steps }) => steps.length);
   // Each study's newest reading. An area has one study for each model that learns there.
   const newest = (grown) => grown.filter((one, at) => grown.findIndex((other) => other.record.study === one.record.study) === at);
   // The study that grows something from this dataset's simple question right now, and the steps it is at.
@@ -142,7 +144,7 @@
     return steps.map((step) => { const top = window.rushStudyVerdicts.best(step); return top && { ...top, step }; }).filter(Boolean).sort((a, b) => share(b) - share(a))[0];
   }
 
-  function growthHtml({ record, steps }, records) {
+  function growthHtml({ record, steps, beside }, records) {
     const [won, gain, trade] = [beaten, gained, traded].map((find) => find(steps, 'the simple question'));
     // A study with several rules has no single outcome, so its question stands above them.
     const title = steps.some((s) => s.group) ? record.title : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${but(steps)}` : gain ? `${gain}, not proven`
@@ -151,7 +153,7 @@
       .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
     return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}</div>
         <h2>${esc(title)}</h2></header>
-      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}
+      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s)}`).join('')}${beside.map(window.rushStudyVerdicts.besideHtml).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
   }
 
