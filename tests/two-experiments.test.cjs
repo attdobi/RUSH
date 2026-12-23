@@ -129,6 +129,33 @@ test('a study that grows only a tree is told apart, and its Graph tab leads to a
   assert.equal((await at('#lab', '?tree=texp-tree')).first.tree, 'texp-tree', 'an address with a run still opens the experiment of that run');
 });
 
+test('a tree that starts from the answers of an earlier graph is shown with that graph', async () => {
+  const digits = grew('MNIST_Digits', 'digits', 2);
+  digits.steps[0].growth.learned = [{ text: 'A.' }, { text: 'B.' }];
+  digits.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-digits' }], growth: { steps: 9, kept: 0 } });
+  const both = { study_id: 'both', study: 'both', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Judges', area: 'MNIST_Digits', kind: 'judges', status: 'completed', policy: 'exp-digits' },
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'running', records: [], run_id: 'texp-both', progress: { id: 'texp-both', done: 0, of: 20, learned: [] } }] };
+  const at = (hash, search, mode) => lab([both, digits, baseline], { search, mode, more: { window: { location: { search, hash, href: '' } } } });
+  const { first, host, card, pick } = await at('#policy-tree', '?now=1', 'tree');
+  assert.deepEqual({ ...first }, { graph: 'exp-digits', tree: 'texp-both' });
+  assert.match(host.innerHTML, /selected>Learned graph and tree together · Dec 23 · growing now</);
+  assert.match(host.innerHTML, /<b>Graph:<\/b> grown by an earlier experiment\. The tree starts from its answers\. <b>Tree:<\/b> growing now/);
+  assert.match(card.innerHTML, /the judges get this question and the graph’s 2 rules:<\/p><blockquote>/);
+  assert.doesNotMatch(card.innerHTML, /With this question alone|only this question/);
+  pick('exp-digits');
+  assert.match(host.innerHTML, /selected>Learned graph and tree together/, 'the graph on show is its own, so the page stays');
+  for (const [hash, search] of [['#lab', '?now=1'], ['#lab', '?run=exp-digits']])
+    assert.equal((await at(hash, search, 'graph')).first.tree, 'texp-digits', 'a graph is shown with the experiment that grew it');
+});
+
+test('a tree that was stopped with questions in it does not claim that the judges get none', async () => {
+  const stopped = { study_id: 'old', study: 'old', status: 'stopped', started_at: '2026-12-23T21:00:00Z', results: [], steps: [
+    { title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'stopped', records: [{ kind: 'tree', id: 'texp-old' }], growth: { steps: 14, kept: 3 }, remarks: { tree: 'A better try followed.' } }] };
+  const { card } = await lab([stopped, baseline], { mode: 'tree' });
+  assert.equal(card.innerHTML, '<h3>This tree was stopped early</h3><p>A better try followed. What it had learned by then is below.</p>');
+});
+
 test('a study that has yet to begin its graph stays on show, and its graph is followed from its start', async () => {
   const older = grew('MNIST_Digits', 'digits', 2);
   const begun = (status, records) => ({ study_id: 'new', study: 'new', status: 'running', started_at: '2026-12-23T21:00:00Z', results: [], steps: [

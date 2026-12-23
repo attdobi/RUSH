@@ -55,6 +55,14 @@ test('a finished growth study leads, and only a win beyond chance counts as one'
   assert.match(drifted.top.innerHTML, /Whole readings drift, so none of these results is safe\./);
 });
 
+test('a tree that starts from a learned graph is not said to grow from the question', async () => {
+  const running = { study_id: 'study-3', study: 'both', learner: luna, status: 'running', started_at: '2026-12-23T22:00:00Z', results: [], steps: [
+    { title: 'Judges', kind: 'judges', area: 'MNIST_Digits', status: 'completed', policy: 'exp-3' },
+    { title: 'Grow', kind: 'tree', area: 'MNIST_Digits', status: 'running', progress: { done: 1, of: 20, learned: [] } }] };
+  const { line } = await page([running, baseline]);
+  assert.match(line.innerHTML, /gpt-6-luna-low is growing a tree from the answers of a learned graph now: iteration 1 of 20/);
+});
+
 test('a final reading also names what an earlier study grew', async () => {
   const against = { n: 1000, right_before: 940, right_after: 978, verdict: 'better' };
   const grow = (kind, id, text) => ({ title: kind, kind, area: 'MNIST_Digits', status: 'completed', records: [{ kind, id }], growth: { steps: 9, kept: 1, learned: [{ k: 1, text }] } });

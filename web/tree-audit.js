@@ -78,7 +78,8 @@
   function verdict(c, split) {
     const status = split ? split.status : c.status;
     if (status === 'cut') return ['Taken out', 'is-none'];
-    if (split?.chosen && (status === 'stacked' || c.stack)) return OUTCOME[c.stack?.outcome] || ['Waits for validation', 'is-none'];
+    // A split with a check of its own does not wait for the others.
+    if (split?.chosen && !split.gate && (status === 'stacked' || c.stack)) return OUTCOME[c.stack?.outcome] || ['Waits for validation', 'is-none'];
     return STATUS[status] || [label(status || 'no split'), 'is-none'];
   }
 

@@ -194,7 +194,7 @@
     // One question can sit in several branches of a tree, and counts once.
     const kept = learned?.length || nodes;
     const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
-      grown?.kept > nodes ? ` It had grown to ${plural(grown.questions || grown.kept, 'question')}${grown.depth ? `, ${grown.depth} deep` : ''}, but validation did not confirm ${kept ? 'the rest' : 'them'}.` : ''].join('');
+      grown?.kept > nodes ? ` The largest tree on the way had ${plural(grown.questions || grown.kept, 'question')}${grown.depth ? ` and was ${grown.depth} deep` : ''}. ${kept ? 'The rest was not' : 'None of it was'} confirmed on validation images.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {
       const b = after?.[reader] || a;
       return `<li>${esc(readerName(reader))}: ${kept

@@ -884,7 +884,8 @@
     els.runNote.textContent = state.example
       ? (state.runs.length ? 'Choose a recorded run to see its tree.' : 'No tree run is recorded for this dataset yet.')
       : [
-        splits.length ? `${kept} of ${plural(splits.length, 'question')} kept` : '',
+        experiment?.pool?.length ? `${plural(experiment.pool.length, 'question')} written, checked ${plural(splits.length, 'time')}`
+          : splits.length ? `${kept} of ${plural(splits.length, 'question')} kept` : '',
         (experiment?.judge_models || []).length ? plural(experiment.judge_models.length, 'judge') : '',
         experiment?.splits?.gate_n ? `${experiment.splits.gate_n} validation images` : '',
         experiment?.benchmark?.n ? `${experiment.benchmark.n} benchmark (test) images` : '',
@@ -1850,8 +1851,10 @@
     if (root.options && current().tree.questions === 1 && !els.canvas.hidden) {
       return '<p class="tv-hint">Choose a digit to see its path. A learned split can add a yes or no question to that path.</p>';
     }
-    return `<span class="tv-kicker">Q${state.qNumber.get(root.id)} · First question</span>
-      <h4>${esc(root.question)}</h4>
+    // A tree can start from the answers that the judges gave with the rules of a grown graph.
+    const rules = state.detail?.experiment?.start_policy?.rules || [];
+    return `<span class="tv-kicker">Q${state.qNumber.get(root.id)} · ${rules.length ? `The graph’s answer, with ${plural(rules.length, 'rule')}` : 'First question'}</span>
+      <h4>${esc(root.question)}</h4>${rules.length ? `<ul class="tv-start-rules">${rules.map(rule => `<li>${esc(rule)}</li>`).join('')}</ul>` : ''}
       ${nextChoices(root)}`;
   }
 

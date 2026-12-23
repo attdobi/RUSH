@@ -82,6 +82,22 @@ test('a question that waits counts once a question below it is accepted and the 
   assert.deepEqual(plain(treeSteps(below('r.9.y', [later]))).flatMap((s) => s.drafts).map((d) => [d.text, d.kept]), [['Q?', false], ['P?', true]]);
 });
 
+test('the drawing of an ended tree counts exactly what the tree asks', () => {
+  const drafts = (run, learned) => plain(treeSteps(run, learned)).flatMap((s) => s.drafts).map((d) => [d.text, d.kept, d.passed]);
+  // This one waited in the tree, was refused at another branch later, and a question went in below it.
+  const refused = { question_id: 'q', question: 'Q?', step: 1, net: 0, gain: 9, status: 'refused in training',
+    tried: [{ step: 1, leaf_id: 'r.3', outcome: 'refused in training' }, { step: 2, leaf_id: 'r.2', outcome: 'waits' }, { step: 4, leaf_id: 'r.3', outcome: 'refused in training' }] };
+  const run = { status: 'completed', pool: [refused], cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'stacked' }, { k: 3, status: 'accepted', splits: [{ leaf_id: 'r.2.y', status: 'accepted' }] }] };
+  assert.deepEqual(drafts(run, [{ text: 'Q?' }]), [['Q?', true, true]]);
+  assert.deepEqual(drafts(run, null), [['Q?', true, true]], 'the record alone says so, too');
+  // The whole tree can fail its last check, with a pool or without one.
+  assert.deepEqual(drafts(run, []), [['Q?', false, true]]);
+  const old = { status: 'completed', cycles: [{ k: 1, status: 'stacked', splits: [{ status: 'stacked', chosen: { question: 'Q?' }, candidates: [{ question: 'Q?' }] }] }] };
+  assert.deepEqual(drafts(old, null), [['Q?', true, true]]);
+  assert.deepEqual(drafts(old, []), [['Q?', false, true]]);
+  assert.match(plain(treeSteps(old, []))[0].drafts[0].why, /^It was in the tree while the tree grew, but validation did not confirm it/);
+});
+
 test('an ended run has no iteration that runs, and says what it left untried', () => {
   const run = (status) => ({ status, pool: [pooled('a', 1, 'ranked', [])], cycles: [{ k: 1, status: 'skipped' }, { k: 2, status: 'open', pool: { sheets: [{}, {}] } }] });
   assert.equal(plain(graphSteps(run('running')))[1].note, 'This iteration is running now.');

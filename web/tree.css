@@ -258,6 +258,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree .tv-clear .glyph {width:15px;height:15px}
 #policy-tree .tv-panel h4 {margin:10px 0 14px;font-size:18px;font-weight:620;line-height:1.35;letter-spacing:-.014em;color:var(--text);text-wrap:pretty}
 #policy-tree .tv-panel h4.tv-verdict {font-size:20px;color:var(--nav-ink)}
+#policy-tree .tv-start-rules {display:grid;gap:6px;margin:0 0 14px;padding:0 0 0 18px;font-size:14.5px;line-height:1.5;color:var(--muted)}
 #policy-tree .tv-fine {margin:10px 0 0;font-size:14.5px;line-height:1.55;color:var(--muted);text-wrap:pretty}
 #policy-tree .tv-fine b {font-weight:620;color:var(--text)}
 #policy-tree .tv-panel-top + .tv-fine {margin-top:12px}

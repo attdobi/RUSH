@@ -22,8 +22,9 @@ FOLDERS = {root.as_posix(): area for area, roots in (
     (FLAG_POLICY_AREA, HIDDEN_RULE_ROOTS_REL),
 ) for root in roots}
 # Names from scripts/build_large_validation.py and scripts/build_hidden_rule.py.
-_OPEN = re.compile(r"(?:(?:trn2k|val1k)_[0-9]{4}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
-_FINAL_ID = r"fin1k_[0-9]{4}|hr[1-4]_final_[0-9]{3}"
+# A number has four digits, or five from 10,000 on.
+_OPEN = re.compile(r"(?:(?:trn2k|val1k)_[0-9]{4,5}|hr[1-4]_(?:training|validation)_[0-9]{3})\.(?:jpg|png)")
+_FINAL_ID = r"fin1k_[0-9]{4,}|hr[1-4]_final_[0-9]{3}"
 _FINAL = re.compile(rf"({_FINAL_ID})\.(?:jpg|png)")
 
 

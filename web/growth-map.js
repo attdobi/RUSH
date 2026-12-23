@@ -20,6 +20,8 @@
   const cameTo = (draft, end) => (draft.tried || []).find((t) => t.outcome === end) || (draft.status === end ? {} : null);
   // One that waits is in the tree already, and counts once a question below it is accepted.
   const isOpen = (c) => ['open', 'running'].includes(c.status);
+  const hasEnded = (run) => Boolean(run.status) && run.status !== 'running';
+  const GONE = 'It was in the tree while the tree grew, but validation did not confirm it in the end.';
   function fromPool(run, { id, text, title, trial, reason, origin, dry, learned, written }) {
     const cycles = (run.cycles || []).filter((c) => c.k > 0);
     const settled = Math.max(0, ...cycles.filter((c) => c.status === 'accepted').map((c) => c.k));
@@ -27,18 +29,23 @@
     const accepted = cycles.flatMap((c) => (c.splits || []).filter((s) => s.status === 'accepted').map((s) => ({ k: c.k, at: s.leaf_id })));
     const stands = (leaf, k) => run.pool.flatMap((d) => (d.tried || []).filter((t) => t.leaf_id === leaf && t.step <= k && ['waits', 'kept'].includes(t.outcome)).map((t) => ({ d, k: t.step }))).sort((a, b) => b.k - a.k)[0]?.d;
     const carries = (d, t) => accepted.some(({ k, at }) => k >= t.step && at?.startsWith(`${t.leaf_id}.`) && stands(t.leaf_id, k) === d);
-    const waited = (d) => { const t = d.status === 'waits' && cameTo(d, 'waits'); return t && t.step <= settled && (learned ? learned.some((q) => q.text === text(d)) : carries(d, t)) ? t : null; };
-    const keptAt = (d) => cameTo(d, 'kept') || waited(d);
+    const ended = hasEnded(run);
+    // A question can wait at one branch and be refused at another later, so every place it was tried at counts.
+    const asked = (d) => learned.some((q) => q.text === text(d));
+    const waited = (d) => (d.tried || []).find((t) => t.outcome === 'waits' && t.step <= settled && ((learned && asked(d)) || ((!learned || ended) && carries(d, t)))) || null;
     const named = (draft) => `“${title(draft) || text(draft)}”`;
-    const ended = Boolean(run.status) && run.status !== 'running';
+    // What a run held for a while and dropped in the end is not kept.
+    const held = (d) => cameTo(d, 'kept') || waited(d);
+    const keptAt = (d) => (ended && learned && !asked(d) ? null : held(d));
     const byId = new Map(run.pool.map((d) => [id(d), d]));
     return cycles.map((c) => {
       // A draft stands at the iteration that kept it, or else at the one that wrote it. In a list all stand where they were written.
       const drafts = run.pool.filter((d) => (written ? d.step : keptAt(d)?.step ?? d.step) === c.k).map((d) => {
-        const kept = keptAt(d), unsure = cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training') || cameTo(d, 'refused with a second question');
+        const kept = keptAt(d), gone = !kept && held(d), unsure = gone || cameTo(d, 'refused at validation') || (d.status === 'waits' ? {} : null), refused = cameTo(d, 'refused in training') || cameTo(d, 'refused with a second question');
         const checked = Boolean(kept || unsure || refused), out = trial(d);
         const why = kept ? (d.step < c.k ? `Written in iteration ${d.step}.` : kept.step > c.k ? `Kept in iteration ${kept.step}.` : '')
-          : d.status === 'waits' ? 'It waits until a question below it changes an answer.'
+          : gone ? GONE
+          : d.status === 'waits' ? ended ? 'It changed no answer by itself, and no question below it did either.' : 'It waits until a question below it changes an answer.'
           : unsure ? words(reason(d, unsure.step)) || 'It did not pass the check on validation images.'
             : refused ? words(reason(d, refused.step)) || 'It did not pass the check on training images.'
               : d.status === 'invalid' ? 'It could not be used.'
@@ -94,9 +101,10 @@
     }
     return (run?.cycles || []).filter((c) => c.k > 0).map((c) => {
       const drafts = (c.splits || []).flatMap((s) => (s.candidates || []).map((q) => {
-        const chosen = s.chosen?.question === q.question, kept = chosen && ['accepted', 'stacked'].includes(s.status);
+        const chosen = s.chosen?.question === q.question, held = chosen && ['accepted', 'stacked'].includes(s.status);
+        const kept = held && !(hasEnded(run) && learned && !learned.some((own) => own.text === q.question));
         return { title: '', text: q.question, kept, passed: chosen,
-          why: kept ? '' : words((chosen && (c.gate?.rule?.reason || s.reason)) || q.extra?.training_check?.reason || q.reject_reason || s.reason) };
+          why: kept ? '' : held ? GONE : words((chosen && (c.gate?.rule?.reason || s.reason)) || q.extra?.training_check?.reason || q.reject_reason || s.reason) };
       }));
       return { k: c.k, drafts, note: drafts.length ? '' : isOpen(c) ? 'This iteration is running now.' : words(c.note) || 'No usable question was written.', ...(isOpen(c) && { open: true }) };
     });
@@ -151,7 +159,8 @@
 
   // `state` is 'running', 'waiting' before the first iteration of a later step, 'over', or 'loading'
   // until the run's record is here. `titled` heads the map that stays below a finished graph or tree.
-  function mount(host, { kind, question, steps, done, of, state, titled = false }) {
+  // `start` says what the run began from when that is more than the question.
+  function mount(host, { kind, question, steps, done, of, state, titled = false, start = '' }) {
     const running = state === 'running';
     const word = kind === 'tree' ? 'question' : 'rule';
     const tried = steps.reduce((n, s) => n + s.drafts.length, 0), kept = steps.flatMap((s) => s.drafts).filter((d) => d.kept);
@@ -196,7 +205,7 @@
       }
       if (!dot && state === 'loading') { said.innerHTML = `<p role="status">Loading every ${word} it tried…</p>`; return; }
       if (!dot) {
-        said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}</p>`;
+        said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}${start ? ` ${esc(start)}` : ''}</p>`;
         return;
       }
       const fate = fateOf(dot, pooled);

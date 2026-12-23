@@ -62,6 +62,18 @@
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
+  // A tree can start from the answers of a graph that an earlier study grew (the step's `policy`). That
+  // graph is then shown with it, marked as `borrowed`.
+  function lend(found) {
+    for (const one of found) {
+      const from = one.steps.find((s) => s.policy)?.policy, owner = from && found.find((other) => other !== one && runOf(other.graph) === from);
+      if (owner && !one.graph) Object.assign(one, { graph: owner.graph, borrowed: true });
+    }
+    return found;
+  }
+  // The experiment that grew this run or shows this tree.
+  const grownIn = (list, id) => (id ? list.find((one) => runOf(one.tree) === id || (!one.borrowed && runOf(one.graph) === id)) : undefined);
+
   // How far the graph or the tree got, and for which reader: on the fresh final images when they were
   // read, else on validation. A step that runs says what it has kept so far.
   function result(one, kind) {
@@ -78,8 +90,8 @@
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
   const learnerOf = (one) => one?.record.learner;
   // The one thing a study grows, if it grows only a graph or only a tree.
-  const alone = (one) => (one.tree && !one.steps.some((s) => s.kind === 'graph') ? 'tree' : one.graph && !one.steps.some((s) => s.kind === 'tree') ? 'graph' : '');
-  const learnedOf = (one) => (alone(one) === 'tree' ? 'tree' : 'rules');
+  const alone = (one) => (one.borrowed ? '' : one.tree && !one.steps.some((s) => s.kind === 'graph') ? 'tree' : one.graph && !one.steps.some((s) => s.kind === 'tree') ? 'graph' : '');
+  const learnedOf = (one) => (one.borrowed ? 'graph and tree together' : alone(one) === 'tree' ? 'tree' : 'rules');
   // Two studies of one dataset differ in the model that learns, so its name tells them apart.
   function learnedBy(one) {
     const learner = learnerOf(one);
@@ -88,11 +100,11 @@
   const title = (one) => (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
     : one.graph || one.tree ? learnedBy(one) || `Learned ${learnedOf(one)}` : 'The simple question alone');
   function score(one) {
-    const [graph, tree] = [result(one, 'graph'), result(one, 'tree')];
+    const [graph, tree] = [one.borrowed ? null : result(one, 'graph'), result(one, 'tree')];
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
     const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
     if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right`;
-    if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : 'nothing learned';
+    if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : one.borrowed ? 'the tree learned nothing' : 'nothing learned';
     // The learner's own score, as in the experiments that grew something.
     const { right, n } = toBeat(learners(given, one.area), one.scores)[0]?.row || one.simple;
     return `${count(right)} of ${count(n)} right`;
@@ -102,6 +114,7 @@
   function said(one, kind) {
     const r = result(one, kind), name = capital(kind);
     if (!r) return '';
+    if (kind === 'graph' && one.borrowed && !r.fresh) return '<b>Graph:</b> grown by an earlier experiment. The tree starts from its answers.';
     if (r.state === 'growing') return `<b>${name}:</b> growing now${one[kind].progress ? `, ${soFar(one[kind])}` : ''}.`;
     if (r.state === 'waiting') return `<b>${name}:</b> waiting to start.`;
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
@@ -115,9 +128,10 @@
 
   let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;
   const linkTo = (one) => {
-    const run = runOf(one.graph) || runOf(one.tree);
-    return `?${window.rushAreaQuery(one.area)}${run ? `&run=${encodeURIComponent(run)}` : '&now=1'}#lab`;
+    const graph = !one.borrowed && runOf(one.graph), tree = runOf(one.tree);
+    return `?${window.rushAreaQuery(one.area)}${graph ? `&run=${encodeURIComponent(graph)}#lab` : tree ? `&tree=${encodeURIComponent(tree)}#policy-tree` : '&now=1#lab'}`;
   };
+  const rulesOf = (one) => { const n = one.graph.growth?.learned?.length; return n ? `${count(n)} rule${n === 1 ? '' : 's'}` : 'rules'; };
   const learnedSomething = (one) => ['graph', 'tree'].some((kind) => visible(result(one, kind)));
 
   function render() {
@@ -158,7 +172,7 @@
     if (read === key) return;
     read = key;
     const state = { growing: 'running', waiting: 'waiting' }[result(shown, kind)?.state] || 'over', of = step.progress?.of || step.growth?.steps || 20;
-    const draw = (steps, more) => map.mount(growth, { kind, question, steps, titled: grown, of, state,
+    const draw = (steps, more) => map.mount(growth, { kind, question, steps, titled: grown, of, state, start: kind === 'tree' && shown.borrowed ? `The tree starts from the answers that the judges gave with the graph’s ${rulesOf(shown)}.` : '',
       done: state === 'running' ? step.progress?.done || 0 : steps.length, ...more });
     let run = null;
     if (id) {
@@ -169,7 +183,9 @@
     }
     if (read !== key) return;
     drawn = id;
-    draw(map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run, step.progress?.learned || step.growth?.learned), { of: step.progress?.of || run?.k_max || of });
+    // What the tree asks now, or asked in the end.
+    const asks = step.progress?.learned || (step.growth?.kept === 0 ? [] : step.growth?.learned);
+    draw(kind === 'tree' ? map.treeSteps(run, asks) : map.graphSteps(run), { of: step.progress?.of || run?.k_max || of });
   }
 
   // What stands in place of a graph, a tree or its steps when there is none.
@@ -201,11 +217,17 @@
     }
     const next = planned.find((s) => !ended.has(s.id) && s.steps.some((step) => step.area === here && step.kind === kind));
     const remark = shown?.[kind]?.remarks?.[kind];
-    const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, 'The judges get only this question:']
-      : r.state === 'growing' ? [`This ${kind} is growing now`, `Every ${kind === 'tree' ? 'question' : 'rule'} it tries is drawn above. Until it keeps one, the judges get only this question:`]
-      : r.state === 'waiting' ? [`This ${kind} has not started`, 'An earlier step of the experiment is still running. Until then the judges get only this question:']
-      : r.state === 'stopped' ? [`This ${kind} was stopped early`, `${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} The judges still get only this question:`]
-      : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges still get only this question:`];
+    if (r?.state === 'stopped' && shown[kind].growth?.kept && mode === kind) {
+      empty.innerHTML = `<h3>This ${kind} was stopped early</h3><p>${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} What it had learned by then is below.</p>`;
+      return;
+    }
+    // The first answer comes from the graph when the tree starts from one.
+    const get = kind === 'tree' && shown?.borrowed ? `get this question and the graph’s ${rulesOf(shown)}` : 'get only this question', still = get.replace('get ', 'still get ');
+    const words = !r ? [mode === 'history' ? 'No steps to trace yet' : `No ${kind} yet`, `The judges ${get}:`]
+      : r.state === 'growing' ? [`This ${kind} is growing now`, `Every ${kind === 'tree' ? 'question' : 'rule'} it tries is drawn above. Until it keeps one, the judges ${get}:`]
+      : r.state === 'waiting' ? [`This ${kind} has not started`, `An earlier step of the experiment is still running. Until then the judges ${get}:`]
+      : r.state === 'stopped' ? [`This ${kind} was stopped early`, `${remark ? esc(remark) : 'Its run ended before it was done, so it has no result.'} The judges ${still}:`]
+      : [`This ${kind} learned nothing`, `${remark ? esc(remark) : `None of the ${kind === 'tree' ? 'questions' : 'rules'} it tried passed the checks.`} So the judges ${still}:`];
     // The traces list what each iteration tried, so there the note only leads to them.
     if (r && mode === 'history' && runOf(shown?.graph) && (r.state !== 'growing' || shown.graph.progress?.done)) {
       const why = r.state === 'growing' ? 'It has kept no rule yet.' : r.state === 'stopped' ? 'Its run ended before it was done, so it has no result.' : 'It kept no rule.';
@@ -214,7 +236,7 @@
     }
     empty.innerHTML = `<h3>${esc(words[0])}</h3><p>${words[1]}</p>${question ? `<blockquote>${esc(question)}</blockquote>`
         : `<p class="hint">${answered ? 'The question could not be loaded. Reload the page to see it.' : 'Loading the question…'}</p>`}
-      ${scoresHtml()}
+      ${kind === 'tree' && shown?.borrowed ? '' : scoresHtml()}
       ${r || !shown ? '' : `<p>${next?.waits_for ? `Growing a ${kind} from this question is planned and waits for ${esc(next.waits_for)}.` : next ? `Growing a ${kind} from this question is planned.` : ''} It has to beat the model that learns, and is only worth it if it also beats the best model.</p>`}
       ${see && `<p>${see}</p>`}`;
   }
@@ -228,9 +250,9 @@
     const own = learnerOf(shown), first = toBeat(own ? [own] : learners(given, here), scores), beat = first.map(({ row }) => row);
     const rest = scores.filter((r) => !beat.includes(r) && !r.reader.startsWith('decisions/')).sort((a, b) => (a === simple) - (b === simple) || b.right - a.right);
     const rows = [...first, ...rest.map((row) => ({ row, role: '' }))];
-    // These come from another study when the one on show read other images.
+    // These come from another study when the one on show did not ask all judges.
     const other = shown && !shown.scores.includes(simple);
-    return `${other ? `<p class="hint">With this question alone, on ${count(simple.n)} other validation ${noun}:</p>` : ''}<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
+    return `${other ? `<p class="hint">With this question alone, on ${count(simple.n)} validation ${noun}:</p>` : ''}<dl class="lab-scores" aria-label="Right answers with this question alone">${rows.map(({ row: r, role }) => `<div><dt>${esc(readerName(r.reader))}${role && `, ${role}`}</dt><dd>
       <i aria-hidden="true"><i style="width:${(100 * r.right / r.n).toFixed(1)}%"></i></i><b>${count(r.right)}</b> of ${count(r.n)}</dd></div>`).join('')}</dl>
       <p><a href="#summary">Every ${noun.slice(0, -1)} and answer <span aria-hidden="true">→</span></a></p>`;
   }
@@ -245,7 +267,7 @@
   // The studies as the server has them now. The experiment on screen keeps its place.
   function take(data) {
     const { id } = shown || {}, tree = () => shown && [runOf(shown.tree), shown.tree?.status, shown.tree?.progress?.learned?.length].join(), had = tree(), graph = runOf(shown?.graph);
-    all = (data?.records || []).flatMap(experimentsOf);
+    all = lend((data?.records || []).flatMap(experimentsOf));
     given = data || {};
     planned = given.studies || [];
     ended = new Set((data?.records || []).filter((r) => r.status === 'completed').map((r) => r.study));
@@ -301,7 +323,8 @@
     const id = event.detail?.run?.id, before = heard;
     if (!id || id === before) return;
     heard = id;
-    const one = all.find((entry) => entry.area === here && runOf(entry.graph) === id);
+    if (runOf(shown?.graph) === id) { strayed = false; return; }
+    const one = grownIn(all.filter((entry) => entry.area === here), id);
     strayed = !one && Boolean(before || new URLSearchParams(window.location.search).get('run') === id);
     if (!before) return;
     if (one && one !== shown) { shown = one; render(); window.rushTreeView?.open(runOf(one.tree)); }
@@ -328,8 +351,8 @@
     loaded = true;
     const asked = new URLSearchParams(window.location.search);
     const mine = all.filter((one) => one.area === here);
-    shown = mine.find((one) => [asked.get('run'), asked.get('tree')].some((id) => id && [runOf(one.graph), runOf(one.tree)].includes(id)))
-      || mine.find((one) => one[window.location.hash?.startsWith('#policy-tree') ? 'tree' : 'graph']) || mine.find((one) => one.tree) || mine[0] || null;
+    shown = grownIn(mine, asked.get('run')) || grownIn(mine, asked.get('tree'))
+      || mine.find((one) => (window.location.hash?.startsWith('#policy-tree') ? one.tree : one.graph && !one.borrowed)) || mine.find((one) => one.tree) || mine[0] || null;
     render();
     asking.then((words) => { question = words; answered = true; renderEmpty(); });
     return shown && { graph: runOf(shown.graph), tree: runOf(shown.tree) };

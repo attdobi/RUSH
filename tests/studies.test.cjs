@@ -271,8 +271,8 @@ test('a growth step says how far it is while it runs, and how deep the tree got 
   assert.match(running, /<q>Is it a &lt;6&gt;\?<\/q>.*<q>Is it round\?<\/q>/s);
   assert.match(running, /tree=texp-1#policy-tree">Follow this run</);
   const done = async (grown) => (await at({ status: 'completed', growth: { steps: 20, before: {}, after: {}, ...grown } })).host.innerHTML;
-  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 16, depth: 8 } }), /Kept 9 questions in 20 iterations\. The tree is 6 questions deep\. It had grown to 16 questions, 8 deep, but validation did not confirm the rest\./);
-  assert.match(await done({ kept: 0, depth: 1, grown: { kept: 4, depth: 3 } }), /Kept no question in 20 iterations\. It had grown to 4 questions, 3 deep, but validation did not confirm them\./);
+  assert.match(await done({ kept: 9, depth: 6, grown: { kept: 16, depth: 8 } }), /Kept 9 questions in 20 iterations\. The tree is 6 questions deep\. The largest tree on the way had 16 questions and was 8 deep\. The rest was not confirmed on validation images\./);
+  assert.match(await done({ kept: 0, depth: 1, grown: { kept: 4, depth: 3 } }), /Kept no question in 20 iterations\. The largest tree on the way had 4 questions and was 3 deep\. None of it was confirmed on validation images\./);
   assert.match(await done({ kept: 9, depth: 6, grown: { kept: 9, depth: 6 } }), /The tree is 6 questions deep\.<\/p>/);
 });
 

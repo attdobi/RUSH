@@ -37,7 +37,9 @@
     const record = records.find((r) => r.status === 'running' && r.steps.some((s) => s.area === area && s.kind === 'tree'));
     return record && { record, learner: record.learner, steps: record.steps.filter((s) => s.area === area && s.status === 'running') };
   }
-  const nowHtml = ({ steps, learner }) => steps.map((s) => (s.progress ? `${learner ? `${esc(readerName(learner))} is growing a ${s.kind}` : `A ${s.kind} is growing`} from this question now: ${soFar(s)}.` : `Running now: ${esc(s.title)}.`)).join(' ');
+  // A tree can start from the answers of a graph that an earlier study grew.
+  const startOf = (record) => (record.steps.some((s) => s.policy) ? 'the answers of a learned graph' : 'this question');
+  const nowHtml = ({ record, steps, learner }) => steps.map((s) => (s.progress ? `${learner ? `${esc(readerName(learner))} is growing a ${s.kind}` : `A ${s.kind} is growing`} from ${startOf(record)} now: ${soFar(s)}.` : `Running now: ${esc(s.title)}.`)).join(' ');
   const partly = (record) => (record.status === 'completed' ? '' : `, ${record.status === 'running' ? 'still running' : 'stopped early'}`);
   // The learned policies that `pick` names, and what they `did`. A study with several hidden rules
   // says on how many of them.
