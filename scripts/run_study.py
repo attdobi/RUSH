@@ -133,6 +133,14 @@ def load_study(key: str, path: Path = STUDIES) -> dict:
     raise KeyError(key)
 
 
+def earlier_run(source: str) -> Path | None:
+    """The record of a policy that grew in an earlier study. None if a step of this one is meant."""
+    for prefix, folder in (("exp-", exp.experiments_root), ("texp-", tree_experiments_root)):
+        if source.startswith(prefix):
+            return folder(ROOT) / source / "experiment.json"
+    return None
+
+
 def plan_files(folder: Path, step: dict) -> tuple[Path, Path]:
     """The step's plan and the manifest it names, both private and side by side."""
     plan = folder / step["plan"]
@@ -536,6 +544,9 @@ class Runner:
             if record["status"] == "completed" and any(record[k] != v for k, v in images.items()):
                 raise ValueError(f"{plan.name} has changed since this study began")
             record.update(images)
+            for source in step.get("policies", {}).values():
+                if (path := earlier_run(source)) and not path.is_file():
+                    raise ValueError(f"{source} is not here")
 
     # ---- one method per kind of step ---------------------------------------
 
@@ -673,7 +684,7 @@ class Runner:
 
     def _final(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, final_reading.mint_reading_id())
-        policies = {name: self._record_of(source)["records"][0]["id"]
+        policies = {name: source if earlier_run(source) else self._record_of(source)["records"][0]["id"]
                     for name, source in step["policies"].items()}
         code = self._call(final_command(
             step, *self._files(step), key=key, policies=policies,

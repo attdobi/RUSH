@@ -195,6 +195,18 @@ def test_more_training_images_leave_the_other_roles_alone(tmp_path, monkeypatch)
         validate_split_plan(after[use], records)
         assert set(after[use]["gate_ids"]) - set(before[use]["gate_ids"]) == new
 
+    # Once they are read, a policy that grows later needs others. The training images stay the same.
+    assert run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30") == 0
+    assert not (plans / "MNIST-310.second.validation.json").exists()
+    second = json.loads((plans / "MNIST-310.second.final.json").read_text())
+    validate_split_plan(second, load_records(plans / second["manifest"]))
+    assert second["manifest"] == "MNIST-310.second.manifest.jsonl" and second["gate_role"] == "final"
+    assert second["gate_ids"] == [f"fin1k_{n:04d}" for n in range(221, 251)]
+    assert all(second[key] == after["final"][key] for key in ("fit_ids", "validation_ids"))
+    assert second["counts"] == {**after["final"]["counts"], "gate": 30}
+    with pytest.raises(SystemExit, match="comes alone"):
+        run("--base-plan", str(plans / "MNIST-310.validation.json"), "--second-final", "30", "--more-training", "10")
+
 
 def test_photos_of_earlier_development_are_drawn_again_only_when_asked(photos, monkeypatch):
     root, source = photos

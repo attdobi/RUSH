@@ -163,6 +163,8 @@ class Reading:
         self.judge_usd: float | None = None
         # The votes of each reading of the simple question.
         self.simple_votes: list[list[dict]] = []
+        # What the primary reader read in other requests, by policy.
+        self.own_requests: dict[str, list[list[str]]] = {}
         self.spend = Spend()
         reading_id = args.reading_id or final.mint_reading_id()
         self.folder = args.out_dir / reading_id
@@ -286,6 +288,10 @@ class Reading:
         state = _read(folder / "experiment.json")
         traces = [folder / t["file"] for t in state.get("traces") or [] if t["role"] == "gate"]
         answers = final.tree_answers((r for path in traces for r in load_traces(path)), self.task)
+        if policy["question_shape"] == "branch" and self.args.primary in readers:
+            rows = map(json.loads, (folder / "answers.jsonl").read_text(encoding="utf-8").splitlines())
+            self.own_requests.setdefault(policy["name"], final.tree_requests(
+                (r for r in rows if r["model_id"] == self.args.primary), self.requests[self.args.primary]))
         self._done(policy["name"], "tree", [key], paid_for(), answers, readers)
         if code or state["status"] != "completed":
             raise Stopped(state["status"] if state["status"].startswith("stopped") else "step_failed")
@@ -383,7 +389,7 @@ class Reading:
             grew={p["name"]: p["learned"] > 0 for p in self.policies}, requests=self.requests,
             # The hidden-rule test asks only whether anything was learned.
             max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS,
-            best_start=self.args.best_start))
+            best_start=self.args.best_start, own_requests=self.own_requests))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
         self.state["spend"] = self.spend.block()
         self._save("final.json", json.dumps(self.state, indent=1))

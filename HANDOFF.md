@@ -684,3 +684,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Uploads after a change of preparation.** `scripts/upload_photos.py` makes every photo ready again and keeps the uploads that come out the same, byte for byte. Of 10,760 photos, 12 differ (smaller than 200 pixels, no longer enlarged).
 - **Growth started again at 06:07** in both studies, from commit `28b89f2`, after their finished first steps. Refused questions had come back in the tree below idle ones and used up its steps ([what changed](docs/graph-vs-tree-rule.md#changes-to-this-page)). 20 minutes of digit growth are thrown away ([numbers](EXPERIMENTS.md#the-second-round--23-december-2026)).
 - **Left.** The growth of both studies, their final readings, and the report.
+
+### 23 December 2026 · Why trees stay small, and one more tree in each area
+
+Claude thread "Continue policy learning experiments", branch `claude/project-thread-whtpy4` (PR 48). Times are UTC.
+
+- **State at 07:00.** `genai-growth-3` has grown (graph one rule, 4,825 to 4,838 of 5,000 validation photos, tree nothing) and reads its 1,000 final photos. `mnist-growth-3` still grows (graph two rules, 9,372 to 9,456 of 10,000, tree six changes, 9,366 to 9,445). Both run commit `28b89f2` and are not touched.
+- **The finding.** Haiku answers a tree's question far better when all ten images of a request come from the same branch: [the tests](EXPERIMENTS.md#asking-a-trees-question-branch-by-branch--23-december-2026). A second look without a learned question does not help.
+- **Built:** `--question-shape branch` (`14746ec`), read by the final reading as well, and `scripts/build_large_validation.py --second-final`, because the first 5,000 final digits are read by the third round. [How it works](docs/graph-vs-tree-rule.md#the-tree-that-asks-branch-by-branch). The decision was written down before any final number was known (`5abf348`).
+- **Two new studies,** everything as in the third round but the way a question is asked, both from commit `14746ec`. `mnist-tree-4` runs since 07:01 (`study-20261223T070133-369008`). `genai-tree-4` starts when the third round has read its final photos: on training photos five of ten question ideas pass the check in this form, and one did in the usual mix. Their final readings hold this tree against the graphs of the third round.
+- **Three small faults in how the tree picks its checks** are fixed for later studies (`490490b`), [here](docs/graph-vs-tree-rule.md#found-while-the-third-round-grows). None could keep a question that does not work.
+- **For the report:** `python -m scripts.summarize_study STUDY --points` prints the course of growth as JSON, for a plot.
+- **Left.** Both trees, all final readings, the report, then PR 48 to `main`.

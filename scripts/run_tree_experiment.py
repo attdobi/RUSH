@@ -274,13 +274,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "least N more images right than wrong on the half it was asked on, and new "
                          "questions are written when none is (default %(default)s).")
     ap.add_argument("--short-trials", action=argparse.BooleanOptionalAction, default=TreeConfig.short_trials,
-                    help="With --writers and --question-shape judge: a chat judge answers yes or no alone "
-                         "while the questions of the pool are only ranked. Every check keeps the score and "
+                    help="With --writers and --question-shape judge or branch: a chat judge answers yes or no "
+                         "alone while the questions of the pool are only ranked. Every check keeps the score and "
                          "the reason. The graph worker has the same option.")
     ap.add_argument("--question-shape", choices=QUESTION_SHAPES, default=TreeConfig.question_shape,
                     help="single: one image per call. judge: a chat judge gets ten images per "
                          "request and answers with a confidence and a short reason, as it does "
-                         "for a policy. Decisions models always get one image.")
+                         "for a policy. branch: the same, and all ten images are at the branch that "
+                         "asks the question. Decisions models always get one image.")
     ap.add_argument("--examples-per-class", type=int, default=TreeConfig.examples_per_class,
                     metavar="N", help="Tree mode: images shown to the drafter for each class at "
                     "the leaf (default %(default)s).")
@@ -980,7 +981,7 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
         raise ValueError("Unknown tree area")
     if digits and args.mode == "boost":
         raise ValueError("Boost requires a binary task. Use --mode tree for MNIST.")
-    if digits and (live or args.question_shape == "judge") and not args.root_answers:
+    if digits and (live or args.question_shape != "single") and not args.root_answers:
         routers = [m.strip() for m in args.models.split(",") if m.strip()]
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
             raise ValueError("A chat judge chooses the digit in its own pass on the starting "

@@ -138,6 +138,26 @@ def test_a_judges_changes_count_by_request_and_the_question_is_checked_against_i
     assert out["changed_on_second_reading"][LUNA] == 2
 
 
+def test_a_tree_that_asks_by_branch_is_judged_by_its_own_requests():
+    """The four fixed images are four draws in the judge's requests, but two in the ones of the branch."""
+    truth = dict.fromkeys("abcdef", "flag") | {"x": "no_flag", "y": "no_flag"}
+    mixed = [["a", "x"], ["b", "y"], ["c", "e"], ["d", "f"]]
+    walk = [dict(image_id=i, call_id="", phase="root") for i in truth]
+    walk += [dict(image_id=i, call_id=call, phase="gate") for i, call in zip("abcd", ("1", "1", "2", "2"))]
+    walk += [dict(image_id="b", call_id="3", phase="gate")]     # Asked once more, or a question further down.
+    own = final.tree_requests(walk, mixed)
+    assert own == [["a"], ["b"], ["c", "d"], ["x"], ["y"], ["e"], ["f"]]
+    missed = truth | dict.fromkeys("abcd", "no_flag")
+    readings = [(policy, LUNA, answers) for policy, answers in (
+        (final.SIMPLE, missed), (final.SIMPLE_AGAIN, missed), ("graph", truth), ("tree", truth))]
+    out = final.summarize(truth, readings, task=FLAG_BINARY, primary=LUNA, requests={LUNA: mixed},
+                          own_requests={"tree": [["a", "b"], ["c", "d"], ["e", "f"], ["x", "y"]]})
+    rows = out["comparisons"][LUNA]
+    # The graph was read in the judge's requests only. For the tree the grouping that leaves most to chance counts.
+    assert rows["graph against simple question"]["p"] == .125
+    assert rows["tree against simple question"]["p"] == .5 == out["verdicts"]["tree against simple question"]["p"]
+
+
 def test_a_walk_with_an_unanswered_question_has_no_label():
     rows = [dict(model_id=LUNA, image_id="a", label="flag", n_defaulted=0, path=[]),
             dict(model_id=LUNA, image_id="b", label="flag", n_defaulted=1, path=[])]
@@ -224,6 +244,10 @@ def world(tmp_path, monkeypatch):
                 + "\n" for m in models for i in ids["final"]))
             (folder / "calls.jsonl").write_text(json.dumps(dict(
                 phase="gate", k=0, model_id=models[0], cost_usd=.2)) + "\n")
+            # A tree by branch asks the images that it puts right in four requests of its own.
+            (folder / "answers.jsonl").write_text("".join(json.dumps(dict(
+                image_id=i, model_id=m, phase="gate", call_id=f"{m}-{n // 10}")) + "\n"
+                for m in models for n, i in enumerate(i for i in ids["final"] if answer(i, int(i[-2:]) < 75) == "flag")))
             (folder / "experiment.json").write_text(json.dumps(dict(
                 status="completed", cost_usd_total=.2,
                 traces=[dict(role="gate", file="traces/gate-t0.jsonl")])))
@@ -409,6 +433,13 @@ def test_a_tree_is_read_in_the_form_it_grew_in(world):
     _, state = world["go"]("--max-cost-usd", "5", "--controls")
     assert shapes(world["calls"][len(before):]) == ["judge"] * 3
     assert [p.get("question_shape") for p in state["policies"]] == [None, "judge"]
+    mixed = state["comparisons"][LUNA]["tree against simple question"]
+    world["growth"](tree_config={"question_shape": "branch"})
+    shutil.rmtree(world["root"] / "out")
+    _, state = world["go"]("--max-cost-usd", "5", "--controls")
+    assert shapes(world["calls"])[-3:] == ["branch"] * 3
+    own = state["comparisons"][LUNA]["tree against simple question"]
+    assert own["gain"] == mixed["gain"] and own["p"] == 2 / 2**4 > mixed["p"]
 
 
 def test_images_left_out_are_asked_once_more(world):
