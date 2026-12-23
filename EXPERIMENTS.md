@@ -1163,7 +1163,7 @@ Every paid call from 17:00 UTC on 22 December to 14:37 UTC on 23 December, insid
 
 ## What the push could have cost · 23 December 2026
 
-The owner asked where we could have saved. The answer comes from stored records alone. [`cost_review.py`](scripts/cost_review.py) counts them, and no model was called. The experiments have ended, so nothing here is a plan.
+The owner asked where we could have saved. The answer comes from stored records alone. The script `cost_review.py` of [pull request 48](https://github.com/attdobi/RUSH/pull/48) counts them, and no model was called. The experiments have ended, so nothing here is a plan.
 
 | What would have cost less | Spent | Needed | Why |
 | --- | ---: | ---: | --- |
@@ -1185,9 +1185,9 @@ The first and the last row overlap by $69, the two stopped rounds on photos.
 
 The first round is not in this table. Its drafts were recorded in another form, and one digit rule was kept.
 
-**3. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $46 and final readings $61 in the agreed experiment. Since this review our code can do it for Claude's first answers and final readings ([`--half-price`](docs/TECHNICAL-REFERENCE.md#half-price)). No paid run has used it, and Luna and Gemini still need the same. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
+**3. Half price for calls that can wait.** [Anthropic](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [OpenAI](https://developers.openai.com/api/docs/guides/batch) and [Google](https://ai.google.dev/gemini-api/docs/batch-api) take half the price for requests they may answer within 24 hours, most within one. First answers cost $46 and final readings $61 in the agreed experiment. Code for Claude's first answers and final readings is in [pull request 48](https://github.com/attdobi/RUSH/pull/48). No paid run has used it, and Luna and Gemini still need the same. It does not suit growth in a hurry, which needs one answer before the next question. And a request with labeled pictures in front saves only if at least four of five find the pictures in the cache. Anthropic names 30 to 98%.
 
-**4. The start of every request can be kept.** Haiku's simple question on a digit sends 748 new tokens, and about 610 of them are the same each time. Claude keeps a shared start [from 512 tokens on](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), at a tenth of the price. We had not marked it, because older models needed 4,096. The code does so since this review. The simple question should then cost $0.053 per 1,000 digits in place of $0.108, one digit per request, and a photo $0.09 in place of $0.14. This comes from token counts. No bill has shown it yet.
+**4. The start of every request can be kept.** Haiku's simple question on a digit sends 748 new tokens, and about 610 of them are the same each time. Claude keeps a shared start [from 512 tokens on](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), at a tenth of the price. We had not marked it, because older models needed 4,096. [Pull request 48](https://github.com/attdobi/RUSH/pull/48) marks it. The simple question should then cost $0.053 per 1,000 digits in place of $0.108, one digit per request, and a photo $0.09 in place of $0.14. This comes from token counts. No bill has shown it yet.
 
 **5. Stop when it is clear.** The stored answers of the digits' fourth round, read again in 1,000 random orders. Every 250 images we look, and stop when p is below 0.001:
 
