@@ -235,3 +235,15 @@ edges:
     _, payload = handle_policy_graph(tmp_path, "v0.1", area="MNIST_Digits")
     assert {node["id"]: node["examples"] for node in payload["nodes"] if "examples" in node} == {
         "MD.digit.6": [{"label": "6", "src": "data/images/a.png"}, {"label": "0", "src": "data/images/b c.png"}]}
+
+    # The run that added the rule noted what the judge had answered on the pictures.
+    run = tmp_path / "data/experiments/exp-20261223T000001-abcdef"
+    run.mkdir(parents=True)
+    (run / "experiment.json").write_text(json.dumps({
+        "area": "MNIST_Digits", "base_version": "v0.0", "started_at": "2026-12-23T00:00:01Z", "cycles": [{
+            "status": "accepted", "new_version": "v0.1", "learned": [{"node_id": "MD.digit.6", "change": "added"}],
+            "anchors": [{"image_id": "a", "votes": [{"label": 0, "confidence": 0.9}]}],
+            "aligned_anchors": [{"image_id": "z", "votes": [{"label": "6"}]}]}]}), encoding="utf-8")
+    _, payload = handle_policy_graph(tmp_path, "v0.1", area="MNIST_Digits")
+    assert {node["id"]: node["examples"] for node in payload["nodes"] if "examples" in node} == {
+        "MD.digit.6": [{"label": "6", "src": "data/images/a.png", "read": "0", "sure": 0.9}, {"label": "0", "src": "data/images/b c.png"}]}

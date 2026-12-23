@@ -1486,13 +1486,16 @@
   function setFull(on) {
     if (on === Boolean(state.full)) return;
     state.full = on;
+    // The page goes back to where it was, so the top bar stays whole.
+    if (on) state.restAt = window.scrollY;
     section.classList.toggle('is-expanded', on);
     document.documentElement.classList.toggle('policy-graph-expanded', on);
     if (on) { section.setAttribute('role', 'dialog'); section.setAttribute('aria-modal', 'true'); }
-    else { section.removeAttribute('role'); section.removeAttribute('aria-modal'); section.scrollIntoView({ block: 'nearest' }); }
+    else { section.removeAttribute('role'); section.removeAttribute('aria-modal'); }
     els.bar?.full(on);
     renderTree(false);
     els.bar?.focusFull();
+    if (!on) window.scrollTo({ top: state.restAt || 0, behavior: 'instant' });
   }
 
   function drawDiagram(animate) {

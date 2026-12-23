@@ -78,11 +78,12 @@ test('an address for another scope drops the run it was opened with', () => {
   assert.match(scoped('?demo=mnist').rushScopeUrl(true, '#benchmarks'), /archive=1.*#benchmarks$/);
 });
 
-test('Prompt lab opens on the full graph and tree of its dataset, and a current run only when asked', () => {
-  for (const [demo, graph, tree] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea'], ['mnist', 'v7.3', 'texp-20261223T095940-f4b462']]) {
+test('Prompt lab opens on the graph and tree in front of its dataset, and the newest run when asked', () => {
+  // The photos' graph is from the archive, the digits' graph and tree from the current experiments.
+  for (const [demo, graph, tree, archive] of [['genai', 'v5.3', 'texp-20261220T043111-6391ea', true], ['mnist', 'v25.4', 'texp-20261223T095940-f4b462', false]]) {
     for (const hash of ['#lab', '#policy-tree', '#lab-traces', '#lab-drafter']) {
       const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}`, hash);
-      assert.deepEqual([shown.graph, shown.tree, rushArchive], [graph, tree, true], `${demo} ${hash}`);
+      assert.deepEqual([shown.graph, shown.tree, rushArchive], [graph, tree, archive], `${demo} ${hash}`);
     }
     for (const asked of ['&now=1', '&run=exp-20261223T010000-abcdef', '&tree=texp-20261223T010000-abcdef']) {
       const { rushLabExample: shown, rushArchive } = scoped(`?demo=${demo}${asked}`, '#lab');
@@ -92,6 +93,34 @@ test('Prompt lab opens on the full graph and tree of its dataset, and a current 
     assert.match(scoped(`?demo=${demo}`, '#loop').rushScopeUrl(false, '#lab'), /example=1.*#lab$/);
     assert.doesNotMatch(scoped(`?demo=${demo}&example=1`, '#lab').rushScopeUrl(false, '#loop'), /example/);
   }
+});
+
+test('the larger digit graph from July stays one tap away, and the archive opens on it', () => {
+  const earlier = scoped('?demo=mnist&example=earlier', '#lab');
+  assert.deepEqual([earlier.rushLabExample.graph, earlier.rushLabExample.run, earlier.rushArchive], ['v7.3', 'exp-20260707T232538-8b0f8f', true]);
+  assert.match(earlier.rushScopeUrl(false, '#lab'), /example=1.*#lab$/, 'and leads back');
+  assert.equal(scoped('?demo=mnist&archive=1', '#lab').rushFullest.graph, 'v7.3');
+  assert.equal(scoped('?demo=genai', '#lab').rushEarlierExample, null, 'the photos have the one graph');
+});
+
+test('the line above the digits names the final test of the graph in front and leads to the earlier graph and back', async () => {
+  const study = { ...grew('MNIST_Digits', 'round-4', 3), started_at: '2026-12-23T09:41:13Z' };
+  study.steps[0].records[0].id = 'exp-20261223T095940-d490fb';
+  study.steps.push({ area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { verdicts: { 'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 } } } });
+  const line = async (search) => {
+    const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener() {} };
+    const parts = { labExperiment: host, policyEvolution: { dataset: { labMode: 'graph' }, addEventListener() {} } };
+    const window = { ...scoped(search, '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [study] }), rushActiveDemo: () => ({ policyGraph: { area: 'MNIST_Digits' } }) };
+    const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] } };
+    for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
+    await new Promise((done) => setTimeout(done));
+    return { html: host.innerHTML, first: await window.rushLabExperiment };
+  };
+  const now = await line('?demo=mnist'), then = await line('?demo=mnist&example=earlier');
+  assert.match(now.html, /Grown on Dec 2[23]:<\/b> one rule in words and 27 labeled digits, all learned by the run\..*now=1#lab">Final test: 4,673 → 4,866 of 5,000 right <.*example=earlier#lab">The graph of Jul \d+: 13 rules </);
+  assert.equal(JSON.stringify(now.first), '{"graph":"exp-20261223T095940-d490fb","tree":"texp-20261223T095940-f4b462"}', 'Run, Judge and the traces show the same run');
+  assert.match(then.html, /Example from an earlier run, Jul \d+:<\/b> 10 rules from an AI draft; the run added 3 and reworded 2\..*Newest run: 4,673 → 4,866 of 5,000 right <.*example=1#lab">Back to the newest graph </);
+  assert.equal(then.first, undefined);
 });
 
 test('the example says in one line what the run learned and leads to the newest run', async () => {

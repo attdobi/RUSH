@@ -7,6 +7,6 @@ const { runInNewContext } = require('node:vm');
 module.exports = function scope(search = '', hash = '') {
   const window = { location: { search, hash, href: `http://localhost/${search}${hash}` }, localStorage: { getItem: () => null, setItem() {} } };
   runInNewContext(readFileSync(join(__dirname, '../web/demos.js'), 'utf8'), { window, URL, URLSearchParams });
-  const { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushLabExample } = window;
-  return { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushLabExample };
+  const { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushEarlierExample, rushLabExample } = window;
+  return { rushArchive, rushSideTest, rushIsArchived, rushStartName, rushScopeUrl, rushAreaQuery, rushFullest, rushEarlierExample, rushLabExample };
 };

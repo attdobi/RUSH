@@ -466,6 +466,13 @@ def handle_policy_graph(
             )
             frontmatter_edges.extend(_frontmatter_edges(text, node_id))
 
+        # What the judge had answered on each picture is on record in the run that added it.
+        if any("examples" in node for node in nodes):
+            read = policy_origins.read_before(root, domain, selected)
+            for node in nodes:
+                for picture in node.get("examples", []):
+                    picture.update(read.get(node["id"], {}).get(Path(picture["src"]).stem, {}))
+
         edges_path = source / "edges.json"
         raw_edges = (
             json.loads(edges_path.read_text(encoding="utf-8"))

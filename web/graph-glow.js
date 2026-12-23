@@ -12,7 +12,7 @@
     other: ['#eceaf6', '#a29fbd', '#64617f']
   };
   // The light on a link has the colour of the link.
-  const LIGHTS = { 'root-link': '164,150,255', 'same-family': '60,232,188', 'cross-family': '255,186,105', 'confused-with': '255,132,150' };
+  const LIGHTS = { 'root-link': '164,150,255', 'same-family': '60,232,188', 'cross-family': '255,186,105', 'confused-with': '255,132,150', misread: '255,132,150' };
   const STEPS = 40, TAIL = 12;
   const quiet = window.matchMedia('(prefers-reduced-motion: reduce)');
   const small = window.matchMedia('(max-width: 600px)');
@@ -132,7 +132,9 @@
     }
     // Written on the shape itself: a paint named in a style sheet is not found by every browser.
     v.nodes.selectAll('g.policy-node').each(function each(d) {
-      const kind = BALLS[d.kind] ? d.kind : 'other';
+      // The steps, digits and answers of a digit graph (digit-web.js) have paints of their own.
+      if (['labeled', 'change'].includes(d.kind)) { this.querySelector('.policy-node-shape').style.fill = ''; return; }
+      const kind = d.kind === 'answer' ? 'positive' : BALLS[d.kind] ? d.kind : 'other';
       this.querySelector('.policy-node-shape').style.fill = `url(#glow-${kind})`;
       this.querySelector('.policy-node-glow').style.fill = `url(#glow-${d.learned === 'added' ? 'learned' : kind}-halo)`;
     });
