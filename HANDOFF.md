@@ -30,7 +30,7 @@ The repository is public. Keep personal names, home folders, host names and mach
 | Also compared with | Nobody, Haiku is the best model here | Gemini 3.5 Flash-Lite with the question alone, the best of five models at 280 pixels |
 | Images | 5,760 training, 5,000 validation, 1,000 final (`GenAI-5760.*`) | 20,000 training, 10,000 validation, 5,000 final (`MNIST-20000.*`) |
 | Expected cost and time | About $200, 2 to 3 hours | About $150, 2 to 3 hours |
-| State | Third round ready, starts in the night to 23 December | Third round running since 05:44 UTC on 23 December, `study-20261223T054448-eba98c`, commit `1eafc8f` |
+| State | Growing since 06:07 UTC on 23 December, `study-20261223T055407-a77cdb`, commit `28b89f2` | Growing since 06:07 UTC on 23 December, `study-20261223T054448-eba98c`, commit `28b89f2` |
 
 **The first round was stopped by the owner** at 02:44 UTC on 23 December: a digit graph with one rule, a digit tree with nothing, and nothing for Luna on photos ([results](EXPERIMENTS.md#the-two-growth-studies--22-and-23-december-2026)). The owner wants a really grown graph and tree in both areas, fast, and allowed up to $1,000 for it. The site must not break. **The second round was stopped by us** at 05:25 UTC, before its final reading: one rule for each graph, three questions for the digit tree, nothing for the photo tree. It showed [what held growth back](docs/graph-vs-tree-rule.md#the-second-loop), and the third round has that fixed. The studies run from prepared release folders that are not live. Leave those folders and the shared Python environment alone until both studies have ended. If an account runs empty, a run waits up to half an hour for it to be topped up.
 
@@ -669,4 +669,5 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **A tree's question now says that it is for every image** (`kg_label.question_for_each`). A question that fits one photo of ten was answered for that one alone. Missing answers are asked for up to three more times.
 - **Short trials** (`--short-trials`, digits only): while drafts are only ranked, the judges name the label alone. [Haiku ranks digits as well that way, in half the time](EXPERIMENTS.md#ranking-drafts-by-the-label-alone--23-december-2026). With photos and a rule it starts to think, so photos keep the full answers.
 - **Uploads after a change of preparation.** `scripts/upload_photos.py` makes every photo ready again and keeps the uploads that come out the same, byte for byte. Of 10,760 photos, 12 differ (smaller than 200 pixels, no longer enlarged).
-- **Left.** The photo study of the third round, both final readings, and their report.
+- **Growth started again at 06:07** in both studies, from commit `28b89f2`, after their finished first steps. Refused questions had come back in the tree below idle ones and used up its steps ([what changed](docs/graph-vs-tree-rule.md#changes-to-this-page)). 20 minutes of digit growth are thrown away ([numbers](EXPERIMENTS.md#the-second-round--23-december-2026)).
+- **Left.** The growth of both studies, their final readings, and the report.

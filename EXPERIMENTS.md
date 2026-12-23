@@ -75,7 +75,9 @@ The records missed what the tree's writers cost, about $19 for photos and $3 for
 - **The digit tree's questions,** asked one below the other of digits that were read as 9: does the stroke below the middle end in a single free tip? If not, is there a closed loop in the lower half? If so, is there a second patch of dark background, completely enclosed, below the upper loop? Then it is an 8.
 - **The photo tree lost its best question to a reading fault.** 37 of 55 answers that counted as worse were photos that Haiku had left out. Without them the question about small marks on the skin was 41 better and 18 worse (p 0.002).
 
-**Third round, `genai-growth-3` and `mnist-growth-3`,** with those faults fixed, digits at 280 pixels and 20,000 of them to learn from. The digits run since 05:44 UTC. The results will stand here.
+**Third round, `genai-growth-3` and `mnist-growth-3`,** with those faults fixed, digits at 280 pixels and 20,000 of them to learn from (`study-20261223T055407-a77cdb` and `study-20261223T054448-eba98c`). The simple question gets 4,820, 4,824 and 4,835 of 5,000 validation photos right, and 9,366, 9,368 and 9,355 of 10,000 validation digits. Graph and tree grow in both areas since 06:07 UTC. The results will stand here.
+
+**20 minutes of digit growth before that do not count.** They were stopped because refused questions came back in the tree and used up its steps ([the entry of 06:07 UTC](docs/graph-vs-tree-rule.md#changes-to-this-page)). By then the graph had two rules after four steps, 9,355 to 9,489 right on validation, for $15.05. The tree had four kept changes after eleven steps, 9,366 to 9,445, for $9.64. Both records stay readable.
 
 ## Digit size test · 22 December 2026
 
