@@ -66,6 +66,8 @@ The plans for the [agreed studies](#studies) come from [`build_large_validation.
 
 Validation images choose the rules, so a score on them flatters the result. The final images take the validation role in a second plan, which lets the usual scripts read them. The new GenAI images exclude every image in a known manifest and any near-duplicate, and are balanced over source and class. The sealed benchmark is unchanged. `--second-final N` draws one more final set for the same training images, for a policy that grows after the first one was read. With `--final-name third` it makes another after that. No two final sets share an image.
 
+Photos of newer generators come in pairs, an AI picture made after a real one. [`build_photo_pairs.py`](../scripts/build_photo_pairs.py) draws training, validation and final sets from such pairs. Both pictures of a pair have the same shape, get the same size, and go to the same set. A generator named with `--unseen` stays out of the training and validation photos and forms a final set of its own.
+
 A third dataset, `Flagged_Digits`, belongs to the [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test), which the owner dropped on 22 December. No study in the list uses it. Its records stay readable, and [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) made its image sets.
 
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
