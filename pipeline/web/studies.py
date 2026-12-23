@@ -89,9 +89,11 @@ def records(repo_root: Path, *, running: Container[str]) -> list[dict[str, Any]]
             for step in state["steps"]:
                 if step["status"] == "running":
                     step["status"] = "stopped"
-                    # The step still names no record of its own. Its run is the one it was growing.
-                    if run := step.pop("progress", None):
-                        step["records"] = [{"kind": step["kind"], "id": run["id"]}]
+                    # A step lists its run once it is done. Until then this is the one it was at.
+                    grew = step.pop("progress", None) or {}
+                    run = step.get("run_id") or grew.get("id")
+                    if run and not step["records"]:
+                        step["records"] = [{"kind": step["kind"], "id": run}]
         out.append(state)
     return out
 
@@ -160,8 +162,10 @@ def _follow(repo_root: Path, state: dict[str, Any]) -> None:
     for step in state["steps"]:
         if step["status"] != "running" or step["kind"] not in _RUN_FOLDERS:
             continue
-        step["progress"] = _progress(repo_root, step)
-        spend = step["progress"] and step["progress"].pop("spend")
+        run = _progress(repo_root, step) or {}
+        spend = run.pop("spend", None)
+        # A run without iterations only reads the simple question, so nothing grows.
+        step["progress"] = run if run.get("of") else None
         if spend and not step.get("cost_usd"):
             step.update(cost_usd=spend["total_usd"], spend=spend)
             state["cost_usd_total"] += spend["total_usd"]

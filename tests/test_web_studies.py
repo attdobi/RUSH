@@ -239,6 +239,10 @@ def test_a_growing_step_counts_toward_its_study_before_it_is_done(web_server, pl
     assert {row["model_id"]: row["cost_usd"] for row in study["spend"]["rows"]} == {"model-a": 0.5, "model-b": 1.5}
     assert study["steps"][1]["cost_usd"] == study["steps"][1]["spend"]["total_usd"] == 1.5
     assert study["steps"][1]["progress"]["done"] == 3 and "spend" not in study["steps"][1]["progress"]
+    # A new baseline is a run without iterations. It costs, but nothing grows.
+    run.write_text(run.read_text().replace('"k_max": 20', '"k_max": 0'))
+    [step] = _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"][1:]
+    assert (step["cost_usd"], step["progress"]) == (1.5, None)
 
 
 def test_the_step_of_a_killed_worker_reads_as_stopped_with_its_cost_and_run(web_server, plans, tmp_path):  # noqa: F811
