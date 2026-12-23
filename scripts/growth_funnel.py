@@ -53,6 +53,9 @@ def fate(rule: Mapping[str, Any], min_net: int, checked: Collection[str] = ()) -
         return rule["status"]
     if rule["status"] == "invalid":
         return "wording refused"
+    if rule.get("tried"):
+        # With --clusters, a rule that validation refused together with others stays in the pool.
+        return rule["tried"][-1]["outcome"]
     if rule["rule_id"] in checked:
         return "refused in training"
     if not rule.get("trial"):
@@ -122,7 +125,8 @@ def both_ways(state: Mapping[str, Any], root: Path) -> dict[str, dict[str, Any]]
     kept = [int(c["k"]) for c in state["cycles"] if c.get("status") == "accepted"]
     said = {r["run_id"]: r["label"] for r in state.get("judge_requests") or []}
     out: dict[str, dict[str, Any]] = {}
-    for rule in state.get("pool") or []:
+    # With --clusters, the score itself counts both ways.
+    for rule in [] if state.get("clusters") else state.get("pool") or []:
         trial = rule.get("trial")
         label = rule["true"] if rule.get("favors") == "several" else rule.get("favors")
         if not trial or label == "several":
@@ -162,8 +166,9 @@ def graph(state: Mapping[str, Any], *, most: int, answers: Path | None = None) -
         checks = []
         for screen in (cycle.get("draft_screen") or {}).get("screens", []):
             rule = by_id.get(screen.get("rule_id"), {})
-            checks.append({"rule": screen.get("rule_id"), "sort": sort_of(rule) if rule else None,
-                           "kind": f"{rule.get('true')} read as {rule.get('label')}",
+            checks.append({"rule": screen.get("rule_id") or " + ".join(screen.get("rule_ids", [])),
+                           "sort": sort_of(rule) if rule else "together",
+                           "kind": f"{rule['true']} read as {rule['label']}" if rule else "several",
                            "score": (rule.get("trial") or {}).get("net"), "passed": screen["pass"], **flips_of(screen),
                            **{name: [screen.get(f"{name}_before"), screen.get(f"{name}_after")]
                               for name in ("recall", "fpr")}})
@@ -192,7 +197,7 @@ def graph(state: Mapping[str, Any], *, most: int, answers: Path | None = None) -
     return {
         "arm": "graph", "id": state["experiment_id"], "area": state["area"],
         "settings": {key: state.get(key) for key in (
-            "writers", "rules_by_example", "example_pictures", "trial_part", "pool_min_net", "idle_rounds",
+            "clusters", "writers", "rules_by_example", "example_pictures", "trial_part", "pool_min_net", "idle_rounds",
             "draft_attempts", "screen_alpha", "gate_flip_alpha", "k_max", "batch_size", "concurrency")},
         "status": state["status"], "ended": state.get("growth_stopped") or state.get("stop_reason") or state.get("phase"),
         "drafts": len(pool), "fates": dict(sum(ended.values(), Counter())),

@@ -115,7 +115,7 @@ def add_rule(*, base_dir: Path, prefix: str, area: str, summary: str, title: str
     existing = {path.name.casefold() for path in base_dir.glob("*.md")}
     start = prefix.casefold()
     if f"{start}.root.md" not in existing or any(
-        name != f"{start}.root.md" and not re.fullmatch(rf"{start}\.learned\.rule_\d{{3,}}\.md", name)
+        name != f"{start}.root.md" and not re.fullmatch(rf"{start}\.learned\.(?:rule|cluster)_\d{{3,}}\.md", name)
         for name in existing
     ):
         raise ValueError("This run requires a task root and only rules learned from that root.")

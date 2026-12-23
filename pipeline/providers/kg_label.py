@@ -36,6 +36,9 @@ ORDER_VAR = "RUSH_ONE_IMAGE_ORDER"
 RULES_FIRST, QUESTION_FIRST = "rules, image, question", "question, rules, image"
 # The whole text of a rule that only shows. Its pictures are in the prompt, so this line is not.
 BY_EXAMPLE = "Compare the image with the labeled examples of this rule."
+# With ``--clusters`` a graph sorts its rules under nodes of their own. They name the mistakes that a
+# group of rules is there for. The judges read the rules and not these.
+CLUSTER = re.compile(r"[A-Z]{2}\.learned\.cluster_\d{3,}")
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
 COMPACT = (
     'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
@@ -168,6 +171,8 @@ def _grown_rules(policy: str, *, prefix: str, root: str) -> list[str]:
         if name == f"{prefix}.root.md" and body.strip() == root.strip():
             roots += 1
             continue
+        if CLUSTER.fullmatch(name.removesuffix(".md")):
+            continue
         if not re.fullmatch(rf"{prefix}\.learned\.rule_\d{{3,}}\.md", name):
             raise ValueError("Unexpected node in a graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
@@ -202,7 +207,7 @@ def _mnist_rules(policy: str) -> list[str]:
         if name in seen:
             raise ValueError("Duplicate MNIST node")
         seen.add(name)
-        if name in SEED and body.strip() == SEED[name].strip():
+        if name in SEED and body.strip() == SEED[name].strip() or CLUSTER.fullmatch(name.removesuffix(".md")):
             continue
         # Graphs grown before 22 December 2026 name the two digits of each rule.
         pair = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])\.md", name)
