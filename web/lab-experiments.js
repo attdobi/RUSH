@@ -137,7 +137,7 @@
   growth.className = 'lab-growth';
   growth.hidden = true;
   empty.before?.(growth);
-  let read = '';
+  let read = '', drawn = null;
   async function renderGrowth(kind, wanted) {
     const step = shown?.[kind], id = runOf(step), map = window.rushGrowthMap, grown = Boolean(shown) && result(shown, kind)?.state === 'grew';
     growth.hidden = !(wanted && map && step);
@@ -148,15 +148,19 @@
     const key = [kind, id, step.status, step.progress?.done, step.progress?.tries].join();
     if (read === key) return;
     read = key;
+    const state = { growing: 'running', waiting: 'waiting' }[result(shown, kind)?.state] || 'over', of = step.progress?.of || step.growth?.steps || 20;
+    const draw = (steps, more) => map.mount(growth, { kind, question, steps, title: grown ? `Every ${kind === 'tree' ? 'question' : 'rule'} it tried` : '', of, state,
+      done: state === 'running' ? step.progress?.done || 0 : steps.length, ...more });
     let run = null;
     if (id) {
+      // A long record takes a moment. The question stands there meanwhile, unless this run's map does already.
+      if (drawn !== id) draw([], { state: 'loading' });
       const answer = await window.rushApiGetJson(`/api/${kind === 'tree' ? 'tree-experiments' : 'experiments'}/${encodeURIComponent(id)}`).catch(() => null);
       run = answer?.experiment || answer;
     }
     if (read !== key) return;
-    const steps = map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run, step.progress?.learned || step.growth?.learned), state = result(shown, kind)?.state, running = state === 'growing';
-    map.mount(growth, { kind, question, steps, title: grown ? `Every ${kind === 'tree' ? 'question' : 'rule'} it tried` : '', state: running ? 'running' : state === 'waiting' ? 'waiting' : 'over', of: step.progress?.of || run?.k_max || step.growth?.steps || 20,
-      done: running ? step.progress?.done || 0 : steps.length });
+    drawn = id;
+    draw(map[kind === 'tree' ? 'treeSteps' : 'graphSteps'](run, step.progress?.learned || step.growth?.learned), { of: step.progress?.of || run?.k_max || of });
   }
 
   // What stands in place of a graph, a tree or its steps when there is none.

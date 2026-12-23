@@ -143,7 +143,8 @@
     return { cx, cy, far, near, slice, dots, at, size };
   }
 
-  // `state` is 'running', 'waiting' before the first iteration of a later step, or 'over'.
+  // `state` is 'running', 'waiting' before the first iteration of a later step, 'over', or 'loading'
+  // until the run's record is here.
   function mount(host, { kind, question, steps, done, of, state, title = '' }) {
     const running = state === 'running';
     const word = kind === 'tree' ? 'question' : 'rule';
@@ -155,7 +156,8 @@
     const key = JSON.stringify([kind, question, title, done, of, state, tried, now, kept.length, steps.flatMap((s) => s.drafts).filter((d) => d.checked).length]);
     if (host.dataset.grown === key) return;
     host.dataset.grown = key;
-    host.innerHTML = `${title ? `<h3 class="gm-title">${esc(title)}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(`${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`)}"></svg></div>
+    const about = state === 'loading' ? `Loading the ${word}s` : `${plural(tried, word)} tried in ${done} of ${of} iterations, ${kept.length} kept`;
+    host.innerHTML = `${title ? `<h3 class="gm-title">${esc(title)}</h3>` : ''}<div class="gm-stage"><svg role="group" aria-label="${esc(about)}"></svg></div>
       <ul class="gm-key"><li><i class="is-kept"></i>kept</li><li><i class="is-passed"></i>helped on training, not confirmed</li><li><i></i>${pooled ? 'tried out, a bigger dot did better' : 'dropped'}</li></ul>
       <div class="gm-said" aria-live="polite"></div>`;
     const svg = host.querySelector('svg'), stage = host.querySelector('.gm-stage'), said = host.querySelector('.gm-said');
@@ -186,6 +188,7 @@
         said.innerHTML = `<p class="ui-kicker">Iteration ${steps[bare].k} · no ${word} tried</p><p>${esc(steps[bare].note)}</p>`;
         return;
       }
+      if (!dot && state === 'loading') { said.innerHTML = `<p role="status">Loading every ${word} it tried…</p>`; return; }
       if (!dot) {
         said.innerHTML = `<p><b>${tried ? `${plural(tried, word)} tried, ${kept.length || 'none'} kept` : running ? 'Nothing tried yet' : state === 'waiting' ? 'Not started' : 'Nothing tried'}.</b> ${tried ? 'Select a dot to see what it said and why it was kept or dropped.' : nothing}</p>`;
         return;
