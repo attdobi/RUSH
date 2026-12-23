@@ -80,6 +80,24 @@ def test_every_pair_of_questions_is_tried():
     assert best[2][2] == 4 and len(best) == 22
 
 
+def test_a_refused_question_does_not_come_back_below_one_that_adds_nothing():
+    here = _members(*"a" * 12, *"b" * 6)
+    good = _asked("good", here, {*range(3), *range(12, 18)})             # six right, three wrong
+    idle = _asked("idle", here, {*range(6), *range(12, 18)})             # keeps all that "good" changes together
+    apart = _asked("apart", here, {*range(6, 12), *range(12, 18)})       # leaves out the three wrong ones
+    assert _ranked({"r.y": ("a", here)}, good, idle)[0] == ("r.y", "good", 3, None)
+    tried = dict(skip={("r.y", "good")}, refused={("r.y", "good"): 3})
+    assert not _ranked({"r.y": ("a", here)}, good, idle, **tried)
+    # Below a question that takes out what it broke, it is another change.
+    assert _ranked({"r.y": ("a", here)}, good, apart, **tried, min_more=3) == [("r.y", "apart", 6, ("good", "yes"))]
+    assert not _ranked({"r.y": ("a", here)}, good, apart, **tried, min_more=4)
+    # The same holds further down the tree.
+    below = _members(*"a" * 9, *"b" * 6)
+    again = _asked("good", below, {*range(9, 15)})
+    assert not _ranked({"r.y.n": ("a", below)}, again, refused={("r.y", "good"): 4}, min_more=3)
+    assert _ranked({"r.y.n": ("a", below)}, again, refused={("r.y", "good"): 3}, min_more=3)[0][2] == 6
+
+
 # ---- building on an earlier question -------------------------------------------------------------
 
 
@@ -285,6 +303,16 @@ def test_a_pair_that_fails_its_check_leaves_nothing_in_the_tree(tmp_path):
     assert [one["outcome"] for one in row["tried"]][:2] == ["refused with a second question", "refused in training"]
 
 
+def test_a_refused_question_is_not_checked_again_below_others(tmp_path):
+    # LEFT tells nothing apart, but all images with SKIN are among its yes answers.
+    crank, state, _ = _run(tmp_path, lambda wrong: [SKIN, LEFT, SCREEN], k_max=3, only_on_the_seen_half=(SKIN,))
+    ids = {row["question"]: row["question_id"] for row in state["pool"]}
+    checked = [split["from_pool"]["question_id"] for c in state["cycles"][1:] for split in c["splits"]]
+    assert checked.count(ids[SKIN]) == 1
+    (at,) = [key for key in crank._pool_refused if key[1] == ids[SKIN]]
+    assert crank._pool_refused[at] >= SMALL.get("pool_min_net", 3)
+
+
 def test_a_later_writer_gets_the_images_on_one_side_of_an_earlier_question(tmp_path):
     def offers(payload):
         if payload["leaf"]["current_label"] != REAL:
@@ -320,6 +348,16 @@ def test_after_refusals_the_other_branches_get_their_turn(tmp_path):
         assert crank._best_place({}).leaf_id == "r.n"
         crank._refusals["r.n"] = 1
         assert crank._best_place({}).leaf_id == "r.y"
+
+
+def test_only_so_many_questions_wait_on_the_way_to_a_branch(tmp_path, monkeypatch):
+    crank, *_ = _run(tmp_path, lambda wrong: [NOTHING], k_max=1)
+    one, said = next(iter(crank._pool.values())), []
+    monkeypatch.setattr(crank, "_evaluate", lambda *_, may_wait, **__: said.append(may_wait) or ([], []))
+    monkeypatch.setattr(question_pool, "MAX_WAITING", 1)
+    for crank._waiting in ({}, {"r.y": 1}, {"r": 1}):
+        crank._try_question(question_pool.Place("r.n", one, 3, 1.0), [], k=1, j=0)
+    assert said == [True, True, False]
 
 
 def test_growth_ends_after_five_rounds_without_a_kept_question(tmp_path):

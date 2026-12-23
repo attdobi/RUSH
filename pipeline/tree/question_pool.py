@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from pipeline.experiment import judge_pass
 from pipeline.tree.growth import Sample, majority_label
-from pipeline.tree.model import NO, YES, depth_of
+from pipeline.tree.model import NO, YES, depth_of, parent_id
 
 # Images of each sort on a writer's sheet.
 SHOWN = 8
@@ -34,6 +34,8 @@ ANSWERED = 0.9
 # Growth ends after this many rounds of writers in a row that led to nothing kept. A good one may
 # need several rounds, because later writers build on what earlier ones wrote.
 MAX_IDLE_ROUNDS = 5
+# So many questions may wait on the way to one branch. Each takes a level that a later one could use.
+MAX_WAITING = 2
 
 
 @dataclass(frozen=True)
@@ -237,15 +239,22 @@ def to_build_on(questions: Iterable[Drafted], kind: Kind, right: Iterable[str], 
 def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Sequence[Sample]]],
            answers: Mapping[str, Mapping[tuple[str, str], str]], *, classes: Sequence[str],
            min_leaf: int, max_depth: int, skip: Collection[tuple[str, str]] = (),
-           on_path: Mapping[str, Collection[str]] | None = None) -> list[Place]:
+           on_path: Mapping[str, Collection[str]] | None = None,
+           refused: Mapping[tuple[str, str], float] | None = None, min_more: float = 1) -> list[Place]:
     """Every place where a question of the pool would help, the best first.
 
     ``branches`` holds the label and the images to look at for each branch, and
     ``answers`` what the reader said to each question. Places in ``skip`` were tried.
     The first key is the number of images a question sets right. The drop in the mix of true
     labels, which counts every image of the branch, breaks the ties.
+
+    ``refused`` has the net of every question that failed its check, by branch, alone or below
+    another one. There and further down it comes back only if it sets ``min_more`` more images
+    right than it did. A pair, too, has to do so much better than its second question does alone.
+    Otherwise a refused question would return below every question that changes nothing.
     """
     questions = list(questions)
+    refused = refused or {}
     out: list[Place] = []
     for leaf_id, (label, members) in branches.items():
         if not members or depth_of(leaf_id) >= max_depth:
@@ -254,15 +263,23 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
         branch = Branch(members, label=label, classes=classes)
         asked_here = [(one, sides) for one in questions if one.question_id not in above
                       and (sides := branch.sides(answers.get(one.question_id, {}))) is not None]
+        path = [leaf_id]
+        while (up := parent_id(path[-1])) is not None:
+            path.append(up)
+        failed = {one.question_id: max(nets) for one, _ in asked_here
+                  if (nets := [refused[at, one.question_id] for at in path if (at, one.question_id) in refused])}
         waiting, alone = [], 0.0
+        # What each question does here without another one, or did when it was refused.
+        own: dict[str, float] = {}
         for one, sides in asked_here:
-            if (leaf_id, one.question_id) in skip or min(s.bit_count() for s in sides) < min_leaf:
-                continue
             yes, no = map(branch.counts, sides)
             net, gain = float(max(yes) + max(no) - branch.right(branch.all)), _gain(yes, no)
+            own[one.question_id] = max(net, failed.get(one.question_id, 0.0))
+            if (leaf_id, one.question_id) in skip or min(s.bit_count() for s in sides) < min_leaf:
+                continue
             labels = branch.label_of(yes), branch.label_of(no)
             if labels[0] != labels[1]:
-                if net > 0:
+                if net > 0 and net >= failed.get(one.question_id, -min_more) + min_more:
                     out.append(Place(leaf_id, one, net, gain))
                     alone = max(alone, net)
             elif labels[0] == label and gain > 0:
@@ -276,7 +293,8 @@ def ranked(questions: Iterable[Drafted], branches: Mapping[str, tuple[str, Seque
                 for other, (says_yes, _) in asked_here:
                     yes = branch.counts(side & says_yes)
                     no = [a - b for a, b in zip(counts, yes)]
-                    if (net := float(max(yes) + max(no) - right)) > alone and other is not one and (
+                    net = float(max(yes) + max(no) - right)
+                    if net > alone and net >= own[other.question_id] + min_more and other is not one and (
                             min(sum(yes), sum(no)) >= min_leaf):
                         below.append((net, _gain(yes, no), other, answer))
             if below:
