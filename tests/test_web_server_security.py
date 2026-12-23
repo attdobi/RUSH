@@ -206,9 +206,13 @@ def test_a_photo_on_the_private_list_leaves_only_blurred(secure_web_server, tmp_
     assert blurred() == []
     (tmp_path / covers.LIST).write_text(json.dumps(dict(covered=["trn2k_0001", "a", "gone"])))
     assert blurred() == [photos + "trn2k_0001.jpg", older + "a.jpg", thumbnail]
-    # The folder of the source files also holds the photos that a study was drawn from, final ones among them.
+    # The folders of the source files and of their thumbnails also hold the photos that a study was drawn
+    # from, final ones among them.
     (tmp_path / older / "c.jpg").write_bytes(b"image")
     assert [_request(secure_web_server, "GET", f"/{older}{name}")[0] for name in ("b.jpg", "c.jpg", "B.jpg", "")] == [200, 404, 404, 404]
+    small = thumbnail_rel_path_for_source(older + "c.jpg").as_posix()
+    (tmp_path / small).write_bytes(b"image")
+    assert _request(secure_web_server, "GET", "/" + small)[0] == 404
 
 
 @pytest.mark.parametrize("finals", [["fin1k_0001", "fin1k_0002"], ["fin1k_10001", "fin1k_10002"]])

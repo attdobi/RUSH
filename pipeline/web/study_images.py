@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from pipeline.thumbnails import GENAI_STUDY_ROOTS_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOTS_REL
+from pipeline.thumbnails import GENAI_STUDY_ROOTS_REL, HIDDEN_RULE_ROOTS_REL, MNIST_STUDY_ROOTS_REL, thumbnail_rel_path_for_source
 
 from .demo_area import DEFAULT_POLICY_AREA, FLAG_POLICY_AREA, MNIST_POLICY_AREA
 
@@ -63,8 +63,9 @@ def published(repo_root: Path, area: str) -> dict[str, str]:
 
 
 def is_published(repo_root: Path, address: str) -> bool:
-    """Whether a published set names this source file. Its folder holds every photo a study was drawn
-    from as well, so without this a final photo could be opened there under its old name."""
+    """Whether a published set names this source file or the photo it is a thumbnail of. Both folders hold
+    every photo a study was drawn from as well, so without this a final photo could be opened there
+    under its old name."""
     folder = Path(repo_root) / "/".join(address.split("/")[:3]) / "manifests"
     return any(address in _named(path, path.stat().st_mtime_ns) for path in sorted(folder.glob("combined_labels*.jsonl")))
 
@@ -72,7 +73,8 @@ def is_published(repo_root: Path, address: str) -> bool:
 @lru_cache(maxsize=8)
 def _named(manifest: Path, _changed_ns: int) -> frozenset[str]:
     with manifest.open(encoding="utf-8") as lines:
-        return frozenset(json.loads(line).get("repo_rel_path") for line in lines if line.strip())
+        files = {json.loads(line).get("repo_rel_path") for line in lines if line.strip()} - {None}
+    return frozenset(files | {thumbnail_rel_path_for_source(file).as_posix() for file in files if "/source-datasets/" in file})
 
 
 @lru_cache(maxsize=2)
