@@ -48,6 +48,8 @@
   function unfinished({ final, status }) {
     if (!final || !['stopped', 'running', 'failed'].includes(status)) return false;
     const read = Object.values(final.verdicts || {}).map((v) => v.readings).filter(Boolean);
+    // Where nothing grew there is no policy to compare. The simple question was read all the same.
+    if (!read.length && final.same_question_twice?.readings) read.push(final.same_question_twice.readings);
     return !final.readings_due || !read.length || read.some((n) => n < final.readings_due);
   }
   // The model that learns has read every final image as often as agreed. Other models still have to.

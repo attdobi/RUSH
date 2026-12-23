@@ -246,6 +246,9 @@ test('a final test that stopped part of the way proves nothing', async () => {
   assert.match(counted.innerHTML, /A learned graph beat the simple question in the newest test/);
   assert.match(meta.innerHTML, /some models have yet to read it<.*<h2>A learned graph beat the simple question/s);
   assert.match(top.innerHTML, /stopped early</);
+  // Where nothing grew, the readings of the simple question say how far the test got.
+  const flat = structuredClone(open); Object.assign(flat.steps[0].final, { readings_due: 5, verdicts: { 'graph against simple question': { verdict: 'did not grow' } }, same_question_twice: { readings: 5, p: 0.6 } });
+  assert.match((await page([flat, baseline])).top.innerHTML, /some models have yet to read it<.*<h2>No learned rule beat the simple question/s);
   // A finished test beside it counts, and counts alone.
   const done = { ...grown({ verdicts: { 'graph against simple question': { ...v, n: 1000, right_before: 865, right_after: 870 } } }), study: 'b' };
   assert.match((await page([open, done, baseline])).line.innerHTML, /A learned graph beat the simple question in the newest test/);

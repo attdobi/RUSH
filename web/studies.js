@@ -67,11 +67,13 @@
   const grouped = (steps, html) => [...new Set(steps.map((s) => s.group || ''))].map((group) => html(group, steps.filter((s) => (s.group || '') === group))).join('');
 
   function studyHtml(study) {
-    const button = (word, resume) => `<button type="button" class="ui-btn${resume || !(study.resume || done) ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
-      resume ? ` data-resume="${esc(resume)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
+    const button = (word, from) => `<button type="button" class="ui-btn${from || !(resume || done) ? ' ui-btn--primary' : ''}" data-start-study="${esc(study.id)}"${
+      from ? ` data-resume="${esc(from)}"` : ''}${starting ? ' disabled' : ''}>${word}</button>`;
     const [newest] = (data.records || []).filter((r) => r.study === study.id);
-    const done = newest?.status === 'completed', now = newest?.status === 'running';
-    const start = `${done ? 'Run again' : study.resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
+    const { tested, nothingToTest } = window.rushStudyVerdicts, nothing = Boolean(newest) && nothingToTest(newest), part = Boolean(newest) && tested(newest);
+    const done = newest?.status === 'completed' || nothing || part, now = newest?.status === 'running';
+    const resume = nothing ? null : study.resume;
+    const start = `${done ? 'Run again' : resume ? 'Start again' : 'Start'}, about ${dollars(study.estimate_usd)}`;
     const wait = study.waits_for ? `This waits for ${esc(study.waits_for)}.`
       : !study.ready ? 'The images for this study are not on this server yet.'
       : study.id === begun ? 'This study is starting.'
@@ -79,15 +81,15 @@
         : data.day.reached ? 'Today’s limit is reached. This can start after midnight.' : '';
     // What happened to the study comes before what keeps it from starting again.
     const see = now || done ? `<button type="button" class="ui-btn" data-see-record="${esc(newest.study_id)}">${now ? 'Follow it' : 'See the results'}</button>` : '';
-    const note = now ? 'This study is running.' : done ? `Finished, started ${esc(day(newest.started_at))}.` : wait;
+    const note = now ? 'This study is running.' : done ? `Finished${nothing ? ', nothing grew' : ''}, started ${esc(day(newest.started_at))}.${part ? ' Some models have yet to read the final images.' : ''}` : wait;
     const again = now || wait ? '' : button(start);
     return `<article class="study-card" data-study="${esc(study.id)}">
       <div><h3>${esc(study.title)}</h3><p>${esc(study.asks)}</p>
         <details><summary data-keep="steps">${plural(study.steps.length, 'step')}${study.others ? ` here, ${study.others} on the other dataset` : ''}</summary>${grouped(study.steps, (group, steps) => `${
           group ? `<p>${esc(group)}</p>` : ''}<ol>${steps.map((step) => `<li>${esc(step.title)}</li>`).join('')}</ol>`)}</details></div>
       <div class="study-start">
-        ${study.resume ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
-        ${note ? `<p>${note}</p>` : ''}${see}${again && study.resume ? button('Continue', study.resume) : ''}${again}
+        ${resume && !part ? '<p>The last run stopped early. Its finished steps keep their results.</p>' : ''}
+        ${note ? `<p>${note}</p>` : ''}${see}${again && resume ? button('Continue', resume) : ''}${again}
       </div></article>`;
   }
 

@@ -153,6 +153,24 @@ test('a study that was just started says so, and leaves the others alone', async
   assert.match(two, /data-start-study="two"/);
 });
 
+test('a study that ended because nothing grew is finished, and has nothing to go on with', async () => {
+  const steps = [{ title: 'Grow', kind: 'tree', area: 'Generative_AI', status: 'completed', growth: { steps: 9, kept: 0 } }, { title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped' }];
+  const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps, results: [] }] });
+  assert.match(host.innerHTML, /Finished, nothing grew, started Dec 22, 2026\..*See the results<.*Run again/s);
+  assert.match(host.innerHTML, /<b>First study<\/b><span>Dec 22, 2026 · Finished, nothing grew<.*<b>Final<\/b><span>Not needed, nothing grew</s);
+  assert.doesNotMatch(host.innerHTML, /data-resume|stopped early|Canceled/);
+});
+
+test('a final test that the learning model has finished can go on for the others', async () => {
+  const final = { readings_due: 5, primary_reader: 'openai/gpt-6-luna-low', verdicts: { 'graph against simple question': { verdict: 'better', readings: 5, n: 1000, right_before: 900, right_after: 950, fixed: 60, broken: 10 } } };
+  const row = (reader, right, unanswered) => ({ area: 'Generative_AI', images: 'final', policy: 'simple question', reader, reading: 1, n: 1000, right, unanswered, recall: 0.9, fpr: 0.1 });
+  const { host } = await page({ running: false, studies: [{ ...study, resume: 'study-1' }], records: [{ ...record, stop_reason: 'canceled', steps: [{ title: 'Final', kind: 'final', area: 'Generative_AI', status: 'stopped', records: [], final }],
+    results: [row('openai/gpt-6-luna-low', 900, 0), row('decisions/gemini-decision-2', 0, 1000)] }] });
+  assert.match(host.innerHTML, /Some models have yet to read the final images\..*data-resume="study-1"[^>]*>Continue</s);
+  assert.match(host.innerHTML, /Finished, some models have yet to read it<.*<td>900<.*Has not read these images yet: gemini-decision-2/s);
+  assert.doesNotMatch(host.innerHTML, /<td>0<|not finished|stopped early/);
+});
+
 test('a record shows one table per dataset, this dataset first, with its spending', async () => {
   const { host } = await page({ running: false, studies: [], records: [record] });
   const html = host.innerHTML;
