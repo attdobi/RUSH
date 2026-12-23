@@ -32,7 +32,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 | [10](https://github.com/attdobi/RUSH/pull/10) | `claude/project-thread-e3gvoa` to `main` | Growth by purity, boosting and forests, from 21 December. Not brought up to date with `main` since |
 | [5](https://github.com/attdobi/RUSH/pull/5) | `claude/project-thread-sm1qim` to `main` | A note on the research plan of 21 December, which is out of date |
 | [1](https://github.com/attdobi/RUSH/pull/1) | `codex/labeling-workspace` to `main` | An earlier labeling workspace, a draft since November, not reviewed |
-| the next one | `claude/project-thread-l1blvu` | Pages for the next release of the site. Its state of release `30a0a2c` is on `main` |
+| the next one | `claude/project-thread-l1blvu` | Pages for the next release of the site. Its state of release `8e09be0` is on `main` |
 
 **Checking without spending.** The scripts that label, grow, read or run a study call no model unless they get `--live --allow-spend`. `python -m pytest -q tests` and `node --test tests/*.test.cjs` call no provider. [All commands](docs/TECHNICAL-REFERENCE.md#11-run-and-verify).
 
@@ -968,8 +968,8 @@ Same thread, branch and release, live since 20:34 UTC. A data record went live a
 - **Known and left.** A tree in the full screen of a phone held sideways has very small letters. A choice made in the first moment after the graph appears can be lost, and Back after a switch can keep the second dataset if the first address named none. Both are on the live site too.
 - **Tests.** Added to `tests/standing.test.cjs`, `tests/studies.test.cjs`, `tests/grow-bar.test.cjs` and `tests/test_web_studies.py`.
 - **Left.**
-  - The Summary page of the AI photos usually opens on a side test with Claude Sonnet as labeler, because its first choice depends on which answer arrives first. It has to be the newest agreed experiment. With a delay of 80 ms per request the fault shows every time.
-  - The owner (20:43 and 20:48 UTC) wants the digits graph of 23 December in front in place of July's, and with more nodes. That is being built. July's graph stays, one tap away.
+  - The Summary page of the AI photos usually opens on a side test with Claude Sonnet as labeler. Repaired in the last entry.
+  - The owner (20:43 and 20:48 UTC) wants the digits graph of 23 December in front in place of July's, and with more nodes. Built in the last entry.
 
 ### 23 December 2026 · Why the graphs stayed small
 
@@ -982,3 +982,15 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
 - **Not tested:** the owner's explanation that thin growth held the results back. It is H9 in the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), with what speaks for and against it.
 - **Script.** `scripts/growth_funnel.py` on the branch prints for any graph or tree run at which check each draft fell. `--both-ways` also counts what a rule turned away from its label, from the stored answers. It only reads files.
 - **Left.** The setting for faster growth ([what is left](#what-is-left), point 3).
+
+### 23 December 2026 · The digits graph of 23 December in front, with every labeled digit as a node
+
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. **Live since 23 December 2026, 21:52 UTC**, release `8e09be0`, build `20261223-2152-0440` (way back: `bd6bc37` in the host's site repository). The owner saw it before and after ("Love it! Yes") and named the release at 21:51 UTC. The owner (20:43 UTC) had asked why the graph is still July's when the tree is from 23 December, and (20:48 UTC), on a picture of the December graph with its three branches, whether it could have more nodes.
+
+- **In front.** Digits open on `v25.4` of `exp-20261223T095940-d490fb`, the graph of round four, grown in the same study as the tree beside it (`LAB_EXAMPLES` in `web/demos.js`). July's graph is one tap away at `&example=earlier`, drawn as before (`EARLIER_EXAMPLES`), and the Archive still opens on it. The photos keep their graph.
+- **Every labeled digit is a node** (`web/digit-web.js`, `web/digit-web.css`). The run learned one rule in words and 27 different labeled digits in three steps, which the old drawing showed as three nodes. Now the ten answers stand in a ring, each digit stands beside its right answer, and a dashed link leads to the answer the model had given. It is drawn for any digit graph with at least 12 labeled digits. The places are planned for the last step, so nothing moves while it grows.
+- **Only what is on record.** The rule files name the pictures, and the run record holds the answer and its confidence (`read_before` in `pipeline/web/policy_origins.py`, added to `examples` in `GET /api/policy/graph`). Where several judges disagreed there is no wrong answer to draw, so none is drawn.
+- **Could it grow more?** Not without a new paid run: this one was ended by hand in iteration 8 of at most 60. [Why the graphs stayed small](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026) has the count.
+- **Repaired.** Summary waits for the experiment that Prompt lab and Run open on, so it no longer opens on a side test when the list of runs arrives before the studies (`loadRuns` in `web/summary.js`). Leaving the full screen of the graph or the tree puts the page back where it was. It used to scroll down, which hid the dataset switch on a phone.
+- **Tests.** New: `tests/digit-web.test.cjs` and the browser check `tests/first-run-opened.cjs`, which fails on the release before. Added to `tests/two-experiments.test.cjs`, `tests/test_policy_origins.py` and `tests/test_handlers_policy_graph.py`.
+- **Left.** The Summary of the digits takes about 10 seconds to fill over the public address, because its answers come as one large file.

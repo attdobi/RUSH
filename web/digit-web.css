@@ -1,0 +1,56 @@
+/* A digit graph with every labeled digit as a node of its own (digit-web.js). Each step of the run has a
+   colour, green leads to the right answer and dashed red to what the model had read. */
+#policyGraphSvg.is-web,.web-keys,.policy-graph-panel {--web-1:#7cc8ff;--web-2:#b9a8ff;--web-3:#ffc66e;--web-4:#ff9ecb}
+.shown-1 {--tone:var(--web-1)}
+.shown-2 {--tone:var(--web-2)}
+.shown-3 {--tone:var(--web-3)}
+.shown-4 {--tone:var(--web-4)}
+.shown-answer {--tone:var(--pg-positive,#2ec79a)}
+
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link {fill:none;stroke-linecap:round}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link.shows {stroke:var(--tone);stroke-width:1;stroke-opacity:.3}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link.offers {stroke:#a7a0d8;stroke-width:1;stroke-opacity:.2}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link.teaches {stroke:var(--pg-positive);stroke-width:2;stroke-opacity:.75}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link.misread {stroke:#ff7d95;stroke-width:1.5;stroke-opacity:.62;stroke-dasharray:4 5}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link:is(.trace,.hover-trace) {stroke-opacity:1;stroke-width:2.2}
+#policyGraphSvgWrap #policyGraphSvg.is-web .policy-link:is(.dimmed,.hover-dim):not(.trace,.hover-trace) {stroke-opacity:.06}
+
+#policyGraphSvgWrap #policyGraphSvg.is-web .kind-labeled .policy-node-shape {fill:transparent;stroke:var(--tone);stroke-width:1.8}
+#policyGraphSvgWrap #policyGraphSvg.is-web .kind-change .policy-node-shape {fill:color-mix(in srgb,var(--tone) 24%,#14132c);stroke:var(--tone);stroke-width:1.8}
+#policyGraphSvgWrap #policyGraphSvg.is-web .kind-change .policy-map-id {font:680 13px/1 var(--font-sans)}
+#policyGraphSvgWrap #policyGraphSvg.is-web :is(.kind-labeled,.kind-change,.kind-answer) :is(.policy-node-glow,.policy-node-new,.policy-node-learned,.policy-node-grow) {display:none}
+#policyGraphSvgWrap #policyGraphSvg.is-web .kind-answer .policy-node-glow {display:inline}
+#policyGraphSvgWrap #policyGraphSvg.is-web :is(.kind-change,.kind-labeled) .policy-node-halo {display:none}
+#policyGraphSvgWrap #policyGraphSvg.is-web :is(.kind-change,.kind-labeled):is(.selected,.is-lit) .policy-node-shape {stroke:#fff;stroke-width:3}
+
+.web-keys {display:flex;flex-wrap:wrap;gap:6px 18px;margin:8px 0 0;font-size:14px;color:var(--muted)}
+.web-keys[hidden] {display:none}
+.web-keys span {display:inline-flex;align-items:center;gap:8px}
+.web-keys i {width:26px;height:0;border-top:2.5px solid var(--good-ink)}
+.web-keys i.is-misread {border-top:2.5px dashed var(--red)}
+.web-keys i.is-shows {width:16px;height:16px;border:2.5px solid var(--nav-ink);border-radius:3px}
+
+/* The side panel of a step, a digit or an answer. */
+#policyGraphPanel .web-kind {--node-color:var(--tone)}
+#policyGraphSvgWrap tr.kind-change {--node-color:var(--good-ink)}
+#policyGraphSvgWrap[data-graph-mode=records] .web-steps > p.muted {display:none}
+#policyGraphPanel .policy-panel-topline:has(.web-kind) {margin-bottom:10px}
+.web-card h3 {margin:0 0 8px;font-size:19px;line-height:1.3}
+.web-card p {margin:0 0 12px;font-size:15.5px;line-height:1.5}
+.web-card p:empty {display:none}
+.web-digit {display:flex;flex-wrap:wrap;gap:14px 18px}
+.web-digit > img {flex:none;width:96px;height:96px;border-radius:10px;image-rendering:auto}
+.web-digit > div {flex:1 1 180px;min-width:0}
+.web-wrong {color:var(--red)}
+#policyGraphPanel .web-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin:0 0 16px;padding:0;list-style:none}
+#policyGraphPanel .web-tiles li {margin:0;padding:0}
+#policyGraphPanel .web-tiles button {display:grid;justify-items:center;gap:5px;width:100%;min-height:0;padding:6px 4px 7px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--muted);font-size:13px;font-weight:500;line-height:1.25}
+#policyGraphPanel .web-tiles button:hover {border-color:var(--action)}
+#policyGraphPanel .web-tiles img {width:52px;height:52px;border-radius:5px}
+#policyGraphPanel .web-tiles b {color:var(--text);font-weight:700}
+#policyGraphPanel .web-tiles .web-is {display:block;font-size:15px}
+#policyGraphPanel .web-chip {display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 13px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--text);font-size:14.5px;font-weight:600}
+#policyGraphPanel .web-chip i {width:12px;height:12px;border:2.5px solid var(--tone);border-radius:3px}
+#policyGraphPanel .web-more {min-height:0;margin:0;padding:4px 0;border:0;background:none;box-shadow:none;font:600 15px/1.45 var(--font-sans);color:var(--nav-ink);text-align:left}
+#policyGraphPanel .web-more:hover {text-decoration:underline;text-underline-offset:3px}
+.web-steps > p.muted {margin-top:14px}

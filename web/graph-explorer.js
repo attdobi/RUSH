@@ -146,7 +146,9 @@
       adjacency.get(link.sourceId).add(link.targetId);
       adjacency.get(link.targetId).add(link.sourceId);
     });
-    const degree = new Map(model.nodes.map(node => [node.id, Math.max(0, (model.neighbors.get(node.id)?.size || 1) - 1)]));
+    // Only links between rules count, not those of a digit web to its digits and answers.
+    const extra = new Set(model.nodes.filter(node => node.extra).map(node => node.id));
+    const degree = new Map(model.nodes.map(node => [node.id, [...model.neighbors.get(node.id) || []].filter(id => id !== node.id && !extra.has(id)).length]));
     memo = { model, payload, value: { model, payload, byId, raw, rootId, parentOf, links, adjacency, degree } };
     return memo.value;
   }
@@ -1205,6 +1207,7 @@
   function nodeCard(id) {
     const g = graph();
     const node = g.byId.get(id);
+    if (g.model.web && id !== g.rootId) return window.rushDigitWeb.tip(node);
     const raw = g.raw.get(id) || {};
     const links = linksOf(id, { recorded: true });
     const byKind = new Map();
@@ -1388,7 +1391,8 @@
     if (!x || !g || state.mode !== 'records') return;
     const info = state.paint || { goneIds: new Set(), hits: null, id: null };
     const ready = history.status === 'ready';
-    const rows = g.model.nodes
+    const rules = g.model.nodes.filter(node => !node.extra);
+    const rows = rules
       .filter(node => !info.goneIds.has(node.id) && (!info.hits || info.hits.has(node.id)))
       .map((node, index) => {
         const record = historyFor(node.id);
@@ -1429,7 +1433,7 @@
           <td class="pgx-col-chars">${ready ? (row.chars >= 0 ? count(row.chars) : '—') : pending}</td>
         </tr>`;
     }).join('');
-    const total = g.model.nodes.length;
+    const total = rules.length;
     const note = rows.length === total
       ? `${plural(total, 'guideline')} in ${esc(G.version || 'this version')}.`
       : `${count(rows.length)} of ${plural(total, 'guideline')} shown. The search and the legend switches filter this table too.`;
@@ -1590,7 +1594,7 @@
           ${rawFront ? `<p class="pgx-sub">Front matter as written</p><pre class="pgx-raw" tabindex="0" aria-label="Front matter of the guideline file, as written">${esc(rawFront)}</pre>` : ''}`
       : '<p class="pgx-quiet">Loading the file…</p>';
 
-    const others = g.model.nodes.filter(item => item.id !== node.id);
+    const others = g.model.nodes.filter(item => item.id !== node.id && !item.extra);
     const pathTo = state.path && state.path.from === node.id ? state.path.to : '';
     slot.innerHTML = `<dl class="pgx-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${value}</dd></div>`).join('')}</dl>
       <div class="pgx-actions">

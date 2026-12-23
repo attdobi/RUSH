@@ -86,6 +86,9 @@
     let payload;
     const tableHost = $('#summaryTable');
     if (tableHost && !state.records) tableHost.innerHTML = skeleton('Loading runs');
+    // The experiment that Prompt lab and Run open on, so a side test never comes first here. It also
+    // names the runs.
+    const chosen = window.rushArchive ? null : await window.rushLabExperiment;
     try {
       payload = await window.rushApiGetJson('/api/experiments');
     } catch (err) {
@@ -103,24 +106,16 @@
       .filter(window.rushRunPicker?.shown || (() => true));
     const select = $('#summaryRunSelect');
     const previous = preserve ? select.value : '';
-    const listRuns = () => { select.innerHTML = state.list.length
+    select.innerHTML = state.list.length
       ? (window.rushRunPicker ? window.rushRunPicker.optionsHtml(state.list, esc) : state.list.map((e) => {
         const label = `Run #${e.run_number ?? '?'} · ${e.status}${e.dry_run ? ' · dry run' : ''}`;
         return `<option value="${esc(e.experiment_id)}">${esc(label)}</option>`;
       }).join(''))
-      : '<option value="">No runs yet</option>'; };
-    listRuns();
-    // The runs get their plain names once the studies are read.
-    window.rushLabExperiment?.then(() => {
-      const { value } = select;
-      listRuns();
-      if (value) select.value = value;
-      renderCycleCard();
-    });
+      : '<option value="">No runs yet</option>';
     // A link with ?run=<id> opens that run once, on the first load.
-    const wanted = previous || askedRun;
+    const wanted = [previous, askedRun, chosen?.graph].find((id) => id && state.list.some((e) => e.experiment_id === id));
     askedRun = null;
-    if (wanted && state.list.some((e) => e.experiment_id === wanted)) select.value = wanted;
+    if (wanted) select.value = wanted;
     if (select.value) await loadExperiment(select.value);
     else { state.exp = null; state.records = null; state.recordsRunId = null; renderAll(); }
   }

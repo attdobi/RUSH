@@ -88,7 +88,7 @@ html[data-theme] main #policyEvolution .grow-track > input:focus-visible {outlin
 #policyEvolution .policy-graph-block:not(.is-expanded) .policy-graph-copy {display:none}
 #policyEvolution:not([data-lab-part="rules"]) .policy-graph-block:not(.is-expanded) :is(.policy-graph-tools,.policy-graph-search-count),
 #policyEvolution[data-lab-part="rules"] .policy-graph-block:not(.is-expanded) :is(.policy-graph-zoom,.policy-graph-key,#policyGraphGrow,.grow-note),
-#policyGraphSvgWrap[data-graph-mode=records] :is(.policy-graph-key,#policyGraphGrow > :not(.grow-full)),
+#policyGraphSvgWrap[data-graph-mode=records] :is(.policy-graph-key,.web-keys,#policyGraphGrow > :not(.grow-full)),
 #policyEvolution[data-lab-part="rules"] :is(#runTimeline,.lab-growth) {display:none}
 #policyGraphSvgWrap[data-graph-mode=records] #policyGraphGrow {grid-template-columns:46px;justify-content:end}
 /* Only the archive chooses among the graphs of many runs. */
