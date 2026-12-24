@@ -1041,13 +1041,15 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, f
 
 ### 24 December 2026 · A smooth film of the tree
 
-Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (15:12 UTC) on "Watch it grow" of the tree: "The screen flashes, the transitions are not smooth. The graph video "Watch it grow" is fine". Not live yet: it needs a release that the owner names.
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (15:12 UTC) on "Watch it grow" of the tree: "The screen flashes, the transitions are not smooth. The graph video "Watch it grow" is fine". **Live since 24 December 2026, 16:40 UTC**, release `4ae68ab`, build `20261224-1640-0125` (way back: `e83857f` in the host's site repository), [pull request 61](https://github.com/attdobi/RUSH/pull/61). The owner named the release at 16:22 UTC.
 
 - **What was wrong** (`drawDiagram` in `web/tree-view.js`). Every step faded in all parts of the tree, also those that already stood there. They have no `opacity` attribute, so d3 began at 0 and the whole tree went dark. The size of the drawing changed at once while the parts still moved, so the tree also jumped, and what the check left out vanished at once.
 - **Now.** Only new parts fade in. The size, the places and the labels of the branches change together, in one movement that ends before the next step begins. What the check left out goes back into the question it came from (`.is-leaving`, not to be counted or clicked). While the film plays, a tree that has become smaller to fit stays so until the last step. Going back to the first step is part of the film.
 - **Measured** on every drawn frame of the digit tree of 23 December, 39 steps, at 390 px: 39 flashes before, none now. The same at 1366 px, in the full screen, on the photo tree and with the processor slowed down four times. With reduced motion nothing moves, as before. The graph's film is untouched.
 - **Release `b90f234`** was not put live, although the owner had named it (15:58 UTC). The last check on the host found a small blink that was left: when the browser drew a few frames late, a step began while the fade of the step before still ran, and its end took away the light of parts that had only just appeared. Now each step stops what still moves and goes on from there. With every frame 100 to 400 ms late, no part goes dark.
 - **Test.** `tests/tree-film.cjs` reads the film frame by frame, also with late frames and with the track moved by hand, and fails on the old code and on `b90f234`. `tests/smoke.cjs` counts only the nodes that stay.
+- **Checked on the public address:** both trees at 390 and 1366 px, no part goes dark and each film ends on the whole tree. Every web file matches the release.
+- **Left, for the next release.** (1) If the full screen is opened while the tree's film plays, the tree stays small until the last step: `held` in `fitStage` should not apply after that change. (2) After the film up to 23 px of empty space can stay below the text under the tree until the next step is chosen: `stopPlay` should clear the `min-height` of `#tvVersions`.
 
 ### 24 December 2026 · What the name stands for
 
