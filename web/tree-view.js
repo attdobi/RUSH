@@ -766,6 +766,7 @@
     state.graphPick = 0;
     state.folded.clear();
     state.lastPos = new Map();
+    els.versions.style.minHeight = '';
     images.reset(null);
     let ok = false;
     const item = state.published.find(r=>r.id===runId);
@@ -1156,12 +1157,15 @@
     }
     const [lead, ...rest] = versionNote(version);
     els.versions.innerHTML = `<p class="grow-note">${lead ? `<b>${esc(lead)}</b> ` : ''}${esc(rest.filter(Boolean).join(' '))}${otherSize()}</p>`;
+    // One step has more to say than the next. The room below the tree does not shrink while it plays.
+    if (state.playing) els.versions.style.minHeight = `${els.versions.offsetHeight}px`;
   }
 
   function showVersion(index, { animate = true } = {}) {
     const next = Math.max(0, Math.min(state.versions.length - 1, index));
     if (next === state.index) return;
     state.index = next;
+    if (!state.playing) els.versions.style.minHeight = '';
     const tree = current().tree;
     if (state.forest) {
       // A node at the same position in another tree can ask a different question.
@@ -1213,18 +1217,20 @@
     if (y < top + 40 || y > end - 40) window.scrollBy({ top: y - (top + end) / 2, behavior: motionOk() ? 'smooth' : 'auto' });
   }
 
+  // However many steps there are, it takes about twenty seconds at most.
+  const pace = () => Math.max(450, Math.min(1150, 20000 / state.versions.length));
+
   function togglePlay() {
     if (state.playing) { stopPlay(); return; }
     if (state.versions.length < 2) return;
     state.playing = true;
-    if (state.index === state.versions.length - 1) showVersion(0, { animate: false });
+    if (state.index === state.versions.length - 1) showVersion(0);
     renderVersions();
     const step = () => {
       if (!state.playing) return;
       if (state.index >= state.versions.length - 1) { stopPlay(); return; }
       showVersion(state.index + 1);
-      // However many steps there are, it takes about twenty seconds at most.
-      state.timer = window.setTimeout(step, Math.max(450, Math.min(1150, 20000 / state.versions.length)));
+      state.timer = window.setTimeout(step, pace());
     };
     state.timer = window.setTimeout(step, 700);
   }
@@ -1428,6 +1434,9 @@
     return `M${x0},${from.y}C${mid},${from.y} ${mid},${to.y} ${x1},${to.y}`;
   }
 
+  // A branch with no length, at the question that it grows out of or goes back into.
+  const pointPath = ({ x, y }) => `M${x},${y}C${x},${y} ${x},${y} ${x},${y}`;
+
   function linkLabelAt(link, vertical) {
     if (link.from.node.options) {
       // Only label a digit edge if the child no longer displays that digit.
@@ -1466,8 +1475,11 @@
     state.across = width;
     const room = full ? canvas.clientHeight - 2 : window.innerHeight - 200;
     const height = (tree, zoom = 1) => computeGeometry(tree, width / zoom).height * zoom;
+    // While the growth plays, a tree that has become smaller to fit stays so until the last step. Else it
+    // would get larger and smaller with every question that is tried and left out.
+    const held = state.playing && state.index && state.index < state.versions.length - 1 ? state.zoom : Infinity;
     const fit = (tree, space, least, most) => {
-      let zoom = Math.max(least, Math.min(most, space / height(tree)));
+      let zoom = Math.max(least, Math.min(most, held, space / height(tree)));
       // Drawn larger, a tree can get wider than the screen, or turn on its side. Then a little less.
       while (full && zoom > least && computeGeometry(tree, width / zoom).width * zoom > width + 1) zoom = Math.max(least, zoom * 0.94);
       return zoom;
@@ -1476,7 +1488,7 @@
     if (full) return { width, zoom: fit(tree, room, 0.3, 1.5), height: room };
     const key = [state.runId, state.forest && state.index, state.versions.length, width, room, ...state.folded].join('|');
     if (state.stage?.key !== key) {
-      const last = state.forest || state.example ? tree : state.versions.at(-1).tree, zoom = fit(last, room, width < 480 ? 0.8 : 0.86, 1);
+      const last = state.forest || state.example ? tree : state.versions.at(-1).tree, zoom = Math.max(width < 480 ? 0.8 : 0.86, Math.min(1, room / height(last)));
       state.stage = { key, most: zoom, height: Math.max(240, Math.ceil(height(last, zoom))) };
     }
     return { width, zoom: fit(tree, state.stage.height, 0.3, state.stage.most), height: state.stage.height };
@@ -1505,13 +1517,16 @@
     els.canvas.closest('.tv-layout').classList.toggle('is-deep', Math.max(...state.versions.map(v => v.tree.depth)) > 6);
     const { zoom, width, height } = fitStage();
     const geometry = computeGeometry(version.tree, width / zoom);
+    const before = state.geometry;
     state.geometry = geometry;
     state.zoom = zoom;
     els.canvas.style.minHeight = state.full ? '' : `${height + 2}px`;
+    // A tree that grows down stands at the top of the stage, one that grows to the right in its middle.
+    const turned = els.canvas.classList.contains('is-down') !== geometry.vertical, above = turned && els.svg.getBoundingClientRect().top;
     els.canvas.classList.toggle('is-down', geometry.vertical);
+    const turn = turned ? above - els.svg.getBoundingClientRect().top : 0;
     const svg = d3.select(els.svg);
-    svg.attr('width', geometry.width * zoom).attr('height', geometry.height * zoom).attr('viewBox', `0 0 ${geometry.width} ${geometry.height}`)
-      .classed('is-horizontal', !geometry.vertical);
+    svg.classed('is-horizontal', !geometry.vertical);
     let linkLayer = svg.select('g.tv-links');
     if (linkLayer.empty()) {
       linkLayer = svg.append('g').attr('class', 'tv-links');
@@ -1519,19 +1534,58 @@
     }
     const nodeLayer = svg.select('g.tv-nodes');
     const moving = animate && motionOk();
-    const last = state.lastPos;
-    const startOf = item => (moving && last.get(item.parent)) || null;
-    const glide = selection => (moving ? selection.transition('grow').duration(520).ease(d3.easeCubicOut) : selection.interrupt('grow'));
+    // On a busy phone a frame can come late, and the step before is not over yet. It stops where it is, and
+    // this step goes on from there. Its end would else take away the light of what has only just appeared.
+    svg.interrupt('grow').selectAll('*').interrupt('grow').interrupt('fade');
+    // The closest question above that had a place before, or has one now.
+    const nearest = (item, from, places) => {
+      for (let id = item.parent; id; id = from?.at.get(id)?.parent) if (places.has(id)) return places.get(id);
+      return null;
+    };
+    const startOf = item => (moving ? nearest(item, geometry, state.lastPos) : null);
+    const backTo = item => nearest(item, before, geometry.at);
+    // One step ends before the next one of "Watch it grow" begins.
+    const time = Math.min(520, pace() - 40);
+    // The picture changes its size while its parts change their places. With this ease both together
+    // move every part straight across the screen, and the whole never gets larger than its two ends.
+    const was = moving && state.frame || { width: geometry.width, height: geometry.height, zoom, shift: 0 }, ratio = was.zoom / zoom;
+    const ease = u => { const t = d3.easeCubicInOut(u); return t / (t + (1 - t) * ratio); };
+    const glide = selection => (moving ? selection.transition('grow').duration(time).ease(ease) : selection);
+    const frame = s => {
+      const mix = (from, to) => from + (to - from) * s, z = 1 / mix(1 / was.zoom, 1 / zoom), w = mix(was.width, geometry.width), h = mix(was.height, geometry.height);
+      const shift = (was.shift + turn) * (1 - s * z / zoom);
+      state.frame = { width: w, height: h, zoom: z, shift };
+      svg.attr('width', w * z).attr('height', h * z).attr('viewBox', `0 0 ${w} ${h}`).style('transform', Math.abs(shift) > 0.1 ? `translateY(${shift}px)` : null);
+    };
+    if (moving) { frame(0); glide(svg).tween('frame', () => frame); }
+    else frame(1);
+    // Only what is new fades in. What stood there before keeps its light from step to step.
+    const appear = selection => {
+      if (moving) selection.filter(function() { return this.hasAttribute('opacity'); }).style('transition', 'none')
+        .transition('fade').duration(time).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); this.style.transition = ''; });
+      else selection.attr('opacity', null).style('transition', null);
+    };
+    // What the check left out goes back into the question it came from.
+    const leave = selection => {
+      if (!moving) return selection.remove();
+      return selection.classed('is-leaving', true).style('transition', 'none').attr('opacity', function() { return this.getAttribute('opacity') ?? 1; })
+        .transition('fade').duration(time * 0.6).attr('opacity', 0).on('end', function() { this.remove(); });
+    };
 
     const link = linkLayer.selectAll('g.tv-link').data(geometry.links, d => d.id);
-    link.exit().remove();
+    glide(link.exit()).select('path').attr('d', function(d) {
+      const to = backTo(d.to);
+      return to ? pointPath(to) : this.getAttribute('d');
+    });
+    leave(link.exit());
     const linkEnter = link.enter().append('g');
     linkEnter.append('path').attr('d', d => {
       // A new branch grows out of the place its parent stood in the previous version.
       const from = startOf(d.to);
-      return from ? `M${from.x},${from.y}C${from.x},${from.y} ${from.x},${from.y} ${from.x},${from.y}` : linkPath(d.from, d.to, geometry.vertical);
+      return from ? pointPath(from) : linkPath(d.from, d.to, geometry.vertical);
     });
-    linkEnter.append('text').attr('class', 'tv-branch').attr('text-anchor', 'middle').attr('dy', '.35em');
+    linkEnter.append('text').attr('class', 'tv-branch').attr('text-anchor', 'middle').attr('dy', '.35em')
+      .each(function(d) { const at = startOf(d.to) || linkLabelAt(d, geometry.vertical); d3.select(this).attr('x', at.x).attr('y', at.y); });
     if (moving) linkEnter.attr('opacity', 0);
     const allLinks = linkEnter.merge(link).attr('class', d => `tv-link is-${d.branch}`)
       .style('--tv-w', d => (d.share == null ? null : `${(1.4 + d.share * 9).toFixed(2)}px`));
@@ -1540,13 +1594,16 @@
     allLinks.select('text')
       .each(function(d) {
         const at = linkLabelAt(d, geometry.vertical);
-        d3.select(this).attr('x', at.x).attr('y', at.y).text(at.label ?? (at.compact ? d.branch[0].toUpperCase() : d.branch));
+        glide(d3.select(this).text(at.label ?? (at.compact ? d.branch[0].toUpperCase() : d.branch))).attr('x', at.x).attr('y', at.y);
       });
-    if (moving) allLinks.transition('fade').duration(420).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
-    else allLinks.interrupt('fade').attr('opacity', null);
+    appear(allLinks);
 
     const node = nodeLayer.selectAll('g.tv-node').data(geometry.nodes, d => d.id);
-    node.exit().remove();
+    glide(node.exit()).attr('transform', function(d) {
+      const to = backTo(d);
+      return to ? `translate(${to.x},${to.y})` : this.getAttribute('transform');
+    });
+    leave(node.exit());
     const nodeEnter = node.enter().append('g').attr('role', 'button').attr('aria-controls', 'tvPanel')
       .attr('transform', d => {
         const from = startOf(d);
@@ -1584,10 +1641,14 @@
       const round = d.node.kind === 'question' ? 9 : d.h / 2;
       group.select('.tv-node-hit').attr('x', -Math.max(22, d.w / 2 + 5)).attr('y', -22).attr('width', Math.max(44, d.w + 10)).attr('height', 44);
       group.select('.tv-node-focus').attr('x', -d.w / 2 - 4).attr('y', -d.h / 2 - 4).attr('width', d.w + 8).attr('height', d.h + 8).attr('rx', round + 4);
-      group.select('.tv-node-shape').attr('x', -d.w / 2).attr('y', -d.h / 2).attr('width', d.w).attr('height', d.h).attr('rx', round);
-      const caption = group.select('.tv-node-text').text(d.text || '');
+      // An answer that becomes a question turns into its card.
+      const shape = group.select('.tv-node-shape'), other = moving && ![null, String(d.w)].includes(shape.attr('width'));
+      (other ? glide(shape) : shape).attr('x', -d.w / 2).attr('y', -d.h / 2).attr('width', d.w).attr('height', d.h).attr('rx', round);
+      const caption = group.select('.tv-node-text').text(d.text || '').attr('opacity', null);
       if (d.lines) caption.selectAll('tspan').data(d.lines).join('tspan')
         .attr('x',0).attr('y',(_,i)=>(i-(d.lines.length-1)/2)*20+5).text(line=>line);
+      // Words wait until their card is wide enough for them.
+      if (d.lines && other) caption.attr('opacity', 0).transition('grow').delay(time * 0.6).duration(time * 0.4).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
       group.select('.tv-node-new').attr('cx', d.w / 2 - 2).attr('cy', -d.h / 2 + 2);
       // Under a leaf: the share of its fit answers that carry the leaf's own label.
       const purity = d.node.kind === 'leaf' ? leafPurity(d.node) : null;
@@ -1603,8 +1664,7 @@
       }
     });
     glide(allNodes).attr('transform', d => `translate(${d.x},${d.y})`);
-    if (moving) allNodes.transition('fade').duration(420).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); });
-    else allNodes.interrupt('fade').attr('opacity', null);
+    appear(allNodes);
 
     state.lastPos = new Map(geometry.nodes.map(item => [item.id, { x: item.x, y: item.y }]));
     paint();

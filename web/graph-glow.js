@@ -216,6 +216,8 @@
     if (!tree) tree = { svg, from: new Map(), lights: [], later: 0, stage: stage(host, () => tree.from.size > 0, paintTree) };
     window.clearTimeout(tree.later);
     tree.from = new Map();
+    // While the tree moves, the lights rest and take no room, so that nothing but the tree sets its place.
+    if (moving) Object.assign(tree.stage.canvas.style, { width: '0', height: '0' });
     tree.later = window.setTimeout(() => {
       const { width, height } = geometry, items = new Map(geometry.links.map((link) => [link.id, link])), from = new Map();
       tree.k = tree.stage.size(width, height);

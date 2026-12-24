@@ -124,7 +124,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #tvSvg.has-flow .tv-link.is-no path {stroke-dasharray:7 4}
 #tvSvg .tv-node-track {fill:color-mix(in srgb,var(--muted) 30%,transparent);pointer-events:none}
 #tvSvg .tv-node-meter {fill:var(--tv-leaf);pointer-events:none}
-#tvSvg .tv-fold {pointer-events:none}
+#tvSvg .tv-fold, #tvSvg .is-leaving, #tvSvg .is-leaving * {pointer-events:none}
 #tvSvg .tv-fold rect {fill:var(--nav-ink);stroke:var(--tv-canvas);stroke-width:2}
 #tvSvg .tv-fold text {fill:var(--on-action);stroke:none;font:700 12px/1 var(--mono)}
 #tvSvg .tv-node.is-folded .tv-node-shape {stroke-dasharray:5 3}

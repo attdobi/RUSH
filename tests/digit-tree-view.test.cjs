@@ -28,7 +28,7 @@ function recorded() {
 // Use the built-in outline fallback to exercise the picker and walk without a browser.
 async function fixture({search='', rows=[], detail=recorded(), fullest=null} = {}) {
   class Element {
-    constructor() { this.dataset={}; this.classes={}; this.classList={toggle:(name,on)=>{ this.classes[name]=on; }}; this.listeners={}; }
+    constructor() { this.dataset={}; this.style={}; this.classes={}; this.classList={toggle:(name,on)=>{ this.classes[name]=on; }}; this.listeners={}; }
     addEventListener(name, fn) { this.listeners[name]=fn; }
     querySelectorAll() { return []; }
     querySelector() { return null; }
