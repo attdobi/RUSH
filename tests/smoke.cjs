@@ -380,10 +380,10 @@ async function testScreen(browser, width, height) {
       await at('#tvSvg g.tv-node.kind-question').first().dispatchEvent('click');
       await at('#tvPanel [data-tv-action="fold"]').click();
       await at('#tvSvg g.tv-node.is-folded .tv-fold').waitFor();
-      assert.ok(await at('#tvSvg g.tv-node').count() < treeNodes, 'Folding hides the branch');
+      assert.ok(await at('#tvSvg g.tv-node:not(.is-leaving)').count() < treeNodes, 'Folding hides the branch');
       await fit('decision tree folded');
       await at('#tvPan [data-tv-action="unfold"]').click();
-      await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node').length === n, treeNodes);
+      await page.waitForFunction(n => document.querySelectorAll('#tvSvg g.tv-node:not(.is-leaving)').length === n, treeNodes);
     }
     // The learning sandbox refits its tree in the page when a training label changes. Nothing is sent.
     await part('sandbox');
