@@ -1534,6 +1534,9 @@
     }
     const nodeLayer = svg.select('g.tv-nodes');
     const moving = animate && motionOk();
+    // On a busy phone a frame can come late, and the step before is not over yet. It stops where it is, and
+    // this step goes on from there. Its end would else take away the light of what has only just appeared.
+    svg.interrupt('grow').selectAll('*').interrupt('grow').interrupt('fade');
     // The closest question above that had a place before, or has one now.
     const nearest = (item, from, places) => {
       for (let id = item.parent; id; id = from?.at.get(id)?.parent) if (places.has(id)) return places.get(id);
@@ -1547,7 +1550,7 @@
     // move every part straight across the screen, and the whole never gets larger than its two ends.
     const was = moving && state.frame || { width: geometry.width, height: geometry.height, zoom, shift: 0 }, ratio = was.zoom / zoom;
     const ease = u => { const t = d3.easeCubicInOut(u); return t / (t + (1 - t) * ratio); };
-    const glide = selection => (moving ? selection.transition('grow').duration(time).ease(ease) : selection.interrupt('grow'));
+    const glide = selection => (moving ? selection.transition('grow').duration(time).ease(ease) : selection);
     const frame = s => {
       const mix = (from, to) => from + (to - from) * s, z = 1 / mix(1 / was.zoom, 1 / zoom), w = mix(was.width, geometry.width), h = mix(was.height, geometry.height);
       const shift = (was.shift + turn) * (1 - s * z / zoom);
@@ -1555,12 +1558,12 @@
       svg.attr('width', w * z).attr('height', h * z).attr('viewBox', `0 0 ${w} ${h}`).style('transform', Math.abs(shift) > 0.1 ? `translateY(${shift}px)` : null);
     };
     if (moving) { frame(0); glide(svg).tween('frame', () => frame); }
-    else { glide(svg); frame(1); }
+    else frame(1);
     // Only what is new fades in. What stood there before keeps its light from step to step.
     const appear = selection => {
       if (moving) selection.filter(function() { return this.hasAttribute('opacity'); }).style('transition', 'none')
         .transition('fade').duration(time).attr('opacity', 1).on('end', function() { this.removeAttribute('opacity'); this.style.transition = ''; });
-      else selection.interrupt('fade').attr('opacity', null).style('transition', null);
+      else selection.attr('opacity', null).style('transition', null);
     };
     // What the check left out goes back into the question it came from.
     const leave = selection => {
@@ -1640,8 +1643,8 @@
       group.select('.tv-node-focus').attr('x', -d.w / 2 - 4).attr('y', -d.h / 2 - 4).attr('width', d.w + 8).attr('height', d.h + 8).attr('rx', round + 4);
       // An answer that becomes a question turns into its card.
       const shape = group.select('.tv-node-shape'), other = moving && ![null, String(d.w)].includes(shape.attr('width'));
-      (other ? glide(shape) : shape.interrupt('grow')).attr('x', -d.w / 2).attr('y', -d.h / 2).attr('width', d.w).attr('height', d.h).attr('rx', round);
-      const caption = group.select('.tv-node-text').text(d.text || '').interrupt('grow').attr('opacity', null);
+      (other ? glide(shape) : shape).attr('x', -d.w / 2).attr('y', -d.h / 2).attr('width', d.w).attr('height', d.h).attr('rx', round);
+      const caption = group.select('.tv-node-text').text(d.text || '').attr('opacity', null);
       if (d.lines) caption.selectAll('tspan').data(d.lines).join('tspan')
         .attr('x',0).attr('y',(_,i)=>(i-(d.lines.length-1)/2)*20+5).text(line=>line);
       // Words wait until their card is wide enough for them.

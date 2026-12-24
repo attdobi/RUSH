@@ -10,8 +10,20 @@ const { chromium } = require('playwright');
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
 
+// Runs before the page. Every frame comes a tenth of a second late, as on a busy phone.
+function lateFrames() {
+  const next = window.requestAnimationFrame.bind(window);
+  let waiting = [], id = 0;
+  window.requestAnimationFrame = draw => {
+    if (!waiting.length) setTimeout(() => next(now => { const all = waiting; waiting = []; all.forEach(one => one(now)); }), 100);
+    waiting.push(draw);
+    return id += 1;
+  };
+}
+
 // Runs in the page. One entry for each frame: the step, and for each node its light and its place on the screen.
-function film() {
+// With `drag` the track goes through the steps by hand, and each one begins just before the last one is over.
+function film(drag) {
   return new Promise(done => {
     const play = document.querySelector('#tvPlay'), steps = document.querySelector('#tvSteps'), canvas = document.querySelector('#policy-tree .tv-canvas');
     const frames = [];
@@ -27,8 +39,18 @@ function film() {
       still = play.getAttribute('aria-pressed') === 'true' ? now : still;
       if (now - still > 700) done(frames); else requestAnimationFrame(read);
     };
-    play.click();
-    still = performance.now();
+    if (drag) {
+      const last = Number(steps.max), order = Array.from({ length: 12 }, (_, i) => Math.abs((i % (2 * last)) - last));
+      const move = () => {
+        if (!order.length) return;
+        steps.value = order.shift();
+        steps.dispatchEvent(new Event('input', { bubbles: true }));
+        still = performance.now() + 500;
+        setTimeout(move, 490);
+      };
+      move();
+    } else play.click();
+    still = performance.now() + 500;
     requestAnimationFrame(read);
   });
 }
@@ -36,9 +58,10 @@ function film() {
 (async () => {
   const browser = await chromium.launch();
   try {
-    await Promise.all([['mnist', 390], ['mnist', 1366], ['genai', 390], ['genai', 1366]].map(async ([demo, width]) => {
-      const phone = width < 600, name = `${demo} at ${width}`;
+    await Promise.all([['mnist', 390], ['mnist', 1366], ['genai', 390], ['genai', 1366], ['mnist', 390, 'late'], ['mnist', 390, 'late', 'drag'], ['genai', 390, 'late', 'drag']].map(async ([demo, width, late, drag]) => {
+      const phone = width < 600, name = [`${demo} at ${width}`, late, drag].filter(Boolean).join(', ');
       const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion: 'no-preference' });
+      if (late) await context.addInitScript(lateFrames);
       const page = await context.newPage(), errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/*', route => (route.request().method() === 'GET' && new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
@@ -46,7 +69,7 @@ function film() {
       await page.locator('#tvSvg g.tv-node').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(1500);
       const last = await page.locator('#tvSvg g.tv-node').count();
-      const frames = await page.evaluate(film), steps = new Set(frames.map(frame => frame.step));
+      const frames = await page.evaluate(film, Boolean(drag)), steps = new Set(frames.map(frame => frame.step));
       assert.ok(steps.size >= 3, `${name}: the film has at least three steps`);
       let dark = 0, jumps = 0;
       for (let i = 1; i < frames.length; i += 1) {
@@ -61,7 +84,7 @@ function film() {
       assert.equal(jumps, 0, `${name}: no step begins with a jump`);
       const heights = new Set(frames.map(frame => Math.round(frame.height)));
       assert.equal(heights.size, 1, `${name}: the stage keeps its height`);
-      assert.equal(await page.locator('#tvSvg g.tv-node').count(), last, `${name}: the film ends on the whole tree, and nothing left out stays behind`);
+      if (!drag) assert.equal(await page.locator('#tvSvg g.tv-node').count(), last, `${name}: the film ends on the whole tree, and nothing left out stays behind`);
       assert.equal(await page.locator('#tvSvg [opacity]').count(), 0, `${name}: nothing stays half visible`);
       assert.deepEqual(errors, []);
       console.log(`${name}: ${steps.size} steps, ${frames.length} frames, smooth`);
