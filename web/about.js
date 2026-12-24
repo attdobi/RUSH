@@ -150,6 +150,7 @@
 
   host.innerHTML = `
     <div class="intro-spread">
+      <p class="intro-name"><span><b>R</b>ules <b>U</b>pdated by <b>S</b>tudying <b>H</b>ard cases</span></p>
       <div class="intro-copy">
         <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
         <h1>How AI judges learn <br>from <em>human feedback</em></h1>
@@ -272,7 +273,7 @@
     </section>
     <section class="topic" id="about-details">
       ${head('Method', 'Technical reference', '')}
-      <p class="topic-lede" data-reveal>RUSH stands for Reinforcement learning Using SME feedback and High-reasoning models. Subject matter experts (SMEs) review evidence. The optimizer edits written instructions while the model weights stay fixed.</p>
+      <p class="topic-lede" data-reveal>RUSH stands for Rules Updated by Studying Hard cases. Subject matter experts (SMEs) review evidence. The optimizer edits written instructions while the model weights stay fixed.</p>
       ${window.rushReference}
     </section>
     <div class="end-links" data-reveal><a class="ui-btn ui-btn--ghost" href="#about">Back to top ↑</a><a class="ui-btn" href="#loop">Configure a run ${right}</a></div>`;
