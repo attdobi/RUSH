@@ -16,7 +16,7 @@
 
 ## 1. The RUSH theory (what the loop is supposed to be)
 
-RUSH = **R**einforcement learning **U**sing **S**ME feedback and **H**igh-reasoning models. The demo is the loop:
+RUSH = **R**einforcement learning **U**sing **S**ME feedback and **H**igh-reasoning models (the meaning until 24 December 2026; since then: Rules Updated by Studying Hard cases). The demo is the loop:
 
 ```
 cold-start policy graph v0.1  (the "generator prompt" as a KG)

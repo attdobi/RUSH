@@ -1037,4 +1037,13 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, f
 - **Where nothing is on record.** The site holds no validation answers of the digits run of 7 July, so its changes show only what they were written from. The photo tree of 20 December kept the ways of its first and last version, not of the one between, and did not note which validation images its two questions turned. The page says so there.
 - **Also.** A card of an iteration says "kept · 4 rules edited". It said "4 changes" beside "1 change", which counts the changes kept so far. The README's part about the website and the [guide](docs/web-app-guide.md#prompt-lab) follow the site of today.
 - **Tests.** New: `tests/change-images.test.cjs` and `tests/test_change_images.py`. Rewritten: `tests/tree-images.test.cjs`. Added to `tests/test_web_tree_api.py`. The browser checks know that the step by step view is open.
-- **Left.** On a phone the two groups of images stand below each other, while the sentence above them says "Left" and "Right" (`web/change-images.js`): say "First" and "Then" with the next release. The four details for `--clusters` in the entry before the last one are still open.
+- **Left.** The four details for `--clusters` in the entry "A graph that can grow in several places at once" are still open.
+
+### 24 December 2026 · What the name stands for
+
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (04:44 UTC) asked for what RUSH stands for in the README and on the site, there "In tiny letters above AI Judge Optimization. But don't take up any more space". At 05:13 UTC they settled a new, shorter meaning: "RUSH: Rules Updated by Studying Hard cases. A self-correcting harness for AI judges. Let's do this". The name RUSH stays.
+
+- **README.** The new meaning and the short description at the top, a sentence in "The idea", "Harness" in the glossary.
+- **Older documents.** The run history, the technical report of July, the demo review of July and the old handoff keep the former meaning, "Reinforcement learning Using SME feedback and High-reasoning models", and say that it is the former one. The Word files of July are unchanged.
+- **Site.** The line above the chip, the reference on the Overview and the footer follow with the next release.
+- **Release `6da5ae3`** had the former meaning above the chip. It was never live and is not to be released.
