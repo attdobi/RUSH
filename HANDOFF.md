@@ -1037,4 +1037,13 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, f
 - **Where nothing is on record.** The site holds no validation answers of the digits run of 7 July, so its changes show only what they were written from. The photo tree of 20 December kept the ways of its first and last version, not of the one between, and did not note which validation images its two questions turned. The page says so there.
 - **Also.** A card of an iteration says "kept · 4 rules edited". It said "4 changes" beside "1 change", which counts the changes kept so far. The README's part about the website and the [guide](docs/web-app-guide.md#prompt-lab) follow the site of today.
 - **Tests.** New: `tests/change-images.test.cjs` and `tests/test_change_images.py`. Rewritten: `tests/tree-images.test.cjs`. Added to `tests/test_web_tree_api.py`. The browser checks know that the step by step view is open.
-- **Left.** On a phone the two groups of images stand below each other, while the sentence above them says "Left" and "Right" (`web/change-images.js`): say "First" and "Then" with the next release. The four details for `--clusters` in the entry before the last one are still open.
+- **Left.** The four details for `--clusters` in the entry "A graph that can grow in several places at once" are still open.
+
+### 24 December 2026 · What the name stands for
+
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (04:44 UTC) said yes to a sentence in the README on what RUSH stands for, and asked for it on the site too: "In tiny letters above AI Judge Optimization. But don't take up any more space".
+
+- **README.** One sentence at the end of "The idea", on `main` with [pull request 58](https://github.com/attdobi/RUSH/pull/58).
+- **Overview.** The full name in tiny letters above the chip (`.intro-name` in `web/overview.css`, markup in `web/about.js`). It lies in the space that was empty there, outside the flow, so nothing on the page moves: chip, headline and the height of the whole page are the same to a tenth of a pixel from 320 to 1920 px wide. **Built, not live.**
+- **Also.** The sentence above the images of the kept changes said "Left" and "Right". On a phone the two groups stand below each other, so it now says "First" and "then".
+- **Left.** The owner's word for the release.
