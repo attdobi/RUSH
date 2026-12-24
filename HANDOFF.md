@@ -1061,3 +1061,15 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. T
 - **Also.** The sentence above the images of the kept changes said "Left" and "Right". On a phone the two groups stand below each other, so it now says "First" and "then".
 - **Left.** The repository's one-line description on GitHub still has the former meaning. Only the owner's own settings page can change it.
 - **Release `6da5ae3`** had the former meaning above the chip. It was never live and is not to be released.
+
+### 24 December 2026 · A slide deck of the experiments
+
+Thread "Create RUSH experiments slide deck", branch `claude/project-thread-4icbig`, this note only. The owner (16:58 UTC) asked for a new deck in Google Slides for VPs, senior directors, engineers and data scientists: "Generally high level and extremely clear. The key takeaway should be in the title."
+
+- **The deck.** "RUSH experiments: same model, better instructions", 16 main slides and 11 in the appendix, with speaker notes. It is private, in the owner's Google Drive, and the owner has the link. The deck that the owner made themselves is unchanged.
+- **The story.** The same cheap model with better instructions, rules and 27 labeled digits, makes 59% fewer mistakes on digits at about the same price. The planned tests on AI photos show no proven gain. The side tests with Sonnet and Opus come after the planned ones, and each slide names its labeler.
+- **Two movies** show the digit tree and the digit graph of 23 December growing rule by rule. They are drawn from the records of the runs, as animated GIFs.
+- **Numbers.** Every number was compared with [EXPERIMENTS.md](EXPERIMENTS.md) and the records of the runs. No model was run for the deck, and no code changed.
+- **Sources.** The scripts, the movies and a README about rebuilding the deck are in the project's shared files, folder `experiments-deck`. Git has no copy.
+- **For the next deck.** Google's import of a `.pptx` ignores the color of a text link, hides the line under a table row when the cell below has no top line, and needs the font named in every table cell.
+- **Left.** The owner's review of the deck, and their choice among the next steps on its last main slide. Nothing paid starts before that.
