@@ -276,6 +276,88 @@ def test_images_are_served_with_their_path_through_the_tree(tmp_path: Path) -> N
         assert excinfo.value.status == 404
 
 
+def test_a_few_images_stand_for_every_place_of_the_tree(tmp_path: Path) -> None:
+    run = _write_tree_run(tmp_path, "texp-few", area="Flagged_Digits")
+    folder = tmp_path / "data/images/mnist-classification/hidden-rule-simple"
+    folder.mkdir(parents=True)
+    names = [f"hr1_validation_{number:03d}" for number in range(40)]
+    for name in names:
+        (folder / f"{name}.png").write_bytes(b"png")
+    (run / "traces").mkdir()
+    rows = [_image_row(name, "y" if at < 30 else "n", truth="flag" if at else "pass") for at, name in enumerate(names)]
+    (run / "traces/gate-t1.jsonl").write_text("".join(json.dumps(row) + "\n" for row in reversed(rows)), encoding="utf-8")
+
+    _, body = handlers_tree.handle_get_tree_images(tmp_path, "texp-few", "t1", some=True)
+    assert body["version"] == "t1" and (body["answers"], body["judges"]) == (40, 1)
+    question, leaf = body["nodes"]["r"], body["nodes"]["r.y"]
+    assert {side: (group["n"], group["wrong"], len(group["rows"])) for side, group in question.items()} == {"yes": (30, 1, 5), "no": (10, 0, 5)}
+    assert leaf["wrong"]["n"] == 1 and leaf["right"]["n"] == 29
+    # Taken at even distances in the order of the names, and an image shown twice is sent once.
+    assert [body["rows"][at]["id"] for at in question["yes"]["rows"]] == [names[at] for at in (0, 6, 12, 18, 24)]
+    assert question["yes"]["rows"][0] == leaf["wrong"]["rows"][0]
+    assert len({row["id"] for row in body["rows"]}) == len(body["rows"])
+
+
+def test_a_learned_question_names_the_images_behind_it(tmp_path: Path) -> None:
+    run = _write_tree_run(tmp_path, "texp-behind", area="Flagged_Digits")
+    folder = tmp_path / "data/images/mnist-classification/hidden-rule-simple"
+    folder.mkdir(parents=True)
+    for name in ("hr1_training_001", "hr1_training_002", "hr1_validation_001"):
+        (folder / f"{name}.png").write_bytes(b"png")
+    tree = json.loads((run / "trees/t1.json").read_text(encoding="utf-8"))
+    tree["nodes"][0]["provenance"] = {"cycle": 1}
+    (run / "trees/t1.json").write_text(json.dumps(tree), encoding="utf-8")
+    state = json.loads((run / "experiment.json").read_text(encoding="utf-8"))
+    state["cycles"][1]["splits"] = [{
+        "leaf_id": "r", "status": "accepted", "leaf_label": "flag",
+        "chosen": {"question_id": "q_1", "yes_label": "flag", "no_label": "pass"},
+        "gate": {"flips": {"good": 9, "bad": 1, "readings": 3, "good_ids": ["hr1_validation_001", "hr1_final_001"], "bad_ids": []}}}]
+    (run / "experiment.json").write_text(json.dumps(state), encoding="utf-8")
+    (run / "agents").mkdir()
+
+    def wrote(name: str, question: str, *images: str) -> None:
+        examples = [{"image_id": image, "truth": "flag", "notes": "private words"} for image in images]
+        (run / "agents" / name).write_text(json.dumps({"raw_response": json.dumps({"question": question}), "messages": [
+            {"role": "system", "content": "x"},
+            {"role": "user", "content": [{"type": "text", "text": json.dumps({"examples": examples})}, {"type": "image"}]}]}), encoding="utf-8")
+
+    wrote("k1-draft-a.json", "Another question?", "hr1_training_002")
+    wrote("k1-draft-b.json", "Is the text garbled?", "hr1_training_001", "hr1_training_009")
+    (run / "agents/k1-broken.json").write_text("{", encoding="utf-8")
+
+    status, body = handlers_tree.handle_get_learned_images(tmp_path, "texp-behind")
+    source = "data/images/mnist-classification/hidden-rule-simple"
+    # Of two drafts of a step, the one that wrote this question. An image without a picture here is named as such.
+    assert status == 200 and body["learned"] == {"r": {
+        "k": 1, "written": None, "was": "flag", "says": ["pass"], "readings": 3,
+        "from": [{"id": "hr1_training_001", "src": f"{source}/hr1_training_001.png", "truth": "flag"},
+                 {"id": "hr1_training_009", "src": None, "truth": "flag"}],
+        # The run counted nine, and only what the site shows is listed.
+        "right": {"n": 9, "images": [{"id": "hr1_validation_001", "src": f"{source}/hr1_validation_001.png"}]},
+        "wrong": {"n": 1, "images": []}}}
+    assert "private words" not in json.dumps(body)
+
+    # A question that waited in the pool since step 1, was written for another place, and came in with step 4
+    # above the one that the step had chosen.
+    tree["nodes"][0]["provenance"] = {"cycle": 4}
+    (run / "trees/t1.json").write_text(json.dumps(tree), encoding="utf-8")
+    state["pool"] = [{"question_id": "q_1", "step": 1, "leaf_id": "r.y", "label": "pass"}]
+    split = state["cycles"][1].pop("splits")[0]
+    split.update(chosen={"question_id": "q_2", "yes_label": "flag", "no_label": "pass"}, from_pool={"question_id": "q_2", "step": 4, "after": {"question_id": "q_1"}})
+    state["cycles"].append({"k": 4, "status": "accepted", "splits": [split]})
+    (run / "experiment.json").write_text(json.dumps(state), encoding="utf-8")
+    handlers_tree._learned.cache_clear()
+    _, body = handlers_tree.handle_get_learned_images(tmp_path, "texp-behind")
+    found = body["learned"]["r"]
+    assert (found["k"], found["written"]) == (4, {"k": 1, "label": "pass"})
+    assert [image["id"] for image in found["from"]] == ["hr1_training_001", "hr1_training_009"]
+
+
+def test_a_question_that_no_step_of_the_run_kept_has_nothing_behind_it(tmp_path: Path) -> None:
+    _write_tree_run(tmp_path, "texp-given")     # Its questions carry no step, as in a tree that a run was given.
+    assert handlers_tree.handle_get_learned_images(tmp_path, "texp-given") == (200, {"learned": {}})
+
+
 def test_detail_404s_for_an_unknown_run(tmp_path: Path) -> None:
     (tmp_path / "data" / "tree-experiments").mkdir(parents=True)
     with pytest.raises(APIError) as excinfo:
@@ -327,6 +409,13 @@ def test_routes_are_served_and_read_only(web_server) -> None:
     assert status == 404
     status, body = _request(web_server, "GET", "/api/tree-experiments/texp-http/images/t0")
     assert status == 404 and "no image paths" in json.dumps(body)
+    assert _request(web_server, "GET", "/api/tree-experiments/texp-http/images/t0?some=1")[0] == 404
+    assert _request(web_server, "GET", "/api/tree-experiments/texp-http/images") == (200, {"learned": {}})
+    # The images behind a run of a graph, and behind the rules of a policy.
+    for path in ("images", "images/1/x"):
+        assert _request(web_server, "GET", f"/api/experiments/exp-20261223T000001-abcdef/{path}")[0] == 404
+    status, body = _request(web_server, "GET", "/api/policy/images?area=Generative_AI&version=v0.0")
+    assert status == 200 and body == {"run": None, "rules": {}}
     # Nothing under this route accepts a write, with or without the launch code.
     for path in ("/api/tree-experiments", "/api/tree-experiments/texp-http"):
         assert _request(web_server, "POST", path)[0] == 403

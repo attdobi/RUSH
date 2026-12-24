@@ -16,19 +16,24 @@ Endpoints (dispatched from handlers_runs.handle_api):
                                            split plan
     GET /api/tree-experiments/{id}/images/{version}
                                            the path of every validation image
-                                           through one version
+                                           through one version, with ?some=1
+                                           of a few images at each place
+    GET /api/tree-experiments/{id}/images  the images behind each question that
+                                           the run learned
 
 The run state is rebuilt from an allowlist of fields. Local file paths, item
-id lists and raw model output stay on disk.
+id lists and raw model output stay on disk. An image is named only where the
+site already shows it.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import re
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import study_images
+from . import study_images, tree_images
 from ._safety import APIError
 from .run_spend import run_spend
 
@@ -341,6 +346,11 @@ def _run(repo_root: Path | str, experiment_id: str) -> tuple[Path, dict[str, Any
     return run_dir, state
 
 
+def _picture(repo_root: Path | str, area: Any, image_id: str) -> str | None:
+    """Where the site shows an image of a run. The runs before the studies read published development images."""
+    return study_images.picture(repo_root, area, image_id) or study_images.published(Path(repo_root), area).get(image_id)
+
+
 def _traced(repo_root: Path | str, run_dir: Path, area: Any) -> list[str]:
     """The versions whose validation images the site can show with their paths."""
     out = []
@@ -349,7 +359,7 @@ def _traced(repo_root: Path | str, run_dir: Path, area: Any) -> list[str]:
         if name and path.stat().st_size <= _MAX_TRACE_BYTES:
             with path.open(encoding="utf-8") as fh:
                 first = fh.readline()
-            if first and study_images.picture(repo_root, area, json.loads(first)["image_id"]):
+            if first and _picture(repo_root, area, json.loads(first)["image_id"]):
                 out.append(name[1])
     return sorted(out, key=lambda version: (version[0] == "k", int(version[1:])))
 
@@ -367,20 +377,46 @@ def _image_path(row: Mapping[str, Any], src: str) -> dict[str, Any]:
 
 
 def handle_get_tree_images(
-    repo_root: Path | str, experiment_id: str, version: str
+    repo_root: Path | str, experiment_id: str, version: str, some: bool = False
 ) -> tuple[int, dict[str, Any]]:
     run_dir, state = _run(repo_root, experiment_id)
     if version not in _traced(repo_root, run_dir, state.get("area")):
         raise APIError(404, "not_found", f"no image paths for version {version[:20]!r} of {experiment_id}")
+    path = run_dir / "traces" / f"gate-{version}.jsonl"
+    if some:
+        return 200, {"version": version, **_sample(repo_root, path, state.get("area"), path.stat().st_mtime_ns)}
+    return 200, {"version": version, "images": _paths(repo_root, path, state.get("area"))}
+
+
+def _paths(repo_root: Path | str, path: Path, area: Any) -> list[dict[str, Any]]:
     rows = []
-    with (run_dir / "traces" / f"gate-{version}.jsonl").open(encoding="utf-8") as fh:
+    with path.open(encoding="utf-8") as fh:
         for line in fh:
             row = json.loads(line)
             # An image that the site does not open is left out, with its label and answers.
-            src = study_images.picture(repo_root, state.get("area"), row["image_id"])
+            src = _picture(repo_root, area, row["image_id"])
             if src:
                 rows.append(_image_path(row, src))
-    return 200, {"version": version, "images": rows}
+    return rows
+
+
+@lru_cache(maxsize=32)
+def _sample(repo_root: Path | str, path: Path, area: Any, _changed_ns: int) -> dict[str, Any]:
+    """Every visitor who opens a tree asks for this, so the file is read once."""
+    return tree_images.sample(_paths(repo_root, path, area))
+
+
+def handle_get_learned_images(repo_root: Path | str, experiment_id: str) -> tuple[int, dict[str, Any]]:
+    """The images that each question of the finished tree was written from, and those that it turned."""
+    run_dir, _ = _run(repo_root, experiment_id)
+    return 200, {"learned": _learned(repo_root, run_dir, (run_dir / "experiment.json").stat().st_mtime_ns)}
+
+
+@lru_cache(maxsize=32)
+def _learned(repo_root: Path | str, run_dir: Path, _changed_ns: int) -> dict[str, Any]:
+    state = _load_state(run_dir) or {}
+    tree = _load_trees(run_dir).get((state.get("current_tree") or {}).get("version")) or {"nodes": []}
+    return tree_images.learned(run_dir, state, tree, lambda image: _picture(repo_root, state.get("area"), image))
 
 
 def handle_get_tree_experiment(

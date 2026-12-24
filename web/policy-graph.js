@@ -633,16 +633,29 @@
     }));
   }
 
+  // The images of a rule, where its run left them on record (change-images.js): all in its card, and a few
+  // in the list of the rules that a run changed.
+  function fillImages(panel) {
+    if (demoUsesLocalPolicyGraph() || !window.rushChangeImages) return;
+    const area = policyGraphArea(), version = currentPayload.version, again = () => { if (currentPayload?.version === version) fillImages(panel); };
+    panel.querySelectorAll('[data-rule-images],[data-rule-few]').forEach((slot) => {
+      const { ruleImages, ruleFew } = slot.dataset;
+      slot.innerHTML = ruleFew ? window.rushChangeImages.few(area, version, ruleFew, again) : window.rushChangeImages.rule(area, version, ruleImages, again);
+    });
+    const note = panel.querySelector('[data-rule-few-note]');
+    if (note) note.hidden = !panel.querySelector('[data-rule-few] .photo');
+  }
+
   function panelHint() {
     if (isLearned(currentPayload)) return rulesHtml();
     const rootId = policyGraphRootId();
     const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
     // Where a run is on record, the rules that it added and reworded so far come first.
     const learned = kind => (view?.model?.nodes || []).filter(node => node.learned === kind);
-    const list = (words, nodes) => (nodes.length ? `<h4>${words}</h4><ul>${nodes.map(node => `<li><button type="button" class="kind-${node.kind}" data-node-id="${esc(node.id)}"><i aria-hidden="true"></i><span>${esc(node.title)}</span></button></li>`).join('')}</ul>` : '');
+    const list = (words, nodes) => (nodes.length ? `<h4>${words}</h4><ul>${nodes.map(node => `<li><button type="button" class="kind-${node.kind}" data-node-id="${esc(node.id)}"><i aria-hidden="true"></i><span>${esc(node.title)}</span></button><div data-rule-few="${esc(node.id)}"></div></li>`).join('')}</ul>` : '');
     const run = list('Added by the run', learned('added')) + list('Reworded by the run', learned('edited'));
     return `<div class="policy-panel-empty${run ? ' has-learned' : ''}">
-        ${run ? `<div class="policy-panel-learned">${run}</div>` : ''}
+        ${run ? `<div class="policy-panel-learned">${run}<p data-rule-few-note hidden>The images are some for which a judge named the rule as its reason. Green edge: every such answer was right. Red: none was.</p></div>` : ''}
         <span class="policy-panel-empty-mark">${ICONS.graph}</span>
         <h3>Read a rule</h3>
         <p class="muted">Select one in the graph to read it in full.</p>
@@ -705,6 +718,7 @@
         <h3>${esc(node.title || node.id)}</h3>
         ${small ? '' : crumbs}
       </header>
+      <div data-rule-images="${esc(node.id)}"></div>
       <dl class="policy-node-meta">
         ${small ? newChip && `<div>${newChip}</div>` : `<div><dt>Type</dt><dd><span class="policy-kind-chip kind-${kind}"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path class="policy-node-shape" d="${shapePath(kind, 7)}"/></svg>${esc(node.node_type || 'unknown')}</span>${newChip}</dd></div>
         <div><dt>Polarity</dt><dd>${polarityChip(node.polarity)}</dd></div>
@@ -750,6 +764,7 @@
         ? '<p class="muted">No markdown body found.</p>'
         : '<p class="muted">Loading node markdown…</p>';
     panel.innerHTML = panelShell(node, initialMarkdown);
+    fillImages(panel);
     panel.scrollTop = 0;
     panel.dataset.nodeId = node.id;
     hook('panel', node);
@@ -2173,6 +2188,7 @@
       if (panel) {
         panel.innerHTML = panelHint();
         fillRules(panel);
+        fillImages(panel);
         delete panel.dataset.nodeId;
       }
       return;

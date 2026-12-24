@@ -8,52 +8,53 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
-  <script src="theme.js?v=rush-ui-r157"></script>
+  <script src="theme.js?v=rush-ui-r158"></script>
   <!-- The address has no quotes on purpose. The server adds a build version to every quoted
        local address in this file, and system.css asks for the font without one, so a quoted
        address here made the browser download the font twice. -->
   <link rel="preload" href=vendor/fonts/geist-latin-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
   <link rel="preload" href=vendor/fonts/bricolage-grotesque-latin-opsz-wght-normal.woff2 as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="review.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="workspace.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="results-light.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="interface.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="system.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="overview.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="run.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="history.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="study-runs.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="studies.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="policy.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="results.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="tree.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="judge.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="tree-study.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="lab.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="audit.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="explorer.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="graph-glow.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="digit-web.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="grow-bar.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="study-results.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="training-traces.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="findings.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r157" />
-  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r157" />
-  <script src="demos.js?v=rush-ui-r157"></script>
+  <link rel="stylesheet" href="styles.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="review.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="workspace.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="results-light.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="graph-light.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="interface.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="system.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="overview.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="run.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="history.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="study-runs.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="studies.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="policy.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="results.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="tree.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="judge.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="brief-study.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="tree-study.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="lab.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="audit.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="change-images.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="prompt-lab.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="explorer.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="graph-glow.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="digit-web.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="grow-bar.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="study-results.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="training-traces.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="findings.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="decisions-audit.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="apo-comparison.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="kg-schedules.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="repeatability.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="anchor-study.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="rule-study.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="kg-growth.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="focused-batches.css?v=rush-ui-r158" />
+  <script src="demos.js?v=rush-ui-r158"></script>
 </head>
 <body class="view-about">
   <header class="hero">
@@ -566,8 +567,7 @@
           <span id="policyGraphStatus" class="status-line" role="status"></span>
         </div>
       </div>
-        <div id="trainingTraces"></div>
-        <details id="runTimeline">
+        <details id="runTimeline" open>
           <summary>How it learned, step by step</summary>
         <p class="policy-graph-origin" id="policyGraphOrigin" role="status" hidden></p>
         <div class="lab-run" id="labRun" data-only="archive">
@@ -579,6 +579,7 @@
         </div>
         <p data-runs-elsewhere data-only="archive" hidden></p>
         <div id="experimentKgCycles" class="experiment-kg-cycles" aria-label="Step the graph through this run's iterations"></div>
+        <div id="keptImages"></div>
         <section id="lab-history" class="lab-pane" aria-labelledby="labAuditTitle labHistoryTitle" hidden>
           <div id="labAudit" class="audit"></div>
           <h3 class="experiment-block-title" id="labHistoryTitle">The rules it kept</h3>
@@ -589,6 +590,7 @@
           <div id="experimentPolicyChanges"></div>
         </section>
         </details>
+        <div id="trainingTraces"></div>
         <section id="policy-tree" class="tree-view" aria-labelledby="treeViewTitle" hidden></section>
         <section id="lab-sandbox" class="lab-pane lab-sandbox" aria-labelledby="labSandboxTitle" hidden>
           <div class="lab-sandbox-head">
@@ -733,63 +735,64 @@
     <div class="foot-meta" id="footMeta"></div>
   </footer>
 
-  <script src="shell.js?v=rush-ui-r157"></script>
-  <script src="genai-sampler.js?v=rush-ui-r157"></script>
-  <script src="app.js?v=rush-ui-r157"></script>
-  <script src="run-trigger.js?v=rush-ui-r157"></script>
-  <script src="digit-matrix.js?v=rush-ui-r157"></script>
-  <script src="rate-axes.js?v=rush-ui-r157"></script>
-  <script src="trace-metrics.js?v=rush-ui-r157"></script>
-  <script src="experiment.js?v=rush-ui-r157"></script>
-  <script src="run-baseline.js?v=rush-ui-r157"></script>
-  <script src="spend.js?v=rush-ui-r157"></script>
-  <script src="study-format.js?v=rush-ui-r157"></script>
-  <script src="study-verdicts.js?v=rush-ui-r157"></script>
-  <script src="study-readings.js?v=rush-ui-r157"></script>
-  <script src="studies.js?v=rush-ui-r157"></script>
-  <script src="standing.js?v=rush-ui-r157"></script>
-  <script src="other-ways.js?v=rush-ui-r157"></script>
-  <script src="growth-map.js?v=rush-ui-r157"></script>
-  <script src="lab-experiments.js?v=rush-ui-r157"></script>
-  <script src="study-runs.js?v=rush-ui-r157"></script>
-  <script src="summary.js?v=rush-ui-r157"></script>
-  <script src="adjudicate.js?v=rush-ui-r157"></script>
-  <script src="benchmarks.js?v=rush-ui-r157"></script>
-  <script src="study-results.js?v=rush-ui-r157"></script>
-  <script src="findings.js?v=rush-ui-r157"></script>
-  <script src="decisions-audit.js?v=rush-ui-r157"></script>
-  <script src="apo-comparison.js?v=rush-ui-r157"></script>
-  <script src="kg-schedules.js?v=rush-ui-r157"></script>
-  <script src="repeatability.js?v=rush-ui-r157"></script>
-  <script src="anchor-study.js?v=rush-ui-r157"></script>
-  <script src="rule-study.js?v=rush-ui-r157"></script>
-  <script src="kg-growth.js?v=rush-ui-r157"></script>
-  <script src="focused-batches.js?v=rush-ui-r157"></script>
-  <script src="reference.js?v=rush-ui-r157"></script>
-  <script src="loop-hero.js?v=rush-ui-r157"></script>
-  <script src="about.js?v=rush-ui-r157"></script>
-  <script src="provenance.js?v=rush-ui-r157"></script>
-  <script src="vendor/d3.v7.min.js?v=rush-ui-r157"></script>
-  <script src="graph-path.js?v=rush-ui-r157"></script>
-  <script src="graph-glow.js?v=rush-ui-r157"></script>
-  <script src="grow-bar.js?v=rush-ui-r157"></script>
-  <script src="digit-web.js?v=rush-ui-r157"></script>
-  <script src="policy-graph.js?v=rush-ui-r157"></script>
-  <script src="graph-explorer.js?v=rush-ui-r157"></script>
-  <script src="tree-images.js?v=rush-ui-r157"></script>
-  <script src="tree-view.js?v=rush-ui-r157"></script>
-  <script src="tree-study.js?v=rush-ui-r157"></script>
-  <script src="tree-audit.js?v=rush-ui-r157"></script>
-  <script src="drafter-memory.js?v=rush-ui-r157"></script>
-  <script src="drafter.js?v=rush-ui-r157"></script>
-  <script src="judge.js?v=rush-ui-r157"></script>
-  <script src="cold-graph.js?v=rush-ui-r157"></script>
-  <script src="brief-study.js?v=rush-ui-r157"></script>
-  <script src="lab.js?v=rush-ui-r157"></script>
-  <script src="training-traces.js?v=rush-ui-r157"></script>
-  <script src="audit.js?v=rush-ui-r157"></script>
-  <script src="decision-tree.js?v=rush-ui-r157"></script>
-  <script src="prompt-lab.js?v=rush-ui-r157"></script>
-  <script src="justifications.js?v=rush-ui-r157"></script>
+  <script src="shell.js?v=rush-ui-r158"></script>
+  <script src="genai-sampler.js?v=rush-ui-r158"></script>
+  <script src="app.js?v=rush-ui-r158"></script>
+  <script src="run-trigger.js?v=rush-ui-r158"></script>
+  <script src="digit-matrix.js?v=rush-ui-r158"></script>
+  <script src="rate-axes.js?v=rush-ui-r158"></script>
+  <script src="trace-metrics.js?v=rush-ui-r158"></script>
+  <script src="experiment.js?v=rush-ui-r158"></script>
+  <script src="run-baseline.js?v=rush-ui-r158"></script>
+  <script src="spend.js?v=rush-ui-r158"></script>
+  <script src="study-format.js?v=rush-ui-r158"></script>
+  <script src="change-images.js?v=rush-ui-r158"></script>
+  <script src="study-verdicts.js?v=rush-ui-r158"></script>
+  <script src="study-readings.js?v=rush-ui-r158"></script>
+  <script src="studies.js?v=rush-ui-r158"></script>
+  <script src="standing.js?v=rush-ui-r158"></script>
+  <script src="other-ways.js?v=rush-ui-r158"></script>
+  <script src="growth-map.js?v=rush-ui-r158"></script>
+  <script src="lab-experiments.js?v=rush-ui-r158"></script>
+  <script src="study-runs.js?v=rush-ui-r158"></script>
+  <script src="summary.js?v=rush-ui-r158"></script>
+  <script src="adjudicate.js?v=rush-ui-r158"></script>
+  <script src="benchmarks.js?v=rush-ui-r158"></script>
+  <script src="study-results.js?v=rush-ui-r158"></script>
+  <script src="findings.js?v=rush-ui-r158"></script>
+  <script src="decisions-audit.js?v=rush-ui-r158"></script>
+  <script src="apo-comparison.js?v=rush-ui-r158"></script>
+  <script src="kg-schedules.js?v=rush-ui-r158"></script>
+  <script src="repeatability.js?v=rush-ui-r158"></script>
+  <script src="anchor-study.js?v=rush-ui-r158"></script>
+  <script src="rule-study.js?v=rush-ui-r158"></script>
+  <script src="kg-growth.js?v=rush-ui-r158"></script>
+  <script src="focused-batches.js?v=rush-ui-r158"></script>
+  <script src="reference.js?v=rush-ui-r158"></script>
+  <script src="loop-hero.js?v=rush-ui-r158"></script>
+  <script src="about.js?v=rush-ui-r158"></script>
+  <script src="provenance.js?v=rush-ui-r158"></script>
+  <script src="vendor/d3.v7.min.js?v=rush-ui-r158"></script>
+  <script src="graph-path.js?v=rush-ui-r158"></script>
+  <script src="graph-glow.js?v=rush-ui-r158"></script>
+  <script src="grow-bar.js?v=rush-ui-r158"></script>
+  <script src="digit-web.js?v=rush-ui-r158"></script>
+  <script src="policy-graph.js?v=rush-ui-r158"></script>
+  <script src="graph-explorer.js?v=rush-ui-r158"></script>
+  <script src="tree-images.js?v=rush-ui-r158"></script>
+  <script src="tree-view.js?v=rush-ui-r158"></script>
+  <script src="tree-study.js?v=rush-ui-r158"></script>
+  <script src="tree-audit.js?v=rush-ui-r158"></script>
+  <script src="drafter-memory.js?v=rush-ui-r158"></script>
+  <script src="drafter.js?v=rush-ui-r158"></script>
+  <script src="judge.js?v=rush-ui-r158"></script>
+  <script src="cold-graph.js?v=rush-ui-r158"></script>
+  <script src="brief-study.js?v=rush-ui-r158"></script>
+  <script src="lab.js?v=rush-ui-r158"></script>
+  <script src="training-traces.js?v=rush-ui-r158"></script>
+  <script src="audit.js?v=rush-ui-r158"></script>
+  <script src="decision-tree.js?v=rush-ui-r158"></script>
+  <script src="prompt-lab.js?v=rush-ui-r158"></script>
+  <script src="justifications.js?v=rush-ui-r158"></script>
 </body>
 </html>

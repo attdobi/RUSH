@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const playwright = require('playwright');
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
-const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+)?|tree-experiments(?:\/texp-[^/]+)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|render|proposals(?:\/[^/]+)?))$/;
+const readApi = /^\/api\/(?:health|build-id|studies|area-stats|jobs|thumbnail|adjudication|runs(?:\/[^/]+\/status)?|experiments(?:\/exp-[^/]+(?:\/images)?)?|tree-experiments(?:\/texp-[^/]+(?:\/images(?:\/[tk]\d+)?)?)?|tree-forests(?:\/fexp-[^/]+)?|policy\/(?:versions|graph|images|render|proposals(?:\/[^/]+)?))$/;
 
 async function preview(browser, width, check) {
   const mobile = width < 600;

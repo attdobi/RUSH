@@ -1313,7 +1313,9 @@
     if (!exp || !cycles.length) { host.innerHTML = ''; return; }
     const ks = cycles.map((c) => c.k);
     if (!state.kgManual || state.kgCycleK === null || !ks.includes(state.kgCycleK)) {
-      state.kgCycleK = ks[ks.length - 1];
+      // A finished run opens on the last change that it kept, not on a later try that it dropped.
+      const kept = exp.status === 'running' ? null : cycles.findLast((c) => c.status === 'accepted');
+      state.kgCycleK = (kept || cycles.at(-1)).k;
     }
     const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
     const chips = cycles.map((c, i) => {
@@ -1325,7 +1327,7 @@
       const stage = c.k > 0 && !accepted ? funnelStage(c) : null;
       const stageWord = stage ? (STAGES.find(([key]) => key === stage) || [])[1] || stage : '';
       const tag = c.k === 0 ? 'starting policy'
-        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'change')}` : stageWord || c.status;
+        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'rule')} ${learnedOf(c).every((row) => row.change === 'added') ? 'added' : 'edited'}` : stageWord || c.status;
       const name = c.k === 0 ? 'Start' : `Iteration ${c.k}`;
       const title = c.k === 0 ? `What the run started from: ${startName(exp)}`
         : accepted ? `Iteration ${c.k} kept its edit: ${policyName(inForce, exp)} so far` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${policyName(inForce, exp)} stayed in force`;
@@ -2791,9 +2793,7 @@
       ? event.target.closest('[data-evidence-image]') : null;
     if (!el) return;
     const record = evidenceIndex[el.dataset.evidenceImage];
-    if (record && typeof window.rushShowEvidence === 'function') {
-      window.rushShowEvidence(record);
-    }
+    if (record) window.rushChangeImages.open(el, state.current?.experiment_id, record.k, record);
   });
 
   // One diff line: a sign gutter and the text. tag is '+', '-', ' ',
@@ -2850,12 +2850,16 @@
     return state.anchorCache[runId];
   }
 
+  // The iteration of an image leads to the full record of its answers.
+  const ofIteration = (cycle, images) => (images || []).map((image) => ({ ...image, k: cycle.k }));
   async function fetchAnchors(cycle) {
     // New runs persist anchor blocks on the cycle; the train run's
     // misalignment artifact carries the FULL per-judge responses
     // (justification, l2_label, citations, quotes) — merge them in so the
     // evidence drawer has everything, falling back to the lean block votes.
     const runId = cycle.train_run_id;
+    // The pass of a large study is too much to load for a few images. A tap asks for one (change-images.js).
+    if (cycle.anchors?.length && cycle.anchors.every((a) => a.repo_rel_path && a.votes?.length)) return ofIteration(cycle, cycle.anchors);
     const records = await loadMisalignmentRecords(runId);
     const fullByImage = new Map(records.map((r) => [String(r.image_id), r]));
     const fromRecord = (r) => ({
@@ -3516,7 +3520,7 @@
         return `<span class="experiment-chip ${accepted ? 'experiment-chip--accepted' : 'experiment-chip--neutral'}"
           >Iteration ${esc(c.k)} · ${accepted ? 'kept' : droppedProposal(c) ? 'not kept' : esc(String(c.status).replace(/_/g, ' '))}</span>`;
       }).join(' ');
-      const evidence = acceptedTouches.flatMap((c) => c.anchors || []).slice(0, 6);
+      const evidence = acceptedTouches.flatMap((c) => ofIteration(c, c.anchors)).slice(0, 6);
       const ops = change === 'modified'
         ? lineDiff(before, after)
         : lineDiff(change === 'added' ? '' : before, change === 'added' ? after : '');

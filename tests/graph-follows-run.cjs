@@ -59,6 +59,8 @@ assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
       assert.equal(seen.shown, seen.final, `${hash}: run #${seen.run} ends on ${seen.final}, the graph shows ${seen.shown}`);
       assert.equal(seen.field, seen.final);
       console.log(hash, `run #${seen.run}: the graph shows ${seen.shown}, not the newest ${seen.newest}`);
+      // The page asks for the list of runs again and again, so one answer can still be on its way.
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
       await page.context().close();
     }
   } finally {

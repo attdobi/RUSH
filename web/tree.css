@@ -288,8 +288,16 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 
 /* The validation images at a question or a prediction, and the way of one image (tree-images.js). */
 #policy-tree .tv-images > .tv-fine {margin:0 0 10px}
-#policy-tree .tv-images ul {display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px;margin:0 0 10px;padding:0;list-style:none}
+#policy-tree .tv-images ul {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px 8px;margin:0 0 10px;padding:0;list-style:none}
 #policy-tree .tv-images li button {display:block;width:100%;height:auto;min-height:0;min-width:0;padding:0;aspect-ratio:1;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-xs);background:var(--panel);box-shadow:none}
+#policy-tree .tv-images li small {display:block;margin-top:3px;font-size:12.5px;line-height:1.25;color:var(--muted)}
+#policy-tree .tv-images h6 {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;margin:12px 0 7px;font-size:15px;font-weight:620;letter-spacing:0;text-transform:none;color:var(--text)}
+#policy-tree .tv-images h6 small {font-size:13.5px;font-weight:450;color:var(--muted)}
+/* A question with many answers has a line for each: the answer on the left, its images beside it. */
+#policy-tree .tv-side {display:grid;grid-template-columns:74px minmax(0,1fr);gap:0 12px;padding:9px 0 0;border-top:1px solid var(--hairline)}
+#policy-tree .tv-side h6 {display:block;margin:0}
+#policy-tree .tv-side h6 small {display:block;line-height:1.3}
+#policy-tree .tv-images li button.is-good {border-color:var(--good-ink);box-shadow:0 0 0 1px var(--good-ink)}
 #policy-tree .tv-images li button.is-wrong {border-color:var(--risk-ink);box-shadow:0 0 0 1px var(--risk-ink)}
 #policy-tree .tv-images li button:hover {border-color:var(--nav-ink)}
 #policy-tree .tv-images img, #policy-tree .tv-image-head img {display:block;width:100%;height:100%;object-fit:cover}

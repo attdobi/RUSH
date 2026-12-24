@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
-from . import handlers_dq, handlers_experiment, handlers_policy, handlers_tree, studies
+from . import change_images, handlers_dq, handlers_experiment, handlers_policy, handlers_tree, studies
 from ._safety import (
     APIError,
     read_json_body,
@@ -386,10 +386,16 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
             send_json(handler, status, body)
             return
         tree_parts = path.split("/")
+        if method == "GET" and len(tree_parts) == 5 and tree_parts[:3] == ["", "api", "tree-experiments"] \
+                and tree_parts[4] == "images":
+            status, body = handlers_tree.handle_get_learned_images(handler.repo_root, tree_parts[3])
+            send_json(handler, status, body)
+            return
         if method == "GET" and len(tree_parts) == 6 and tree_parts[:3] == ["", "api", "tree-experiments"] \
                 and tree_parts[4] == "images":
+            query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
             status, body = handlers_tree.handle_get_tree_images(
-                handler.repo_root, tree_parts[3], tree_parts[5]
+                handler.repo_root, tree_parts[3], tree_parts[5], some=query.get("some") == ["1"]
             )
             send_json(handler, status, body)
             return
@@ -412,6 +418,12 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                     handler.repo_root, experiment_id, jobs_fn=registry.list_jobs
                 )
                 send_json(handler, status, body)
+                return
+            if method == "GET" and len(exp_parts) == 5 and exp_parts[4] == "images":
+                send_json(handler, 200, change_images.changes(handler.repo_root, experiment_id))
+                return
+            if method == "GET" and len(exp_parts) == 7 and exp_parts[4] == "images":
+                send_json(handler, 200, change_images.one(handler.repo_root, experiment_id, exp_parts[5], exp_parts[6]))
                 return
             if method == "POST" and len(exp_parts) == 5 and exp_parts[4] == "review":
                 status, body = handlers_experiment.handle_gate_review(
@@ -460,6 +472,11 @@ def handle_api(handler, registry: RunRegistry, *, method: str) -> None:
                 handler.repo_root, (query.get("area") or [None])[0]
             )
             send_json(handler, status, body)
+            return
+        if method == "GET" and path == "/api/policy/images":
+            query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)
+            send_json(handler, 200, change_images.rules(
+                handler.repo_root, (query.get("area") or [""])[0], (query.get("version") or [""])[0]))
             return
         if method == "GET" and path == "/api/policy/graph":
             query = parse_qs(urlsplit(handler.path).query, keep_blank_values=True)

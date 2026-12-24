@@ -52,3 +52,10 @@ def made_by(repo_root: Path | str, area: str) -> dict[str, dict[str, Any]]:
 def read_before(repo_root: Path | str, area: str, version: str) -> dict[str, dict[str, dict[str, Any]]]:
     """Rule -> image -> how the judge had read it when the run that made this version took it in."""
     return next((run["read"] for run in reversed(_runs(repo_root, area)) if version in run["kept"]), {})
+
+
+def run_with(repo_root: Path | str, area: str, version: str) -> str | None:
+    """The run that made this version, else the newest one that began with it."""
+    runs = _runs(repo_root, area)[::-1]
+    return next((run["id"] for made in (True, False) for run in runs
+                 if (version in run["kept"] if made else version == run["base"])), None)

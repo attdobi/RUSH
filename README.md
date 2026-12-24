@@ -124,7 +124,7 @@ Every run and every saved change needs a launch password. Set `RUSH_LAUNCH_CODE`
 
 ## Website and demos
 
-The overview is the default landing page. It opens in light mode, and the header toggle switches to dark mode and remembers the choice. The menu has four items: Overview, Prompt lab, Run and Results, with Summary, Review and Benchmarks under Results. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
+The overview is the default landing page. It opens in light mode, and the header toggle switches to dark mode and remembers the choice. Two datasets stand side by side at the top of every page, GenAI images and MNIST digits, and each has its own question, runs and results. The menu has four items: Overview, Prompt lab, Run and Results. Results opens on Findings, with Summary, Review and the Archive beside it. Open [Watch a Judge Learn](https://judge-learning-loop.adobi.chatgpt.site/) for the interactive RUSH demo hosted on ChatGPT. On small screens the Run view starts with selected judges, and the advanced controls expand on demand. The About view walks through a disputed example in both the GenAI image and MNIST digit demos. Switch demos to change the example. The walkthrough is illustrative. It cannot change a label, approve a release or start a paid run.
 
 Each link below opens a section of the [web app guide](docs/web-app-guide.md), which names the view's address and links it on the hosted site.
 
@@ -132,10 +132,11 @@ Each link below opens a section of the [web app guide](docs/web-app-guide.md), w
 | --- | --- |
 | [About](docs/web-app-guide.md#about) | Follow a decision, check the human reference, compare the revised instruction and inspect the proposed production review. |
 | [Model costs](docs/web-app-guide.md#model-costs) | Enter the same token budget for all judges. Change call volume and compare uncached list rates. |
-| [Prompt lab](docs/web-app-guide.md#prompt-lab) | Read the policy the judges use as a knowledge graph or a decision tree, try the learning sandbox, and trace in the audit trail why each change was kept. |
+| [Prompt lab](docs/web-app-guide.md#prompt-lab) | Read the policy the judges use as a knowledge graph or a decision tree and watch it grow. For every change that a run kept, see the images it was written from and the images it turned right or wrong. |
 | [Run the loop](docs/web-app-guide.md#run-the-loop) | Use Edit panel to see every judge. Filter by provider or selection. A hidden checked judge still runs. Check the panel estimate, drafter and validation settings before starting. |
 | [Run summary](docs/web-app-guide.md#run-summary) and [Adjudicate](docs/web-app-guide.md#adjudicate) | Inspect votes, clause citations and disputed labels. A majority can repeat a common error. |
-| [Benchmarks](docs/web-app-guide.md#benchmarks) | Compare versions on a shared split. Record selection history and reserve independent evidence for final claims. |
+| [Findings](docs/web-app-guide.md#findings) | Read whether a grown graph or tree beat the simple question on new images, for digits and for AI photos, each on its own. |
+| [Archive](docs/web-app-guide.md#archive) | Open the runs from before 22 December 2026 and their benchmark scores. Not every run used the same images, so compare only rows with the same set. |
 | [Technical reference](docs/web-app-guide.md#technical-reference) | Expand the architecture diagrams, scoring definitions, label experiments and parameter defaults. Old links to `#about-knobs` still work. |
 
 ## What the loop learns

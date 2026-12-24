@@ -15,6 +15,8 @@
   'use strict';
 
   const host = document.getElementById('labAudit');
+  // Above the trail, so that it shows beside the graph as well.
+  const keptImages = document.getElementById('keptImages');
   if (!host) return;
 
   const api = () => window.rushRunAudit || null;
@@ -1051,6 +1053,22 @@
       : 'These kept edits improved one validation rate without worsening the other.'} Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
   }
 
+  // The images behind the kept changes (change-images.js), with what each change did to the two rates.
+  function imagesHtml(a, exp, cycles, selectedK) {
+    const cls = positiveClass(exp);
+    let last = cycles[0];
+    const kept = cycles.filter((c) => c.k > 0 && c.status === 'accepted').map((c) => {
+      const before = rates(last.metrics?.test?.system, cls), after = rates(c.metrics?.test?.system, cls), { stackKs, groups } = stepRules(c, cycles);
+      const right = { before: last.metrics?.test?.system?.accuracy ?? null, after: c.metrics?.test?.system?.accuracy ?? null };
+      last = c;
+      const fact = (name, from, to) => (from !== null && to !== null
+        ? `<span><i>${name}</i> ${from === to ? `still ${a.fmtPct(to, rateDigits(to))}` : a.flowHtml(a.fmtPct(from, rateDigits(from, to)), a.fmtPct(to, rateDigits(from, to)))}</span>` : '');
+      return { c, parts: stackKs ? cycles.filter((part) => stackKs.includes(part.k)) : [c], rules: groups,
+        facts: cls ? fact('Recall', before.recall, after.recall) + fact('False positives', before.fpr, after.fpr) : fact('Right answers', right.before, right.after) };
+    });
+    return window.rushChangeImages.block({ exp, kept, chip: a.changeChip, selectedK });
+  }
+
   // The band's half-widths for the picked cycle: the gate's recorded slack, else the what-if tolerance.
   function slackFor(c, from, ctx = MAIN) {
     const rule = rateGate(c?.gate)?.rule;
@@ -1720,7 +1738,7 @@
     const stored = (c.anchors || c.anchor_ids || []).length;
     const batch = (c.train_ids || []).length;
     const wrong = c.n_misaligned ?? (Array.isArray(c.anchors) && c.anchors.length ? c.anchors.length : null);
-    const aligned = c.aligned_anchors || [];
+    const aligned = (c.aligned_anchors || []).map((image) => ({ ...image, k: c.k }));
     // The mistakes to learn from can come from a part of the batch. The rest only checks the drafts.
     const [alone, ...more] = Object.entries(c.metrics?.train || {}).filter(([who]) => who !== 'system').map(([, scores]) => scores);
     const partly = c.repeated_mistakes && alone && !more.length && (1 - alone.accuracy) * alone.n > c.repeated_mistakes.wrong_once * 1.2;
@@ -1826,7 +1844,7 @@
     const cycles = closed(exp);
     const ready = window.rushRunContext?.state === 'ready';
     if (!a || !exp || !cycles.length || !ready) {
-      if (host.innerHTML) host.innerHTML = '';
+      if (host.innerHTML) host.innerHTML = keptImages.innerHTML = '';
       state.sig = '';
       if (a) publishGrowth(a, null, []);
       return;
@@ -1859,6 +1877,9 @@
     drawTrade();
     fillSizes(a, token);
     fillCase(a, c, token);
+    const showImages = () => { keptImages.innerHTML = imagesHtml(a, exp, cycles, c.k); };
+    showImages();
+    window.rushChangeImages.load(exp, () => { if (token === state.token) showImages(); });
     const details = host.querySelector('[data-audit-diff]');
     if (details) {
       details.addEventListener('toggle', () => { if (details.open) fillDiff(a, c, details); });
@@ -1912,7 +1933,7 @@
     const timeline = document.getElementById('runTimeline');
     if (timeline) timeline.open = true;
     a.select(k);
-    requestAnimationFrame(() => document.getElementById('labAudit')?.scrollIntoView({block:'start'}));
+    requestAnimationFrame(() => (keptImages.querySelector('.is-current') || host).scrollIntoView({block:'start'}));
   }
 
   function download(name, data) {
