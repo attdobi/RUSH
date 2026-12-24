@@ -107,7 +107,7 @@
     }).join('');
     return `<section class="change-images" aria-labelledby="changeImagesTitle">
       <h4 id="changeImagesTitle">The images behind each kept change</h4>
-      <p>Left: the training images a change was written from. Right: other images, on which the run checked it, and whose answer turned. No record says which image on the left led to which on the right. Select one to read every answer.</p>
+      <p>First the training images a change was written from, then other images, on which the run checked it, and whose answer turned. No record says which image of the first group led to which of the second. Select one to read every answer.</p>
       ${cards}</section>`;
   }
   const addressOf = (exp) => `/api/experiments/${encodeURIComponent(exp.experiment_id)}/images${exp.status === 'running' ? `?at=${encodeURIComponent(exp.updated_at || '')}` : ''}`;

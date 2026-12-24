@@ -1045,5 +1045,7 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. T
 
 - **README.** The new meaning and the short description at the top, a sentence in "The idea", "Harness" in the glossary.
 - **Older documents.** The run history, the technical report of July, the demo review of July and the old handoff keep the former meaning, "Reinforcement learning Using SME feedback and High-reasoning models", and say that it is the former one. The Word files of July are unchanged.
-- **Site.** The line above the chip, the reference on the Overview and the footer follow with the next release.
+- **Site.** The new meaning stands in tiny letters above the chip on the Overview (`.intro-name` in `web/overview.css`, markup in `web/about.js`), in the technical reference on the same page and in the footer. The line above the chip lies in the space that was empty there, outside the flow, so nothing on the page moves from 320 to 1920 px wide. **Built, not live.**
+- **Also.** The sentence above the images of the kept changes said "Left" and "Right". On a phone the two groups stand below each other, so it now says "First" and "then".
+- **Left.** The owner's word for the release.
 - **Release `6da5ae3`** had the former meaning above the chip. It was never live and is not to be released.
