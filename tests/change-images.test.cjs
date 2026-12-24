@@ -44,7 +44,7 @@ test('a kept change keeps apart the images it was written from and those whose a
   assert.match(left, /data-photo="t1".*<b>AI<\/b> 1 of 3 right/s);
   assert.match(right, /on 50 validation images.*<b class="is-good">1<\/b> turned right by majority vote.*photo → AI.*<b>None<\/b> turned wrong/s);
   assert.match(right, /2 images where only single judges changed their answer.*data-photo="v2".*<b>AI<\/b> 1 → 2 right/s);
-  assert.match(html, /No record says which image of the first group led to which of the second/);
+  assert.match(html, /No record says which image on the left led to which on the right/);
   assert.doesNotMatch(html, /is-current/);
   assert.match(block(images, PHOTOS, {}, 2), /change-card is-current/);
   // Several rules of one iteration share the evidence.

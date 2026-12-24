@@ -1,6 +1,6 @@
 # Run history and earlier README sections
 
-These sections stood in the [README](../README.md) until 23 December 2026. They are kept word for word, only the links are new. Most of them describe runs of 18 to 22 December 2026 and the site as it was then. On the site, everything from before 22 December is now in the [Archive](web-app-guide.md#archive). The newest results are in the [experiment log](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), and [the agreed standard run](../README.md#the-standard-method-every-run-starts-cold) is in the README.
+These sections stood in the [README](../README.md) until 23 December 2026. They are kept word for word, only the links and one note on the name are new. Most of them describe runs of 18 to 22 December 2026 and the site as it was then. On the site, everything from before 22 December is now in the [Archive](web-app-guide.md#archive). The newest results are in the [experiment log](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), and [the agreed standard run](../README.md#the-standard-method-every-run-starts-cold) is in the README.
 
 ## The core idea: learn the rule, not the example
 
@@ -11,6 +11,8 @@ Burn your hand on a stove and you don't learn "blue rings cause pain". You alrea
 ## What RUSH does, and what the name stands for
 
 RUSH helps reviewers decide whether an AI judge made a mistake, a reference label needs correction, or a rule needs clarification. It compares judgments against a versioned policy graph and records the proposed edits and their effects. The name stands for Reinforcement learning Using SME feedback and High-reasoning models. The optimizer edits text. Model weights stay fixed.
+
+*(The name's meaning until 24 December 2026. Since then: Rules Updated by Studying Hard cases.)*
 
 ## Where trees start
 

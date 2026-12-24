@@ -1041,9 +1041,9 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`, f
 
 ### 24 December 2026 · What the name stands for
 
-Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (04:44 UTC) said yes to a sentence in the README on what RUSH stands for, and asked for it on the site too: "In tiny letters above AI Judge Optimization. But don't take up any more space".
+Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. The owner (04:44 UTC) asked for what RUSH stands for in the README and on the site, there "In tiny letters above AI Judge Optimization. But don't take up any more space". At 05:13 UTC they settled a new, shorter meaning: "RUSH: Rules Updated by Studying Hard cases. A self-correcting harness for AI judges. Let's do this". The name RUSH stays.
 
-- **README.** One sentence at the end of "The idea", on `main` with [pull request 58](https://github.com/attdobi/RUSH/pull/58).
-- **Overview.** The full name in tiny letters above the chip (`.intro-name` in `web/overview.css`, markup in `web/about.js`). It lies in the space that was empty there, outside the flow, so nothing on the page moves: chip, headline and the height of the whole page are the same to a tenth of a pixel from 320 to 1920 px wide. **Built, not live.**
-- **Also.** The sentence above the images of the kept changes said "Left" and "Right". On a phone the two groups stand below each other, so it now says "First" and "then".
-- **Left.** The owner's word for the release.
+- **README.** The new meaning and the short description at the top, a sentence in "The idea", "Harness" in the glossary.
+- **Older documents.** The run history, the technical report of July, the demo review of July and the old handoff keep the former meaning, "Reinforcement learning Using SME feedback and High-reasoning models", and say that it is the former one. The Word files of July are unchanged.
+- **Site.** The line above the chip, the reference on the Overview and the footer follow with the next release.
+- **Release `6da5ae3`** had the former meaning above the chip. It was never live and is not to be released.

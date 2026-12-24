@@ -1,5 +1,9 @@
 # RUSH
 
+**R**ules **U**pdated by **S**tudying **H**ard cases
+
+*A self-correcting harness for AI judges*
+
 **RUSH improves the written policy that people and AI models follow when they make a decision.** It finds the cases a policy gets wrong, drafts one clearer rule at a time, and keeps a rule only if it helps on images it has not learned from.
 
 [Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Results so far](#what-the-tests-show-so-far) · [Glossary](#glossary) · [Run it yourself](#quickstart)
@@ -14,7 +18,7 @@ Picture a social platform that shows millions of images a day. Some break the ru
 
 **The intended use is active learning for AI.** Experts label only the hardest cases. Instead of someone writing a careful rule by hand, the optimizer works out the rule from those cases and patches the policy. The patch could be a new node in a graph, a new question in a tree or one changed line in a long policy document.
 
-**This is not fine-tuning.** The AI models stay exactly as they are. Only the written rules change. This is called prompt optimization, or rule learning. That is also how to read the name: RUSH stands for **R**einforcement learning **U**sing **S**ME feedback and **H**igh-reasoning models, and what gets reinforced is the policy, not the model.
+**This is not fine-tuning.** The AI models stay exactly as they are. Only the written rules change. This is called prompt optimization, or rule learning. The name says the same: studying hard cases updates the rules, not the models.
 
 ## The research question: what is the best way to write the rules?
 
@@ -90,6 +94,7 @@ Details: [current experiments](EXPERIMENTS.md#the-answer--22-and-23-december-202
 | Judge | A low-cost AI model that looks at an image and gives a label. |
 | Panel | The three judges' answers combined by majority vote. |
 | Drafter | The stronger AI model that studies mistakes and writes one new rule at a time. |
+| Harness | The program around the AI models. It asks the judges, finds their mistakes, has the drafter write a rule and keeps the rule only if the gate lets it pass. RUSH is such a harness. |
 | Decisions API | A service that answers a yes or no question, or picks from a list of answers, with probabilities instead of text. |
 | Baseline | How off-the-shelf models score with one simple question and no rules. Every learned policy is compared with it. |
 | Recall | Of the items that should be flagged, the share that was caught. |

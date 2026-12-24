@@ -15,7 +15,8 @@ mini-batch, end to end), [DESIGN-policy-gradient-experiments.md](DESIGN-policy-g
 
 ## 1. What RUSH is
 
-**RUSH** (Reinforcement learning Using SME feedback and High-reasoning models) is an
+**RUSH** (in July: Reinforcement learning Using SME feedback and High-reasoning models;
+since 24 December 2026: Rules Updated by Studying Hard cases) is an
 enterprise auto-judge system that scales a subject-matter expert's decision quality to
 cheap labelers — low-cost LLMs today; BPO reviewers and production ML downstream. The
 economic thesis, from the README:

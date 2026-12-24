@@ -150,7 +150,6 @@
 
   host.innerHTML = `
     <div class="intro-spread">
-      <p class="intro-name"><span><b>R</b>einforcement learning <b>U</b>sing <b>S</b>ME feedback and <b>H</b>igh-reasoning models</span></p>
       <div class="intro-copy">
         <p class="intro-chip"><i aria-hidden="true"></i>AI judge optimization</p>
         <h1>How AI judges learn <br>from <em>human feedback</em></h1>
