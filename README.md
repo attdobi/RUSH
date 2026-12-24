@@ -14,7 +14,7 @@ Picture a social platform that shows millions of images a day. Some break the ru
 
 **The intended use is active learning for AI.** Experts label only the hardest cases. Instead of someone writing a careful rule by hand, the optimizer works out the rule from those cases and patches the policy. The patch could be a new node in a graph, a new question in a tree or one changed line in a long policy document.
 
-**This is not fine-tuning.** The AI models stay exactly as they are. Only the written rules change. This is called prompt optimization, or rule learning.
+**This is not fine-tuning.** The AI models stay exactly as they are. Only the written rules change. This is called prompt optimization, or rule learning. That is also how to read the name: RUSH stands for **R**einforcement learning **U**sing **S**ME feedback and **H**igh-reasoning models, and what gets reinforced is the policy, not the model.
 
 ## The research question: what is the best way to write the rules?
 
