@@ -1,0 +1,35 @@
+{
+  "schema": "rush.escalation/1",
+  "title": "Graduation & Escalation",
+  "lead": "Know when to pay for a second opinion",
+  "idea": "Learning, above, makes a judge more accurate. This makes decisions cheaper while the required quality is kept. Where a cheap judge is unsure, the image escalates to a stronger, more expensive one. As the cheap judge gets better, more decisions can graduate to it.",
+  "areas": {
+    "MNIST_Digits": {
+      "title": "Tested on digits: Gemini’s quality for 63% less",
+      "read_on": "2026-12-24",
+      "n": 8500,
+      "images": "digits",
+      "how": "GPT-6 Luna read 8,500 official MNIST test digits that no RUSH judge had read before. Where it was less than 90% sure, Gemini Decision 2 decided. That was about one digit in three.",
+      "ways": [
+        { "who": "Luna alone", "mistakes": 359, "cost_usd": 0.29359 },
+        { "who": "Luna, and Gemini on as many digits picked at random", "mistakes": 294.169, "cost_usd": 3.8661329 },
+        { "who": "Luna, and Gemini where Luna is unsure", "mistakes": 173, "cost_usd": 3.8661329, "tested": true },
+        { "who": "Gemini alone", "mistakes": 169, "cost_usd": 10.43885 },
+        { "who": "Majority vote of Luna, Gemini and Claude Haiku 5.5", "mistakes": 176, "cost_usd": 11.07314 }
+      ],
+      "second": { "read": 2909, "corrected": 250, "broken": 64 },
+      "points": [
+        ["Luna’s doubt points to the right digits.", "It left 41% fewer mistakes than picking as many digits at random."],
+        ["Gemini corrected 250 of Luna’s mistakes", "and turned 64 right answers wrong."],
+        ["Both goals were set before the first paid call, and both were met:", "beat random picks, and stay within half a percentage point of Gemini alone for less money."],
+        ["This is one test, on digits only.", "Each judge read every digit once, and every row is worked out from those answers. It ran outside this site, so the single answers are not here."],
+        ["Don’t compare these numbers with the digit tests above:", "the digits are others, and Luna and Gemini each got ten labeled example pictures with the question. That makes Gemini about ten times as expensive as with the simple question alone."]
+      ],
+      "report": {
+        "url": "https://drive.google.com/file/d/1ebCxdFWinXLLIIm_HTe-0pTGIc9uXZ-f/view",
+        "title": "When is a second opinion worth paying for?",
+        "note": "The full results in three pages."
+      }
+    }
+  }
+}

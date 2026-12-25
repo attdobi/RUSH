@@ -22,6 +22,7 @@ The pages show only the experiments that began on 22 December 2026 or later. Eve
 | [Prompt lab](#prompt-lab) | Prompt lab | `#lab` |
 | [Run the loop](#run-the-loop) | Run | `#loop` |
 | [Findings](#findings) | Results, then Findings (also **What we found** on Overview) | `#findings` |
+| [Graduation & Escalation](#findings) | Results, then Findings for MNIST digits, its last part | `#escalation` |
 | [Run summary](#run-summary) | Results, then Summary | `#summary` |
 | [Adjudicate](#adjudicate) | Results, then Review | `#adjudicate` |
 | [Archive](#archive) | Results, then Archive | `#archive` |
@@ -182,6 +183,8 @@ The page opens on the newest finished studies: whether a learned graph or tree b
 **Other readers and policies**, under each final test, shows what the learned policies did for the models that did not learn them. These models read the simple question twice. The table names both scores, and a policy whose score lies between them is marked **No clear change**, even if its p against the first reading is small. **Not read by every model** in a heading means that some models never read the final images of that test.
 
 **A study in which nothing learned** has a part of its own below the newest result. Its models took no part in the learning and read a policy that an earlier study had grown, for example the Decisions APIs with a grown tree. It says how far that policy carries. It never leads the page, and the headline and the line on Overview don't count it.
+
+**Graduation & Escalation** is the last part of the digits page, below everything on learning. Two lines at the top of the page name both parts, and the second one leads there. It shows when a second opinion is worth its price: GPT-6 Luna read 8,500 digits, and Gemini Decision 2 decided only where Luna was less than 90% sure. The table sets this beside four other ways to decide, with bars for the mistakes and the cost of each, and the button below it opens the full results (PDF, three pages). That test ran outside the site, so its single answers are not here. More in this repository: [Graduation & Escalation](../README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion).
 
 The rest of this section describes the reports from before 22 December, which are in the [Archive](#archive) (`?archive=1&demo=genai#archive`).
 

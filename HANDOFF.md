@@ -12,6 +12,8 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **Where things stand.** The experiments of 22 and 23 December have ended. We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality with a policy that grows from its mistakes, as a graph or as a tree. On digits both beat the simple question. On AI photos there is no proven gain. Rules written for Haiku do not carry over reliably to GPT-6 Luna and Gemini 3.5 Flash-Lite. Nor does the digit tree help the Decisions APIs of OpenAI and Google. [What we tested, learned and spent](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is the first section of the experiment log, and the owner's report in Google Docs tells the same story. Nothing paid is running and nothing restarts by itself.
 
+**RUSH has two pillars since 25 December.** All of the above is the first, *Learning*. The second is *Graduation & Escalation*: bring down the cost of decisions while the required quality is kept. Its test of 24 December is on record: on digits, a stronger judge that decides only where a cheap one is unsure came within 0.05 points of the stronger one alone, for 63% less ([README](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion), [all numbers](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)).
+
 **Where everything is.**
 
 | What | Where |
@@ -44,6 +46,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
 - The simple question comes first, and every graph and tree is compared with it on the same images. Before growing anything, count how many mistakes it leaves.
 - Digits and AI photos are two studies. No shared score and no ranking.
+- The 10,000 official MNIST test digits are used. 8,500 of them were read in the test of 24 December, and the other 1,500 had been set aside for older tests. Never tune on them and never call them fresh.
 - Every model gets a digit at [280 x 280 pixels](docs/image-size.md). Photos keep their size.
 - Results go into the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), whichever way they point.
 
@@ -324,6 +327,7 @@ Start new work from the latest `main`. Preserve other branches. A merge and a si
 ## Standing decisions (set by the project owner)
 
 - **Learn the rule, not the example (core principle, 20 and 22 December).** The [stove example](docs/DESIGN-priors-and-fundamental-rules.md#the-stove-example) is a core part of RUSH and stays documented for every handoff.
+- **Two pillars, by name (25 December).** *Learning* makes a judge more accurate, through trees, graphs and examples. *Graduation & Escalation* brings down the cost of decisions while the required quality is kept. Use these names everywhere, and give the second a section of its own, not one under graphs and trees.
 - **The start of an area (22 December).** A baseline and a cold start are the same thing: one simple question that shows "a reasonable understanding of the domain or area", such as "what number is this, 0 to 9?" or "is this image AI-generated?". No made-up tests ahead of the real tasks. Show the exact starting question at the top of every plan.
 - **MNIST and GenAI are separate work streams (22 December).** No shared score, no ranking, and neither waits for the other. The optimization loop is generic. An area supplies its question, labels, images and the rates that count, and no drafter is told what to look for.
 - **Baseline first (22 December).** Compare with the simple question before anything else. Then answer, in order: does growing a graph help, does a tree improve recall and FPR within the tolerances, and which of the two is better.
@@ -1185,3 +1189,16 @@ The judges agreed on **276 of 400 photos**. They were both wrong on **45 of thos
 Audit agreements on “real” and “AI” separately, along with the reviewed cases. A balanced sample cannot establish the rate of errors in production.
 
 **Separate digit benchmark.** On 8,500 official MNIST test digits not used before by RUSH language-model judges, Gemini made 169 errors and Luna made 359 with their own digit examples. Luna with selective Gemini review made 173 errors. The digit result does not establish savings on photos.
+
+### 25 December 2026 · Graduation & Escalation: the second opinion result in README, EXPERIMENTS, on Findings and in the analysis note
+
+Thread "Add second opinion results to RUSH", branch `claude/project-thread-ztb9l4`, from `main` at `4aceb88`, [PR 72](https://github.com/attdobi/RUSH/pull/72). Another agent tested on 24 December when a second opinion is worth paying for, outside this repository. The owner wants a summary of the findings and the link to its write-up in the README, on Findings and in the analysis note, under a topic of its own.
+
+- **The result.** GPT-6 Luna read 8,500 official MNIST test digits, and Gemini Decision 2 decided the 2,909 on which Luna was less than 90% sure. 173 mistakes for $3.87, against 169 for $10.44 with Gemini alone and 294 with as many digits picked at random. The numbers come from the write-up and its tables, and they add up. The single answers were not shared. Do not set these figures beside those of the Decisions API test: Luna and Gemini each got ten labeled example pictures here, which makes Gemini about ten times as expensive ($1.23 against $0.13 per 1,000 digits). All three places say so.
+- **README** and **EXPERIMENTS.** [The section](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion) and [all numbers, with how it was done](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026). The top of the README names both pillars, and so does the glossary.
+- **Findings, digits only.** `web/escalation.json` holds the figures and the words, `web/escalation.js` draws them, and two lines at the top of the page lead there. The address is `?demo=mnist#escalation` (`route` in `web/experiment.js`). To add a test for the photos, give the file an area `Generative_AI` in the same form. The bars grow when they are first seen, and stand still for readers with reduced motion.
+- **Reload and Back on Findings, repaired.** The studies come in after the browser has put the page back to where the reader was, and pushed that place away: a reload at 600 pixels ended at 8,258, the end of the page. It is so on the live site too. A tab that has shown the page before now keeps the heights of its parts free, the way the Overview does since PR 70. Both use `keepHeights` in `web/study-format.js`.
+- **Analysis note.** The public note "RUSH results and next steps" has the same section, a line in its short summary, an entry in its navigation and both pillars among its terms. Updated in place on 25 December, 16:09 UTC, so this part is live.
+- **How far it reaches.** One test, on digits. Nothing is said about other images, and nothing is promised about quality in real use.
+- **Tests.** All pass: the 322 page tests, the 3,018 Python tests (5 skipped) and `tests/overview-place.cjs`, which now also reloads Findings, goes back to it and opens its last part by address, at 320, 390 and 1440 pixels. `tests/escalation.test.cjs` fails when a figure in the README, in EXPERIMENTS or on the page differs from the others. No paid call.
+- **Left.** (1) The release of the part on Findings, which needs the owner's typed yes. **It is built, not live yet.** Its package has to start from what is live now (`4aceb88`, since 25 December, 15:33 UTC). (2) After that release, the README can link to `https://rush.attiladobi.com/?demo=mnist#escalation`. Before it, that address opens the Run page. (3) The owner may want a new version of the analysis note as a new file later. Another agent will write it.
