@@ -4,8 +4,10 @@
 Judges change some answers when they are asked again. This makes up answers with
 the noise that Luna had in the baseline of 22 December 2026 and puts them
 through the real checks: the screen on training images, the gate and the final
-verdict. The two tables in ``docs/graph-vs-tree-rule.md`` come from here. It
-reads no image, calls no model and needs a few minutes::
+verdict. The two tables in ``docs/graph-vs-tree-rule.md`` come from here, and so
+do the numbers there on what a kept rule did to the next one before the graph
+read its validation images again. It reads no image, calls no model and needs a
+few minutes::
 
     python -m scripts.simulate_reading_noise
 
@@ -52,6 +54,7 @@ ALPHA = {MAJORITY: .1, REPEATED: .1, SUM: .05}
 EFFECTS = ((0, 0), (.05, 0), (.1, 0), (.15, 0), (.2, 0), (.3, 0), (.1, .01), (.2, .01), (.3, .02))
 RULES = tuple((*effect, False) for effect in EFFECTS) + tuple(
     (*effect, True) for effect in EFFECTS if effect[0] and effect[0] != .15) + ((.3, .06, True),)
+NOTHING, FIRM, THIN = (0, 0, False), (.1, 0, False), (.1, 0, True)
 # The normal distribution, read from a fine table.
 _X = np.linspace(-8, 8, 16001)
 _NORMAL = np.array([.5 * math.erfc(-x / math.sqrt(2)) for x in _X])
@@ -83,7 +86,8 @@ def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, 
 
     Images whose answer changed are then asked until each side has ``readings``
     readings, and counted by one of the three ways above. The rates are changes
-    from a point of no matter. ``first`` has those of the first reading alone.
+    from a point of no matter. ``first`` has those of the first reading alone,
+    and ``answers`` is that reading.
     """
     old = np.stack([before] + [world.read(world.start) for _ in range(readings - 1)]).sum(0)
     first = world.read(p)
@@ -106,16 +110,17 @@ def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, 
                 "fpr_before": .5, "fpr_after": .5 - change[~world.ai].sum() / share / n_real,
                 "recall_unit": 1 / n_ai, "fpr_unit": 1 / n_real}
 
-    return {**rates(moved, readings if summed else 1), "flips": flips,
+    return {**rates(moved, readings if summed else 1), "flips": flips, "answers": first,
             "first": rates(np.where(asked, first.astype(int) - before, 0))}
 
 
-def grow(rule: tuple, count: str, seed: int) -> bool:
-    """One run whose drafts are all rules of the same kind. Did it keep one?
+def _passes(gate: dict, count: str) -> bool:
+    return exp.recall_fpr_rule(gate, first=gate["first"] if count == SUM else None,
+                               flip_alpha=ALPHA[count])["pass"]
 
-    With the majority, the check on training images uses one reading.
-    """
-    rng = np.random.default_rng(seed)
+
+def _first_kept(rule: tuple, count: str, rng: np.random.Generator) -> tuple[World, np.ndarray] | None:
+    """Try drafts of one kind until the gate keeps one: the validation images under it, and the reading it passed on."""
     training, validation = World(rng, STEPS * BATCH), World(rng, VALIDATION)
     seen, start = training.read(training.start), validation.read(validation.start)
     for step in range(1, STEPS + 1):
@@ -123,12 +128,37 @@ def grow(rule: tuple, count: str, seed: int) -> bool:
             check = _changes(training, seen, training.edited(*rule), count=count, n=step * BATCH,
                              readings=1 if count == MAJORITY else 3)
             if exp.screen_draft_rule(check)["pass"]:
-                gate = _changes(validation, start, validation.edited(*rule), readings=3, count=count)
-                if exp.recall_fpr_rule(gate, first=gate["first"] if count == SUM else None,
-                                       flip_alpha=ALPHA[count])["pass"]:
-                    return True
+                edited = validation.edited(*rule)
+                gate = _changes(validation, start, edited, readings=3, count=count)
+                if _passes(gate, count):
+                    validation.start = edited
+                    return validation, gate["answers"]
                 break
-    return False
+    return None
+
+
+def grow(rule: tuple, count: str, seed: int) -> bool:
+    """One run whose drafts are all rules of the same kind. Did it keep one?
+
+    With the majority, the check on training images uses one reading.
+    """
+    return _first_kept(rule, count, np.random.default_rng(seed)) is not None
+
+
+def next_rule(kept: tuple, rule: tuple, seed: int) -> list[tuple[float, bool]] | None:
+    """The gate's look at another rule after it kept one: the right answers it seems to gain, and whether it passes.
+
+    First next to the reading that the kept rule passed on, as in the graph's loop until 25 December 2026. That one was
+    picked, partly because it came out high. Then next to a new reading of the same policy, as the loop does it now.
+    ``None`` if the run kept nothing.
+    """
+    found = _first_kept(kept, SUM, np.random.default_rng(seed))
+    if found is None:
+        return None
+    world, picked = found
+    edited = world.edited(*rule)
+    gates = [_changes(world, before, edited, readings=3, count=SUM) for before in (picked, world.read(world.start))]
+    return [(gate["flips"]["gain"] / 3, _passes(gate, SUM)) for gate in gates]
 
 
 def judge(rule: tuple, readings: int, seed: int) -> str:
@@ -164,6 +194,15 @@ def main(argv: list[str] | None = None) -> int:
                   ", ".join(f"{share:4.0%}" for share in kept), "|",
                   ", ".join(f"{one[v] / args.runs:4.0%} and {one[w] / args.runs:4.0%}"
                             for one in found for v, w in ((verdict.BETTER, verdict.MAYBE_BETTER),)), flush=True)
+        print(f"Kept rule, next rule | right answers of {VALIDATION} it seems to gain, and how often it passes: "
+              "next to the reading that the kept rule passed on, next to a new one")
+        for kept in (FIRM, THIN):
+            for rule in (NOTHING, FIRM, THIN):
+                rows = np.array([row for row in pool.map(partial(next_rule, kept, rule), seeds) if row], float)
+                print(", ".join("nothing" if one is NOTHING else f"{'thin' if one[2] else 'firm'} {one[0]:.0%}"
+                                for one in (kept, rule)), "|",
+                      ", ".join(f"{gain:+.1f} and {share:.0%}" for gain, share in rows.mean(0)) if len(rows) else "-",
+                      flush=True)
     return 0
 
 

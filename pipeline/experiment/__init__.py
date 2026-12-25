@@ -1184,6 +1184,25 @@ def since_start(comparison: dict[str, Any]) -> dict[str, Any]:
     return {**comparison, **{f"{rate}_before": value for rate, value in comparison["start"].items()}}
 
 
+def read_again(standing: dict[str, Any], kept: list[dict[str, Any]], new: list[dict[str, Any]],
+               truth_labels: dict[str, str], *, task: ScoringTask,
+               system_exclude: frozenset[str] | set[str] = frozenset(), basis: str = "common",
+               ) -> dict[str, Any]:
+    """The last kept edit's :func:`summed_comparison`, with a ``new`` reading of its policy for the ``kept`` one.
+
+    An edit passes partly because its first reading came out high, and the rates hold a share of that luck. The next
+    edit is compared with the new reading, so nothing would take the luck out again.
+    """
+    moved = gate_comparison(kept, new, truth_labels, task=task, system_exclude=system_exclude, basis=basis)
+    out = dict(standing)
+    for name in ("value", "recall", "fpr"):
+        was, now = moved.get(f"{name}_before"), moved.get(f"{name}_after")
+        if None not in (was, now, out.get(f"{name}_after")):
+            rate = out[f"{name}_after"] + (now - was) / standing["flips"]["readings"]
+            out[f"{name}_after"] = round(min(1.0, max(0.0, rate)), 6)
+    return out
+
+
 def with_changes(votes_before: list[dict[str, Any]], votes_after: list[dict[str, Any]],
                  image_ids: Iterable[str]) -> list[dict[str, Any]]:
     """The votes before an edit, with those on ``image_ids`` as they are after it."""

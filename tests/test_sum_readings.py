@@ -84,6 +84,20 @@ def test_the_rates_go_on_where_the_last_kept_edit_left_them():
     assert not exp.recall_fpr_rule(idle, anchor=exp.since_start(idle))["pass"]
 
 
+def test_a_new_reading_takes_the_place_of_the_lucky_one_in_the_rates():
+    truth = {"0": AI, "1": AI, "2": REAL, "3": REAL}
+    start, lucky, usual = (_panel(row) for row in ([REAL] * 4, [AI, AI, REAL, REAL], [AI, REAL, AI, REAL]))
+    # An edit is kept with a first reading that has no mistake. In every other one, its policy makes two.
+    kept = exp.summed_comparison([start] * 3, [lucky, usual, usual], ["0", "1"], truth, task=GENAI_BINARY)
+    now = exp.read_again(kept, lucky, usual, truth, task=GENAI_BINARY)
+    assert [(c["recall_after"], c["fpr_after"]) for c in (kept, now)] == [
+        (pytest.approx(2 / 3, abs=1e-5), 0), (pytest.approx(1 / 2, abs=1e-5), pytest.approx(1 / 6, abs=1e-5))]
+    # The next edit goes on from there, and the start stays the start.
+    idle = exp.summed_comparison([usual], [usual], [], truth, task=GENAI_BINARY, standing=now)
+    assert (idle["recall_before"], idle["fpr_before"]) == (now["recall_after"], now["fpr_after"])
+    assert idle["start"] == {"recall": 0, "fpr": 0}
+
+
 def test_harm_that_falls_on_other_images_each_time_is_refused():
     """The mean asks again only about images that changed, so it sees a third of such harm."""
     truth = {str(i): AI if i < 50 else REAL for i in range(150)}
@@ -337,13 +351,12 @@ def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
     one, two = [c for c in state["cycles"] if c["k"]]
     assert one["status"] == two["status"] == "accepted"
     # The first reading of the kept rule holds all false alarms. The gate's rates hold a third of
-    # them, as they came in one reading of three, and step 2 starts where step 1 ended.
+    # them, as they came in one reading of three. Step 2 reads the images again, and they are gone.
     seen = one["metrics"]["test_candidate"]["system"]["per_class"]["flag"]["fpr"]
     assert 0 < seen < .03
-    before, after = ([c["gate"][f"{rate}_{side}"] for rate in ("recall", "fpr")]
-                     for c, side in ((two, "before"), (one, "after")))
-    assert before == after == [.5, pytest.approx(seen / 3, abs=1e-5)]
-    assert (two["gate"]["recall_after"], two["gate"]["fpr_after"]) == (1, 0)
+    ended, began, now = ([step["gate"][f"{rate}_{side}"] for rate in ("recall", "fpr")]
+                         for step, side in ((one, "after"), (two, "before"), (two, "after")))
+    assert (ended, began, now) == ([.5, pytest.approx(seen / 3, abs=1e-5)], [.5, 0], [1, 0])
     start = two["gate"]["rule"]["anchor"]
     assert (start["recall_start"], start["fpr_start"], start["fpr_candidate"]) == (0, 0, 0)
 
