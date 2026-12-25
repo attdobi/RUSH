@@ -69,14 +69,17 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         near(await listed(), read, `${width}: ${move ? 'a reader who scrolled on' : 'the part that the address names'} stays`);
         await close();
       }
-      // Back from a drawing. Without a dataset in its address the page then shows that of the drawing.
+      // Back from a drawing. The page shows its own dataset again, not that of the drawing, also when it was opened without one in its address.
       for (const [address, drawing] of [['/web/', '#lab'], ['/web/?demo=mnist', '#policy-tree'], ['/web/?demo=mnist' + PART, '#lab']]) {
         const { page, loaded, listed, close } = await open(width, 'no-preference'), what = `${width}: Back from ${drawing} to ${address}`;
+        const dataset = () => page.locator('[data-demo-id][aria-pressed=true]').first().getAttribute('data-demo-id');
         await loaded(to(page, address));
         await listed();
+        const first = await dataset();
         await page.locator(`.gt-open[href="?demo=mnist${drawing}"]`).click();
         await page.locator('body.view-lab #labWay:visible').waitFor();
         const back = await loaded(() => page.goBack({ waitUntil: 'load' })), left = Number(await page.evaluate(() => sessionStorage.getItem('left')));
+        assert.equal(await dataset(), first, `${what}: the same dataset`);
         near(back, left, what);
         near(await listed(), left, `${what}, with the list`);
         assert.equal(await page.locator('#experimentDrafterModel').inputValue(), 'openai/gpt-6.3-astra-medium', `${what}: the Run form has its own drafter`);

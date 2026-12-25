@@ -189,12 +189,15 @@ window.rushArchive = (() => {
     return !window.rushSideTest && (asked.get('archive') === '1' || Boolean(run && window.rushIsArchived(run)));
   } catch (error) { return false; }
 })();
-// The example's address says so, or a step to a current page would change only the part after the #,
-// and the browser would keep this page.
-if (window.rushLabExample && window.history?.replaceState) {
-  const url = new URL(window.location.href);
-  if (!url.searchParams.has('example')) { url.searchParams.set('example', '1'); window.history.replaceState(null, '', url); }
-}
+// The address names the dataset, or Back and Reload would show the one that was opened last. The example's
+// address says that it is one, or a step to a current page would change only the part after the #, and the
+// browser would keep this page.
+try {
+  const url = new URL(window.location.href), asked = url.searchParams;
+  if (!asked.has('demo')) asked.set('demo', window.RUSH_ACTIVE_DEMO);
+  if (window.rushLabExample && !asked.has('example')) asked.set('example', '1');
+  if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+} catch (error) { /* Where the browser does not allow it, the address stays as it is. */ }
 // The address of a page in the archive, or back out of it, on the same dataset.
 window.rushScopeUrl = function rushScopeUrl(archive, hash) {
   const url = new URL(window.location.href);
