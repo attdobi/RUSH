@@ -191,6 +191,23 @@ async function testScreen(browser, width, height) {
     assert.equal(await at('.gt-labeled i').count(), 27);
     assert.deepEqual(await at('.gt-options .is-said').evaluateAll(all => all.map(one => one.lastChild.textContent)), ['2', 'yes', 'yes']);
     assert.equal(await at('.gt-play:visible').count(), 0, 'Nothing moves here, so nothing can play again');
+    // The list of experiments above can come in later, and not every browser holds the page still then.
+    const [stood, stands] = await at('#about-graph-tree').evaluate(async part => {
+      const top = () => Math.round(part.getBoundingClientRect().top);
+      const drawn = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const late = document.createElement('div'), before = top();
+      late.style.height = '700px';
+      document.body.style.overflowAnchor = 'none';
+      await drawn();
+      document.querySelector('#aboutContent').prepend(late);
+      await drawn();
+      const after = top();
+      late.remove();
+      await drawn();
+      document.body.style.overflowAnchor = '';
+      return [before, after];
+    });
+    assert.equal(stands, stood, 'The part in the address keeps its place when something comes in above it');
     await fit('graph or tree');
     await shot('graph-or-tree');
     for (const [hash, words] of [['#lab', /^A cheat sheet\./], ['#policy-tree', /^20 questions\./]]) {

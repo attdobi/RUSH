@@ -441,7 +441,21 @@
     const details = section.closest('details');
     if (details) details.open = true;
     section.scrollIntoView({block:'start'});
+    kept = {section, top:section.getBoundingClientRect().top, at:window.scrollY};
+  }
+  // The list of the current experiments comes in after the page has loaded and pushes everything
+  // below it down. The part that the address names keeps its place, until the reader moves the page.
+  let kept = null;
+  function keepPlace() {
+    if (!kept) return;
+    if (location.hash.slice(1) !== kept.section.id) { kept = null; return; }
+    if (Math.abs(kept.section.getBoundingClientRect().top - kept.top) > 1) {
+      if (Math.abs(window.scrollY - kept.at) > 1) { kept = null; return; }
+      kept.section.scrollIntoView({block:'start'});
+    }
+    kept.at = window.scrollY;
   }
   window.addEventListener('hashchange',showSection);
   showSection();
+  new ResizeObserver(keepPlace).observe(host);
 })();
