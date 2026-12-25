@@ -6,7 +6,7 @@
 
 **RUSH improves the written policy that people and AI models follow when they make a decision.** It finds the cases a policy gets wrong, drafts one clearer rule at a time, and keeps a rule only if it helps on images it has not learned from.
 
-[Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Results so far](#what-the-tests-show-so-far) · [Glossary](#glossary) · [Run it yourself](#quickstart)
+[Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Graph or tree?](#how-the-graph-differs-from-the-tree) · [Results so far](#what-the-tests-show-so-far) · [Glossary](#glossary) · [Run it yourself](#quickstart)
 
 ## The idea
 
@@ -27,6 +27,29 @@ RUSH compares two forms with a starting point that has no rules at all.
 - **The simple question.** One sentence, such as "Is this image AI-generated?" It is the score to beat.
 - **A knowledge graph.** Linked rules that a model reads together and applies freely.
 - **A decision tree.** Yes or no questions in a fixed order. It is more predictable, and it can run through the Decisions APIs from OpenAI and Google, which answer with a probability.
+
+### How the graph differs from the tree
+
+**The graph is a cheat sheet. The tree plays 20 questions.** Both start from the same simple question. What differs is how the model gets the rest.
+
+- **The knowledge graph is one page.** It holds the question, the written rules and, in the last digit test, labeled example pictures. The model gets the whole page in one request, together with the image. It uses what fits and answers once. There are no steps and no yes or no questions.
+- **The decision tree asks one question at a time.** The simple question comes first. After that, each answer picks the next yes or no question, until a branch ends at a label. In these tests Haiku gets only the question at hand and never sees the rest of the tree.
+
+Here is a real handwritten 8 from the run records, read both ways. With the simple question alone, Claude Haiku 5.5 took it for a 2 in all seven readings.
+
+![The same handwritten 8, read twice. Left: with the knowledge graph, one request holds the digit, the question, one rule in words and 27 labeled digits, and Haiku answers 8. Right: with the decision tree, three requests follow one another. Haiku answers 2, then yes, then yes, and the branch ends at 8.](docs/figures/graph-or-tree-one-digit.png)
+
+| | Knowledge graph | Decision tree |
+| --- | --- | --- |
+| What Haiku gets | The image and the whole graph, in one request | The image and one question per request |
+| What happens after an answer | Nothing. The first answer is the label | The program looks up the next question and asks it |
+| Requests for one digit | 1 | 1 to 6, about 2.3 on average |
+| When a rule or a question counts | For every image | Only for the images that reach it |
+| What the lines in the drawings mean | They show people which rules and examples belong together. Haiku does not walk along them | The route from each answer to the next question |
+| The final one for digits | One rule in words and 27 labeled digits | 11 questions in 18 places |
+| Where to see it | [The graph](https://rush.attiladobi.com/?demo=mnist#lab) and [everything Haiku gets, word for word](https://rush.attiladobi.com/?demo=mnist#lab-prompt) | [The tree](https://rush.attiladobi.com/?demo=mnist#policy-tree) |
+
+The graph that the site opens for AI-generated images is older and larger, from July. It works the same way: all of its rules go into one request, and the model answers once per image. [Both digit policies in full](EXPERIMENTS.md#the-fourth-round-digits--23-december-2026)
 
 **Why a graph might suit people and AI better (a hypothesis, not a result).** Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages skin, so you never need to test the neighbor's stove, turn your hand or try a campfire. Strong prior knowledge lets you learn a general rule from one example. RUSH tests whether an AI model can do the same. [More on priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md).
 
@@ -87,8 +110,8 @@ Details: [current experiments](EXPERIMENTS.md#the-answer--22-and-23-december-202
 | Prompt optimization | Improving the written instructions an AI model reads, while the model stays the same. |
 | Fine-tuning | Retraining a model so its internal numbers change. RUSH does not do this. |
 | Active learning | Asking experts to label only the hardest cases, because those teach the most. |
-| Knowledge graph | The policy as linked rules that a model reads together and applies freely. |
-| Decision tree | The policy as yes or no questions asked in a fixed order. |
+| Knowledge graph | The policy as one page of linked rules, sometimes with labeled examples. The model reads all of it at once, applies what fits and answers once. [Next to the tree](#how-the-graph-differs-from-the-tree) |
+| Decision tree | The policy as yes or no questions, asked one at a time. Each answer picks the next question. [Next to the graph](#how-the-graph-differs-from-the-tree) |
 | Golden set | Examples that experts have labeled yes or no. They are the ground truth. The current tests use public image sets that come with labels. |
 | Cold start | Starting a run from scratch: one simple question, no rules and nothing carried over from earlier runs. |
 | Judge | A low-cost AI model that looks at an image and gives a label. |
