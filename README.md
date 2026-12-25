@@ -39,6 +39,7 @@ Here is a real handwritten 8 from the run records, read both ways. With the simp
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/figures/graph-or-tree.png">
+  <source media="(max-width: 600px)" srcset="docs/figures/graph-or-tree-phone.webp">
   <img src="docs/figures/graph-or-tree.webp" alt="The same handwritten 8, read twice. Left: with the knowledge graph, one message holds the digit, the question and a cheat sheet with 1 rule and 27 examples, and Haiku answers 8. Right: with the decision tree, three messages follow one another. Haiku answers 2, then yes, then yes, and the branch ends at 8.">
 </picture>
 
