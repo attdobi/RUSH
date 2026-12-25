@@ -848,7 +848,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Training images each draft is screened on: this cycle's batch "
                          "(default), or every training image read so far in the run, as "
                          "trees do. A small batch holds few mistakes, so a useful rule often "
-                         "fixes none of them and is dropped.")
+                         "fixes none of them and is dropped. After a kept rule all these images "
+                         "are read again.")
     ap.add_argument("--count-runs-in", type=Path, action="append", default=[],
                     metavar="CHECKOUT",
                     help="Another RUSH checkout whose runs this run's number must pass "
@@ -912,7 +913,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "changed image, instead of counting images by their majority. The edit must "
                          "gain more than --gate-flip-alpha allows for chance, judged by request of "
                          "ten. Applies to the training screen and the gate, with --gate-reask extra "
-                         "readings of each side. The training batch is read as often, and the "
+                         "readings of each side. The gate also holds the first reading, the one of "
+                         "all images, to its limits. The training batch is read as often, and the "
                          "drafter sees only wrong answers that a judge gave every time.")
     ap.add_argument("--screen-alpha", type=float, default=1.0, metavar="P",
                     help="With --sum-readings: a draft passes the training screen when chance would "
@@ -2048,11 +2050,13 @@ def main(argv: list[str] | None = None) -> int:
             cycle["train_ids"] = train_ids
             screen_ids = (check_ids if pooled else
                           sorted(used_train_ids) if args.screen_scope == "seen" else train_ids)
-            if train_ids:
-                _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(train_ids)}) "
+            # After a kept rule, the images of earlier steps have no answer under the new policy yet.
+            to_read = train_ids + sorted(set(screen_ids) - seen_votes.keys() - set(train_ids))
+            if to_read:
+                _phase(f"cycle {k}/{args.k_max}: labeling train batch ({len(to_read)}) "
                        f"under {under}")
                 train_run = _label_pass(
-                    models=models, area=area, sample_ids=train_ids, manifest=manifest,
+                    models=models, area=area, sample_ids=to_read, manifest=manifest,
                     concurrency=args.concurrency, batch_size=args.batch_size, live=live,
                     policy_version=state["current_version"], label=f"k{k} train batch",
                     step=k, stage="training", start_reading=1,
@@ -2070,7 +2074,7 @@ def main(argv: list[str] | None = None) -> int:
                 if train_run.get("errored_calls"):
                     cycle["train_errored_calls"] = train_run["errored_calls"]
                 # The current policy's own votes on every training image read so far.
-                seen_votes.update(_votes_by_image(train_run["run_id"], train_ids))
+                seen_votes.update(_votes_by_image(train_run["run_id"], to_read))
                 cycle["metrics"]["train"] = _dev_panel_metrics(
                     _run_dir(train_run["run_id"]), train_ids, _sys_excl()
                 )
@@ -2095,6 +2099,9 @@ def main(argv: list[str] | None = None) -> int:
                 mis_records = exp.corrupt_misalignment_records(
                     _load_misalignment(train_run["run_id"]), corrupt_overrides
                 )
+                if args.draft_scope == "batch":
+                    drafted_from = set(train_ids)
+                    mis_records = [r for r in mis_records if str(r["image_id"]) in drafted_from]
             else:
                 # No rule was kept since the last reading, so its answers still stand.
                 train_cost, mis_records = 0.0, []
@@ -3254,6 +3261,8 @@ def main(argv: list[str] | None = None) -> int:
                     system_exclude=gate_exclude,
                     basis=gate_basis,
                 )
+                # The one comparison that covers every image. The rule holds it to the limits too.
+                first_reading = comparison if args.sum_readings else None
                 # Only flips get new scored votes. In original-group mode,
                 # their peers are re-read as context and billed as usual.
                 reask_ids = (
@@ -3344,7 +3353,7 @@ def main(argv: list[str] | None = None) -> int:
                     comparison, rel_tol=args.gate_rel_tol, abs_tol=args.gate_abs_tol,
                     recall_tol=args.gate_recall_tol, fpr_tol=args.gate_fpr_tol,
                     min_items=args.gate_min_items, anchor=anchor_comparison,
-                    flip_alpha=args.gate_flip_alpha,
+                    first=first_reading, flip_alpha=args.gate_flip_alpha,
                 )
                 metric_pass = gate_rule["pass"]
             else:
@@ -3510,13 +3519,11 @@ def main(argv: list[str] | None = None) -> int:
                 current_test_run_id = cand_run["run_id"]
                 if args.sum_readings:
                     standing = comparison
-                if args.screen_scope == "seen":
-                    # The screen already read every seen image under this policy.
-                    seen_votes.update(_votes_by_image(screens[-1]["run_id"], screen_ids))
-                    seen_records.update((str(r["image_id"]), r) for r in exp.corrupt_misalignment_records(
-                        _load_misalignment(screens[-1]["run_id"]), corrupt_overrides))
-                    for votes in seen_again:
-                        votes.clear()
+                # The training check has a reading under the new policy already. It is not kept: the
+                # rule passed partly because that reading came out high, and later drafts would look
+                # worse next to its luck. So the next step reads all training images again.
+                for stored in (seen_votes, seen_records, *seen_again):
+                    stored.clear()
                 _phase(
                     f"cycle {k}/{args.k_max}: ACCEPTED -> {accepted['new_version']} "
                     f"({rates_text}, system F1 {value_before} -> {value_after}, "
@@ -3552,10 +3559,6 @@ def main(argv: list[str] | None = None) -> int:
                 _note_pool()
                 if kept:
                     idle_rounds = 0
-                    # The check read the other half under the new policy already.
-                    for image_id in look_ids:
-                        seen_votes.pop(image_id, None)
-                        seen_records.pop(image_id, None)
             if stack_ks:
                 exp.resolve_stack(
                     state["cycles"], stack_ks,

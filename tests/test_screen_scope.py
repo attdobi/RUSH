@@ -78,6 +78,24 @@ def test_second_draft_is_screened_on_both_batches(run):
         i: int(i[4:]) % 3 != 0 for i in screens[1]}
 
 
+def test_a_kept_rule_is_read_again_before_the_next_draft(run):
+    # The first rule is right about every image in its training check, by luck: a third are wrong later.
+    def is_wrong(i, name):
+        return "k1 draft screen" not in name and (
+            "start" in name or "baseline" in name or "k1 train" in name or int(i[4:]) % 3 == 0)
+
+    _, state, passes, comparisons = run(is_wrong, "--screen-scope", "seen")
+    first, second = (c for c in state["cycles"] if c["k"])
+    assert first["status"] == "accepted"
+    old, new = sorted(first["train_ids"]), sorted(second["train_ids"])
+    assert [ids for name, ids in passes if "train batch" in name] == [old, new + old]
+    before, _, truth = next(c for c in comparisons if set(c[2]) == {*old, *new})
+    assert {v["image_id"] for v in before if v["label"] != truth[v["image_id"]]} == {
+        i for i in old + new if int(i[4:]) % 3 == 0}
+    # The drafter still learns from the new batch alone.
+    assert second["anchor_ids"] and {*second["anchor_ids"], *second["aligned_anchor_ids"]} <= set(new)
+
+
 def test_default_screens_only_the_batch(run):
     code, state, passes, _ = run(lambda i, name: "screen" not in name and "candidate" not in name)
     batches = [sorted(c["train_ids"]) for c in state["cycles"] if c["k"]]

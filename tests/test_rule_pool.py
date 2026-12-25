@@ -278,8 +278,8 @@ def test_writers_look_at_one_half_and_the_check_uses_the_other(wide):
     assert set(reads["k1 answers without a new rule"]) == set(reads["k2 answers without a new rule"]) == look
     assert set(wide["prompts"].values()) == {LABEL_ONLY, BRIEF}
     assert state["growth_stopped"] == "All 2 iterations ran."
-    # Only the half without an answer under the new policy is read again.
-    assert set(reads["k2 train batch"]) == look == set(steps[1]["train_ids"])
+    # A kept rule passed partly by luck, so every image is read again, the half of the check too.
+    assert reads["k2 train batch"] == every == steps[1]["train_ids"]
     assert steps[1]["metrics"]["train"] and set(reads["k1 train batch current r2"]) == look
     # The step shows the examples of the rule that it checked, and the exchange that wrote it.
     assert set(steps[0]["anchor_ids"]) <= shown and steps[0]["anchors"][0]["votes"]

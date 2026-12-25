@@ -2635,6 +2635,7 @@ class TreeCrank:
         reask_ids = (exp.flipped_ids(comparison)
                      if cfg.gate_objective == "recall_fpr" and cfg.gate_reask else [])
         first_flips = comparison.get("flips") or {}
+        first = comparison if cfg.sum_readings else None
         if cfg.sum_readings:
             self._phase(f"cycle {k}/{cfg.k_max}: re-asking {len(reask_ids)} flipped gate "
                         f"images, readings 2 to {cfg.gate_reask + 1} side by side")
@@ -2702,7 +2703,7 @@ class TreeCrank:
                                             recall_tol=cfg.gate_recall_tol,
                                             fpr_tol=cfg.gate_fpr_tol,
                                             min_items=cfg.gate_min_items, anchor=anchor,
-                                            flip_alpha=flip_alpha_for(tree, cfg))
+                                            first=first, flip_alpha=flip_alpha_for(tree, cfg))
             if cfg.binary_stump_bootstrap:
                 gate_rule.update(phase="growth", rate_limits_applied=True,
                                  reference_version=self.state["bootstrap_reference"]["version"])

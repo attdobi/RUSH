@@ -247,7 +247,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "with and without the question and add up the right answers, instead of "
                          "counting images by their majority. The question must gain more than "
                          "--gate-flip-alpha allows for chance, judged by request of ten. Applies to "
-                         "the training check and the gate. The drafter sees only mistakes that "
+                         "the training check and the gate. The gate also holds the first reading, "
+                         "the one of all images, to its limits. The drafter sees only mistakes that "
                          "repeat in every reading. The graph worker has the same option.")
     ap.add_argument("--screen-alpha", type=float, default=TreeConfig.screen_alpha, metavar="P",
                     help="With --sum-readings: a question passes the training check when chance "
