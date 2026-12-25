@@ -217,9 +217,15 @@
   async function show(found) {
     const every = found?.records || [], records = every.filter(agreed), data = found && { ...found, records, studies: (found.studies || []).filter(agreed) };
     const base = baseline(data || {}, here), grown = growth(records, here), now = growing(data || {}, here);
+    // What comes in above the reader's place, or changes its height there, must not push that place away.
     const fill = (id, html) => {
       const el = document.getElementById(id);
-      if (el) { refill(el, html); el.hidden = !html; }
+      if (!el) return;
+      const below = () => el.nextElementSibling?.getBoundingClientRect().top || 0, before = below();
+      refill(el, html);
+      el.hidden = !html;
+      const pushed = below() - before;
+      if (pushed && before < parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h'))) window.scrollBy({ top: pushed, behavior: 'instant' });
     };
     const stopped = records.filter((r) => r.status === 'stopped').map((record) => ({ record, steps: record.steps.filter((s) => s.area === here && s.growth?.steps) }))
       .filter(({ record, steps }) => steps.length && !grown.some((one) => one.record === record));
@@ -232,7 +238,7 @@
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
         <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join('') + asideHtml(every))
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
-    if (!records.length || window.rushSideTest) return;
+    if (!records.length || window.rushSideTest) { fill('introExperiments', ''); return; }
     const questions = await Promise.all(asked);
     fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, data, questions[at])).join('')}</div>`);
   }

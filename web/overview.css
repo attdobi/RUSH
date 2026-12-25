@@ -85,6 +85,8 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
 .intro-standing {min-height:3em;margin:22px 0 0;font-size:16px;line-height:1.5;color:var(--muted);text-wrap:balance}
 .intro-standing b {color:var(--text);font-weight:650}
 .intro-standing[hidden] {display:none}
+/* What a tab has shown before keeps its height free while it loads again (about.js). */
+.intro-standing:empty,.intro-experiments:empty {min-height:var(--late,3em)}
 .intro-actions {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:24px}
 .intro-actions .ui-btn {min-height:52px;padding:0 24px;border-radius:var(--r-pill);font-size:15.5px}
 .intro-actions .glyph {width:17px;height:17px}
