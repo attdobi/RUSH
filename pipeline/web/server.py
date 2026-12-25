@@ -6,7 +6,9 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from queue import SimpleQueue
 import re
+import threading
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -60,6 +62,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     """Serve web-root static files and dispatch ``/api/*`` to JSON handlers."""
 
     server_version_name = SERVER_VERSION
+    timeout = 10  # Seconds for a request to come in. A connection that says nothing must not keep a thread.
 
     def __init__(
         self,
@@ -74,6 +77,11 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         self.registry = registry
         self.started_at = started_at
         super().__init__(*args, directory=str(self.web_root), **kwargs)
+
+    def parse_request(self) -> bool:
+        understood = super().parse_request()
+        self.connection.settimeout(None)  # The answer takes as long as the visitor's line needs.
+        return understood
 
     def version_string(self) -> str:  # pragma: no cover - cosmetic header only
         return self.server_version_name
@@ -204,8 +212,31 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
 
 
 class RushHTTPServer(ThreadingHTTPServer):
-    # The tunnel opens a burst of connections for both policy versions on page load.
+    """Answers many visitors at once. One page opens a burst of connections, and macOS keeps no more than 128 of
+    them waiting. Starting a thread for each is too slow for that, and the rest is lost. So the threads are there
+    from the start, and a connection that finds none free waits in this process."""
+
     request_queue_size = 128
+    threads = 64
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._waiting: SimpleQueue = SimpleQueue()
+        super().__init__(*args, **kwargs)
+        for _ in range(self.threads):
+            threading.Thread(target=self._answer, daemon=True).start()
+
+    def _answer(self) -> None:
+        while connection := self._waiting.get():
+            with suppress(SystemExit):  # It ends one answer, never the thread.
+                self.process_request_thread(*connection)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        self._waiting.put((request, client_address))
+
+    def server_close(self) -> None:
+        super().server_close()
+        for _ in range(self.threads):
+            self._waiting.put(None)
 
 
 def _allow_open_files(wanted: int = 4096) -> None:

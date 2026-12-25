@@ -4,6 +4,7 @@ import gzip
 import http.client
 import json
 import os
+import socket
 import threading
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from pipeline.web._safety import (
     validate_cascade_payload,
     validate_start_payload,
 )
-from pipeline.web.server import create_server
+from pipeline.web.server import RushHTTPServer, RushWebRequestHandler, create_server
 
 
 _VALID = {
@@ -338,6 +339,34 @@ def test_a_server_that_starts_with_room_for_few_files_makes_more(tmp_path: Path)
             assert resource.getrlimit(resource.RLIMIT_NOFILE) == (after, before[1])
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, before)
+
+
+@pytest.fixture
+def two_threads(monkeypatch):
+    monkeypatch.setattr(RushHTTPServer, "threads", 2)
+    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+
+
+@pytest.mark.parametrize("silent", [0, 6])
+def test_more_visitors_than_threads_are_all_answered(two_threads, web_server, silent: int) -> None:
+    quiet = [socket.create_connection(web_server.server_address) for _ in range(silent)]  # They never ask for anything.
+    visitors = [http.client.HTTPConnection(*web_server.server_address, timeout=10) for _ in range(40)]
+    for visitor in visitors:
+        visitor.request("GET", "/api/health")
+    assert {visitor.getresponse().status for visitor in visitors} == {200}
+    for connection in quiet + visitors:
+        connection.close()
+
+
+def test_a_long_answer_has_no_time_limit(two_threads, web_server, tmp_path: Path) -> None:
+    big = tmp_path / "web/big.bin"
+    big.parent.mkdir()
+    big.write_bytes(os.urandom(1 << 20) * 16)
+    with socket.create_connection(web_server.server_address, timeout=10) as slow:
+        slow.sendall(b"GET /web/big.bin HTTP/1.0\r\n\r\n")
+        threading.Event().wait(0.6)  # Longer than a request may take to come in.
+        got = b"".join(iter(lambda: slow.recv(1 << 20), b""))
+    assert got.partition(b"\r\n\r\n")[2] == big.read_bytes()
 
 
 def test_server_refuses_non_localhost_bind(tmp_path: Path) -> None:
