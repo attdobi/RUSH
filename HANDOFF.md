@@ -57,7 +57,9 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built: [`--clusters`](docs/TECHNICAL-REFERENCE.md#clusters) ([pull request 56](https://github.com/attdobi/RUSH/pull/56), on `main` since 23 December), off by default and tested without any paid call. To use it, add `"--clusters", "8"` to the `options` of a graph step in a new study. No run has used it, and a run needs the owner's word. On the AI photos of these runs it would find only [three to five clusters](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), because few mistakes are left there.
 
-**4. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
+**4. Two faults in the checks of the growth loop.** The validation gate sees less change than there is, and a graph's later rules are compared with a lucky reading. Neither improves a final result. Fix both before any new growth run: [what was found, and how](#25-december-2026--is-the-logic-sound-a-check-against-the-stored-answers). Not started, waits for the owner's yes.
+
+**5. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
 ## The core idea
 
@@ -1061,3 +1063,47 @@ Thread "Check and polish RUSH website", branch `claude/project-thread-l1blvu`. T
 - **Also.** The sentence above the images of the kept changes said "Left" and "Right". On a phone the two groups stand below each other, so it now says "First" and "then".
 - **Left.** The repository's one-line description on GitHub still has the former meaning. Only the owner's own settings page can change it.
 - **Release `6da5ae3`** had the former meaning above the chip. It was never live and is not to be released.
+
+### 25 December 2026 · Is the logic sound? A check against the stored answers
+
+Claude thread "Check RUSH experiment logic", branch `claude/project-thread-r2hiny`, from `main` at `2d03eb3`. The owner asked for a check of the logic for soundness. No model was called, and no code, record or published number was changed, only this page. The counts come from throwaway scripts that share no code with the repository.
+
+**The final results hold.** What they show is narrower than "a graph beats a tree", and two checks inside the growth loop have a fault. The notes had named both as possible, and the stored answers now show how large they are. Neither can improve a final result, because the final tests read other images, all of them, with both policies.
+
+**What holds**
+
+- **Images.** In the real plan files, no image is in two of the training, validation and final sets of a study, by id, file hash, source number or path. A real photo and the AI photo made from it are always in the same set. The labeled examples in the grown graphs are all training images.
+- **Labels.** All 53,100 digits in the plans have the label of the official MNIST files.
+- **Final readings.** The right answers of 18 final readings, counted again from the raw answers: 205 of 206 scores are the same. The other is Gemini with the photo tree of test 2, 865 here and 864 in the record, which counts an image with an unanswered question as wrong. The p values of the three digit tests come out the same.
+- **Costs.** The six studies add up to $625.58 with the tries that broke off ($625.60 published).
+- **Tests.** 3,010 Python tests pass and 5 are skipped, 305 JavaScript tests pass.
+
+**What to fix, or to say with care, most important first**
+
+1. **Labeled examples carry the 59%, not the shape of the graph.** 27 random labeled digits without any rule bring 53% of the graph's gain in digit test 3, and that is one draw. On the newer photos no final test has random pairs. A fair test of the shape gives both forms the same labeled examples.
+
+   | Mistakes cut against the simple question | Graph | Tree | Which is better |
+   | --- | ---: | ---: | --- |
+   | Digits, tests 1 and 2: rules in words | 17%, 16% | 15%, 13% | no difference, p 0.49 and 0.47 |
+   | Digits, test 3: only the graph can show labeled digits | 59% | 40% | the graph, p < 0.001 |
+   | Newer photos, Sonnet, first test: rules in words | 38% | 48% | the tree, p 0.010 |
+   | Newer photos, Sonnet, second test: the graph is six pairs of labeled photos | 59% | 50% | the graph, p 0.031 |
+
+2. **Fault: the validation gate sees less change than there is.** `summed_comparison` in `pipeline/experiment/__init__.py` reads only those images again that changed in the first reading, and takes the mean of three readings. A change that hits the same images every time counts in full. One that hits other images each time counts down to a third. The [known limits](docs/TECHNICAL-REFERENCE.md#12-known-limits) say that noise on the other images stays unmeasured. It also has a direction: compared with full readings of the same validation images, the gate saw 12% to 25% too little, of the good and of the bad.
+
+   | Kept change | The gate saw | Full readings |
+   | --- | ---: | ---: |
+   | Digit graph of test 1, right answers of 10,000 | +84 | +109 |
+   | Photo tree with a cutoff at 70%, false alarms | +1.3 points | +1.7 points |
+   | Photo tree with two readers, false alarms | +2.9 points | +3.4 points |
+
+   The limit is 3 points, so the last tree should not have passed (`texp-20261223T121021-ce08d0`, a side test). On the three final sets its false alarms rose by 3.2 to 3.8 points, and the final verdict did not call it better. In a simulation with the repository's own functions the gate passed a rise of 6 points in 32 of 40 tries when other photos were hit each time, and in none when the same photos were. A fix without cost: hold the first reading to the same limits, because it covers every image.
+3. **Fault: a graph's later rules are compared with a lucky reading.** `scripts/run_experiment.py` (line 3515) keeps the reading that got a rule accepted, and it is the "before" of every later check on training images. It was picked because it was high. In digit test 1 it had 9,504 of 10,000 right, and the same graph on the same digits then got 9,479, 9,469 and 9,484. Compared with it, the 30 rules refused later lost 662 right answers in the first reading. In the two fresh readings they gained 46, and 18 of the 30 were ahead.
+   - It slows down a graph that reads ten images per request. Three or four small rules more might have passed this check, with about five more right answers of 10,000 each. A tree is not touched, because both sides share every answer except the new question's. With one digit per request it did not happen (9,714, then 9,708, 9,720 and 9,717), and the 16 rules refused in photo test 3 did real harm in the fresh readings too.
+   - Point 4 of [why the graphs stayed small](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026) says that 29 of the 30 made the sum worse, and the log adds that part of this can be luck. Nearly all of it was. Most of these rules changed next to nothing. The log and the owner's report should say so.
+   - Fix: read the check images once more after a rule is kept (about $0.40 for 10,000 digits at ten per request), or let the two fresh readings decide, which costs nothing.
+4. **With rules in words the whole gain is the 8.** The log has the table by digit. Added up, in digit tests 1 and 2 the graph reads 74 and 68 more eights right, and 22 fewer of the other nine digits both times, which is no chance (p < 0.001). The tree: 54 and 49 more, 9 and 10 fewer (p 0.02 and 0.008). The gate looks at the mean over ten digits, so it accepts such a trade. In test 3 the graph gains on the other digits too, 142 and 50.
+5. **The graph costs less than the simple question only if both read one digit per request,** $0.096 against $0.108 per 1,000. With ten per request the simple question is as good (93.6%, p 0.41) and costs $0.040. The graph then cuts the mistakes by 58% for 2.4 times the price.
+6. **Smaller points.** `requirements.txt` lacks `numpy`, so the tests don't run in a fresh install. No code stops a final set that shares images with validation: `load_policy` in `scripts/run_final_reading.py` only refuses two identical sets. The first trial of a graph's rule still counts one side only, unless `--clusters` is on. Up to three drafts of a step are tried at 0.05, 0.025 and 0.017, so a useless draft passes the training check in up to 9% of the steps, not 5%. Validation comes after it.
+
+**Left, nothing is fixed yet.** With the owner's yes, one pull request without paid calls: points 2 and 3, `numpy`, a check that final and validation sets share no image, and the correction in the log. Do this before any new growth run.
