@@ -1,7 +1,8 @@
 // Browser check that the reader keeps the place on the Overview. Where the experiments stand comes in after the page
 // has loaded, above most of it. The address of a part, a reader who scrolls on before that, and the browser's Back
 // from a drawing all have to come out right. After Back the Run form still has its own drafter. The same goes for
-// Findings, where everything comes in late: its last part by its address and its link, Back and Reload.
+// Findings, where everything comes in late: its last part by its address and its link, Back and Reload, and Back from the
+// archived side test, which is the same dataset with a Findings page of its own.
 // Run against a local server. Every request other than a GET to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/overview-place.cjs
 'use strict';
@@ -36,9 +37,13 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
     return {
       page,
       async loaded(way, part) { await way(); await page.waitForTimeout(400); return place(page, part); },
-      async listed(part) {
-        await Promise.all(waiting.splice(0).map(route => route.continue().catch(() => {}))); // One can be of a page that is gone.
-        await page.waitForFunction(() => document.querySelector('#introExperiments').childElementCount);
+      async listed(part, area) {
+        await Promise.all(waiting.splice(0).map(async route => { // One can be of a page that is gone.
+          if (!area) return route.continue().catch(() => {});
+          const answer = await route.fetch(), text = await answer.text();
+          return route.fulfill({ response: answer, body: text.includes(area) ? text : text.replaceAll('MNIST_Digits', area) });
+        }));
+        await page.waitForFunction(area => area ? !document.querySelector('#studyStanding > [role=status]') : document.querySelector('#introExperiments').childElementCount, area);
         await page.waitForTimeout(300);
         return place(page, part);
       },
@@ -109,6 +114,24 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
           await listed();
           near(await spot(), left, `${width}: ${way} on Findings, with the studies`);
         }
+        await close();
+      }
+      // The side test shows its own result alone, with no room kept free for the parts of the digits. A server without its
+      // records gets some here, or the page would say no more than that nothing has finished.
+      {
+        const { page, loaded, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        await loaded(to(page, '/web/?demo=mnist#findings'));
+        await listed();
+        await page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' }));
+        const left = await spot();
+        await loaded(() => page.goto(origin + '/web/?demo=mnist&task=flag#findings'));
+        await listed('#findings', 'Flagged_Digits');
+        assert.deepEqual(await page.evaluate(() => ['findingsParts', 'otherWays', 'escalation'].filter(id => document.getElementById(id).offsetHeight)), [], `${width}: the side test shows nothing of the digits' other parts`);
+        assert.ok(await page.locator('#studyStanding > article').count(), `${width}: the side test shows its own result`);
+        await loaded(() => page.goBack());
+        near(await spot(), left, `${width}: Back from the side test to Findings`);
+        await listed();
+        near(await spot(), left, `${width}: Back from the side test to Findings, with the studies`);
         await close();
       }
       // Nothing moves a page that is at its top.

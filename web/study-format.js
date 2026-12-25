@@ -99,6 +99,12 @@
         }
       };
     },
+    // The results in a file beside these scripts. Without an answer there are none, a moment later: the request also
+    // breaks off when the reader leaves the page, and nothing may move then.
+    beside: (name, src) => fetch(new URL(name + new URL(src).search, src), { mode: 'same-origin' })
+      .then((answer) => (answer.ok ? answer.json() : null))
+      .catch(() => null)
+      .then((data) => data || new Promise((resolve) => window.setTimeout(resolve, 1000))),
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.
     pct: (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(n < 0.01 ? 2 : 1))}%` : '—'),
