@@ -203,6 +203,8 @@ test('the audit words follow how the run counted, also when no draft reached the
     'None of its 3 drafts passed the check on the training images. The last one: it changed no answer there.');
   assert.match(why('3 training image(s) went wrong to right and 5 right to wrong; FPR rose 0.0800, more than its tolerance 0.0300').long,
     /last one: 3 training images went from wrong to right and 5 from right to wrong. False positives rose 8 points/);
+  assert.equal(view.ruleWords('FPR rose 0.0400 in the first reading of all images, more than its tolerance 0.0300'),
+    'False positives rose 4 points in the first reading of all images, more than its tolerance of 3 points.');
   assert.match(why('2 training image(s) were right more often and 6 less often, -9 right answers over 3 readings').long,
     /last one: 2 training images right more often, 6 less often, 9 right answers lost over 3 readings\.$/);
   assert.match(why('4 answer(s) on its own training images changed, and further readings took every change back').long,

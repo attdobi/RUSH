@@ -23,6 +23,7 @@ from tests.test_tree_plain_start import _args, cli
 AI, REAL = "gen_ai", "not_gen_ai"
 GOOD = "Do two shadows of one object cross?"
 LUCKY = "Is any reflection missing?"
+JUMPY = "Is anything about the light odd?"
 
 
 # ---- what counts --------------------------------------------------------------------------------
@@ -81,6 +82,37 @@ def test_the_rates_go_on_where_the_last_kept_edit_left_them():
     idle = exp.summed_comparison([c], [c], [], truth, task=GENAI_BINARY, standing=two)
     assert (idle["recall_after"], idle["fpr_after"], idle["flips"]["gain"]) == (1, .25, 0)
     assert not exp.recall_fpr_rule(idle, anchor=exp.since_start(idle))["pass"]
+
+
+def test_harm_that_falls_on_other_images_each_time_is_refused():
+    """The mean asks again only about images that changed, so it sees a third of such harm."""
+    truth = {str(i): AI if i < 50 else REAL for i in range(150)}
+
+    def reading(missed, flagged=()):
+        return _panel([AI if i < 50 and i not in missed or i in flagged else REAL for i in range(150)])
+
+    # The edit corrects ten misses every time. It also flags four real images, others each time.
+    before = [reading(range(20))] * 3
+    after = [reading(range(10), range(50 + 4 * n, 54 + 4 * n)) for n in range(3)]
+    first = exp.gate_comparison(before[0], after[0], truth, task=GENAI_BINARY)
+    mean = exp.summed_comparison(before, after, exp.flipped_ids(first), truth, task=GENAI_BINARY)
+    assert (mean["fpr_after"], first["fpr_after"]) == (pytest.approx(.04 / 3, abs=1e-5), .04)
+    assert exp.recall_fpr_rule(mean)["pass"]
+    rule = exp.recall_fpr_rule(mean, first=first)
+    assert not rule["pass"] and (rule["recall_ok"], rule["fpr_ok"]) == (True, False)
+    assert rule["reason"] == "FPR rose 0.0400 in the first reading of all images, more than its tolerance 0.0300"
+    assert rule["first_reading"] == {name: first[name] for name in rule["first_reading"]}
+
+
+def test_the_first_reading_may_not_drift_from_the_start_either():
+    def rates(*values):
+        return dict(zip(("recall_before", "recall_after", "fpr_before", "fpr_after"), values, strict=True))
+
+    step, start = rates(.7, .8, .02, .025), rates(.6, .8, 0, .025)
+    assert exp.recall_fpr_rule(step, anchor=start, first=rates(.7, .8, .02, .03))["pass"]
+    rule = exp.recall_fpr_rule(step, anchor=start, first=rates(.7, .8, .02, .035))
+    assert rule["fpr_ok"] and not rule["anchor"]["ok"] and not rule["pass"]
+    assert rule["reason"] == "drifted past the tolerance against the run's starting policy"
 
 
 def test_a_panel_is_counted_by_its_decision():
@@ -290,7 +322,7 @@ def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
     """The reading that let rule 1 in had false alarms by chance. Rule 2 is not blamed for them."""
     truth = noisy["truth"]
     real = sorted(i for i, label in truth.items() if label == "no_flag")
-    false_alarms, half = set(real[::12]), set(sorted(i for i in truth if truth[i] == "flag")[::2])
+    false_alarms, half = set(real[::40]), set(sorted(i for i in truth if truth[i] == "flag")[::2])
 
     def judge(label, i):
         step = int(label[1]) if label[0] == "k" and label[1].isdigit() else 0
@@ -307,13 +339,31 @@ def test_noise_of_a_kept_rule_is_no_drift_from_the_start(noisy):
     # The first reading of the kept rule holds all false alarms. The gate's rates hold a third of
     # them, as they came in one reading of three, and step 2 starts where step 1 ended.
     seen = one["metrics"]["test_candidate"]["system"]["per_class"]["flag"]["fpr"]
-    assert seen > .03
+    assert 0 < seen < .03
     before, after = ([c["gate"][f"{rate}_{side}"] for rate in ("recall", "fpr")]
                      for c, side in ((two, "before"), (one, "after")))
     assert before == after == [.5, pytest.approx(seen / 3, abs=1e-5)]
     assert (two["gate"]["recall_after"], two["gate"]["fpr_after"]) == (1, 0)
     start = two["gate"]["rule"]["anchor"]
     assert (start["recall_start"], start["fpr_start"], start["fpr_candidate"]) == (0, 0, 0)
+
+
+def test_the_graph_refuses_a_rule_whose_first_reading_breaks_too_much(noisy):
+    truth = noisy["truth"]
+    false_alarms = set(sorted(i for i, label in truth.items() if label == "no_flag")[::12])
+
+    def judge(label, i):
+        if truth[i] == "no_flag":
+            return "flag" if i in false_alarms and label.startswith("k1 candidate") else "no_flag"
+        return "flag" if "candidate" in label or "screen" in label and "current" not in label else "no_flag"
+
+    state, _, _ = noisy["go"](reply(), judge=judge)
+    (cycle,) = [c for c in state["cycles"] if c["k"]]
+    rule = cycle["gate"]["rule"]
+    assert cycle["draft_screen"]["passed"] and cycle["status"] == "skipped"
+    assert rule["fpr_after"] < .03 < rule["first_reading"]["fpr_after"] and rule["flip_ok"]
+    assert "in the first reading of all images" in rule["reason"]
+    assert exp.funnel_stage(cycle) == "rate_limit"
 
 
 @pytest.mark.parametrize("options", [["--gate-reask", "0"], ["--draft-screen", "off"],
@@ -330,7 +380,7 @@ def test_the_graph_option_needs_checks_that_can_repeat(capsys, options):
 
 def _tree(tmp_path, *rounds, **settings):
     """Every third AI image is missed, half of them by chance. LUCKY says yes to all of those once,
-    and to some real photos every time."""
+    and to some real photos every time. JUMPY finds them all, and says yes to some real photos once."""
     plan, truth, images = _world(dev=120, gate_n=120, fit_n=120)
     asked = Counter()
 
@@ -340,8 +390,8 @@ def _tree(tmp_path, *rounds, **settings):
         n, first = int(image.image_id[-3:]), asked[key] == 1
         if question.text == LUCKY:
             return first if truth[image.image_id] == AI else n % 7 == 0
-        if question.text == GOOD:
-            return truth[image.image_id] == AI
+        if question.text in (GOOD, JUMPY):
+            return truth[image.image_id] == AI or question.text == JUMPY and first and n % 12 == 0
         return truth[image.image_id] == AI and (n % 3 != 0 or n % 2 == 0 and not first)
 
     drafter = _drafter_sequence(*rounds)
@@ -388,6 +438,15 @@ def test_the_tree_adds_up_answers_and_shows_only_what_repeats(tmp_path):
     assert "is asked 3 times with and without the question" in first["gate_context"]["training_check"]
     assert "is asked 3 times with and without the edit" in first["gate_context"]["rule"]
     assert "first_reading" not in second["previous_attempts"][0]["training_check"]
+
+
+def test_the_tree_refuses_a_question_whose_first_reading_breaks_too_much(tmp_path):
+    _, state, _ = _tree(tmp_path, (JUMPY,))
+    (split,) = state["cycles"][1]["splits"]
+    rule = split["gate"]["rule"]
+    assert split["candidates"][0]["extra"]["training_check"]["pass"] and split["status"] != "accepted"
+    assert rule["fpr_after"] < .03 < rule["first_reading"]["fpr_after"] and rule["flip_ok"]
+    assert "in the first reading of all images" in rule["reason"]
 
 
 def test_a_leaf_without_a_mistake_that_repeats_costs_no_draft(tmp_path):

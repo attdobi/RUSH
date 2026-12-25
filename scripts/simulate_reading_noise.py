@@ -51,7 +51,7 @@ MAJORITY, REPEATED, SUM = "majority", "repeated", "sum"
 ALPHA = {MAJORITY: .1, REPEATED: .1, SUM: .05}
 EFFECTS = ((0, 0), (.05, 0), (.1, 0), (.15, 0), (.2, 0), (.3, 0), (.1, .01), (.2, .01), (.3, .02))
 RULES = tuple((*effect, False) for effect in EFFECTS) + tuple(
-    (*effect, True) for effect in EFFECTS if effect[0] and effect[0] != .15)
+    (*effect, True) for effect in EFFECTS if effect[0] and effect[0] != .15) + ((.3, .06, True),)
 # The normal distribution, read from a fine table.
 _X = np.linspace(-8, 8, 16001)
 _NORMAL = np.array([.5 * math.erfc(-x / math.sqrt(2)) for x in _X])
@@ -83,7 +83,7 @@ def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, 
 
     Images whose answer changed are then asked until each side has ``readings``
     readings, and counted by one of the three ways above. The rates are changes
-    from a point of no matter.
+    from a point of no matter. ``first`` has those of the first reading alone.
     """
     old = np.stack([before] + [world.read(world.start) for _ in range(readings - 1)]).sum(0)
     first = world.read(p)
@@ -94,15 +94,20 @@ def _changes(world: World, before: np.ndarray, p: np.ndarray, *, readings: int, 
         MAJORITY: (2 * new > readings).astype(int) - (2 * old > readings),
         REPEATED: (new - old) // readings * (new >= old) - (old - new) // readings * (new < old),
         SUM: new - old}[count], 0)
-    ai, good, bad = world.ai[:n], int((moved > 0).sum()), int((moved < 0).sum())
+    good, bad = int((moved > 0).sum()), int((moved < 0).sum())
     flips = {"good": good, "bad": bad, "sign_p": exp.sign_test_p(good, bad)}
     if summed:
         sums = np.bincount(world.request, weights=moved).astype(int).tolist()
         flips.update(gain=sum(sums), readings=readings, sign_p=flip_p(sums) / 2 if sum(sums) > 0 else 1)
-    share = readings if summed else 1
-    return {"recall_before": .5, "recall_after": .5 + moved[world.ai].sum() / share / ai.sum(),
-            "fpr_before": .5, "fpr_after": .5 - moved[~world.ai].sum() / share / (~ai).sum(),
-            "recall_unit": 1 / ai.sum(), "fpr_unit": 1 / (~ai).sum(), "flips": flips}
+    n_ai, n_real = world.ai[:n].sum(), (~world.ai[:n]).sum()
+
+    def rates(change: np.ndarray, share: int = 1) -> dict:
+        return {"recall_before": .5, "recall_after": .5 + change[world.ai].sum() / share / n_ai,
+                "fpr_before": .5, "fpr_after": .5 - change[~world.ai].sum() / share / n_real,
+                "recall_unit": 1 / n_ai, "fpr_unit": 1 / n_real}
+
+    return {**rates(moved, readings if summed else 1), "flips": flips,
+            "first": rates(np.where(asked, first.astype(int) - before, 0))}
 
 
 def grow(rule: tuple, count: str, seed: int) -> bool:
@@ -119,7 +124,8 @@ def grow(rule: tuple, count: str, seed: int) -> bool:
                              readings=1 if count == MAJORITY else 3)
             if exp.screen_draft_rule(check)["pass"]:
                 gate = _changes(validation, start, validation.edited(*rule), readings=3, count=count)
-                if exp.recall_fpr_rule(gate, flip_alpha=ALPHA[count])["pass"]:
+                if exp.recall_fpr_rule(gate, first=gate["first"] if count == SUM else None,
+                                       flip_alpha=ALPHA[count])["pass"]:
                     return True
                 break
     return False
