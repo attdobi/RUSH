@@ -48,13 +48,14 @@ html[data-theme] main #policyEvolution .grow-track > input:focus-visible {outlin
 /* Until the graph is there, its place says so. */
 #policyEvolution #policyGraphSvgWrap:empty::before {content:"Loading the graph…";display:block;padding:18px 0;color:var(--muted);font-size:15.5px}
 #policyEvolution .grow-note b {color:var(--text);font-weight:640}
-#policyEvolution :is(.grow-trace,.tv-other,.tv-walk),
-#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):hover:not(:disabled) {
+#policyEvolution :is(.grow-trace,.grow-example,.tv-other,.tv-walk),
+#policyEvolution :is(.grow-trace,.grow-example,.tv-other,.tv-walk):hover:not(:disabled) {
   display:inline;min-height:0;height:auto;margin:0;padding:0;border:0;background:none;box-shadow:none;
   color:var(--action);font:600 15.5px/1.5 var(--font-sans);text-align:left;white-space:normal;
 }
-#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):hover:not(:disabled) {text-decoration:underline;text-underline-offset:3px}
-#policyEvolution :is(.grow-trace,.tv-other,.tv-walk):focus-visible {outline:none;border-radius:4px;box-shadow:var(--ring)}
+#policyEvolution :is(.grow-trace,.grow-example,.tv-other,.tv-walk):hover:not(:disabled) {text-decoration:underline;text-underline-offset:3px}
+#policyEvolution :is(.grow-trace,.grow-example,.tv-other,.tv-walk):focus-visible {outline:none;border-radius:4px;box-shadow:var(--ring)}
+#policyEvolution .grow-example, #policyEvolution .grow-example:hover:not(:disabled) {margin-right:14px}
 #policyEvolution .tv-walk {justify-self:start;padding:6px 0}
 #policyEvolution .tv-walk:disabled {display:none}
 
