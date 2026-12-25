@@ -52,6 +52,13 @@ body[data-rush-demo="mnist"] .photo-row {grid-template-columns:repeat(auto-fill,
 .rule-images {margin:14px 0 4px}
 .rule-images h4 {margin:0 0 4px;font-size:15.5px;font-weight:620;line-height:1.35;letter-spacing:0;text-transform:none;color:var(--text)}
 .rule-images .photo-row {grid-template-columns:repeat(4,minmax(0,1fr))}
+#policyGraphPanel .rule-reference h4 {margin:10px 0 8px;font-size:15px;font-weight:560;line-height:1.4;color:var(--muted)}
+#policyGraphPanel .rule-reference > div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 10px}
+#policyGraphPanel .rule-reference > div a {display:grid;gap:5px;text-align:center;font-size:14px;font-weight:600;line-height:1.3;color:var(--nav-ink);cursor:zoom-in}
+#policyGraphPanel .rule-reference img {width:100%;height:clamp(108px,16vh,172px);object-fit:contain;background:#0c0c0e;border-radius:var(--r-sm)}
+#policyGraphPanel .rule-reference small {display:block;color:var(--muted);font-size:13px;line-height:1.45}
+#policyGraphPanel .rule-mentions {margin-block:8px;border-block:1px solid var(--line)}
+#policyGraphPanel .rule-mentions summary {padding:12px 0;color:var(--nav-ink);cursor:pointer;font-size:14px;font-weight:600}
 #policyGraphPanel .rule-mentions ul {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 12px;padding:0;list-style:none}
 #policyGraphPanel .rule-mentions li {min-width:0}
 #policyGraphPanel .rule-mentions button {

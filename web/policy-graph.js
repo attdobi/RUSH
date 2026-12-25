@@ -645,7 +645,7 @@
       slot.innerHTML = ruleFew ? window.rushChangeImages.few(area, version, ruleFew, again) : window.rushChangeImages.rule(area, version, ruleImages, again);
       // Keep the examples in view when a phone opens the card. The lineage
       // and source ID remain available below the examples.
-      if (ruleImages && slot.querySelector('.rule-mentions')) {
+      if (ruleImages && slot.querySelector('.rule-reference')) {
         const crumbs = panel.querySelector('.policy-panel-head .policy-crumbs');
         if (crumbs) slot.after(crumbs);
         const kicker = panel.querySelector('.policy-node-kicker');

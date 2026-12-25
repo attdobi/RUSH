@@ -119,7 +119,11 @@ test('secondary citations show one photo per split and open the exact reading, i
     '/api/experiments/exp-1/images/0/a':record});
   await new Promise(done=>images.rule('Generative_AI','v5.3',id,done));
   const html = images.rule('Generative_AI','v5.3',id);
-  assert.equal(html.match(/<img /g).length,3);
+  assert.equal(html.match(/<img src="\/api\/thumbnail/g).length,3);
+  const [refs, history] = html.split('<details class="rule-mentions">');
+  assert.match(refs,/Prosthetic arm.*Prosthetic leg.*Museum references only.*CC BY 4\.0/s);
+  assert.doesNotMatch(refs,/data-photo/);
+  assert.match(history,/initial draft/);
   assert.equal(html.match(/data-photo-k=/g).length,4);
   assert.match(html,/Training.*Round 3.*False alarm.*Validation.*Round 2.*Baseline.*Round 1 · skipped.*Correct/s);
   assert.match(html,/No judge named this rule.*50 validation images/);
@@ -135,6 +139,19 @@ test('a graph without a run of its own shows no images', async () => {
   const {images} = page({'/api/policy/images?area=A&version=v1':{run:null, rules:{}}});
   await new Promise(done=>images.rule('A','v1','x',done));
   assert.equal(images.rule('A','v1','x') + images.few('A','v1','x'), '');
+});
+
+test('reference photos stay separate from experiment data, even with no saved answers', async () => {
+  const {images} = page();
+  const id = 'GA.exception.medical_prosthetic';
+  await new Promise(done=>images.rule('Generative_AI','v0.1',id,done));
+  const references = images.rule('Generative_AI','v0.1',id);
+  for (const file of ['prosthetic-arm.jpg', 'prosthetic-leg.jpg']) {
+    assert.ok(references.includes(file));
+    assert.ok(read(file).length > 1000);
+  }
+  assert.doesNotMatch(references,/data-photo|data-reading|rule-mentions/);
+  assert.equal(images.rule('Generative_AI','v0.1','GA.hands'),'');
 });
 
 test('the view is open from the start, and its images stand under the graph as well as in the trail', () => {
