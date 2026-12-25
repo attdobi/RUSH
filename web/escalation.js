@@ -6,7 +6,7 @@
   const area = window.rushActiveDemo?.()?.policyGraph?.area;
   const src = document.currentScript?.src;
   if (!host || !area || !src || window.rushSideTest || window.rushArchive) return;
-  const { esc, count, day, dollars, area: areaName } = window.rushStudyFormat;
+  const { esc, count, day, dollars, area: areaName, beside } = window.rushStudyFormat;
 
   function html({ title, lead, idea }, test) {
     const most = (key) => Math.max(...test.ways.map((way) => way[key]));
@@ -40,18 +40,15 @@
   const jump = () => { kept = window.location.hash === '#escalation'; stay(); };
   for (const sign of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(sign, () => { kept = false; }, { capture: true, passive: true });
 
-  fetch(new URL('escalation.json' + new URL(src).search, src), { mode: 'same-origin' })
-    .then((answer) => (answer.ok ? answer.json() : null))
-    .then((data) => {
-      const test = data?.areas?.[area];
-      if (!test) return;
-      host.innerHTML = html(data, test);
-      host.hidden = false;
-      document.getElementById('findingsParts').hidden = false;
-      grow();
-      if (!window.rushFindingsReturn) jump(); // Else the browser itself goes back to the reader's place.
-      window.addEventListener('hashchange', jump);
-      new ResizeObserver(stay).observe(host.parentElement);
-    })
-    .catch(() => {});
+  beside('escalation.json', src).then((data) => {
+    const test = data?.areas?.[area];
+    // The two lines at the top name this part. A tab that has shown both before keeps their places free until now (standing.js).
+    host.hidden = document.getElementById('findingsParts').hidden = !test;
+    if (!test) return;
+    host.innerHTML = html(data, test);
+    grow();
+    if (!window.rushFindingsReturn) jump(); // Else the browser itself goes back to the reader's place.
+    window.addEventListener('hashchange', jump);
+    new ResizeObserver(stay).observe(host.parentElement);
+  });
 })();

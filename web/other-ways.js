@@ -6,7 +6,7 @@
   const area = window.rushActiveDemo?.()?.policyGraph?.area;
   const src = document.currentScript?.src;
   if (!host || !area || !src || window.rushSideTest || window.rushArchive) return;
-  const { esc, count, day, dollars, area: areaName } = window.rushStudyFormat;
+  const { esc, count, day, dollars, area: areaName, beside } = window.rushStudyFormat;
   const share = (part, whole) => `${(100 * part / whole).toFixed(1)}%`;
 
   function html({ title, read_at: at, n, images, note, lines, published }) {
@@ -22,13 +22,9 @@
       ${published ? `<p>${esc(published.note)}</p><ul>${published.lines.map(({ name, share: s, url }) => `<li>${url ? `<a href="${esc(url)}" rel="noopener" target="_blank">${esc(name)}</a>` : esc(name)}: ${s}%</li>`).join('')}</ul>` : ''}`;
   }
 
-  fetch(new URL('other-ways.json' + new URL(src).search, src), { mode: 'same-origin' })
-    .then((answer) => (answer.ok ? answer.json() : null))
-    .then((data) => {
-      const found = data?.areas?.[area];
-      if (!found) return;
-      host.innerHTML = html(found);
-      host.hidden = false;
-    })
-    .catch(() => {});
+  beside('other-ways.json', src).then((data) => {
+    const found = data?.areas?.[area];
+    if (found) host.innerHTML = html(found);
+    host.hidden = !found; // A tab that has shown it before keeps its place free until now (standing.js).
+  });
 })();

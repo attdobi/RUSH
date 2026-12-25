@@ -244,10 +244,11 @@
     const questions = await Promise.all(asked);
     fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, data, questions[at])).join('')}</div>`);
   }
-  // All of Findings comes in after the page has loaded, the studies and what stands below them.
+  // All of Findings comes in after the page has loaded, the studies and what stands below them. The side test is the
+  // same dataset with a page of its own, so the heights go by area.
   const findings = document.getElementById('findings');
   if (findings) {
-    const heights = keepHeights(`rush-findings-late-${demo.id}`, ['findingsParts', 'studyStanding', 'otherWays', 'escalation'].map((id) => document.getElementById(id)));
+    const heights = keepHeights(`rush-findings-late-${here}`, ['findingsParts', 'studyStanding', 'otherWays', 'escalation'].map((id) => document.getElementById(id)));
     window.rushFindingsReturn = heights.returning;
     new ResizeObserver(() => { if (findings.querySelector('#studyStanding > article')?.offsetHeight) heights.note(); }).observe(findings);
   }

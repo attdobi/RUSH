@@ -147,7 +147,7 @@
 .es-table th:first-child {width:36%}
 .es-table .is-tested th {font-weight:620}
 .es-bar {display:flex;align-items:center;gap:9px;white-space:nowrap}
-.es-bar i {flex:none;width:calc((100% - 64px)*var(--share));min-width:2px;height:14px;border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--muted) 62%,transparent);transform-origin:left;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.es-bar i {flex:none;width:calc((100% - 64px)*var(--share));min-width:2px;height:14px;border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--muted) 70%,transparent);transform-origin:left;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
 .es-table .is-tested i {background:var(--action)}
 .es-table .is-waiting i {transform:scaleX(0)}
 .es-table tr:not(.is-tested) b {font-weight:450}

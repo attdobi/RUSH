@@ -8,11 +8,11 @@ const { runInNewContext } = require('node:vm');
 const web = (name) => readFileSync(join(__dirname, '..', 'web', name), 'utf8');
 const data = JSON.parse(web('other-ways.json'));
 
-async function drawn(area, scope = {}) {
-  const host = { hidden: true, innerHTML: '' };
-  const window = { rushActiveDemo: () => ({ policyGraph: { area } }), ...scope };
+async function drawn(area, scope = {}, { answer = { ok: true, json: async () => data }, hidden = true } = {}) {
+  const host = { hidden, innerHTML: '' };
+  const window = { rushActiveDemo: () => ({ policyGraph: { area } }), setTimeout: (run) => run(), ...scope };
   const page = { window, URL, document: { getElementById: () => host, currentScript: { src: 'http://localhost/web/other-ways.js?v=1' } },
-    fetch: async (url) => { assert.equal(String(url), 'http://localhost/web/other-ways.json?v=1'); return { ok: true, json: async () => data }; } };
+    fetch: async (url) => { assert.equal(String(url), 'http://localhost/web/other-ways.json?v=1'); return answer; } };
   runInNewContext(web('study-format.js'), page);
   runInNewContext(web('other-ways.js'), page);
   await new Promise(setImmediate);
@@ -29,4 +29,9 @@ test('Findings draws each line with its mistakes, only for its own dataset and n
   assert.match(innerHTML, /3,917 <small>97\.9%<\/small>.*?data-name="Mistakes">83</s);
   assert.equal((await drawn('Generative_AI')).hidden, true);
   assert.equal((await drawn('MNIST_Digits', { rushArchive: true })).hidden, true);
+});
+
+test('without its results the part takes back the room that was kept free for it', async () => {
+  const { hidden, innerHTML } = await drawn('MNIST_Digits', {}, { answer: { ok: false }, hidden: false });
+  assert.deepEqual([hidden, innerHTML], [true, '']);
 });
