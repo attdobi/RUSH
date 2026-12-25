@@ -69,7 +69,7 @@
     }
     const openRow = () => (open && traced() && around().find(isOpen)) || null;
 
-    const picture = (row, extra = '') => `<img src="/api/thumbnail?path=${encodeURIComponent(row.src)}" alt="" loading="lazy" decoding="async"${extra}>`;
+    const picture = (row, extra = '') => `<img src="${window.rushStudyFormat.pictureUrl(row.src)}" alt="" loading="lazy" decoding="async"${extra}>`;
     const short = (value) => window.rushStudyFormat?.label(value) || label(value);
     const said = (row) => (row.label === null ? 'No answer' : label(row.label));
 

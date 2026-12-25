@@ -5,7 +5,7 @@
 // noted what the judge had read (GET /api/policy/graph). policy-graph.js draws it like any other graph.
 (() => {
   'use strict';
-  const { esc, count, plural } = window.rushStudyFormat;
+  const { esc, count, plural, pictureUrl } = window.rushStudyFormat;
   const ANSWERS = [...'0123456789'], LEAST = 12;
   // Each step has a colour, on its badge and around its digits.
   const SHOWN = ['shown-1', 'shown-2', 'shown-3', 'shown-4'];
@@ -151,14 +151,14 @@
     if (node.kind !== 'labeled') return;
     const body = group.select('.policy-node-body'), { size } = node, s = Math.round(size * 10) / 10;
     group.select('.policy-node-shape').attr('d', `M${-s / 2},${-s / 2}H${s / 2}V${s / 2}H${-s / 2}Z`);
-    if (body.select('image').empty()) body.insert('image', '.policy-node-shape').attr('href', `/api/thumbnail?path=${encodeURIComponent(node.src)}`);
+    if (body.select('image').empty()) body.insert('image', '.policy-node-shape').attr('href', pictureUrl(node.src));
     body.select('image').attr('x', -s / 2).attr('y', -s / 2).attr('width', s).attr('height', s);
     group.select('.policy-node-hit').attr('r', Math.max(15, s / 2 + 2));
   }
 
   // ---- words ----------------------------------------------------------------------
 
-  const picture = ({ src }, alt = '') => `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="${esc(alt)}" decoding="async">`;
+  const picture = ({ src }, alt = '') => `<img src="${pictureUrl(src)}" alt="${esc(alt)}" decoding="async">`;
   const tiles = (digits, under) => `<ul class="web-tiles">${digits.map((one) => `<li><button type="button" data-node-id="${esc(one.id)}">${picture(one)}<span>${under(one)}</span></button></li>`).join('')}</ul>`;
 
   // The side panel for a step, a digit or an answer. The words of a rule come from its file.

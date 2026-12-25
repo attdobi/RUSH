@@ -4,7 +4,7 @@
 // every judge's answer (justifications.js).
 (() => {
   'use strict';
-  const { esc, count, label } = window.rushStudyFormat;
+  const { esc, count, label, pictureUrl } = window.rushStudyFormat;
   const FIRST = 12;
   const loaded = new Map(); // address -> its answer, or null when it could not be read
   const shown = new Map(); // `${run} ${k} ${image}` -> what the page knows of an image that it shows
@@ -23,7 +23,7 @@
   function row(cards) {
     const one = ({ run, k, id, src, head, line, tone, says }) => `<li><button type="button" class="photo${tone ? ` is-${tone}` : ''}"
         data-photo="${esc(id)}" data-photo-run="${esc(run)}" data-photo-k="${esc(k)}" aria-label="${esc(`${says} Open every answer.`)}" title="${esc(says)}">
-        ${src ? `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" loading="lazy" decoding="async">` : '<i>No picture</i>'}<span>${head ? `<b>${esc(head)}</b> ` : ''}${esc(line)}</span></button></li>`;
+        ${src ? `<img src="${pictureUrl(src)}" alt="" loading="lazy" decoding="async">` : '<i>No picture</i>'}<span>${head ? `<b>${esc(head)}</b> ` : ''}${esc(line)}</span></button></li>`;
     const list = (some) => `<ul class="photo-row">${some.map(one).join('')}</ul>`;
     return cards.length ? `${list(cards.slice(0, FIRST))}${cards.length > FIRST ? `<details class="photo-more"><summary>${count(cards.length - FIRST)} more</summary>${list(cards.slice(FIRST))}</details>` : ''}` : '';
   }
@@ -161,7 +161,7 @@
         data-photo="${esc(id)}" data-photo-run="${esc(reply.run)}" data-photo-k="${esc(k)}"
         data-cited-rule="${esc(ruleId)}" data-reading="${esc(context)}"
         aria-label="${esc(`${context}. ${answer}. Correct label: ${label(truth)}. Open the judge’s reasoning.`)}">${earlier ? esc(when) :
-          `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" decoding="async">
+          `<img src="${pictureUrl(src)}" alt="" decoding="async">
            <strong>${part}</strong><span>${esc(when)}</span><span class="mention-result">${esc(result)}</span>`}</button>`;
     };
     const tiles = [...groups.values()].map(([latest, ...rest]) =>

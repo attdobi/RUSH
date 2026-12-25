@@ -370,6 +370,7 @@ def web_server(tmp_path: Path):
     (tmp_path / "data" / "runs").mkdir(parents=True)
     _write_tree_run(tmp_path, "texp-http")
     server = create_server(host="127.0.0.1", port=0, repo_root=tmp_path)
+    server.answers.seconds = 0  # The tests change a record and look again at once.
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

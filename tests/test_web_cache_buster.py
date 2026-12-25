@@ -145,6 +145,17 @@ def test_web_prefixed_static_assets_load(web_server) -> None:
         assert headers["content-type"].startswith(content_type)
 
 
+def test_the_edge_may_keep_a_part_of_this_build_for_a_day(web_server) -> None:
+    def kept(address: str) -> tuple[int, str]:
+        status, _body, headers = _request(web_server, "GET", address)
+        return status, headers["cache-control"]
+
+    build = _build_id_from_api(web_server)
+    assert kept(f"/web/app.js?v={build}") == (200, "public, max-age=300, s-maxage=86400")
+    assert kept(f"/web/app.js?v={build}0") == kept("/web/app.js?v=1") == kept("/web/app.js") == (200, "public, max-age=300")
+    assert kept(f"/web/none.js?v={build}") == (404, "public, max-age=300")
+
+
 def test_thumbnail_redirect_has_version_param(web_server) -> None:
     build_id = _build_id_from_api(web_server)
     path = "data/images/genai-classification/source-datasets/wfir/not_ai_generated/00046.jpg"
@@ -153,6 +164,24 @@ def test_thumbnail_redirect_has_version_param(web_server) -> None:
 
     assert status == 302
     assert headers["location"].endswith(f"?v={build_id}")
+
+
+def test_digits_may_be_kept_and_photos_are_asked_for_each_time(web_server, cache_buster_repo: Path) -> None:
+    images = cache_buster_repo / "data/images"
+    for name in ("mnist-classification/study-training/trn2k_0001.png", "mnist-classification/manifests/train.csv",
+                 "genai-classification/study-training/trn2k_0001.jpg"):
+        (images / name).parent.mkdir(parents=True)
+        (images / name).write_bytes(b"picture")
+
+    def kept(path: str) -> tuple[int, str]:
+        status, _body, headers = _request(web_server, "GET", f"/data/images/{path}?v=1")
+        return status, headers["cache-control"]
+
+    assert kept("mnist-classification/study-training/trn2k_0001.png") == (200, "public, max-age=86400")
+    # A digit that is not there yet may come, and a photo may get covered.
+    assert kept("mnist-classification/study-training/trn2k_0002.png") == (404, "no-store")
+    assert kept("mnist-classification/manifests/train.csv") == (200, "no-store")
+    assert kept("genai-classification/study-training/trn2k_0001.jpg") == (200, "no-store")
 
 
 def test_cdn_scripts_unmodified(web_server) -> None:

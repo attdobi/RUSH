@@ -34,7 +34,7 @@ const LEARNED = {'r.y':{k:3,was:'no_flag',says:['flag'],readings:3,
 function page({traced=['t1','t2'], fail=0, version:first='t1'} = {}) {
   const calls = [], drawer = [], seen = {changed:0, closed:[]};
   let version = {name:first}, playing = false;
-  const scope = {window:{rushShowEvidence:record=>drawer.push(record), rushApiGetJson:async url=>{
+  const scope = {window:{rushStudyFormat:{label:v=>v, pictureUrl:path=>path}, rushShowEvidence:record=>drawer.push(record), rushApiGetJson:async url=>{
     calls.push(url);
     if (calls.length <= fail) throw Error('offline');
     const [, , , , , name] = url.split('/'), [set, some] = (name || '').split('?');

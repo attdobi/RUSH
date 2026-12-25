@@ -215,7 +215,7 @@ function labelBadge(row) {
 function thumbnailSrcForPath(repoRelPath) {
   const path = String(repoRelPath || '').replace(/^\.\//, '').replace(/^\/+/, '');
   if (!path) return '';
-  if (window.RUSH_API?.available) return `/api/thumbnail?path=${encodeURIComponent(path)}`;
+  if (window.RUSH_API?.available) return window.rushStudyFormat.pictureUrl(path);
   return `../${path}`;
 }
 

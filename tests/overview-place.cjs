@@ -2,7 +2,7 @@
 // has loaded, above most of it. The address of a part, a reader who scrolls on before that, and the browser's Back
 // from a drawing all have to come out right. After Back the Run form still has its own drafter. The same goes for
 // Findings, where everything comes in late: its last part by its address and its link, Back and Reload, and Back from the
-// archived side test, which is the same dataset with a Findings page of its own.
+// archived side test, which is the same dataset with a Findings page of its own. A slide or a slow machine changes nothing.
 // Run against a local server. Every request other than a GET to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/overview-place.cjs
 'use strict';
@@ -36,8 +36,15 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
     });
     return {
       page,
-      async loaded(way, part) { await way(); await page.waitForTimeout(400); return place(page, part); },
+      // A page slides in by a few pixels when it opens. What counts is where it stands after that.
+      async loaded(way, part) {
+        await way();
+        await page.waitForTimeout(400);
+        await page.waitForFunction(() => document.getAnimations().every(one => one.animationName !== 'ui-view-in' || one.playState === 'finished'));
+        return place(page, part);
+      },
       async listed(part, area) {
+        for (let turn = 0; turn < 100 && !waiting.length; turn++) await page.waitForTimeout(50); // The page asks about when it has loaded.
         await Promise.all(waiting.splice(0).map(async route => { // One can be of a page that is gone.
           if (!area) return route.continue().catch(() => {});
           const answer = await route.fetch(), text = await answer.text();
@@ -62,14 +69,17 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         near(await listed(), read, `${width}: ${move ? 'a reader who scrolled on' : 'the part that the address names'} stays`);
         await close();
       }
-      // Back from a drawing. Without a dataset in its address the page then shows that of the drawing.
+      // Back from a drawing. The page shows its own dataset again, not that of the drawing, also when it was opened without one in its address.
       for (const [address, drawing] of [['/web/', '#lab'], ['/web/?demo=mnist', '#policy-tree'], ['/web/?demo=mnist' + PART, '#lab']]) {
         const { page, loaded, listed, close } = await open(width, 'no-preference'), what = `${width}: Back from ${drawing} to ${address}`;
+        const dataset = () => page.locator('[data-demo-id][aria-pressed=true]').first().getAttribute('data-demo-id');
         await loaded(to(page, address));
         await listed();
+        const first = await dataset();
         await page.locator(`.gt-open[href="?demo=mnist${drawing}"]`).click();
         await page.locator('body.view-lab #labWay:visible').waitFor();
         const back = await loaded(() => page.goBack({ waitUntil: 'load' })), left = Number(await page.evaluate(() => sessionStorage.getItem('left')));
+        assert.equal(await dataset(), first, `${what}: the same dataset`);
         near(back, left, what);
         near(await listed(), left, `${what}, with the list`);
         assert.equal(await page.locator('#experimentDrafterModel').inputValue(), 'openai/gpt-6.3-astra-medium', `${what}: the Run form has its own drafter`);
@@ -113,6 +123,42 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
           near(await spot(), left, `${width}: ${way} on Findings`);
           await listed();
           near(await spot(), left, `${width}: ${way} on Findings, with the studies`);
+        }
+        await close();
+      }
+      // The browser must not go by an element that still slides in, but by the plain height. Here a slide takes a minute,
+      // so that a reader always comes back during one.
+      for (const [address, top] of [['/web/?demo=mnist#findings', 300], ['/web/?demo=mnist', 4000], ['/web/?demo=mnist', 6400]]) {
+        const { page, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        const over = async () => { await page.waitForTimeout(300); await page.evaluate(() => document.getAnimations().filter(one => one.effect.getComputedTiming().endTime < 1e6).forEach(one => one.finish())); };
+        await page.addInitScript(() => { const css = new CSSStyleSheet(); css.replaceSync(':root {--slow:60s !important}'); document.adoptedStyleSheets = [css]; });
+        await page.goto(origin + address);
+        await listed();
+        await page.evaluate(to => window.scrollTo({ top: to, behavior: 'instant' }), top);
+        await over();
+        const left = await spot(), back = async () => { await page.goto(origin + '/web/?demo=genai#findings'); await page.goBack(); };
+        for (const [way, go] of [['Reload', () => page.reload()], ['Back', back], ['Back for one who left during it, too,', async () => { await page.reload(); await listed(); await back(); }]]) {
+          await go();
+          await over();
+          near(await spot(), left, `${width}: ${way} during a slide on ${address}`);
+          await listed();
+        }
+        await page.waitForFunction(() => !document.documentElement.style.overflowAnchor); // The text holds its place again.
+        await close();
+      }
+      // A machine eight times slower shows the last part of Findings before the page has loaded. One Reload in three went
+      // wrong there on the host.
+      if (width === 390) {
+        const { page, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        await page.goto(origin + '/web/?demo=mnist#findings');
+        await listed();
+        await page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' }));
+        const left = await spot();
+        await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 8 });
+        for (let turn = 1; turn <= 5; turn++) {
+          await page.reload();
+          await listed();
+          near(await spot(), left, `${width}: Reload ${turn} at the end of Findings on a slow machine`);
         }
         await close();
       }

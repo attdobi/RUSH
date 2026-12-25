@@ -165,7 +165,7 @@
     { key: 'image', label: 'Image', dir: 1, get: (it) => String(it.image_id || ''),
       cell: (it) => {
         const img = it.repo_rel_path
-          ? `<button type="button" class="result-thumb" data-evidence-key="${esc(it.key || it.image_id)}" aria-label="Full evidence for ${esc(it.image_id)}" title="Open the full record: each judge’s vote, confidence, difficulty and boundary flag"><img src="/api/thumbnail?path=${encodeURIComponent(it.repo_rel_path)}" alt="" loading="lazy" class="adjudicate-thumb" /></button>` : '';
+          ? `<button type="button" class="result-thumb" data-evidence-key="${esc(it.key || it.image_id)}" aria-label="Full evidence for ${esc(it.image_id)}" title="Open the full record: each judge’s vote, confidence, difficulty and boundary flag"><img src="${window.rushStudyFormat.pictureUrl(it.repo_rel_path)}" alt="" loading="lazy" class="adjudicate-thumb" /></button>` : '';
         return `<td>${img}<span class="result-id"><span class="result-id-name">${esc(it.image_id)}</span></span></td>`;
       } },
     { key: 'tier', label: 'What the judges say', dir: 1, get: (it) => currentTier(it) ?? 9,
@@ -310,7 +310,7 @@
       : '';
     const hasMajority = majority !== null && majority !== undefined && majority !== '';
     const preview = item.repo_rel_path
-      ? `<button type="button" class="result-thumb review-preview" data-evidence-key="${esc(key)}" aria-label="Full evidence for ${esc(item.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(item.repo_rel_path)}" alt="" loading="lazy" />${ICON.expand}</button>`
+      ? `<button type="button" class="result-thumb review-preview" data-evidence-key="${esc(key)}" aria-label="Full evidence for ${esc(item.image_id)}" title="Open the full record for this image"><img src="${window.rushStudyFormat.pictureUrl(item.repo_rel_path)}" alt="" loading="lazy" />${ICON.expand}</button>`
       : '';
     return `<aside class="adjudicate-action" data-action-key="${esc(key)}" aria-label="Check the label of ${esc(item.image_id)}">
       <div class="review-head">

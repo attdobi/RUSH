@@ -44,6 +44,7 @@ Rules for whoever edits next:
 - The header comment of `system.css` explains the selector prefixes it uses to win over the old sheets. In the tool views that is `main :is(#experiment,#summary,#adjudicate,#benchmarks)`. Field and select rules start with `html[data-theme]`.
 - Both themes are supported. Light overrides sit on `html[data-theme="light"]`.
 - `data-reveal` on an element fades it in on scroll. `shell.js` skips this when the visitor prefers reduced motion.
+- A part that comes in after the page has loaded keeps its height free (`keepHeights` in `web/study-format.js`). After Back and Reload the reader comes back to the plain height on the page (`web/theme.js`), so nothing above that place may be lower than before.
 - The `?v=` string on every asset in `web/index.html` is now `rush-ui-r114` (ninth round, fourth commit, its follow-ups, the set names, the flip check, the plainer Run and Results pages, the site-wide simplify pass, the honest-numbers fixes for the December runs their phone follow-up and the graph version label). Bump it with any asset change.
 - `tree.css` comes after `results.css`, then `lab.css`, `prompt-lab.css` (the learning sandbox), and `explorer.css` is the last sheet. Scripts load in this order: `graph-path.js`, `policy-graph.js`, `graph-explorer.js`, `tree-view.js`, `tree-audit.js`, `lab.js`, `audit.js`, `decision-tree.js`, `prompt-lab.js`. `audit.css` comes right after `lab.css`.
 

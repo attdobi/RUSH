@@ -4,6 +4,9 @@ import gzip
 import http.client
 import json
 import os
+import socket
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -16,7 +19,9 @@ from pipeline.web._safety import (
     validate_cascade_payload,
     validate_start_payload,
 )
-from pipeline.web.server import create_server
+from pipeline.web import server as web_server_module
+from pipeline.web.handlers_runs import send_json
+from pipeline.web.server import RushHTTPServer, RushWebRequestHandler, create_server
 
 
 _VALID = {
@@ -325,6 +330,216 @@ def test_validate_start_payload_rejects_invalid_reasoning_effort() -> None:
 def test_static_path_validation_rejects_dotdot(tmp_path: Path) -> None:
     with pytest.raises(APIError):
         safe_static_path(tmp_path, "/web/%2e%2e/secret.txt")
+
+
+def test_a_server_that_starts_with_room_for_few_files_makes_more(tmp_path: Path) -> None:
+    resource = pytest.importorskip("resource")
+    before = resource.getrlimit(resource.RLIMIT_NOFILE)
+    room = 4096 if before[1] == resource.RLIM_INFINITY else min(4096, before[1])
+    try:
+        for start, after in ((256, room), (room, room)):  # What was enough stays as it is.
+            resource.setrlimit(resource.RLIMIT_NOFILE, (start, before[1]))
+            create_server(port=0, repo_root=tmp_path).server_close()
+            assert resource.getrlimit(resource.RLIMIT_NOFILE) == (after, before[1])
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, before)
+
+
+# Forty visitors come from another process, one every two milliseconds. How many have no connection 0.9 seconds later?
+_CROWD = """
+import select, socket, sys, time
+crowd = [socket.socket() for _ in range(40)]
+for visitor in crowd:
+    visitor.setblocking(False)
+    visitor.connect_ex(("127.0.0.1", int(sys.argv[1])))
+    time.sleep(0.002)
+waiting, end = set(crowd), time.monotonic() + 0.9
+while waiting and time.monotonic() < end:
+    waiting -= {one for one in select.select([], [*waiting], [], 0.05)[1] if not one.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)}
+print(len(waiting))
+"""
+
+
+def test_a_crowd_gets_its_connections_while_python_is_busy(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "request_queue_size", 1)  # The system lets hardly anyone wait.
+    monkeypatch.setattr(RushHTTPServer, "threads", 60)
+    server, over, pace = create_server(port=0, repo_root=tmp_path), threading.Event(), sys.getswitchinterval()
+
+    def busy() -> None:
+        while not over.is_set():
+            pass
+
+    threads = [threading.Thread(target=target, daemon=True) for target in (server.serve_forever, busy)]
+    threads[0].start()
+    threading.Event().wait(0.2)
+    try:
+        sys.setswitchinterval(0.05)  # A thread that wants to go on has to wait for so long.
+        threads[1].start()
+        crowd = subprocess.run([sys.executable, "-c", _CROWD, str(server.server_address[1])], capture_output=True, text=True, timeout=20)
+    finally:
+        over.set()
+        sys.setswitchinterval(pace)
+        server.shutdown()
+        server.server_close()
+    assert (crowd.stdout.strip(), crowd.stderr) == ("0", "")
+
+
+@pytest.fixture
+def two_threads(monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "threads", 2)
+
+
+def test_more_visitors_than_threads_are_all_answered(two_threads, web_server) -> None:
+    visitors = [http.client.HTTPConnection(*web_server.server_address, timeout=10) for _ in range(40)]
+    for visitor in visitors:
+        visitor.request("GET", "/api/health")
+    assert {visitor.getresponse().status for visitor in visitors} == {200}
+    for visitor in visitors:
+        visitor.close()
+
+
+def test_a_handler_that_ends_itself_takes_no_thread_along(two_threads, web_server, monkeypatch) -> None:
+    def end(*_args, **_named) -> None:
+        raise SystemExit
+
+    with monkeypatch.context() as patched:
+        patched.setattr(web_server_module, "handle_api", end)
+        assert _ask(web_server, *(f"/api/end?{turn}" for turn in range(5))) == [None] * 5
+    visitor = http.client.HTTPConnection(*web_server.server_address, timeout=5)
+    visitor.request("GET", "/api/health")
+    assert visitor.getresponse().status == 200
+    visitor.close()
+
+
+@pytest.mark.parametrize("words", [
+    b"",
+    b"GET /api/health HTTP/1.1\r\n",
+    b"POST /api/runs/start HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{",
+])
+def test_a_visitor_who_says_no_more_is_let_go(web_server, monkeypatch, words: bytes) -> None:
+    assert 5 <= RushWebRequestHandler.timeout <= 60
+    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+    with socket.create_connection(web_server.server_address, timeout=5) as visitor:
+        visitor.sendall(words)
+        assert b" 200 " not in visitor.makefile("rb").read()  # It ends when the server hangs up.
+
+
+def test_a_visitor_on_a_slow_line_gets_the_whole_answer(web_server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+    picture = tmp_path / "web/picture.png"
+    picture.parent.mkdir()
+    picture.write_bytes(os.urandom(24_000_000))  # More than waits on the way.
+    with socket.create_connection(web_server.server_address, timeout=5) as visitor:
+        visitor.sendall(b"GET /web/picture.png HTTP/1.0\r\n\r\n")
+        threading.Event().wait(0.8)
+        assert visitor.makefile("rb").read().endswith(picture.read_bytes())
+
+
+def test_the_threads_end_with_the_server(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "threads", 30)
+    before, server = set(threading.enumerate()), create_server(port=0, repo_root=tmp_path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Event().wait(0.2)
+    own = set(threading.enumerate()) - before
+    assert len(own) == 31
+    server.shutdown()
+    server.server_close()
+    for thread in own:
+        thread.join(timeout=5)
+    assert not any(thread.is_alive() for thread in own)
+
+
+def test_a_changed_part_of_the_page_goes_out_changed(web_server, tmp_path: Path) -> None:
+    part = tmp_path / "web/lab.js"
+    part.parent.mkdir()
+    for words in ("first", "second", "first"):
+        part.write_text(f"// {words}\n" * 500, encoding="utf-8")
+        visitor = http.client.HTTPConnection(*web_server.server_address, timeout=5)
+        visitor.request("GET", "/web/lab.js", headers={"Accept-Encoding": "gzip"})
+        assert gzip.decompress(visitor.getresponse().read()) == part.read_bytes()
+        visitor.close()
+
+
+@pytest.fixture
+def worked(monkeypatch):
+    """Every time the server works an answer out, this list gets longer, and the answer says how long it is."""
+    turns: list[str] = []
+
+    def slowly(handler, _registry, *, method: str) -> None:
+        turns.append(method)
+        turn = len(turns)
+        threading.Event().wait(0.2)
+        if handler.path == "/api/broken":
+            raise RuntimeError("no answer")
+        send_json(handler, 200, {"turn": turn})
+
+    monkeypatch.setattr(web_server_module, "handle_api", slowly)
+    return turns
+
+
+def _ask(server, *paths: str, method: str = "GET", **headers: str) -> list[int | None]:
+    """The turns that the answers name, for requests that all come at the same moment."""
+    visitors = [http.client.HTTPConnection(*server.server_address, timeout=10) for _ in paths]
+    for visitor, path in zip(visitors, paths):
+        visitor.request(method, path, headers=headers)
+    turns = []
+    for visitor in visitors:
+        try:
+            turns.append(json.loads(visitor.getresponse().read())["turn"])
+        except http.client.RemoteDisconnected:
+            turns.append(None)
+        visitor.close()
+    return turns
+
+
+def test_visitors_who_ask_the_same_at_once_share_the_work(worked, web_server) -> None:
+    assert _ask(web_server, *["/api/studies"] * 40) == [1] * 40
+    assert sorted(_ask(web_server, "/api/studies", "/api/studies?a=1")) == [1, 2]
+
+
+def test_an_answer_is_worked_out_again_after_a_moment(worked, web_server, monkeypatch) -> None:
+    monkeypatch.setattr(web_server.answers, "seconds", 0.05)
+    assert _ask(web_server, "/api/studies") == [1]
+    threading.Event().wait(0.1)
+    assert _ask(web_server, "/api/studies") == [2]
+
+
+def test_what_a_visitor_changes_shows_at_once(worked, web_server) -> None:
+    assert _ask(web_server, "/api/adjudication") == [1]
+    assert _ask(web_server, "/api/adjudication/review", method="POST") == [2]
+    assert _ask(web_server, "/api/adjudication") == [3]
+
+
+def test_a_change_also_drops_the_answer_that_is_still_being_worked_out() -> None:
+    answers, begun, go, old = web_server_module.SharedAnswers(), threading.Event(), threading.Event(), []
+
+    def slowly() -> bytes:
+        begun.set()
+        go.wait(5)
+        return b"old"
+
+    early = threading.Thread(target=lambda: old.append(answers.get("jobs", slowly)))
+    early.start()
+    begun.wait(5)
+    answers.forget()
+    assert answers.get("jobs", lambda: b"new") == (b"new", False)
+    go.set()
+    early.join(5)
+    assert old == [(b"old", False)]
+    assert answers.get("jobs", lambda: b"newer") == (b"new", True)
+
+
+def test_an_answer_behind_a_password_is_never_shared(worked, web_server) -> None:
+    assert sorted(_ask(web_server, *["/api/training-traces"] * 2, Authorization="Basic eDp5")) == [1, 2]
+    assert _ask(web_server, "/api/training-traces") == [3]
+
+
+def test_a_broken_answer_reaches_all_who_wait_and_nobody_after(worked, web_server) -> None:
+    web_server.handle_error = lambda *_: None  # Its report of the error.
+    assert _ask(web_server, *["/api/broken"] * 3) == [None] * 3
+    assert len(worked) < 3
+    before = len(worked)
+    assert _ask(web_server, "/api/broken") == [None] and len(worked) == before + 1
 
 
 def test_server_refuses_non_localhost_bind(tmp_path: Path) -> None:

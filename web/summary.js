@@ -533,7 +533,7 @@
     const body = ranked.slice(0, state.limit).map(({ r, d }) => {
       const expanded = state.expanded.has(r.image_id);
       const img = r.repo_rel_path
-        ? `<button type="button" class="result-thumb" data-summary-evidence="${esc(r.image_id)}" aria-label="Full evidence for ${esc(r.image_id)}" title="Open the full record for this image"><img src="/api/thumbnail?path=${encodeURIComponent(r.repo_rel_path)}" alt="" loading="lazy" /></button>`
+        ? `<button type="button" class="result-thumb" data-summary-evidence="${esc(r.image_id)}" aria-label="Full evidence for ${esc(r.image_id)}" title="Open the full record for this image"><img src="${window.rushStudyFormat.pictureUrl(r.repo_rel_path)}" alt="" loading="lazy" /></button>`
         : '';
       const votes = [...(r.votes || []).map((v) => voteChip(v, r.sme_truth)), ...open(r)].join(' ');
       const rules = citedRules(r);
