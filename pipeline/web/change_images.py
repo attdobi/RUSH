@@ -14,13 +14,16 @@ from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Any, Iterable, NamedTuple, Sequence
+from urllib.parse import quote
 
 from pipeline import experiment as exp
+from pipeline.thumbnails import thumbnail_rel_path_for_source, validate_source_repo_path
 
 from . import policy_origins
 from ._safety import APIError, safe_static_path
 
 SAMPLE = 12
+MEDICAL_EXCEPTION = "GA.exception.medical_prosthetic"
 
 
 class Vote(NamedTuple):
@@ -35,6 +38,7 @@ class Image(NamedTuple):
     src: str | None
     truth: str
     votes: tuple[Vote, ...]
+    split: str | None
 
 
 def _file(repo_root: Path, run_id: str | None) -> Path | None:
@@ -57,7 +61,7 @@ def _rows(path: Path, _changed_ns: int) -> dict[str, Image]:
     return {str(row["image_id"]): Image(row.get("repo_rel_path"), str(row.get("sme_truth")), tuple(
         Vote(vote.get("labeler_id") or vote.get("model_id") or "", vote.get("label"), vote.get("confidence"),
              vote.get("l2_label") or "", tuple(vote.get("policy_citations") or ()))
-        for vote in row.get("votes") or [])) for row in json.loads(path.read_text(encoding="utf-8"))["records"]}
+        for vote in row.get("votes") or []), row.get("split")) for row in json.loads(path.read_text(encoding="utf-8"))["records"]}
 
 
 def _group(image: Image, left_out: Iterable[str]) -> str | None:
@@ -182,6 +186,42 @@ def rules(repo_root: Path | str, area: str, version: str) -> dict[str, Any]:
     return _rules(root, run_id, version, path.stat().st_mtime_ns)
 
 
+def _visible_photo(repo_root: Path, src: str | None) -> bool:
+    """Check the same source and static destination that the thumbnail route uses."""
+    if not src or not src.startswith("data/images/genai-classification/"):
+        return False
+    try:
+        source = validate_source_repo_path(repo_root, src)
+        thumb = thumbnail_rel_path_for_source(source)
+        target = thumb if (repo_root / thumb).is_file() else source
+        return safe_static_path(repo_root, "/" + quote(target.as_posix())).is_file()
+    except (ValueError, APIError):
+        return False
+
+
+def _mentions(repo_root: Path, state: dict[str, Any], through: int, rule: str) -> list[dict[str, Any]]:
+    """Secondary citations through this version. Only development passes in this experiment count."""
+    mentions = []
+    for cycle in state.get("cycles") or []:
+        k = cycle["k"]
+        status = cycle.get("status") if k else "baseline"
+        if k > through or status not in ("baseline", "accepted", "skipped"):
+            continue
+        # one() resolves a card by iteration and image ID, preferring validation on an ID collision.
+        validation = _reading(repo_root, cycle.get("candidate_run_id") or cycle.get("test_run_id"))
+        training = _reading(repo_root, cycle.get("train_run_id"))
+        for split, rows in (("validation", validation), ("training", training)):
+            for image, row in rows.items():
+                if row.split != "dev_golden" or (split == "training" and image in validation):
+                    continue
+                votes = [[v.judge, v.label, v.sure, v.rule] for v in row.votes
+                         if v.rule and v.rule != rule and rule in v.cited]
+                if votes and _visible_photo(repo_root, row.src):
+                    mentions.append({"id": image, "src": row.src, "truth": row.truth, "k": k,
+                                     "split": split, "status": status, "votes": votes})
+    return mentions
+
+
 @lru_cache(maxsize=32)
 def _rules(repo_root: Path, run_id: str, version: str, _changed_ns: int) -> dict[str, Any]:
     _, state = _state(repo_root, run_id)
@@ -216,5 +256,11 @@ def _rules(repo_root: Path, run_id: str, version: str, _changed_ns: int) -> dict
             "n": len(images), "right": sum(right.values()), "wrong": sum(map(len, images.values())) - sum(right.values()),
             "images": [{"id": image, "src": reading[image].src, "truth": reading[image].truth, "right": right[image],
                         "votes": [[vote.judge, vote.label, vote.sure] for vote in images[image]]} for image in spread(list(images), 8)]})
+    # This exception belongs to the earlier photo graph. Avoid a history scan on the larger studies.
+    if (state.get("area") == "Generative_AI" and MEDICAL_EXCEPTION not in decided
+            and (repo_root / "policy-graph" / "Generative_AI" / version / f"{MEDICAL_EXCEPTION}.md").is_file()):
+        mentions = _mentions(repo_root, state, at, MEDICAL_EXCEPTION)
+        if mentions:
+            out.setdefault(MEDICAL_EXCEPTION, {})["mentions"] = mentions
     return {"run": run_id, "k": at, "n": len(reading), "judges": len({vote.judge for row in reading.values() for vote in row.votes}),
             "names": bool(decided), "rules": out}

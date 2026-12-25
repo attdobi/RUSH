@@ -643,6 +643,14 @@
     panel.querySelectorAll('[data-rule-images],[data-rule-few]').forEach((slot) => {
       const { ruleImages, ruleFew } = slot.dataset;
       slot.innerHTML = ruleFew ? window.rushChangeImages.few(area, version, ruleFew, again) : window.rushChangeImages.rule(area, version, ruleImages, again);
+      // Keep the examples in view when a phone opens the card. The lineage
+      // and source ID remain available below the examples.
+      if (ruleImages && slot.querySelector('.rule-mentions')) {
+        const crumbs = panel.querySelector('.policy-panel-head .policy-crumbs');
+        if (crumbs) slot.after(crumbs);
+        const kicker = panel.querySelector('.policy-node-kicker');
+        if (kicker) { kicker.title = ruleImages; kicker.textContent = 'Exception'; }
+      }
     });
     const note = panel.querySelector('[data-rule-few-note]');
     if (note) note.hidden = !panel.querySelector('[data-rule-few] .photo');

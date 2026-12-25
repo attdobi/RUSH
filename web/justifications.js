@@ -82,7 +82,7 @@
   const hasValue = value => value !== null && value !== undefined && value !== '';
 
   // `was`: the same judge's answer before a change that was tried on this image.
-  function renderVote(vote, truth, was) {
+  function renderVote(vote, truth, was, citedRule) {
     const stats = voteStats(vote);
     const model = judgeOf(vote);
     const provider = model.includes('/') ? model.split('/')[0] : '';
@@ -106,6 +106,7 @@
       isNumber(stats.cost) ? fact('cost', formatCost(stats.cost)) : ''
     ].join('');
     return `<article class="justifications-vote justifications-vote--${tone}">
+      ${citedRule && citations.includes(citedRule) ? '<p class="ui-kicker">Cited this exception</p>' : ''}
       <header>
         <h3>${provider ? `<span class="result-provider">${esc(provider)}</span>` : ''}${esc(name)}</h3>
         <span class="ui-chip${tone === 'plain' ? '' : ` ui-chip--${tone}`}"><span class="justifications-vote-kicker">said</span> <strong>${esc(word(label))}</strong></span>
@@ -139,7 +140,11 @@
     closeDrawer({ restoreFocus: false });
     opener = previous;
     const imageId = record.image_id || record.sample_id || '';
-    const votes = Array.isArray(record.votes) ? record.votes : (Array.isArray(record.voters) ? record.voters : []);
+    const votes = Array.isArray(record.votes) ? [...record.votes] : (Array.isArray(record.voters) ? [...record.voters] : []);
+    if (record.citedRule) {
+      const cited = vote => Number(Boolean(vote.policy_citations?.includes(record.citedRule)));
+      votes.sort((a, b) => cited(b) - cited(a));
+    }
     const before = Array.isArray(record.before) ? record.before : [];
     const total = totals(votes);
     const image = sourceImageSrc(record);
@@ -160,7 +165,7 @@
     drawer.tabIndex = -1;
     drawer.innerHTML = `
       <header class="justifications-head">
-        <div><span class="ui-kicker">One image, every answer</span><h2><code>${esc(imageId)}</code></h2></div>
+        <div><span class="ui-kicker">${esc(record.reading || 'One image, every answer')}</span><h2><code>${esc(imageId)}</code></h2></div>
         <button class="justifications-close ui-btn" type="button" data-justifications-close="true" aria-label="Close" title="Close (Esc)"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </header>
       <div class="justifications-body">
@@ -178,7 +183,7 @@
         </section>` : ''}
         <section class="justifications-votes" aria-label="What each judge said">
           <h3 class="ui-kicker">What each judge said${before.length ? ' after the change' : ''}</h3>
-          ${votes.length ? votes.map(vote => renderVote(vote, truth, before.find(one => judgeOf(one) === judgeOf(vote)))).join('') : `<div class="justifications-vote justifications-muted">${esc(record.note || 'No per-model vote details available for this row.')}</div>`}
+          ${votes.length ? votes.map(vote => renderVote(vote, truth, before.find(one => judgeOf(one) === judgeOf(vote)), record.citedRule)).join('') : `<div class="justifications-vote justifications-muted">${esc(record.note || 'No per-model vote details available for this row.')}</div>`}
         </section>
       </div>
     `;
