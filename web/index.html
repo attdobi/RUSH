@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="loop-hero.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="demo-showcase.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="overview.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="graph-or-tree.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="run.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="history.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r158" />
@@ -540,6 +541,7 @@
             <button type="button" data-policy-mode="tree" aria-pressed="false" aria-label="Decision tree" title="Decision tree">Tree</button>
             <button type="button" id="labDetails" aria-pressed="false" aria-controls="labParts" title="Traces, rules, prompts and other runs">Details</button>
           </div>
+          <p class="lab-way" id="labWay" hidden></p>
           <div class="lab-parts" id="labParts" role="group" aria-label="Details" hidden>
             <button type="button" data-policy-mode="history" aria-pressed="false" aria-label="Traces and audit trail" title="Audit trail: how each iteration changed the policy, and why">Traces</button>
             <button type="button" data-policy-mode="rules" aria-pressed="false" aria-label="Every rule as a list" title="Every rule of the graph as a list, with a search">Rules</button>
@@ -770,6 +772,7 @@
   <script src="focused-batches.js?v=rush-ui-r158"></script>
   <script src="reference.js?v=rush-ui-r158"></script>
   <script src="loop-hero.js?v=rush-ui-r158"></script>
+  <script src="graph-or-tree.js?v=rush-ui-r158"></script>
   <script src="about.js?v=rush-ui-r158"></script>
   <script src="provenance.js?v=rush-ui-r158"></script>
   <script src="vendor/d3.v7.min.js?v=rush-ui-r158"></script>

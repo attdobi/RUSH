@@ -453,7 +453,7 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .intro-actions {margin-top:24px;width:100%}
   .intro-actions .ui-btn {flex:1 1 100%}
   .intro-spread .loop-hero {max-width:440px}
-  .about-jumps {justify-content:space-between;gap:0;padding:4px 0}
+  .about-jumps {gap:0 clamp(6px,3vw,16px);padding:4px 0}
   .about-jumps .ui-kicker {display:none}
   .about-jumps a {gap:4px;padding:0 4px;font-size:clamp(11.5px,3.25vw,14px)}
   .about-jumps a .glyph:first-child {display:none}

@@ -2580,6 +2580,9 @@
   function renderAll() {
     section.classList.toggle('is-forest', !!state.forest);
     section.classList.toggle('is-study', !!state.study);
+    // One request for each question, or one for all of them as a Decisions API allows. The line beside the
+    // tabs (lab.js) goes by this.
+    section.dataset.asks = state.detail?.experiment?.config?.ask_scope || 'path';
     renderHead();
     els.digitPanel.innerHTML = current()?.tree.root.options ? digitComparison(state.detail?.experiment) : '';
     renderVersions();

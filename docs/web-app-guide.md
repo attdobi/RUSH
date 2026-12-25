@@ -16,6 +16,7 @@ The pages show only the experiments that began on 22 December 2026 or later. Eve
 | View | Menu | Address |
 | --- | --- | --- |
 | [The core idea](#the-core-idea) | Overview, then The core idea | `#about-rules` |
+| [Graph or tree](#graph-or-tree) | Overview, then Graph or tree | `#about-graph-tree` |
 | [About](#about) | Overview, then Review loop | `#about-example` |
 | [Model costs](#model-costs) | Overview, then Model costs | `#about-prices` |
 | [Prompt lab](#prompt-lab) | Prompt lab | `#lab` |
@@ -37,6 +38,16 @@ One line below the cards says where the experiments stand for the dataset on scr
 **Menu:** Overview, then **The core idea** under "On this page". **Address:** `#about-rules`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=genai#about-rules)
 
 "Learn the rule, not the example": hold your hand over a stove once and you learn that fire makes heat and heat damages skin, not that the blue ring causes pain. Pick one of five situations (this stove, the neighbor's stove, a turned hand, a red campfire, a blue ring with the gas off) to see how the rule learned from the example and the fundamental rule each answer it. The page states as a bet, which the experiments test, that priors like these let an AI labeler learn from a few examples.
+
+## Graph or tree
+
+**Menu:** Overview, then **Graph or tree** under "On this page". **Address:** `#about-graph-tree`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=mnist#about-graph-tree)
+
+"The graph is a cheat sheet. The tree plays 20 questions." Two panels stand side by side and show how Claude Haiku 5.5 read one real handwritten 8. The question, the rule, the labeled digits and all answers are the recorded ones. On the left the digit goes in together with the whole graph, and one answer comes back. On the right the tree asks three questions, each in a request of its own, and each answer picks the next question. The parts come in one after another, and **Play again** repeats that. When your device asks for less motion, everything stands there at once.
+
+Below each panel is the drawing from the [Prompt lab](#prompt-lab), with links to the graph, to everything the model gets, word for word, and to the tree. Both datasets show the same digit.
+
+More in this repository: [How the graph differs from the tree](../README.md#how-the-graph-differs-from-the-tree) has the same example and a table.
 
 ## About
 
@@ -64,7 +75,7 @@ The Prompt lab shows the policy the judges read, how it was learned and why each
 
 The graph and the tree stand on a dark stage in both page themes. In the graph, lights travel along the links, a rule that the run learned glows, and a rule that it reworded has a ring. In the tree, lights take the branches down to an answer, and more of them take the branches that more training answers took. They stand still when your device asks for less motion.
 
-It has three tabs: **Graph**, **Tree** and **Details**. The first two show the drawing, one bar and one line of words:
+It has three tabs: **Graph**, **Tree** and **Details**. With the first two, a line at the tabs says how a model uses what is drawn: it gets the whole graph at once, with every image, but only one question of the tree at a time. **Graph or tree?** at its end leads to [one real digit, read both ways](#graph-or-tree). Below it stand the drawing, one bar and one line of words:
 
 - **Watch it grow** plays the growth from its start. Drag the bar beside it, or use the arrow keys on it, to stop at any step. The button at the end opens the full screen, and Escape closes it.
 - The line under the bar says which step is on show and what it changed. **Trace this change** opens the images, votes and checks behind it.
