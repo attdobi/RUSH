@@ -37,7 +37,13 @@ RUSH compares two forms with a starting point that has no rules at all.
 
 Here is a real handwritten 8 from the run records, read both ways. With the simple question alone, Claude Haiku 5.5 took it for a 2 in all seven readings.
 
-![The same handwritten 8, read twice. Left: with the knowledge graph, one request holds the digit, the question, one rule in words and 27 labeled digits, and Haiku answers 8. Right: with the decision tree, three requests follow one another. Haiku answers 2, then yes, then yes, and the branch ends at 8.](docs/figures/graph-or-tree-one-digit.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/figures/graph-or-tree.png">
+  <source media="(max-width: 600px)" srcset="docs/figures/graph-or-tree-phone.webp">
+  <img src="docs/figures/graph-or-tree.webp" alt="The same handwritten 8, read twice. Left: with the knowledge graph, one message holds the digit, the question and a cheat sheet with 1 rule and 27 examples, and Haiku answers 8. Right: with the decision tree, three messages follow one another. Haiku answers 2, then yes, then yes, and the branch ends at 8.">
+</picture>
+
+Each message in the picture is one request. The questions are shortened: [the same digit with the exact words](docs/figures/graph-or-tree-one-digit.png).
 
 | | Knowledge graph | Decision tree |
 | --- | --- | --- |
