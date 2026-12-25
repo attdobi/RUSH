@@ -15,10 +15,11 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
 
 (async () => {
   const browser = await chromium.launch();
-  // Each page waits for the answer about the studies until the test lets it in.
-  const open = async width => {
+  // Each page waits for the answer about the studies until the test lets it in. A page that is left again is opened with
+  // motion, as for most readers: the browser stops emulating less motion while it leaves, and that alone moves the page.
+  const open = async (width, reducedMotion = 'reduce') => {
     const phone = width < 600, errors = [], waiting = [];
-    const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce' });
+    const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion });
     // Where the part stood when its link was tapped. The browser of the test can scroll a little to reach the link.
     await context.addInitScript(part => addEventListener('click', () => sessionStorage.setItem('left', document.querySelector(part).getBoundingClientRect().top), true), PART);
     const page = await context.newPage();
@@ -55,7 +56,7 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
       }
       // Back from a drawing. Without a dataset in its address the page then shows that of the drawing.
       for (const [address, drawing] of [['/web/', '#lab'], ['/web/?demo=mnist', '#policy-tree'], ['/web/?demo=mnist' + PART, '#lab']]) {
-        const { page, loaded, listed, close } = await open(width), what = `${width}: Back from ${drawing} to ${address}`;
+        const { page, loaded, listed, close } = await open(width, 'no-preference'), what = `${width}: Back from ${drawing} to ${address}`;
         await loaded(to(page, address));
         await listed();
         await page.locator(`.gt-open[href="?demo=mnist${drawing}"]`).click();
@@ -66,13 +67,26 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         assert.equal(await page.locator('#experimentDrafterModel').inputValue(), 'openai/gpt-6.3-astra-medium', `${what}: the Run form has its own drafter`);
         await close();
       }
+      // From one drawing to the other before the list is in again. The request for it breaks off, and nothing may move then.
+      for (const address of ['/web/', '/web/?demo=genai']) {
+        const { page, loaded, listed, close } = await open(width, 'no-preference'), what = `${width}: Back twice in a hurry to ${address}`;
+        await loaded(to(page, address));
+        await listed();
+        for (const drawing of ['#lab', '#policy-tree']) {
+          await page.locator(`.gt-open[href="?demo=mnist${drawing}"]`).click();
+          await page.locator('body.view-lab #labWay:visible').waitFor();
+          near(await loaded(() => page.goBack({ waitUntil: 'load' })), Number(await page.evaluate(() => sessionStorage.getItem('left'))), `${what}, from ${drawing}`);
+        }
+        near(await listed(), Number(await page.evaluate(() => sessionStorage.getItem('left'))), `${what}, with the list`);
+        await close();
+      }
       // Nothing moves a page that is at its top.
       const { page, loaded, listed, close } = await open(width);
       await loaded(to(page, '/web/?demo=mnist#findings'));
       await listed();
       assert.equal(await page.evaluate(() => window.scrollY), 0, `${width}: Findings opens at its top`);
       await close();
-      console.log(`${width}: the address, a reader who scrolls on early, Back from both drawings and Findings keep their place`);
+      console.log(`${width}: the address, a reader who scrolls on early, Back from both drawings, twice in a hurry too, and Findings keep their place`);
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });
