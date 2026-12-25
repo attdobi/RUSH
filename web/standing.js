@@ -7,7 +7,7 @@
   const demo = window.rushActiveDemo?.();
   if (!demo || !['genai', 'mnist'].includes(demo.id) || !window.rushStudies) return;
   const here = demo.policyGraph.area;
-  const { esc, count, day, pct, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers } = window.rushStudyFormat;
+  const { esc, count, day, pct, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers, keepHeights } = window.rushStudyFormat;
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
 
   // The newest study that read validation images with the simple question alone. A growth study can
@@ -243,6 +243,13 @@
     if (!records.length || window.rushSideTest) { fill('introExperiments', ''); return; }
     const questions = await Promise.all(asked);
     fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, data, questions[at])).join('')}</div>`);
+  }
+  // All of Findings comes in after the page has loaded, the studies and what stands below them.
+  const findings = document.getElementById('findings');
+  if (findings) {
+    const heights = keepHeights(`rush-findings-late-${demo.id}`, ['findingsParts', 'studyStanding', 'otherWays', 'escalation'].map((id) => document.getElementById(id)));
+    window.rushFindingsReturn = heights.returning;
+    new ResizeObserver(() => { if (findings.querySelector('#studyStanding > article')?.offsetHeight) heights.note(); }).observe(findings);
   }
   window.rushStudies.then(show);
   // While something runs, studies.js asks the server again and again.

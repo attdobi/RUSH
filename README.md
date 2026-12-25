@@ -6,7 +6,9 @@
 
 **RUSH improves the written policy that people and AI models follow when they make a decision.** It finds the cases a policy gets wrong, drafts one clearer rule at a time, and keeps a rule only if it helps on images it has not learned from.
 
-[Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Graph or tree?](#how-the-graph-differs-from-the-tree) · [Results so far](#what-the-tests-show-so-far) · [Glossary](#glossary) · [Run it yourself](#quickstart)
+That is its first pillar, **Learning**. The second, **[Graduation & Escalation](#graduation--escalation-know-when-to-pay-for-a-second-opinion)**, keeps decisions cheap at the quality they need: a cheap judge decides what it can, and a stronger, more expensive one only the cases where the cheap one is unsure.
+
+[Live site](https://rush.attiladobi.com/?demo=genai#about) · [Watch a Judge Learn, an interactive demo](https://judge-learning-loop.adobi.chatgpt.site/) · [Graph or tree?](#how-the-graph-differs-from-the-tree) · [Results so far](#what-the-tests-show-so-far) · [Graduation & Escalation](#graduation--escalation-know-when-to-pay-for-a-second-opinion) · [Glossary](#glossary) · [Run it yourself](#quickstart)
 
 ## The idea
 
@@ -100,6 +102,35 @@ Starting question: "Is this image AI-generated (made by a generative image model
 
 Details: [current experiments](EXPERIMENTS.md#the-answer--22-and-23-december-2026) · [how graph and tree are compared](docs/graph-vs-tree-rule.md) · [results, 20 to 22 December](docs/RESULTS-2026-12-22.md) · [earlier runs](docs/RUN-HISTORY.md)
 
+## Graduation & Escalation: know when to pay for a second opinion
+
+**Learning, everything above, makes a judge more accurate, with trees, graphs and examples. Graduation & Escalation makes decisions cheaper while the required quality is kept.** It asks who should decide, not how.
+
+- **Escalation.** A cheap judge reads every image and says how sure it is. Where it is unsure, the image goes up to a stronger, more expensive judge, whose answer counts.
+- **Graduation.** As a cheap judge gets better, more decisions can move down to it, and it makes them alone.
+
+The two pillars can feed each other. The cases a judge hands up are the hard ones to learn from, and a judge that learns has to hand up fewer. So far that loop is an idea. The test below is about escalation.
+
+### Tested on digits: Gemini's quality for 63% less
+
+On December 24, 2026, GPT-6 Luna read 8,500 official MNIST test digits that no RUSH judge had read before. Where it was less than 90% sure, Gemini Decision 2 decided. That was about one digit in three. Each judge read every digit once, and every row below is worked out from those answers.
+
+| Who decides | Mistakes in 8,500 digits | Cost of reading them |
+| --- | ---: | ---: |
+| Luna alone | 359 | $0.29 |
+| Luna, and Gemini on as many digits picked at random | 294 on average | $3.87 |
+| **Luna, and Gemini where Luna is unsure** | **173** | **$3.87** |
+| Gemini alone | 169 | $10.44 |
+| Majority vote of Luna, Gemini and Claude Haiku 5.5 | 176 | $11.07 |
+
+- **Luna's doubt points to the right digits.** It left 41% fewer mistakes than picking as many digits at random.
+- **Gemini corrected 250 of Luna's mistakes** and turned 64 right answers wrong.
+- **Both goals were set before the first paid call, and both were met:** beat random picks, and stay within half a percentage point of Gemini alone for less money.
+- **This is one test, on digits only.** Before real use, check samples of what Luna keeps and of what goes to Gemini.
+- **Don't compare these numbers with the digit tests above:** the digits are others, and Luna and Gemini each got ten labeled example pictures with the question. That makes Gemini about ten times as expensive as with the simple question alone.
+
+**[When is a second opinion worth paying for?](https://drive.google.com/file/d/1ebCxdFWinXLLIIm_HTe-0pTGIc9uXZ-f/view)** The full results in three pages (PDF) · [All numbers, and how it was done](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)
+
 ## Which models are tested
 
 | Role | Model |
@@ -127,6 +158,8 @@ Details: [current experiments](EXPERIMENTS.md#the-answer--22-and-23-december-202
 | Drafter | The stronger AI model that studies mistakes and writes one new rule at a time. |
 | Harness | The program around the AI models. It asks the judges, finds their mistakes, has the drafter write a rule and keeps the rule only if the gate lets it pass. RUSH is such a harness. |
 | Decisions API | A service that answers a yes or no question, or picks from a list of answers, with probabilities instead of text. |
+| Learning | RUSH's first pillar: a judge gets more accurate through trees, graphs and examples. |
+| Graduation & Escalation | RUSH's second pillar: decisions get cheaper while the required quality is kept. Where a cheap judge is unsure, a case escalates to a stronger one. As the cheap judge gets better, more decisions can graduate to it. [The test](#graduation--escalation-know-when-to-pay-for-a-second-opinion) |
 | Baseline | How off-the-shelf models score with one simple question and no rules. Every learned policy is compared with it. |
 | Recall | Of the items that should be flagged, the share that was caught. |
 | False positive rate (FPR) | Of the items that should not be flagged, the share that was flagged by mistake. |

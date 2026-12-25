@@ -1,28 +1,35 @@
 /* Compact, dataset-specific snapshot above the study notes. The newest results (web/standing.js) come
    first and share its look. */
-#studyResults,#studyStanding,#otherWays {
+#studyResults,#studyStanding,#otherWays,#escalation {
   --sr-pad:clamp(14px,2.1vw,26px);
   color:var(--text);font:15px/1.45 var(--font-sans);font-variant-numeric:tabular-nums;
   margin:0 0 18px;min-width:0;
 }
 #studyResults:empty, #srExtra:empty, #archivedPrompts:empty {display:none}
-:is(#studyStanding,#otherWays)[hidden] {display:none}
+:is(#studyStanding,#otherWays,#escalation)[hidden] {display:none}
+/* What a tab has shown before keeps its height free while it loads again (standing.js). */
+#studyStanding:has(> [role=status]),:is(#otherWays,#escalation):empty {box-sizing:border-box;min-height:var(--late,0)}
 .results-report {display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;max-width:1200px;margin:0 auto 28px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .results-report a {min-height:44px;text-decoration:none}
 .results-report span {flex:1 1 280px}
+.findings-parts {max-width:1200px;margin:0 auto 30px;font-size:15.5px;line-height:1.5;color:var(--muted)}
+.findings-parts > span {display:block}
+.findings-parts > span + span {margin-top:5px}
+.findings-parts b {font-weight:620;color:var(--text)}
+.findings-parts a {padding-block:8px;color:var(--action);font-weight:620;text-decoration:underline;text-underline-offset:3px}
 #studyStanding > article {margin-bottom:36px}
 #studyStanding article :not(.sr-head) + h3 {margin-top:26px}
-:is(#studyStanding,#otherWays) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
+:is(#studyStanding,#otherWays,#escalation) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}
 #studyStanding .study-verdicts p {color:var(--text)}
 #studyStanding .study-verdicts small {color:var(--muted);font-size:14px}
 #studyStanding .study-verdicts :is(h4,ul) {margin:0}
-:is(#studyResults,#studyStanding,#otherWays) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
-:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
-:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
-:is(#studyResults,#studyStanding,#otherWays,#archivedPrompts) b {font-weight:620;color:var(--text)}
-:is(#studyResults,#studyStanding,#otherWays) .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
-:is(#studyResults,#studyStanding,#otherWays) .sr-head .sr-meta {color:var(--nav-ink)}
+:is(#studyResults,#studyStanding,#otherWays,#escalation) h2 {margin:7px 0 17px;font:var(--display-weight) clamp(27px,3.2vw,44px)/1.04 var(--font-display);color:var(--text);letter-spacing:var(--display-tracking);text-wrap:balance}
+:is(#studyResults,#studyStanding,#otherWays,#escalation,#archivedPrompts) h3 {font:650 18px/1.25 var(--font-sans);letter-spacing:-.02em;margin:0 0 5px;color:var(--text)}
+:is(#studyResults,#studyStanding,#otherWays,#escalation,#archivedPrompts) p {font:inherit;margin:0;color:var(--muted);text-wrap:pretty}
+:is(#studyResults,#studyStanding,#otherWays,#escalation,#archivedPrompts) b {font-weight:620;color:var(--text)}
+:is(#studyResults,#studyStanding,#otherWays,#escalation) .sr-meta {font:560 12px/1.4 var(--mono);text-transform:uppercase;color:var(--muted);letter-spacing:.065em}
+:is(#studyResults,#studyStanding,#otherWays,#escalation) .sr-head .sr-meta {color:var(--nav-ink)}
 .sr-main,.sr-more {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .sr-main {border:1px solid var(--line);border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--panel);overflow:hidden}
 .sr-main>div {padding:var(--sr-pad);min-width:0}
@@ -106,7 +113,7 @@
 #otherWays {padding-top:26px;border-top:1px solid var(--line)}
 #otherWays h2 {font-size:clamp(23px,2.4vw,32px)}
 #otherWays a {color:var(--action);text-decoration:underline;text-underline-offset:3px}
-#otherWays ul {margin:6px 0 0;padding-left:20px}
+:is(#otherWays,#escalation) ul {margin:6px 0 0;padding-left:20px}
 .ow-table {width:100%;max-width:900px;margin:0 0 20px;border-collapse:collapse;font-size:15px}
 .ow-table :is(th,td) {padding:14px 12px 14px 0;border-bottom:1px solid var(--line);vertical-align:top;text-align:right}
 .ow-table :is(th,td):last-child {padding-right:0}
@@ -125,6 +132,31 @@
   .ow-table td::before {content:attr(data-name);color:var(--muted)}
   .ow-table td small {display:inline}
 }
+
+/* Graduation & Escalation (escalation.js), the topic after all of the learning. The way that was tested stands out. */
+#escalation {margin-top:52px;padding-top:34px;border-top:1px solid var(--edge)}
+#escalation h2 {margin-bottom:6px}
+#escalation .es-lead {margin-bottom:18px;font-size:clamp(19px,1.9vw,23px);line-height:1.3;color:var(--text)}
+#escalation h3 {margin-top:30px;text-wrap:balance}
+#escalation :is(p,li) {max-width:76ch}
+#escalation li + li {margin-top:7px}
+#escalation .results-report {gap:8px 16px;margin-top:20px}
+#escalation .ui-btn {white-space:normal;text-align:center}
+.es-table {margin:14px 0 18px}
+.es-table :is(th,td) {padding-right:22px;text-align:left;vertical-align:middle}
+.es-table th:first-child {width:36%}
+.es-table .is-tested th {font-weight:620}
+.es-bar {display:flex;align-items:center;gap:9px;white-space:nowrap}
+.es-bar i {flex:none;width:calc((100% - 64px)*var(--share));min-width:2px;height:14px;border-radius:0 4px 4px 0;background:color-mix(in srgb,var(--muted) 62%,transparent);transform-origin:left;transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.es-table .is-tested i {background:var(--action)}
+.es-table .is-waiting i {transform:scaleX(0)}
+.es-table tr:not(.is-tested) b {font-weight:450}
+@media (max-width:620px) {
+  .es-table th:first-child {width:auto}
+  .es-table td::before {flex:0 0 66px}
+  .es-table .es-bar {flex:1}
+}
+@media print {.es-table .is-waiting i {transform:none}}
 
 /* The labeled pictures that come with a rule, wherever the rule is shown. */
 .rule-pictures {margin:12px 0 0}

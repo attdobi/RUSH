@@ -434,22 +434,12 @@
     renderCosts();
   });
   renderCosts();
-  // Where the experiments stand comes in after the page has loaded and pushes everything below it down. A tab
-  // that has shown it before keeps its height free, so that Back and Reload come out where the reader was.
-  const LATE = 'rush-overview-late', late = ['introStanding', 'introExperiments'].map((id) => document.getElementById(id));
-  const width = () => document.documentElement.clientWidth;
-  let returning = false;
-  try {
-    const known = JSON.parse(window.sessionStorage.getItem(LATE));
-    if (known?.width === width()) {
-      late.forEach((part, i) => { part.hidden = false; part.style.setProperty('--late', `${known.heights[i]}px`); });
-      returning = ['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type);
-    }
-  } catch { /* Without storage it comes in as on a first visit. */ }
+  // Where the experiments stand comes in after the page has loaded.
+  const late = ['introStanding', 'introExperiments'].map((id) => document.getElementById(id));
+  const heights = window.rushStudyFormat.keepHeights('rush-overview-late', late);
+  let { returning } = heights;
   function noteHeights() {
-    if (!host.offsetHeight || !late.at(-1).childElementCount) return; // Another view is open, or it is not in yet.
-    const heights = late.map((part) => part.getBoundingClientRect().height);
-    try { window.sessionStorage.setItem(LATE, JSON.stringify({ width: width(), heights })); } catch { /* see above */ }
+    if (host.offsetHeight && late.at(-1).childElementCount) heights.note(); // Else another view is open, or it is not in yet.
   }
   // The part that the address names keeps its place until the reader moves the page. The page also moves by
   // itself while its fonts and that list come in, so only the reader's hand counts.

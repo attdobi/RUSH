@@ -1,6 +1,7 @@
 // Browser check that the reader keeps the place on the Overview. Where the experiments stand comes in after the page
 // has loaded, above most of it. The address of a part, a reader who scrolls on before that, and the browser's Back
-// from a drawing all have to come out right. After Back the Run form still has its own drafter.
+// from a drawing all have to come out right. After Back the Run form still has its own drafter. The same goes for
+// Findings, where everything comes in late: its last part by its address and its link, Back and Reload.
 // Run against a local server. Every request other than a GET to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/overview-place.cjs
 'use strict';
@@ -9,19 +10,21 @@ const { chromium } = require('playwright');
 
 const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
 assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
-const PART = '#about-graph-tree';
-const place = page => page.locator(PART).evaluate(part => part.getBoundingClientRect().top);
+const PART = '#about-graph-tree', LAST = '#escalation';
+const place = (page, part = PART) => page.locator(part).evaluate(el => el.getBoundingClientRect().top);
 const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}: at ${now.toFixed(0)}, not at ${then.toFixed(0)}`);
 
 (async () => {
   const browser = await chromium.launch();
   // Each page waits for the answer about the studies until the test lets it in. A page that is left again is opened with
   // motion, as for most readers: the browser stops emulating less motion while it leaves, and that alone moves the page.
-  const open = async (width, reducedMotion = 'reduce') => {
+  const open = async (width, reducedMotion = 'reduce', safari = false) => {
     const phone = width < 600, errors = [], waiting = [];
     const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion });
     // Where the part stood when its link was tapped. The browser of the test can scroll a little to reach the link.
     await context.addInitScript(part => addEventListener('click', () => sessionStorage.setItem('left', document.querySelector(part).getBoundingClientRect().top), true), PART);
+    // Safari does not move along by itself when something comes in above the reader's place.
+    if (safari) await context.addInitScript(() => { const css = new CSSStyleSheet(); css.replaceSync('* {overflow-anchor:none !important}'); document.adoptedStyleSheets = [css]; });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
@@ -32,18 +35,18 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
     });
     return {
       page,
-      async loaded(way) { await way(); await page.waitForTimeout(400); return place(page); },
-      async listed() {
+      async loaded(way, part) { await way(); await page.waitForTimeout(400); return place(page, part); },
+      async listed(part) {
         await Promise.all(waiting.splice(0).map(route => route.continue().catch(() => {}))); // One can be of a page that is gone.
         await page.waitForFunction(() => document.querySelector('#introExperiments').childElementCount);
         await page.waitForTimeout(300);
-        return place(page);
+        return place(page, part);
       },
       async close() { assert.deepEqual(errors, []); await context.close(); }
     };
   };
   try {
-    for (const width of [320, 390, 1440]) {
+    await Promise.all([320, 390, 1440].map(async width => {
       const to = (page, address) => () => page.goto(origin + address, { waitUntil: 'load' });
       // By its address, for a reader who stays and for two who scroll on before the list is in.
       for (const move of [null, page => page.mouse.wheel(0, 500), page => page.keyboard.press('PageDown')]) {
@@ -80,13 +83,41 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         near(await listed(), Number(await page.evaluate(() => sessionStorage.getItem('left'))), `${what}, with the list`);
         await close();
       }
+      // On Findings all studies come in above the last part. It stays for a reader who came by its address, and lets go of one who moves on.
+      for (const move of [null, page => page.mouse.wheel(0, -300)]) {
+        const { page, loaded, listed, close } = await open(width, 'reduce', true), stood = await loaded(to(page, '/web/?demo=mnist' + LAST), LAST);
+        assert.ok(stood > 0 && stood < 160, `${width}: the address opens the last part of Findings, at ${stood.toFixed(0)}`);
+        await page.mouse.move(150, 300);
+        const read = move ? await loaded(() => move(page), LAST) : stood;
+        near(await listed(LAST), read, `${width}: ${move ? 'a reader who scrolled back from the last part' : 'the last part of Findings'} stays`);
+        if (!move) {
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+          near(await loaded(() => page.locator(`#findingsParts a[href="${LAST}"]`).click(), LAST), stood, `${width}: the link at the top leads there`);
+        }
+        await close();
+      }
+      // Reload, and Back from the other dataset, come out where the reader was: in the middle of Findings and at its end.
+      for (const top of [600, 1e6]) {
+        const { page, loaded, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        await loaded(to(page, '/web/?demo=mnist#findings'));
+        await listed();
+        await page.evaluate(to => window.scrollTo({ top: to, behavior: 'instant' }), top);
+        const left = await spot();
+        for (const [way, go] of [['Reload', () => page.reload()], ['Back', async () => { await page.goto(origin + '/web/?demo=genai#findings'); await page.goBack(); }]]) {
+          await loaded(go);
+          near(await spot(), left, `${width}: ${way} on Findings`);
+          await listed();
+          near(await spot(), left, `${width}: ${way} on Findings, with the studies`);
+        }
+        await close();
+      }
       // Nothing moves a page that is at its top.
       const { page, loaded, listed, close } = await open(width);
       await loaded(to(page, '/web/?demo=mnist#findings'));
       await listed();
       assert.equal(await page.evaluate(() => window.scrollY), 0, `${width}: Findings opens at its top`);
       await close();
-      console.log(`${width}: the address, a reader who scrolls on early, Back from both drawings, twice in a hurry too, and Findings keep their place`);
-    }
+      console.log(`${width}: the address, a reader who scrolls on early, Back from both drawings, twice in a hurry too, Findings and its last part, Reload and Back there keep their place`);
+    }));
   } finally { await browser.close(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; });

@@ -79,6 +79,26 @@
       for (const el of folds()) if (open.has(nameOf(el))) el.parentElement.open = open.get(nameOf(el));
       if (used) [...host.querySelectorAll('a, button, select, summary, [tabindex]')].find((el) => nameOf(el) === used)?.focus({ preventScroll: true });
     },
+    // Parts that come in after the page has loaded push everything below them down. A tab that has shown them before
+    // keeps their heights free (--late), so that Back and Reload come out where the reader was.
+    keepHeights(name, parts) {
+      const width = () => document.documentElement.clientWidth;
+      let returning = false;
+      try {
+        const known = JSON.parse(window.sessionStorage.getItem(name));
+        if (known?.width === width()) {
+          parts.forEach((part, i) => { if (known.heights[i]) { part.hidden = false; part.style.setProperty('--late', `${known.heights[i]}px`); } });
+          returning = ['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type);
+        }
+      } catch { /* Without storage they come in as on a first visit. */ }
+      return {
+        returning,
+        note() {
+          const heights = parts.map((part) => part.getBoundingClientRect().height);
+          try { window.sessionStorage.setItem(name, JSON.stringify({ width: width(), heights })); } catch { /* see above */ }
+        }
+      };
+    },
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.
     pct: (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(n < 0.01 ? 2 : 1))}%` : '—'),

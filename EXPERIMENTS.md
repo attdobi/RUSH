@@ -2,6 +2,8 @@
 
 **Does a policy that grows from labeled examples improve decisions over the simple question?** Compare the last retained policy with step 0 of the same run, for each labeler alone and for their majority vote. A better vote alone cannot establish that every labeler benefited. [The answer so far](#the-answer--22-and-23-december-2026) stands first, then every run behind it.
 
+**Who should decide, at the best price?** That is RUSH's second pillar, with a section of its own: [Graduation & Escalation](#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026). On digits, asking a stronger judge only where a cheap one was unsure was nearly as accurate as asking the stronger one every time, for 63% less.
+
 **[Results report for 20 to 22 December](docs/RESULTS-2026-12-22.md)** · [Technical reference](docs/TECHNICAL-REFERENCE.md) · [Standard growth protocol and diagram](docs/standard-growth.md) · [Round-one run log](EXPERIMENTS-AND-LEARNINGS.md) · [Handoff](HANDOFF.md)
 
 ## The answer · 22 and 23 December 2026
@@ -269,6 +271,58 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 | Chance | A change must be unlikely as chance, p up to 0.10 | p up to 0.05, counted by request | Small real gains may have been refused |
 | Who walks the tree | The Decisions API, 4 levels and 16 ends | Haiku, 6 levels, up to 320 ends | Graph and tree had the same labeler |
 | Review | A person can review each new version | The kept rules were judged by their numbers | |
+
+## Graduation & Escalation: know when to pay for a second opinion · 24 December 2026
+
+RUSH has two pillars. *Learning* improves a judge's accuracy through trees, graphs and examples: that is every other section on this page. *Graduation & Escalation* brings down the cost of decisions while the required quality is kept. Where a cheap judge is unsure, a stronger, more expensive one decides (escalation). As the cheap judge gets better, more decisions can move down to it (graduation). This test is about escalation. No rule changes in it.
+
+**Can the cheap judge's own doubt tell where the stronger one should decide?** On digits, yes. GPT-6 Luna read 8,500 digits, and Gemini Decision 2 decided the 2,909 on which Luna was less than 90% sure. That left 173 mistakes. With as many digits picked at random it would have been 294. Gemini alone makes 169, for $10.44 in place of $3.87.
+
+Another agent ran this test outside this repository, on the owner's word, for $11.08. Its write-up: **[When is a second opinion worth paying for?](https://drive.google.com/file/d/1ebCxdFWinXLLIIm_HTe-0pTGIc9uXZ-f/view)** (PDF, 3 pages). Only its totals were shared. The single answers are neither here nor on the site.
+
+**How it was done**
+
+- **The digits.** The 10,000 official MNIST test digits without the 1,500 that RUSH had set aside for older tests. A search of all records by id, file and pixels found no other one that a language model had read for RUSH. Only a small trained network had been scored on all 10,000 before, and its answers play no part here.
+- **One reading by each judge,** all at 280 x 280 pixels. Luna answered through OpenAI's Decisions API, 25 digits per request, and Gemini Decision 2 through Google's, one per request. Each saw ten labeled example digits of its own, one for every digit, picked earlier from training digits. Claude Haiku 5.5 got the simple question for ten digits at a time.
+- **Every way of deciding was worked out from these answers,** and so was its cost. No digit was read twice. Picks at random are the average of 1,000 draws of 2,909 digits.
+- **Fixed before the first paid call:** the list of digits, the prompts, the limit of 90% and the two goals (`ce45efd` in that agent's own repository). Where Luna was exactly 90% sure, its answer stayed.
+
+| Who decides | Mistakes | Right | Mistakes per 1,000 digits (95% interval) | Digits Gemini reads | Cost | Cost per 1,000 right answers |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Luna alone | 359 | 95.78% | 42.2 (38.0 to 46.6) | none | $0.29 | $0.036 |
+| Luna, and Gemini on as many digits picked at random | 294.2 | 96.54% | 34.6 (31.3 to 38.0) | 2,909 | $3.87 | $0.471 |
+| **Luna, and Gemini where Luna is unsure** | **173** | **97.96%** | 20.4 (17.5 to 23.4) | 2,909 | **$3.87** | $0.464 |
+| Gemini alone | 169 | 98.01% | 19.9 (16.9 to 22.9) | 8,500 | $10.44 | $1.253 |
+| Majority vote of the three | 176 | 97.93% | 20.7 (17.8 to 23.8) | 8,500 | $11.07 | $1.330 |
+| Claude Haiku 5.5 alone, for comparison | 436 | 94.87% | 51.3 (46.9 to 55.8) | none | $0.34 | $0.042 |
+
+**What came out**
+
+- **First goal, met: better than picking at random.** 14.3 fewer mistakes per 1,000 digits (95% interval 11.6 to 16.9), which is 41% fewer. The cost is the same, so the gain comes from Luna's doubt alone.
+- **Second goal, met: nearly as accurate as Gemini alone, and cheaper.** 0.05 percentage points less accurate (from 0.14 less to 0.05 more), where half a point was allowed, for 63% less.
+- **Gemini corrected 250 of Luna's mistakes** and turned 64 right answers wrong.
+- **The vote of all three** costs the most and does no better than this rule. On 71 digits the three gave three different answers, and Gemini's counted.
+- **By digit** it helped on nine of ten against picks at random, most on the 8, and it was a little worse on the 2. The test was not planned to decide this.
+
+| Mistakes by digit | Images | Luna alone | At random | Where Luna is unsure | Gemini alone | Majority vote | Haiku alone |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 830 | 31 | 21.0 | 5 | 2 | 10 | 23 |
+| 1 | 985 | 10 | 8.7 | 6 | 6 | 6 | 7 |
+| 2 | 882 | 24 | 27.4 | 32 | 34 | 20 | 55 |
+| 3 | 860 | 26 | 21.1 | 12 | 12 | 11 | 25 |
+| 4 | 832 | 6 | 5.3 | 2 | 4 | 3 | 19 |
+| 5 | 742 | 29 | 21.9 | 8 | 8 | 12 | 25 |
+| 6 | 808 | 24 | 20.3 | 11 | 13 | 13 | 36 |
+| 7 | 878 | 62 | 45.4 | 17 | 13 | 14 | 18 |
+| 8 | 824 | 96 | 80.3 | 53 | 50 | 62 | 197 |
+| 9 | 859 | 51 | 42.9 | 27 | 27 | 25 | 31 |
+
+**How far it reaches**
+
+- **One test, on digits only.** It says nothing about other images or real traffic. Before real use, check samples of both groups: what Luna keeps and what goes to Gemini.
+- **These 8,500 digits are used now.** Never tune anything on them and never call them fresh again. Of the 10,000 official test digits only 480 have no answer of a language model on record, and they are part of the 1,500 set aside.
+- **Do not compare these numbers with the digit tests above.** The digits and the prompts are others, and Gemini is Gemini Decision 2 here, not Gemini 3.5 Flash-Lite. Its price is another one too: $1.23 per 1,000 digits, against [$0.13 with the simple question](docs/decisions-audit.md), because its ten example pictures go with every single digit. Luna reads 25 digits per request, so its examples hardly cost anything.
+- **Earlier tests with other judges** also asked a stronger model about doubtful images: [Opus where Sonnet was unsure](#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026), [a third look where two readings disagree](#a-third-look-where-two-readings-disagree--23-december-2026), and the second look at 4,000 digits that Findings lists under "Other ways to read digits".
 
 ## Baseline on 1,000 images · 22 December 2026
 
