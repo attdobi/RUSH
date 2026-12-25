@@ -133,6 +133,7 @@
       if (inStudies && !['studyResults','evidenceReview'].includes(anchor)) $('#studyNotes').open=true;
       const view = !anchor || anchor === 'home' || anchor.startsWith('about-') ? 'about' :
         inStudies || inOldest ? 'benchmarks' :
+        anchor === 'escalation' ? 'findings' :
         (VIEWS.includes(anchor) ? anchor : (isLabAnchor(anchor) ? 'lab' : 'loop'));
       // The current experiments are never on one page with the archive or the side test.
       // Prompt lab opens on its example, and a current run in it only by an address that asks for one.
@@ -175,8 +176,10 @@
     });
     route();
     window.addEventListener('hashchange', route);
-    // A fragment matching the section's ID can otherwise hide the navigation.
+    // A fragment matching the section's ID can otherwise hide the navigation. A reader who comes back to Findings
+    // stays at the place that the browser found again (standing.js).
     window.addEventListener('load', () => {
+      if (location.hash === '#findings' && window.rushFindingsReturn) return;
       if ([...VIEWS, 'archive'].includes(location.hash.slice(1))) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   }
