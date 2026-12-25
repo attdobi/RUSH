@@ -9,7 +9,8 @@ k=0), then run k_max cycles of
     ->  evaluate candidate on the FIXED seeded validation (gate) partition
     ->  default gate: recall and false positive rate with paired checks
         (legacy offline fixtures can also simulate a reviewer)
-    ->  accept: the candidate becomes the next policy-graph version
+    ->  accept: the candidate becomes the next policy-graph version, and all
+        images are read again under it before a later rule is checked
         skip:   the proposal is archived, the version stays
 
 while recording accuracy / F1 / precision / recall / FPR / FNR — per judge
@@ -793,7 +794,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="Fixed seeded validation (gate) set size.")
     ap.add_argument("--test-mode", choices=["fixed", "resample"], default="fixed",
                     help="fixed (default): one seeded validation (gate) partition for the whole "
-                         "run (required for recall_fpr). resample (macro_f1 only): re-draw the "
+                         "run (required for recall_fpr), read again before the first candidate "
+                         "after a kept rule. resample (macro_f1 only): re-draw the "
                          "gate partition every cycle from the not-yet-trained-on "
                          "pool and RE-EVALUATE the incumbent on it before the "
                          "candidate (paired eval on the same fresh images) — "
@@ -1767,6 +1769,8 @@ def main(argv: list[str] | None = None) -> int:
     gate_requests = (None if not args.sum_readings else [[i] for i in test_ids] if args.batch_size == 1
                      else original_gate_groups(records, test_ids, test_ids))
     standing: dict[str, Any] | None = None
+    # Did a rule pass on the validation reading that the next gate would compare with? Then it is a lucky one.
+    picked = False
     last_run_id: str | None = None
     exit_status = 0
     # Track the staged-but-undecided proposal so failure/stop paths can
@@ -3129,6 +3133,7 @@ def main(argv: list[str] | None = None) -> int:
             # 4-6. stage -> candidate eval -> gate rule. Contained per cycle:
             # a failure here archives the pending proposal, marks the CYCLE
             # failed, and moves on — it never abandons the whole experiment.
+            incumbent_cost = 0.0
             try:
                 from pipeline.policy_diff import ALLOWED_POLICY_MODELS
 
@@ -3164,14 +3169,15 @@ def main(argv: list[str] | None = None) -> int:
                 # images, at ~+1 test eval per cycle. K-folds-over-parallel-
                 # runs remains the cross-run variant of the same idea.
                 gate_test_ids, gate_truth = test_ids, test_truth
-                incumbent_cost = 0.0
+                fresh_images = False
                 if args.test_mode == "resample":
                     eligible_test = [
                         r for r in records
                         if r.split == "dev_golden"
                         and r.sample_id not in used_train_ids
                     ]
-                    if len(eligible_test) > args.test_n:
+                    fresh_images = len(eligible_test) > args.test_n
+                    if fresh_images:
                         gate_test_ids, _rest = exp.partition_test_train(
                             eligible_test, seed=exp.cycle_seed(seed, k),
                             test_n=args.test_n,
@@ -3180,38 +3186,43 @@ def main(argv: list[str] | None = None) -> int:
                             manifest, task=task, restrict_ids=gate_test_ids
                         ))
                         cycle["test_ids"] = gate_test_ids
-                        _phase(
-                            f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                            f"{state['current_version']} on fresh validation (gate) images "
-                            f"({len(gate_test_ids)})"
-                        )
-                        incumbent_run = _label_pass(
-                            models=models, area=area, sample_ids=gate_test_ids,
-                            manifest=manifest, concurrency=args.concurrency,
-                            batch_size=args.batch_size, live=live,
-                            policy_version=state["current_version"],
-                            label=f"k{k} incumbent validation (gate) eval",
-                            step=k, stage="validation",
-                            on_progress=_progress_phase(
-                                f"cycle {k}/{args.k_max}: re-evaluating incumbent "
-                                "on fresh validation (gate) images"
-                            ),
-                        )
-                        last_run_id = cycle["test_run_id"] = incumbent_run["run_id"]
-                        incumbent_cost = _run_cost(incumbent_run["run_id"])
-                        _add_cost(incumbent_cost)
-                        _ingest(incumbent_run["run_id"])
-                        current_test_metrics = _dev_panel_metrics(
-                            _run_dir(incumbent_run["run_id"]), gate_test_ids,
-                            gate_exclude,
-                        )
-                        current_test_run_id = incumbent_run["run_id"]
                     else:
                         _phase(
                             f"cycle {k}/{args.k_max}: resample pool too small "
                             f"({len(eligible_test)} <= test_n, the validation (gate) size) — falling back to "
                             "the fixed partition"
                         )
+                if fresh_images or picked:
+                    # The gate's last reading of the current policy is of other images, or it is the one that
+                    # let a rule in. That rule passed partly because the reading came out high, and next to
+                    # its luck this candidate would look worse than it is.
+                    which = "fresh validation (gate) images" if fresh_images else (
+                        "the validation (gate) images again, after a kept rule")
+                    _phase(f"cycle {k}/{args.k_max}: re-evaluating incumbent {state['current_version']} "
+                           f"on {which} ({len(gate_test_ids)})")
+                    incumbent_run = _label_pass(
+                        models=models, area=area, sample_ids=gate_test_ids, manifest=manifest,
+                        concurrency=args.concurrency, batch_size=args.batch_size, live=live,
+                        bypass_label_cache=not fresh_images,
+                        policy_version=state["current_version"],
+                        label=f"k{k} incumbent validation (gate) eval",
+                        step=k, stage="validation",
+                        on_progress=_progress_phase(
+                            f"cycle {k}/{args.k_max}: re-evaluating incumbent on {which}"),
+                    )
+                    if standing:
+                        standing = exp.read_again(
+                            standing, *(exp.load_votes(_run_dir(i)) for i in (
+                                current_test_run_id, incumbent_run["run_id"])),
+                            gate_truth, task=task, system_exclude=gate_exclude, basis=gate_basis)
+                    last_run_id = cycle["test_run_id"] = current_test_run_id = incumbent_run["run_id"]
+                    picked = False
+                    incumbent_cost = _run_cost(current_test_run_id)
+                    _add_cost(incumbent_cost)
+                    _ingest(current_test_run_id)
+                    if fresh_images:
+                        current_test_metrics = _dev_panel_metrics(
+                            _run_dir(current_test_run_id), gate_test_ids, gate_exclude)
                 candidate_gen = f"{area}.{experiment_id}.k{k}"
                 cycle["candidate_generator"] = candidate_gen
                 candidate_dir = exp.materialize_candidate(
@@ -3337,7 +3348,7 @@ def main(argv: list[str] | None = None) -> int:
                     if cycle.get("candidate_run_id") else 0.0
                 )
                 cycle["cost_usd"] = round(
-                    train_cost + drafter_cost + cand_cost + screen_cost
+                    train_cost + drafter_cost + incumbent_cost + cand_cost + screen_cost
                     + float((cycle.get("gate_reask") or {}).get("cost_usd") or 0.0), 6
                 )
                 cycle["closed_at"] = exp.utcnow_iso()
@@ -3395,7 +3406,9 @@ def main(argv: list[str] | None = None) -> int:
                     ],
                     value_before=value_before,
                     value_after=value_after, epsilon=args.epsilon,
-                    metric_pass=metric_pass, metrics_before=current_test_metrics,
+                    metric_pass=metric_pass,
+                    metrics_before=_dev_panel_metrics(
+                        _run_dir(current_test_run_id), gate_test_ids, gate_exclude),
                     metrics_after=candidate_metrics,
                     diffs=get_proposal(repo_root=ROOT, proposal_id=proposal["proposal_id"])
                     .get("diffs", []),
@@ -3517,6 +3530,8 @@ def main(argv: list[str] | None = None) -> int:
                 cycle["status"] = "accepted"
                 current_test_metrics = candidate_metrics
                 current_test_run_id = cand_run["run_id"]
+                # A gate that is off keeps every edit, so its readings are not picked for their luck.
+                picked = args.gate_mode != "off"
                 if args.sum_readings:
                     standing = comparison
                 # The training check has a reading under the new policy already. It is not kept: the

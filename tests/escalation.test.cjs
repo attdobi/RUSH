@@ -2,7 +2,7 @@
 // Findings draws them.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
@@ -12,13 +12,13 @@ const digits = data.areas.MNIST_Digits;
 const [luna, random, unsure, gemini, vote] = digits.ways;
 const less = (part, whole) => `${Math.round(100 * (1 - part / whole))}%`;
 
-async function drawn(area, scope = {}, hash = '#findings') {
+async function drawn(area, scope = {}, hash = '#findings', { answer = { ok: true, json: async () => data }, hidden = true } = {}) {
   const seen = { scrolled: 0, on: {}, resized: null }, rows = digits.ways.map(() => ({ classList: { add() {}, remove() {} } }));
-  const parts = { hidden: true }, host = { hidden: true, innerHTML: '', parentElement: {}, querySelectorAll: () => rows, scrollIntoView: () => { seen.scrolled += 1; } };
-  const window = { rushActiveDemo: () => ({ policyGraph: { area } }), location: { hash }, matchMedia: () => ({ matches: false }), addEventListener: (name, run) => { (seen.on[name] ||= []).push(run); }, ...scope };
+  const parts = { hidden }, host = { hidden, innerHTML: '', parentElement: {}, querySelectorAll: () => rows, scrollIntoView: () => { seen.scrolled += 1; } };
+  const window = { rushActiveDemo: () => ({ policyGraph: { area } }), location: { hash }, matchMedia: () => ({ matches: false }), setTimeout: (run) => run(), addEventListener: (name, run) => { (seen.on[name] ||= []).push(run); }, ...scope };
   const page = { window, URL, document: { getElementById: (id) => (id === 'findingsParts' ? parts : host), currentScript: { src: 'http://localhost/web/escalation.js?v=1' } },
     ResizeObserver: class { constructor(run) { seen.resized = run; } observe() {} }, IntersectionObserver: class { observe() {} },
-    fetch: async (url) => { assert.equal(String(url), 'http://localhost/web/escalation.json?v=1'); return { ok: true, json: async () => data }; } };
+    fetch: async (url) => { assert.equal(String(url), 'http://localhost/web/escalation.json?v=1'); return answer; } };
   runInNewContext(read('web', 'study-format.js'), page);
   runInNewContext(read('web', 'escalation.js'), page);
   await new Promise(setImmediate);
@@ -37,8 +37,10 @@ test('the figures follow from one another', () => {
   assert.ok(said.includes(`${less(unsure.mistakes, random.mistakes)} fewer mistakes`) && said.includes(`corrected ${corrected} of`) && said.includes(`turned ${broken} right answers`));
 });
 
-test('README and EXPERIMENTS give the same figures, names and link', () => {
-  for (const name of ['README.md', 'EXPERIMENTS.md']) {
+// The site's own copy of this repository comes without the two documents.
+const documents = ['README.md', 'EXPERIMENTS.md'], here = documents.every((name) => existsSync(join(__dirname, '..', name)));
+test('README and EXPERIMENTS give the same figures, names and link', { skip: !here && 'the documents are not here' }, () => {
+  for (const name of documents) {
     const [, section] = read(name).split(`\n## ${data.title}: ${data.lead[0].toLowerCase()}${data.lead.slice(1)}`);
     const text = section.split('\n## ')[0];
     for (const { mistakes, cost_usd: usd } of digits.ways) assert.match(text, new RegExp(`\\| \\**${Math.round(mistakes)}\\b.*\\| \\**\\$${usd.toFixed(2)}\\b`), `${name}: ${mistakes}`);
@@ -57,6 +59,11 @@ test('Findings draws the way that was tested apart, only for its own dataset and
     const other = await drawn(area, scope);
     assert.deepEqual([other.host.hidden, other.parts.hidden], [true, true]);
   }
+});
+
+test('without its figures the part takes back the room that was kept free for it, and the two lines at the top', async () => {
+  const { host, parts } = await drawn('MNIST_Digits', {}, '#findings', { answer: { ok: false }, hidden: false });
+  assert.deepEqual([host.hidden, parts.hidden, host.innerHTML], [true, true, '']);
 });
 
 test('under its own address the part keeps its place until the reader moves the page', async () => {

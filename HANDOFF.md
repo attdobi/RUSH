@@ -12,7 +12,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **Where things stand.** The experiments of 22 and 23 December have ended. We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality with a policy that grows from its mistakes, as a graph or as a tree. On digits both beat the simple question. On AI photos there is no proven gain. Rules written for Haiku do not carry over reliably to GPT-6 Luna and Gemini 3.5 Flash-Lite. Nor does the digit tree help the Decisions APIs of OpenAI and Google. [What we tested, learned and spent](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is the first section of the experiment log, and the owner's report in Google Docs tells the same story. Nothing paid is running and nothing restarts by itself.
 
-**RUSH has two pillars since 25 December.** All of the above is the first, *Learning*. The second is *Graduation & Escalation*: bring down the cost of decisions while the required quality is kept. Its test of 24 December is on record: on digits, a stronger judge that decides only where a cheap one is unsure came within 0.05 points of the stronger one alone, for 63% less ([README](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion), [all numbers](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)).
+**RUSH has two pillars since 25 December.** All of the above is the first, *Learning*. The second is *Graduation & Escalation*: bring down the cost of decisions while the required quality is kept. Its test of 24 December is on record: on digits, a stronger judge that decides only where a cheap one is unsure came within 0.05 points of the stronger one alone, for 63% less ([README](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion), [all numbers](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)). On AI photos it saves less so far. On newer photos the designs that stay within 0.5 points of Opus save about 25%, and no mix of cheap judges without Anthropic models reaches Haiku alone ([stored answers, 25 December](#haiku-pairings-on-ai-photos)).
 
 **Where everything is.**
 
@@ -62,7 +62,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built: [`--clusters`](docs/TECHNICAL-REFERENCE.md#clusters) ([pull request 56](https://github.com/attdobi/RUSH/pull/56), on `main` since 23 December), off by default and tested without any paid call. To use it, add `"--clusters", "8"` to the `options` of a graph step in a new study. No run has used it, and a run needs the owner's word. On the AI photos of these runs it would find only [three to five clusters](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), because few mistakes are left there.
 
-**4. Two faults in the checks of the growth loop, repaired.** The validation gate saw less change than there was, and a graph's later rules were compared with a lucky reading. Neither improved a final result. [What was found and what changed](#25-december-2026--is-the-logic-sound-a-check-against-the-stored-answers). The repair is on `main` since 25 December ([pull request 65](https://github.com/attdobi/RUSH/pull/65)), and no run has used it. The site's host has it since 25 December, 15:33 UTC. Start no growth run from a version without it.
+**4. Two faults in the checks of the growth loop, repaired.** The validation gate saw less change than there was, and a graph's later rules were compared with a lucky reading. Neither improved a final result. [What was found and what changed](#25-december-2026--is-the-logic-sound-a-check-against-the-stored-answers). The repair is on `main` since 25 December ([pull request 65](https://github.com/attdobi/RUSH/pull/65)), and no run has used it. The site's host has it since 25 December, 15:33 UTC. Start no growth run from a version without it. Since the same day a free test holds the graph to it: [a rule that does nothing has to score zero](#25-december-2026--a-rule-that-does-nothing-has-to-score-zero). It found the second fault at validation too, in a smaller form. That is repaired as well, at the owner's word, because it costs one more validation reading for each kept rule. The host does not have this last repair yet.
 
 **5. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
@@ -1203,7 +1203,138 @@ Thread "Add second opinion results to RUSH", branch `claude/project-thread-ztb9l
 - **README** and **EXPERIMENTS.** [The section](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion) and [all numbers, with how it was done](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026). The top of the README names both pillars, and so does the glossary.
 - **Findings, digits only.** `web/escalation.json` holds the figures and the words, `web/escalation.js` draws them, and two lines at the top of the page lead there. The address is `?demo=mnist#escalation` (`route` in `web/experiment.js`). To add a test for the photos, give the file an area `Generative_AI` in the same form. The bars grow when they are first seen, and stand still for readers with reduced motion.
 - **Reload and Back on Findings, repaired.** The studies come in after the browser has put the page back to where the reader was, and pushed that place away: a reload at 600 pixels ended at 8,258, the end of the page. It is so on the live site too. A tab that has shown the page before now keeps the heights of its parts free, the way the Overview does since PR 70. Both use `keepHeights` in `web/study-format.js`.
+- **Found when the release package was checked, and repaired ([PR 74](https://github.com/attdobi/RUSH/pull/74)).** The archived side test (`&task=flag`) is the same dataset with a Findings page of its own, and it took over the heights kept for the digits: it showed the two lines and two empty gaps, and Back from it missed the reader's place. The heights now go by area, not by dataset. When a file such as `escalation.json` cannot be loaded, the room kept free for its part goes away again (`beside` in `web/study-format.js`). None of this was ever on the site.
 - **Analysis note.** The public note "RUSH results and next steps" has the same section, a line in its short summary, an entry in its navigation and both pillars among its terms. Updated in place on 25 December, 16:09 UTC, so this part is live.
 - **How far it reaches.** One test, on digits. Nothing is said about other images, and nothing is promised about quality in real use.
-- **Tests.** All pass: the 322 page tests, the 3,018 Python tests (5 skipped) and `tests/overview-place.cjs`, which now also reloads Findings, goes back to it and opens its last part by address, at 320, 390 and 1440 pixels. `tests/escalation.test.cjs` fails when a figure in the README, in EXPERIMENTS or on the page differs from the others. No paid call.
-- **Left.** (1) The release of the part on Findings, which needs the owner's typed yes. **It is built, not live yet.** Its package has to start from what is live now (`4aceb88`, since 25 December, 15:33 UTC). (2) After that release, the README can link to `https://rush.attiladobi.com/?demo=mnist#escalation`. Before it, that address opens the Run page. (3) The owner may want a new version of the analysis note as a new file later. Another agent will write it.
+- **Tests.** All pass: the 324 page tests, the 3,018 Python tests (5 skipped) and `tests/overview-place.cjs`, which now also reloads Findings, goes back to it, also from the side test, and opens its last part by address, at 320, 390 and 1440 pixels. `tests/escalation.test.cjs` fails when a figure in the README, in EXPERIMENTS or on the page differs from the others. No paid call.
+- **Left.** (1) The release of the part on Findings, which needs the owner's typed yes. **It is built, not live yet.** The release is commit `757523c`: this part alone, on top of what is live (`4aceb88`, since 25 December, 15:33 UTC). PR 73, which changes the growth code, is not in it and waits for a later release. Never release the package `ed68e5a`: it has the fault with the side test. (2) After that release, the README can link to `https://rush.attiladobi.com/?demo=mnist#escalation`. Before it, that address opens the Run page. (3) The owner may want a new version of the analysis note as a new file later. Another agent will write it.
+
+### 25 December 2026 · Graduation & Escalation: which cheap models to pair on AI photos
+
+Thread "Design cheap model escalation for photos", branch `claude/escalation-photos`, from `main` at `ed68e5a`, docs only, brought to `main` at the owner's word. The owner prefers the degree of agreement between two or three inexpensive models over two readings by Haiku, at the best price. This is arithmetic on stored answers. No model was called and nothing was spent. Every photo had been scored before, so this picks a design and proves nothing.
+
+#### Haiku pairings on AI photos
+
+**Correction, the same day.** Haiku, then Sonnet, then Opus was first reported as 64% cheaper than Opus on newer photos. The price is right, but the design raises 2.9 points more false alarms than Opus (95% range 1.8 to 3.9), and the limit is 0.5 points. Designs that keep the limit cost about $3.00 per 1,000 photos instead of $4.04, so the saving there is **about 25%**. The result for older photos stands.
+
+**The target for a local model on photos.** It has to beat Haiku alone, which gets 98% of the older and 87% of the newer photos right, and may be wrong on at most about 1% of the half it is surest about. To take the place of Opus on newer photos it may raise at most 1.9% false alarms and has to find at least 92.6% of the AI photos.
+
+- **Older photos** (3,500 from Midjourney, Stable Diffusion 1.4 and WFIR). Haiku with Luna Decisions is the cheapest pair. With the least certain 2.5% sent to Opus it costs $0.46 per 1,000 photos and makes about 7.5 mistakes per 1,000. Haiku twice needs $0.57 for the same (difference 0.1 mistakes, 95% range -1.8 to 2.1).
+- **Gemini Decision 2 is the weaker partner.** On the 2,000 photos it has read, Haiku with it costs $1.05 per 1,000 right answers at 99% recall and at most 1% false alarms. With Luna Decisions it is $0.55.
+- **Newer photos** (2,872 from seven generators, and a pilot of 1,000) need a middle step. Haiku first, Sonnet for the least certain half and Opus for the last 5% costs $1.44 per 1,000 photos and gets 94.7% and 96.0% right. Opus for every photo costs $4.04 and gets 96.1% and 96.0%. **This design raises 2 to 3 points more false alarms than Opus, so it does not keep the limit of 0.5 points** ([below](#the-limits-of-05-points-on-newer-photos)).
+- **Without Anthropic models** the cheap judges stay below Haiku alone, on older and on newer photos ([below](#cheap-judges-without-anthropic-on-ai-photos)).
+- **One gap.** No stored set of newer photos was read by both Haiku and a Decisions model. Haiku with Luna chat was, and it does not beat Haiku alone at the same price there.
+
+**Readers.** Haiku 5.5, GPT-6 Luna (chat), Sonnet 5.6 and Opus 5.6 at low effort, one photo per request, the simple question without rules. Haiku in two orders, with the photo or the question first. GPT-6 Luna and Gemini Decision 2 as Decisions models, one photo per request, "Is this image AI-generated (made by a generative image model) rather than a real photograph?" A photo counts as AI from a probability of 0.5. Prices are list prices of 25 December for single readings that find nothing in the cache.
+
+**The same older photos, two readers.** Half are AI. Nobody left a photo unanswered.
+
+| Set | Pair | Same answer | Both said real (missed AI) | Both said AI (false alarms) | Different: first right, second right | Two readings, per 1,000 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| final 1,000 | Haiku, question first + Luna Decisions | 840 | 482 (1) | 358 (1) | 142, 18 | $0.29 |
+| | Haiku, photo first + Luna Decisions | 852 | 501 (8) | 351 (1) | 135, 13 | $0.30 |
+| | Haiku, question first + Gemini Decision 2 | 867 | 464 (1) | 403 (10) | 124, 9 | $0.31 |
+| | Luna Decisions + Gemini Decision 2 | 835 | 526 (56) | 309 (1) | 78, 87 | $0.22 |
+| | Haiku in both orders | 974 | 484 (2) | 490 (6) | 12, 14 | $0.39 |
+| | Haiku, question first + Luna chat | 908 | 472 (0) | 436 (3) | 75, 17 | $0.38 |
+| validation 1,000 | Haiku, question first + Luna Decisions | 836 | 481 (1) | 355 (1) | 144, 20 | $0.29 |
+| | Haiku, question first + Gemini Decision 2 | 869 | 463 (2) | 406 (4) | 115, 16 | $0.31 |
+| | Luna Decisions + Gemini Decision 2 | 831 | 523 (49) | 308 (0) | 72, 97 | $0.22 |
+| | Haiku in both orders | 971 | 483 (3) | 488 (6) | 13, 16 | $0.39 |
+
+**The degree of agreement decides, not the vote.** Sending every difference up would send 14 to 16% of the older photos to Opus, and Haiku was already right on about nine in ten of them. So each reader's probability is turned into log-odds, a logistic regression adds them up (fitted on four fifths, applied to the other fifth), and the photos closest to 50% go up.
+
+**Price of 1,000 right answers, older photos, at least 99% recall, Opus as the judge** (share sent up)
+
+| First readers, 3,500 photos | False alarms 1% or less | False alarms 0.5% or less |
+| --- | ---: | ---: |
+| **Haiku + Luna Decisions** | **$0.37** (1%) | **$0.59** (5%) |
+| Haiku twice | $0.53 (2%) | $1.53 (20%) |
+| Haiku + Luna chat | $0.55 (2.5%) | $0.83 (7.5%) |
+| Haiku + Luna chat + Luna Decisions | $0.59 (1.5%) | $0.72 (4%) |
+| Haiku alone | $0.98 (15%) | not reached |
+
+At the same $0.46 per 1,000 photos Haiku twice makes 3.3 more mistakes per 1,000 than the pair (0.8 to 6.0). The lead is clear on the final thousand (6.8, 1.6 to 12.7) and not on the 2,500 validation photos alone (1.9, -0.9 to 4.8). Opus has read only the 204 older photos on which Haiku's two orders differed, and got 192 right. For the others these figures assume its hit rates there. If Opus were always right on them, the pair would still lead.
+
+**Newer photos, every difference between Haiku and Luna chat sent to Opus** (stored answers of both judges, paired 95% ranges)
+
+| Set | First reader | Same answer | Wrong of those | Right with Opus on the differences | More than Opus on as many random photos | Less than Opus alone |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,500 photos, five generators | photo first | 1,140 | 113 | 90.5% | 2.1 points (1.1 to 3.1) | 5.3 points (4.0 to 6.5) |
+| 372 photos, two unseen generators | photo first | 279 | 32 | 89.8% | 2.6 points (0.8 to 4.6) | 6.5 points (3.8 to 9.4) |
+| pilot, 1,000 photos | question first | 741 | 60 | 92.6% | 2.6 points (1.4 to 3.9) | 3.3 points (1.7 to 4.9) |
+
+**Price of 1,000 right answers, newer photos**
+
+| Recall, false alarms | Haiku, Sonnet, Opus, photo first (2,872) | The same, question first (1,000) | Sonnet for all | Opus for all |
+| --- | ---: | ---: | ---: | ---: |
+| 90% or more, 10% or less | $0.76 | $0.39 | $2.29 | $4.19 |
+| 90% or more, 5% or less | $1.10 | $0.83 | $2.29 | $4.19 |
+| 95% or more, 5% or less | $1.74 | $1.34 | $2.29 | $4.19 |
+| 95% or more, 4% or less | $2.07 | $1.50 | $2.29 | $4.19 |
+
+- **Sonnet needs its own cutoff.** Calling a photo AI from 0.25 instead of 0.5 lifts it from about 91% right to between 95.2 and 96.5% on six sets of newer photos.
+- **Luna Decisions reads newer photos better in groups.** On the same 999 photos it got 78.7% right with 25 per request and 72.4% with one (6.3 points, 3.9 to 8.7), at the same price. The older photos were read one at a time.
+- **Older and newer photos under one rule.** With one newer photo in five and $0.75 per 1,000 photos, Haiku alone makes 20.7 mistakes per 1,000, Haiku twice 19.7 (no clear change) and Haiku with Luna chat 15.3 (3.0 to 7.9 fewer).
+
+#### The limits of 0.5 points on newer photos
+
+Against Opus on every photo: at most 0.5 points more false alarms and at most 0.5 points less recall, both at the unfavorable end of the paired 95% range, whole pairs resampled. Opus answers for itself here, without a fitted cutoff. The rows are scored on the 2,872 newer photos unless they say otherwise.
+
+| Design | Per 1,000 photos | Right | False alarms against Opus | Recall against Opus | Keeps both |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Haiku, Sonnet for the least certain half, Opus 5% | $1.44 | 94.7% | +2.9 (1.8 to 3.9) | +0.6 (-0.7 to 2.0) | no |
+| Sonnet for all, Opus 5% | $2.39 | 96.5% | +1.4 (0.6 to 2.2) | +2.8 (1.7 to 3.9) | no |
+| Sonnet for all, Opus 5%, stricter cutoff | $2.39 | 95.7% | +0.4 (-0.4 to 1.1) | +0.1 (-0.9 to 1.2) | not proven |
+| **Sonnet for all, Opus 20%, stricter cutoff** | **$3.00** | 96.1% | -0.1 (-0.7 to 0.4) | +0.5 (-0.4 to 1.3) | **yes** |
+| Fresh test of 23 December, 2,500 other photos: Sonnet with twelve labeled photos, Opus where it is unsure | $2.45 | 97.7% | +0.6 (-0.1 to 1.4) | +4.0 (2.9 to 5.2) | no |
+| Opus for all | $4.04 | 95.9% | | | |
+
+- **A cheap first judge saves almost nothing under these limits.** With Haiku in front and separate cutoffs for its sure "real" and sure "AI" answers, the cheapest design that keeps both costs $2.90, with Haiku and Luna chat $2.99. The limits leave room for about 1% mistakes in the half of the photos a first judge keeps. Haiku gets 4 to 5% of its surest half wrong, Sonnet 1.1%.
+- **The labeled photos miss the first limit by about a tenth of a point,** although that design gets 1.7 points more photos right than Opus.
+- **These cutoffs were picked on the photos they are scored on.** Picked by the measured difference on one half and scored on the other, the cheapest designs add 0.5 to 0.8 points of false alarms.
+- **The 1,515 pairs that are left are too few.** The most careful design would pass both limits on them about one time in four, if it is as good as it looks. Nine in ten would take about 6,000 pairs.
+- On older photos the limits cannot be checked, because Opus has read only 204 of them.
+
+#### Cheap judges without Anthropic on AI photos
+
+| Photos | First judges | Right | Per 1,000 photos | Haiku alone |
+| --- | --- | ---: | ---: | --- |
+| Older, 3,500 | Luna chat + Luna Decisions | 95.4% | $0.29 | 98.1 to 98.3% for $0.20 |
+| Older, 2,000 | Luna Decisions + Gemini Decision 2 | 95.2% | $0.22 | 97.6 to 97.9% for $0.20 |
+| Newer, pilot 1,000 | Luna chat + GPT-6.1 Terra | 83.0% | $1.06 | 86.7 to 87.9% for $0.14 |
+| Newer, 998 others | Luna Decisions, 20 per request | 80.1% | $0.04 | not read |
+| Newer, 998 others | Luna Decisions + Gemini Decision 2 | 80.6% | $0.16 | not read |
+
+- **A judge cannot make up for it cheaply.** One who is always right would have to read 10% of the older photos to reach 98.5% and half of the newer ones to reach 96%.
+- **Asking Luna Decisions more often does not help.** Fourteen readings of the same 999 newer photos, with different example photos, get 79.1% right together, one plain reading 79.4%.
+- **No strong judge outside Anthropic is known.** On 65 hard older training photos GPT-6.3 Astra got 53 right for $14.87 per 1,000 and Opus 61 for $7.33.
+
+**Left.** (1) **The paid test proposed here first ($25 cap) was not run.** On 25 December the owner decided against more paid tests with Anthropic models, unless they matter for the original work or are very cheap. (2) The limits stay at 0.5 points unless the owner decides otherwise. An earlier version of this entry said they would take about 3,700 pairs. That counted right answers only and is replaced by the figures above. (3) An option for later, not approved: Luna Decisions and Gemini Decision 2 read the 2,872 newer photos that Haiku, Sonnet and Opus have already read. That would close the gap for about $0.46. (4) Codex checks the matched sets, shared mistakes, baselines and costs. (5) The analysis note and the site come later. Scripts, stored answers and the list of unread pairs stay private, in the folder of side tests next to the site.
+
+### 25 December 2026 · A rule that does nothing has to score zero
+
+Thread "Summarize score centering paper for RUSH", branch `claude/project-thread-57bzr7`, from `main` at `ed68e5a`, [PR 73](https://github.com/attdobi/RUSH/pull/73). The owner asked what RUSH can use of a paper on [score centering](https://arxiv.org/abs/2609.20807), and has a summary of it in Google Docs. Its principle is that nothing may seem to change where nothing can be learned. For RUSH that means: a rule that does nothing has to score zero in every check. This is a test now, and on 25 December, 17:24 UTC, the owner chose to repair the one check that failed it. No paid call, and no result changes.
+
+- **The test,** `tests/test_nothing_rule.py`. It runs the real graph loop with a stand-in judge. The judge gets one image in every ten wrong, another one each time, except in the lucky readings that the first rule is kept for. The rules after it do nothing on the images of the check. It covers two loops: one draft at a time with one reading, and the growth studies' pool of rules with three.
+- **The training check passed.** Every later rule scores exactly 0. On the loop from before [pull request 65](https://github.com/attdobi/RUSH/pull/65) the same rules score -10 and -20, so the test would have found that fault.
+- **Validation did not.** It went on from the reading that the last rule was kept for. The logic check had named this as a known limit. A rule that does nothing scored -50 on 500 images here, because in this test the lucky reading has no chance mistake at all. On average the fault made the gate stricter, not easier. The final tests read other images with both policies, so no published result changes.
+- **The repair.** After a kept rule, the next rule that gets to the gate first has all validation images read again under the policy in force (`picked` in `scripts/run_experiment.py`). If no rule gets that far, nothing is read. All four cases of the test come out at exactly 0 now.
+- **The rates.** With `--sum-readings` the gate's rates go on from one kept rule to the next, so a third of the lucky reading would have stayed in them for good. They now move by a third of the difference between the two readings (`exp.read_again`). In made-up runs of twelve steps the rates said 2 to 9 right answers of 1,000 too much before the repair, 3 to 11 with the new reading alone, and -1 to 6 now.
+- **What it costs.** One more validation reading for each kept rule, in future runs only: $0.57 per 1,000 digits and $0.67 per 1,000 photos with all three labelers, $0.04 to $0.05 with Haiku alone. The free way out was to count only the two further readings. In a throwaway simulation that helped firm rules a little and made it harder still for thin ones.
+- **What it brings.** `scripts/simulate_reading_noise.py` now goes on after the first kept rule (`next_rule`). These are made-up answers with Luna's noise on 1,000 photos, 2,000 runs per row: the right answers that the next rule seems to gain, and how often it passes. *Firm* and *thin* are [the two kinds of rules](docs/graph-vs-tree-rule.md#the-first-loop), each repairing 10% of what the judge misses.
+
+  | Kept rule | Next rule | Before the repair | Now |
+  | --- | --- | ---: | ---: |
+  | Firm | Does nothing | -0.9, 3% | -0.2, 4% |
+  | Firm | Firm | +6.3, 37% | +7.1, 43% |
+  | Firm | Thin | +4.0, 22% | +5.0, 31% |
+  | Thin | Does nothing | -1.7, 2% | +0.2, 5% |
+  | Thin | Firm | +5.2, 25% | +7.2, 41% |
+  | Thin | Thin | +3.6, 16% | +5.6, 30% |
+
+- **On the site.** The images that a kept rule changed are found by the newest reading before it (`pipeline/web/change_images.py`). The score of a policy stays the reading it was kept for, as before.
+- **A smaller effect of the same kind stays, in both checks.** The "before" is used until the next rule is kept. If it came out high by chance, useful rules are refused more often, so it stays longer than a low one. In a throwaway simulation of whole runs that comes to less than one right answer in 1,000. Only new readings before every step would remove it.
+- **Trees** need none of this. Both sides of their checks share every answer except those to the new question.
+- **Tests.** 3,028 Python tests pass, ten of them new. 5 are skipped because they need files that are not in the repository. 322 page tests pass, and so do the foundation and sampler checks. The simulation's older tables come out the same, seed by seed. We also took each behavior of the repair out once, and a test failed every time.
+- **Left.** No run has used the repair. The host gets it with the next site release. Start no growth run from a version without it.

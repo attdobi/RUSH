@@ -55,6 +55,19 @@ def test_a_kept_change_names_the_answers_it_turned_and_those_of_one_judge(tmp_pa
         "before": [[A, "9", 0.9], [B, "9", 0.9], [C, "8", 0.9]], "after": [[A, "9", 0.9], [B, "8", 0.9], [C, "8", 0.9]]}
 
 
+def test_a_kept_change_is_compared_with_the_newest_reading_before_it(tmp_path):
+    # After the first kept change, iteration 2 read the images again and then kept nothing.
+    again = _pass(tmp_path, "run-again", {"lucky": "9", "same": "8"})
+    _run(tmp_path, _start(tmp_path, {"lucky": "9", "same": "8"}), _kept(tmp_path, 1, {"lucky": "8", "same": "8"}),
+         {"k": 2, "status": "skipped", "test_run_id": again, "candidate_run_id": _pass(tmp_path, "run-dropped", {"lucky": "7"})},
+         _kept(tmp_path, 3, {"lucky": "8", "same": "8"}), _kept(tmp_path, 4, {"lucky": "8", "same": "9"}))
+    first, third, fourth = change_images.changes(tmp_path, RUN)["steps"]
+    assert _ids(first["right"]) == _ids(third["right"]) == ["lucky"] and not third["wrong"]["n"]
+    assert third["right"]["images"][0]["before"] == [[A, "9", 0.9]]
+    assert (fourth["right"]["n"], _ids(fourth["wrong"])) == (0, ["same"])
+    assert change_images.one(tmp_path, RUN, "3", "lucky")["before"][0]["why"] == "run-again said 9"
+
+
 def test_a_judge_that_the_check_left_out_does_not_count(tmp_path):
     _run(tmp_path, _start(tmp_path, {"x": "989"}), _kept(tmp_path, 1, {"x": "889"}, gate={"system_exclude": [B, C]}))
     (step,) = change_images.changes(tmp_path, RUN)["steps"]
