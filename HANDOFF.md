@@ -1080,7 +1080,7 @@ Claude thread "Check RUSH experiment logic", branch `claude/project-thread-r2hin
 
 **What to fix, or to say with care, most important first**
 
-1. **Labeled examples carry the 59%, not the shape of the graph.** 27 random labeled digits without any rule bring 53% of the graph's gain in digit test 3, and that is one draw. On the newer photos no final test has random pairs. A fair test of the shape gives both forms the same labeled examples.
+1. **The 59% is the best of three digit tests, and only there the graph could show labeled digits.** The log says so, a headline should too. 27 random labeled digits without any rule bring 53% of the graph's gain in that test, and that is one draw. About three quarters of its gain on validation came with the first kept change, a written rule with four labeled digits, which was never tested without its digits. On the newer photos no final test has random pairs. A fair test of the shape gives both forms the same labeled examples.
 
    | Mistakes cut against the simple question | Graph | Tree | Which is better |
    | --- | ---: | ---: | --- |
@@ -1089,10 +1089,11 @@ Claude thread "Check RUSH experiment logic", branch `claude/project-thread-r2hin
    | Newer photos, Sonnet, first test: rules in words | 38% | 48% | the tree, p 0.010 |
    | Newer photos, Sonnet, second test: the graph is six pairs of labeled photos | 59% | 50% | the graph, p 0.031 |
 
-2. **Fault: the validation gate sees less change than there is.** `summed_comparison` in `pipeline/experiment/__init__.py` reads only those images again that changed in the first reading, and takes the mean of three readings. A change that hits the same images every time counts in full. One that hits other images each time counts down to a third. The [known limits](docs/TECHNICAL-REFERENCE.md#12-known-limits) say that noise on the other images stays unmeasured. It also has a direction: compared with full readings of the same validation images, the gate saw 12% to 25% too little, of the good and of the bad.
+2. **Fault: the validation gate sees less change than there is.** `summed_comparison` in `pipeline/experiment/__init__.py` reads only those images again that changed in the first reading, and takes the mean of three readings. A change that hits the same images every time counts in full. One that hits other images each time counts down to a third. The log calls this way of counting "a little low" for the digit graph of test 3. It holds for every change, good or bad: compared with full readings of the same validation images, the gate saw 5% to 25% too little.
 
    | Kept change | The gate saw | Full readings |
    | --- | ---: | ---: |
+   | Digit graph of test 3, right answers of 10,000 | +368 | +388 |
    | Digit graph of test 1, right answers of 10,000 | +84 | +109 |
    | Photo tree with a cutoff at 70%, false alarms | +1.3 points | +1.7 points |
    | Photo tree with two readers, false alarms | +2.9 points | +3.4 points |
