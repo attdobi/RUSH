@@ -40,9 +40,11 @@
     meta.replaceChildren(...parts.map(text => Object.assign(document.createElement('span'), { textContent: text })));
   }
 
-  const ready = () => { fillFooter(); startReveal(); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);
-  else ready();
+  // The footer stands above this script. Filled at once, it gives the page its full height early, so that a reader who
+  // comes back to the end is there early, too.
+  fillFooter();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startReveal);
+  else startReveal();
 
   window.rushShell = { still: () => still.matches };
 })();

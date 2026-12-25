@@ -2,7 +2,7 @@
 // has loaded, above most of it. The address of a part, a reader who scrolls on before that, and the browser's Back
 // from a drawing all have to come out right. After Back the Run form still has its own drafter. The same goes for
 // Findings, where everything comes in late: its last part by its address and its link, Back and Reload, and Back from the
-// archived side test, which is the same dataset with a Findings page of its own. Nothing slides for a reader who comes back.
+// archived side test, which is the same dataset with a Findings page of its own. A slide or a slow machine changes nothing.
 // Run against a local server. Every request other than a GET to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/overview-place.cjs
 'use strict';
@@ -44,6 +44,7 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         return place(page, part);
       },
       async listed(part, area) {
+        for (let turn = 0; turn < 100 && !waiting.length; turn++) await page.waitForTimeout(50); // The page asks about when it has loaded.
         await Promise.all(waiting.splice(0).map(async route => { // One can be of a page that is gone.
           if (!area) return route.continue().catch(() => {});
           const answer = await route.fetch(), text = await answer.text();
@@ -122,8 +123,8 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         }
         await close();
       }
-      // The browser puts a reader back to a part of the page, wherever that part is at the moment. So nothing may slide
-      // then. Here a slide takes a minute, so that a reader always comes back during one.
+      // The browser must not go by an element that still slides in, but by the plain height. Here a slide takes a minute,
+      // so that a reader always comes back during one.
       for (const [address, top] of [['/web/?demo=mnist#findings', 300], ['/web/?demo=mnist', 4000], ['/web/?demo=mnist', 6400]]) {
         const { page, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
         const over = async () => { await page.waitForTimeout(300); await page.evaluate(() => document.getAnimations().filter(one => one.effect.getComputedTiming().endTime < 1e6).forEach(one => one.finish())); };
@@ -132,14 +133,30 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
         await listed();
         await page.evaluate(to => window.scrollTo({ top: to, behavior: 'instant' }), top);
         await over();
-        const left = await spot();
-        for (const [way, go] of [['Reload', () => page.reload()], ['Back', async () => { await page.goto(origin + '/web/?demo=genai#findings'); await page.goBack(); }]]) {
+        const left = await spot(), back = async () => { await page.goto(origin + '/web/?demo=genai#findings'); await page.goBack(); };
+        for (const [way, go] of [['Reload', () => page.reload()], ['Back', back], ['Back for one who left during it, too,', async () => { await page.reload(); await listed(); await back(); }]]) {
           await go();
           await over();
           near(await spot(), left, `${width}: ${way} during a slide on ${address}`);
           await listed();
         }
-        await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--slide')); // The next view slides in again.
+        await page.waitForFunction(() => !document.documentElement.style.overflowAnchor); // The text holds its place again.
+        await close();
+      }
+      // A machine eight times slower shows the last part of Findings before the page has loaded. One Reload in three went
+      // wrong there on the host.
+      if (width === 390) {
+        const { page, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        await page.goto(origin + '/web/?demo=mnist#findings');
+        await listed();
+        await page.evaluate(() => window.scrollTo({ top: 1e6, behavior: 'instant' }));
+        const left = await spot();
+        await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 8 });
+        for (let turn = 1; turn <= 5; turn++) {
+          await page.reload();
+          await listed();
+          near(await spot(), left, `${width}: Reload ${turn} at the end of Findings on a slow machine`);
+        }
         await close();
       }
       // The side test shows its own result alone, with no room kept free for the parts of the digits. A server without its

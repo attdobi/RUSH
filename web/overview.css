@@ -426,10 +426,10 @@ main #about {padding:0;margin:0 auto;border:0;box-shadow:none;background:none}
   .doc-fold > summary::after {transition:transform var(--base) var(--ease),border-color var(--fast)}
   .doc-fold[open] > :not(summary) {animation:ov-rise var(--base) var(--ease) both}
 }
-@keyframes ov-rise {from {opacity:0;transform:translateY(calc(14px*var(--slide)))} to {opacity:1;transform:none}}
+@keyframes ov-rise {from {opacity:0;transform:translateY(14px)} to {opacity:1;transform:none}}
 @keyframes ov-step {from {opacity:0;transform:translateX(var(--from,14px))} to {opacity:1;transform:none}}
-@keyframes ov-entry {from {opacity:0;transform:translateY(calc(8px*var(--slide)))} to {opacity:1;transform:none}}
-@keyframes ov-pop {from {transform:scale(calc(1 - .4*var(--slide)))} 60% {transform:scale(calc(1 + .12*var(--slide)))} to {transform:none}}
+@keyframes ov-entry {from {opacity:0;transform:translateY(8px)} to {opacity:1;transform:none}}
+@keyframes ov-pop {from {transform:scale(.6)} 60% {transform:scale(1.12)} to {transform:none}}
 @keyframes ov-wipe {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}
 @keyframes ov-blink {50% {opacity:.35}}
 
