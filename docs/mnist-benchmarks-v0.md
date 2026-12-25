@@ -30,7 +30,8 @@
 | Committee of 35 CNNs (Cireşan+2012)         | 0.23 %  | 99.77 %    | "Multi-column deep neural networks for image classification" — a canonical near-human anchor.   |
 | Ensemble/regularization band                | ~0.21 % | ~99.79 %   | DropConnect (2013) and 5-CNN ensembles reported about 0.21 % on the compiled table.³            |
 | 2020 simple-CNN two-layer ensemble          | 0.09 %  | 99.91 %    | An et al. report up to 99.91 % top-1 test accuracy, one of the strongest published MNIST claims.⁴ |
-| **RUSH v0 (this branch) — pending**         | —       | —          | Populate from the run manifest once labeling finishes; do not guess.                            |
+| RUSH comparison network (not the RUSH labelers) | 0.31 %  | 99.69 %    | Three plain CNNs after An et al., one run, scored once on 2026-12-23 with nothing picked by a test score. See [`docs/digit-network.md`](digit-network.md). |
+| **RUSH labelers — not scored on the test set**  | —       | —          | The language-model judges have not read the 10k test digits. Their figures are on validation digits: see [`docs/second-look.md`](second-look.md). Do not guess. |
 
 ¹ Wikipedia, ["MNIST database" § history / human error rate](https://en.wikipedia.org/wiki/MNIST_database), retrieved 2026-07-03. This is not a fresh modern crowd-human study; it is a legacy two-human benchmark reference from the USPS/MNIST lineage.
 
@@ -76,6 +77,11 @@
   error bars will be wider than the leaderboard numbers imply.
 
 ## 5. Change log
+
+- **2026-12-23** — added the one real figure on the 10k test set: the
+  comparison network of `docs/digit-network.md`, 9,969 of 10,000, scored
+  once. The row for the RUSH labelers stays empty: they have not read the
+  test digits.
 
 - **v0 (2026-07-03)** — initial benchmark anchor set for the
   `feat/mnist-ux-polish` branch. Human figure from Wikipedia's MNIST
