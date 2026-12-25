@@ -14,6 +14,7 @@
   const known = new Map();
   const imageOf = (src) => src.split('/').pop().replace(/\.\w+$/, '');
   const digitId = (src) => `digit:${imageOf(src)}`, answerId = (label) => `answer:${label}`;
+  const an = (label) => (label === '8' ? 'an' : 'a');
 
   // The labeled digits of one version, each once, with all the rules that show it.
   function digitsOf(nodes) {
@@ -162,7 +163,7 @@
 
   // The side panel for a step, a digit or an answer. The words of a rule come from its file.
   function card(model, id) {
-    const node = model?.web && model.nodes.find((one) => one.id === id), an = (label) => (label === '8' ? 'an' : 'a');
+    const node = model?.web && model.nodes.find((one) => one.id === id);
     if (node?.kind === 'change') return { name: `Step ${node.order}`, tone: node.tone, html: `<div class="web-card">${node.inWords
       ? `<h3>A rule in words</h3><p data-rule-words="${esc(id)}"></p><p>Its ${plural(node.digits.length, 'labeled digit')}:</p>`
       : `<h3>${plural(node.digits.length, 'labeled digit')}</h3><p>Digits the model had misread. Now it sees them with their right answers whenever it reads a digit. This step has no words.</p>`}
@@ -171,7 +172,8 @@
     if (node?.kind === 'labeled') {
       const wrong = node.read && node.read !== node.label, sure = node.sure == null ? '' : `, ${Math.round(100 * node.sure)}% sure`;
       return { name: 'Labeled digit', tone: node.tone, html: `<div class="web-card web-digit">${picture(node, `A handwritten ${node.label}`)}<div><h3>This is ${an(node.label)} ${esc(node.label)}</h3>
-        <p>${wrong ? `The model had read it as <b class="web-wrong">${esc(node.read)}</b>${sure}.` : node.read ? `The model had read it right${sure}. It stands beside digits that look like it.` : ''} Now the model sees it with its right answer whenever it reads a digit.</p>
+        <p>${wrong ? `The dashed line leads to the model's earlier guess, <b class="web-wrong">${esc(node.read)}</b>${sure}.` : node.read ? `The model had read it right${sure}.` : ''} The green line leads to its right answer, ${esc(node.label)}.</p>
+        <p>The prompt for every new digit holds this picture with its label. The lines are for people. The model never sees them.</p>
         <p class="web-chips">${node.rules.map((rule) => model.nodes.find((one) => one.id === rule)).filter(Boolean).map((rule) => `<button type="button" class="web-chip ${rule.tone}" data-node-id="${esc(rule.id)}"><i aria-hidden="true"></i>Step ${rule.order}: ${wordsOf(rule)}</button>`).join('')}</p></div></div>` };
     }
     if (node?.kind !== 'answer') return null;
@@ -194,7 +196,14 @@
     const what = `${added.inWords ? 'a rule in words, with ' : ''}${plural(shown, 'labeled digit')}`;
     return `<b>Step ${at} of ${list.length - 1}.</b> The run added ${what}${again ? `, ${again} of them already there` : ''}.${at > 1 ? ` Now ${count(all)} in all.` : ''}`;
   }
-  const KEYS = `<span><i class="is-teaches"></i>its right answer</span><span><i class="is-misread"></i>what the model had read</span><span><i class="is-shows"></i>the step that added it</span>`;
+  // One digit of this step that the model had misread, picked out with its card. The Overview reads an 8
+  // that was taken for a 2 (graph-or-tree.js), so the same mix-up comes first.
+  function exampleLink(model) {
+    const mistakes = model.web.digits.filter((one) => one.read && one.read !== one.label);
+    const digit = mistakes.find((one) => one.label === '8' && one.read === '2') || mistakes[0];
+    return digit ? ` <button type="button" class="grow-example" data-example-digit="${esc(digit.id)}">See ${an(digit.label)} ${esc(digit.label)} once read as ${esc(digit.read)} <span aria-hidden="true">→</span></button>` : '';
+  }
+  const KEYS = `<span><i class="is-teaches"></i>its right answer</span><span><i class="is-misread"></i>an earlier wrong guess</span><span><i class="is-shows"></i>the step that added it</span>`;
 
   // With a step, its digits' links to the answers are lit too: their keys, and the answers.
   function reach(model, id) {
@@ -213,5 +222,5 @@
       <p class="muted">Choose a digit or an answer to see what it is about.</p>` : '<p class="muted">Nothing yet. The model gets only this question.</p>'}</div>`;
   }
 
-  window.rushDigitWeb = { LINKS, KEYS, weave, extend, layout, paint, card, tip, note, panel, reach };
+  window.rushDigitWeb = { LINKS, KEYS, weave, extend, layout, paint, card, tip, note, panel, reach, exampleLink };
 })();

@@ -263,7 +263,7 @@
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
             <h3 id="labPromptTitle">What the judges are asked</h3>
-            <p id="labPromptHow">Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text, all of it at once.</p>
+            <p id="labPromptHow"></p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick" data-only="archive"><span class="ui-kicker">Graph</span>
@@ -355,7 +355,8 @@
     // The graph on show can be another experiment's when this one grew only a tree.
     const treeOnly = window.rushLabAlone === 'tree', below = window.rushLabAlone === 'below';
     byId('labPromptHow').textContent = below ? 'This run starts from the question and the rules of a graph that an earlier run grew. Each question that passes the checks is asked after them, about the images it is meant for.'
-      : 'Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text, all of it at once.';
+      : treeOnly ? 'The tree starts from this question. Each answer picks the next question, until a branch ends at an answer.'
+      : 'Every run starts from the question alone, and each rule that passes the checks is added to it. For a new image the judges get all of it at once, in one prompt, and answer once.';
     const version = treeOnly ? 'v0.0' : graphVersion?.value || '';
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');
@@ -403,14 +404,12 @@
       form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
       + `<div class="lab-prompt-stat"><dt>Files</dt><dd><strong>${count(full.files)}</strong><span>the question and ${count(full.files - 1)} rule${full.files === 2 ? '' : 's'}</span></dd></div>`;
     // The judges also see the pictures of its rules, in this order, right before the image to judge.
-    byId('labPromptPictures').innerHTML = window.rushStudyFormat.picturesHtml(window.rushStudyFormat.picturesIn(full.body)).replace('with this rule', 'before the image to judge');
+    const { pictures, summary } = window.rushStudyFormat.promptGuidance(full);
+    byId('labPromptPictures').innerHTML = window.rushStudyFormat.picturesHtml(pictures).replace('with this rule', 'before the image to judge');
     // The question comes first. The instructions around it are the same for every run.
     const asks = render === 'judge' ? window.rushStudyFormat.questionIn(shown.body) : '';
     byId('labPromptAsk').hidden = !asks;
-    const wordless = window.rushStudyFormat.wordless(full.body), written = full.files - 1 - wordless;
-    const learned = [written > 0 && `and ${written} learned rule${written === 1 ? '' : 's'}, at the end of the text below`,
-      wordless && `and ${wordless} learned rule${wordless === 1 ? '' : 's'} without words, only the pictures below the text`].filter(Boolean);
-    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${learned.length ? `<p>${learned.join(', ')}.</p>` : ''}` : '';
+    byId('labPromptAsk').innerHTML = asks ? `<blockquote>${esc(asks)}</blockquote>${summary ? `<p>With it the judges get ${summary}.</p>` : ''}` : '';
     const pre = byId('labPromptText');
     pre.querySelector('code').textContent = shown.body;
     pre.hidden = false;

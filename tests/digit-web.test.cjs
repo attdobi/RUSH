@@ -65,7 +65,8 @@ test('no picture touches another, on a phone or a computer, and each keeps its p
 
 test('the cards say what is on record and nothing more', () => {
   const web = load(), model = all(web).at(-1), html = (id) => web.card(model, id).html.replace(/\s+/g, ' ');
-  assert.match(html('digit:d1'), /This is an 8.*The model had read it as <b class="web-wrong">2<\/b>, 90% sure\. Now the model sees it with its right answer.*Step 1: a rule in words/);
+  assert.match(html('digit:d1'), /This is an 8.*The dashed line leads to the model's earlier guess, <b class="web-wrong">2<\/b>, 90% sure\. The green line leads to its right answer, 8\..*The prompt for every new digit holds this picture with its label\. The lines are for people\. The model never sees them\..*Step 1: a rule in words/);
+  assert.doesNotMatch(html('digit:d2'), /dashed line/);
   assert.match(html('digit:d2'), /This is a 2.*The model had read it right, 90% sure/);
   assert.match(html('digit:d10'), /Step 2: 10 labeled digits.*Step 3: 6 labeled digits/);
   assert.match(html('answer:2'), /1 labeled digit shows the model what a 2 can look like.*11 others were read as 2/);
@@ -79,6 +80,19 @@ test('the cards say what is on record and nothing more', () => {
   assert.doesNotMatch(html('digit:d2'), /had read|sure/);
   assert.match(web.tip(model.nodes.find((node) => node.id === 'digit:d1')), />An 8, read as 2</);
   assert.match(web.tip(model.nodes.find((node) => node.id === first.id)), />Step 2: 10 labeled digits</);
+});
+
+test('the line under the drawing leads to a digit of this step that was once misread, an 8 taken for a 2 first', () => {
+  const web = load(), models = all(web), graph = models[3], digits = graph.web.digits;
+  assert.equal(web.exampleLink(models[0]), '', 'the question alone shows no digit');
+  assert.match(web.exampleLink(models[1]), /data-example-digit="digit:d1">See an 8 once read as 2 /);
+  digits.unshift(digits.pop());
+  assert.notEqual(digits[0].label, '8');
+  assert.match(web.exampleLink(graph), /See an 8 once read as 2 /);
+  for (const one of digits) if (one.label === '8') one.read = '8';
+  assert.match(web.exampleLink(graph), new RegExp(`data-example-digit="${digits[0].id}">See a ${digits[0].label} once read as ${digits[0].read} `));
+  for (const one of digits) one.read = one.label;
+  assert.equal(web.exampleLink(graph), '', 'nothing was misread');
 });
 
 test('the line under the drawing counts each digit once', () => {
