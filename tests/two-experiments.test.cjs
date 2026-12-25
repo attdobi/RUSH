@@ -3,7 +3,7 @@
 // opens on the dataset's newest one. Old runs and the side test stay in the archive.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 const scoped = require('./scope.cjs');
@@ -54,11 +54,25 @@ test('example pictures are read from the header of a rule and shown with their l
   assert.match(picturesHtml([{ label: '<3', src: null }]), /An example picture.*<li><i><\/i><b>&lt;3<\/b>/);
   assert.equal(picturesHtml(picturesIn('# no header')) + picturesHtml(undefined), '');
   // The judges do not get the sentence that stands for a rule without words.
-  const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source('../pipeline/providers/kg_label.py'))[1];
+  const root = existsSync(join(__dirname, '../runtime/pipeline')) ? '../runtime' : '..';
+  const alone = /^BY_EXAMPLE = "(.+)"$/m.exec(source(`${root}/pipeline/providers/kg_label.py`))[1];
   assert.equal(inWords(`# A ${alone}`), '# A It has no words. The judges see only its pictures.');
   assert.equal(titled('Shows labeled images of not_gen_ai and gen_ai, which are easily confused'), 'Shows labeled AI images and real photos, which are easily confused');
   assert.deepEqual(['gen_ai or not_gen_ai by example', 'not_gen_ai unless at least 60% sure', '4 or 9 by example', undefined].map(titled), ['AI image or real photo by example', 'Real photo unless at least 60% sure', '4 or 9 by example', '']);
   assert.deepEqual([inWords('A bar is a 7.'), inWords(undefined), wordless(`${alone}\n${alone}`), wordless('A bar')], ['A bar is a 7.', undefined, 2, 0]);
+});
+
+test('a prompt counts distinct pictures and only the rules that have words', () => {
+  const window = {};
+  runInNewContext(source('study-format.js'), { window, Intl });
+  const { promptGuidance } = window.rushStudyFormat;
+  const shown = 'canonical_examples:\n  - 8 data/8.png\n  - 2 data/2.png\n---\nCompare the image with the labeled examples of this rule.\n';
+  assert.equal(promptGuidance({ body: '', files: 1 }).summary, '');
+  assert.equal(promptGuidance({ body: 'Rule', files: 2 }).summary, '1 written rule');
+  assert.equal(promptGuidance({ body: shown, files: 2 }).summary, '2 labeled examples');
+  const both = promptGuidance({ body: 'Rule\n' + shown + shown, files: 4 });
+  assert.equal(both.summary, '1 written rule and 2 labeled examples');
+  assert.equal(both.pictures.length, 2);
 });
 
 test('only the archive and the side test leave the current experiments', () => {

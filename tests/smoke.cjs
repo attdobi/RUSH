@@ -215,6 +215,17 @@ async function testScreen(browser, width, height) {
       await at('body.view-lab[data-rush-demo="mnist"] #labWay:visible').waitFor();
       assert.match(await at('#labWay').innerText(), words);
       await fit('line beside the tabs');
+      if (hash === '#lab') {
+        // Under the graph of labeled digits, a link picks out one that was once misread. The July graph has none.
+        await page.waitForFunction(() => document.querySelector('#policyGraphNote')?.textContent.trim());
+        if (await at('#policyGraphNote .grow-example').count()) {
+          await at('#policyGraphNote .grow-example').click();
+          assert.match(await at('.web-digit:visible').innerText(), /This is an 8\s+The dashed line leads to the model's earlier guess, 2, .*The green line leads to its right answer, 8\./);
+          assert.match(await page.evaluate(() => window.rushPolicyGraph.focus), /^digit:/);
+          await fit('a chosen digit');
+          await shot('chosen-digit');
+        }
+      }
       await at('#labDetails').click();
       assert.equal(await at('#labWay').isVisible(), false, 'Details has no such line');
       await page.goBack();

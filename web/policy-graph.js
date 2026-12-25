@@ -345,7 +345,7 @@
     if (!model || !currentVersion) return '';
     const list = playList(), at = list.indexOf(currentVersion), last = at === list.length - 1;
     const trace = model.growth ? ` <button type="button" class="grow-trace" data-trace="${esc(model.growth.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change <span aria-hidden="true">→</span></button>` : '';
-    if (model.web) return window.rushDigitWeb.note(model, list, at) + trace;
+    if (model.web) return window.rushDigitWeb.note(model, list, at) + window.rushDigitWeb.exampleLink(model) + trace;
     const name = `<b>${esc(versionName(currentVersion))}.</b>`;
     const count = (n, words) => `${n} ${words}${n === 1 ? '' : 's'}`;
     const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
@@ -411,6 +411,8 @@
     const select = qs('#policyGraphVersion');
     if (!select || list.length < 2) return;
     play.on = true;
+    // The film of the digits shows each step whole, not dimmed around a chosen one.
+    if (view?.model?.web) applySelection(null);
     renderBar();
     // From the last version the playback starts over. From anywhere else it carries on.
     if (list.indexOf(select.value) >= list.length - 1) pickVersion(list[0]);
@@ -1467,7 +1469,10 @@
     });
     fresh.bar?.full(false);
     fresh.note.addEventListener('click', event => {
-      const trace = event.target instanceof Element ? event.target.closest('[data-trace]') : null;
+      if (!(event.target instanceof Element)) return;
+      const digit = event.target.closest('[data-example-digit]');
+      if (digit) { stopPlay(); applySelection(digit.dataset.exampleDigit); return; }
+      const trace = event.target.closest('[data-trace]');
       if (trace) { setExpanded(false); window.rushAudit?.open(Number(trace.dataset.trace)); }
     });
 
@@ -1734,7 +1739,10 @@
     labelEnter.append('rect').attr('class', 'policy-label-plate').attr('rx', 7);
     labelEnter.append('text').attr('class', 'policy-map-title');
     nodeEnter
-      .on('pointerenter', (event, d) => { if (event.pointerType !== 'touch') setHover(d.id); })
+      // Picking out an example can scroll the drawing under a resting pointer. The chosen digit stays lit
+      // until the pointer really moves.
+      .on('pointerenter', (event, d) => { if (event.pointerType !== 'touch' && !(currentFocus && v.model?.web)) setHover(d.id); })
+      .on('pointermove', (event, d) => { if (event.pointerType !== 'touch' && !event.buttons && currentFocus && v.model?.web) setHover(d.id); })
       .on('pointerleave', () => setHover(null))
       .on('focus', function(event, d) { if (this.matches(':focus-visible')) setKeyFocus(d.id); })
       .on('blur', () => setKeyFocus(null))
@@ -2203,8 +2211,9 @@
     const sameVersion = !!currentPayload && currentPayload.version === payload.version && view?.area === policyGraphArea();
     currentPayload = payload;
     currentVersion = payload.version || currentVersion;
-    // focusId is selection state only, not a filter: the full graph is always drawn.
-    currentFocus = focusId && (payload.nodes || []).some(node => node.id === focusId) ? focusId : null;
+    // focusId is selection state only, not a filter: the full graph is always drawn. A labeled digit or an answer
+    // is drawn from the rules, so only the finished drawing tells whether the choice still exists (applySelection).
+    currentFocus = focusId || null;
 
     const wrap = qs('#policyGraphSvgWrap');
     if (!wrap) return;

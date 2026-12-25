@@ -32,6 +32,11 @@
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
     esc, count, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed,
+    // What a prompt holds beside the question: the first file is the question, and some rules are pictures without words.
+    promptGuidance({ body, files }) {
+      const pictures = picturesIn(body), written = files - 1 - wordless(body);
+      return { pictures, summary: [written > 0 && plural(written, 'written rule'), pictures.length && plural(pictures.length, 'labeled example')].filter(Boolean).join(' and ') };
+    },
     // The models that labeled in these studies, in place of the agreed ones.
     labelers: (records) => [...new Set(records.map((r) => window.rushStudyFormat.readerName(r.learner).replace(/ \(.*\)$/, '')))].reverse().join(' or '),
     // The simple question of a dataset in the exact words the judges get. Learned rules come after it

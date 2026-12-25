@@ -49,6 +49,8 @@ Here is a real handwritten 8 from the run records, read both ways. With the simp
 | The final one for digits | One rule in words and 27 labeled digits | 11 yes or no questions in 18 places, after the simple question |
 | Where to see it | [The graph](https://rush.attiladobi.com/?demo=mnist#lab) and [everything Haiku gets, word for word](https://rush.attiladobi.com/?demo=mnist#lab-prompt) | [The tree](https://rush.attiladobi.com/?demo=mnist#policy-tree) |
 
+**How to read the digits graph.** The ten answers form a ring. A green line leads from each labeled digit to its right answer. A dashed red line leads to the answer that Haiku once gave instead. **See an 8 once read as 2**, under the drawing, picks one out.
+
 The site plays the same example [step by step, side by side](https://rush.attiladobi.com/?demo=mnist#about-graph-tree). The graph that it opens for AI-generated images is older and larger, from July. It works the same way: all of its rules go into one request, and the model answers once per image. [Both digit policies in full](EXPERIMENTS.md#the-fourth-round-digits--23-december-2026)
 
 **Why a graph might suit people and AI better (a hypothesis, not a result).** Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages skin, so you never need to test the neighbor's stove, turn your hand or try a campfire. Strong prior knowledge lets you learn a general rule from one example. RUSH tests whether an AI model can do the same. [More on priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md).
