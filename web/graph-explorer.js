@@ -247,16 +247,14 @@
     refreshAfterHistory();
   }
 
-  function historyFor(id) {
-    if (history.key !== historyKey()) {
-      history.status = 'idle';
-      history.byNode = new Map();
-    }
-    return history.status === 'ready' ? history.byNode.get(id) || null : null;
-  }
-
+  // The versions can change while the page is open, and do so right after it has opened.
   function wantHistory() {
     if (history.key !== historyKey() || history.status === 'idle') loadHistory();
+  }
+
+  function historyFor(id) {
+    wantHistory();
+    return history.status === 'ready' ? history.byNode.get(id) || null : null;
   }
 
   function historyNote() {
@@ -1390,6 +1388,7 @@
     const g = graph();
     if (!x || !g || state.mode !== 'records') return;
     const info = state.paint || { goneIds: new Set(), hits: null, id: null };
+    wantHistory();
     const ready = history.status === 'ready';
     const rules = g.model.nodes.filter(node => !node.extra);
     const rows = rules
