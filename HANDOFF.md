@@ -57,7 +57,9 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **3. A graph that grows faster.** The graphs of 23 December kept three changes at most, and [the records show why](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). The owner wants a setting for next time, with many more rules in several clusters. It is built: [`--clusters`](docs/TECHNICAL-REFERENCE.md#clusters) ([pull request 56](https://github.com/attdobi/RUSH/pull/56), on `main` since 23 December), off by default and tested without any paid call. To use it, add `"--clusters", "8"` to the `options` of a graph step in a new study. No run has used it, and a run needs the owner's word. On the AI photos of these runs it would find only [three to five clusters](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), because few mistakes are left there.
 
-**4. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
+**4. Two faults in the checks of the growth loop, repaired.** The validation gate saw less change than there was, and a graph's later rules were compared with a lucky reading. Neither improved a final result. [What was found and what changed](#25-december-2026--is-the-logic-sound-a-check-against-the-stored-answers). The repair is on `main` since 25 December ([pull request 65](https://github.com/attdobi/RUSH/pull/65)), and no run has used it. The host gets it with the next site release. Start no growth run from a version without it.
+
+**5. Not to be continued.** The study of the Decisions APIs (`mnist-decisions`), which the owner wanted once, Gemini's open parts of the fourth rounds, the six nearest labeled digits as a rule of the graph, and the stopped studies of the first two rounds.
 
 ## The core idea
 
@@ -1078,3 +1080,64 @@ Thread "Explain how graph differs from tree", branch `claude/project-thread-9jpz
 - **If another graph or tree becomes the final one,** the example, its two drawings and the figure in the README have to be made again. They are pictures of the drawings in Prompt lab, saved once.
 - **Tests.** New: `tests/graph-or-tree.test.cjs`. Added to `tests/smoke.cjs`, `tests/digit-web.test.cjs` and `tests/two-experiments.test.cjs`. Passed: 3,010 Python tests (5 skipped, because they need files that are not in the repository) and 314 page tests, the foundation and sampler checks, `prompt-lab.cjs`, `tree-film.cjs` and `first-run-opened.cjs`. On a server without the image sets `smoke.cjs` and `layout.cjs` stop at the Run form, on `main` as well. Without that form the rest of `smoke.cjs` passed, and `layout.cjs` passed at all ten widths for both datasets. PR 66 only shortens words on the site. After it the page tests, that `smoke.cjs` and the Python tests that read the site's files passed again. On the host, on the package for the release, `smoke.cjs` with its Run form and `layout.cjs` ran whole and passed, and so did all other browser tests. All 14 pages of both datasets were compared with the live site: nothing is missing, and the two drawings are the same. No paid call.
 - **Left.** (1) The release. The package for `1cb04b0` is built and checked on the host and waits for the owner's word. (2) An old fault that the live site has too: when the browser's Back restores the Run form and no drafter model is selected, `describeRoles` in `web/experiment.js` stops at `draft.selectedOptions[0].textContent`, and the set-up of that form ends early. It happened in 5 of 24 tries, on the live version as often as on this one. It needs a fix of its own. (3) On screens 320 pixels wide the cards of four labeled digits are one line longer than before. They scroll inside the card, as 27 cards there already do.
+
+### 25 December 2026 · Is the logic sound? A check against the stored answers
+
+Claude thread "Check RUSH experiment logic", branch `claude/project-thread-r2hiny`, from `main` at `2d03eb3`. The owner asked for a check of the logic for soundness. No model was called, and no record or published number was changed. The counts come from throwaway scripts that share no code with the repository. Points 2 and 3 are [repaired](#repaired-the-same-day) since then.
+
+**The final results hold.** What they show is narrower than "a graph beats a tree", and two checks inside the growth loop have a fault. The notes had named both as possible, and the stored answers now show how large they are. Neither can improve a final result, because the final tests read other images, all of them, with both policies.
+
+**What holds**
+
+- **Images.** In the real plan files, no image is in two of the training, validation and final sets of a study, by id, file hash, source number or path. A real photo and the AI photo made from it are always in the same set. The labeled examples in the grown graphs are all training images.
+- **Labels.** All 53,100 digits in the plans have the label of the official MNIST files.
+- **Final readings.** The right answers of 18 final readings, counted again from the raw answers: 205 of 206 scores are the same. The other is Gemini with the photo tree of test 2, 865 here and 864 in the record, which counts an image with an unanswered question as wrong. The p values of the three digit tests come out the same.
+- **Costs.** The six studies add up to $625.58 with the tries that broke off ($625.60 published).
+- **Tests.** 3,010 Python tests pass and 5 are skipped, 305 JavaScript tests pass.
+
+**What to fix, or to say with care, most important first**
+
+1. **The 59% is the best of three digit tests, and only there the graph could show labeled digits.** The log says so, a headline should too. 27 random labeled digits without any rule bring 53% of the graph's gain in that test, and that is one draw. About three quarters of its gain on validation came with the first kept change, a written rule with four labeled digits, which was never tested without its digits. On the newer photos no final test has random pairs. A fair test of the shape gives both forms the same labeled examples.
+
+   | Mistakes cut against the simple question | Graph | Tree | Which is better |
+   | --- | ---: | ---: | --- |
+   | Digits, tests 1 and 2: rules in words | 17%, 16% | 15%, 13% | no difference, p 0.49 and 0.47 |
+   | Digits, test 3: only the graph can show labeled digits | 59% | 40% | the graph, p < 0.001 |
+   | Newer photos, Sonnet, first test: rules in words | 38% | 48% | the tree, p 0.010 |
+   | Newer photos, Sonnet, second test: the graph is six pairs of labeled photos | 59% | 50% | the graph, p 0.031 |
+
+2. **Fault: the validation gate sees less change than there is.** `summed_comparison` in `pipeline/experiment/__init__.py` reads only those images again that changed in the first reading, and takes the mean of three readings. A change that hits the same images every time counts in full. One that hits other images each time counts down to a third. The log calls this way of counting "a little low" for the digit graph of test 3. It holds for every change, good or bad: compared with full readings of the same validation images, the gate saw 5% to 25% too little.
+
+   | Kept change | The gate saw | Full readings |
+   | --- | ---: | ---: |
+   | Digit graph of test 3, right answers of 10,000 | +368 | +388 |
+   | Digit graph of test 1, right answers of 10,000 | +84 | +109 |
+   | Photo tree with a cutoff at 70%, false alarms | +1.3 points | +1.7 points |
+   | Photo tree with two readers, false alarms | +2.9 points | +3.4 points |
+
+   The limit is 3 points, so the last tree should not have passed (`texp-20261223T121021-ce08d0`, a side test). On the three final sets its false alarms rose by 3.2 to 3.8 points, and the final verdict did not call it better. In a simulation with the repository's own functions the gate passed a rise of 6 points in 32 of 40 tries when other photos were hit each time, and in none when the same photos were.
+3. **Fault: a graph's later rules are compared with a lucky reading.** `scripts/run_experiment.py` (line 3515 at `2d03eb3`) keeps the reading that got a rule accepted, and it is the "before" of every later check on training images. It was picked because it was high. In digit test 1 it had 9,504 of 10,000 right, and the same graph on the same digits then got 9,479, 9,469 and 9,484. Compared with it, the 30 rules refused later lost 662 right answers in the first reading. In the two fresh readings they gained 46, 147 more on their own digits and 101 fewer on the others, and 18 of the 30 were ahead.
+   - It slows down a graph that reads ten images per request. Three or four small rules more might have passed this check, with about five more right answers of 10,000 each. A tree is not touched, because both sides share every answer except the new question's. With one digit per request it did not happen (9,714, then 9,708, 9,720 and 9,717), and the 16 rules refused in photo test 3 did real harm in the fresh readings too.
+   - Point 4 of [why the graphs stayed small](EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026) says that 29 of the 30 made the sum worse, and the log adds that part of this can be luck. Nearly all of it was. Most of these rules changed next to nothing. The log says so now, the owner's report does not yet.
+4. **With rules in words the whole gain is the 8.** The log has the table by digit. Added up, in digit tests 1 and 2 the graph reads 74 and 68 more eights right, and 22 fewer of the other nine digits both times, which is no chance (p < 0.001). The tree: 54 and 49 more, 9 and 10 fewer (p 0.02 and 0.008). The gate looks at the mean over ten digits, so it accepts such a trade. In test 3 the graph gains on the other digits too, 142 and 50.
+5. **The graph costs less than the simple question only if both read one digit per request,** $0.096 against $0.108 per 1,000. With ten per request the simple question is as good (93.6%, p 0.41) and costs $0.040. The graph then cuts the mistakes by 58% for 2.4 times the price.
+6. **Smaller points.** `requirements.txt` lacks `numpy`, so the tests don't run in a fresh install. No code stops a final set that shares images with validation: `load_policy` in `scripts/run_final_reading.py` only refuses two identical sets. The first trial of a graph's rule still counts one side only, unless `--clusters` is on. Up to three drafts of a step are tried at 0.05, 0.025 and 0.017, so a useless draft passes the training check in up to 9% of the steps, not 5%. Validation comes after it.
+
+<a id="repaired-the-same-day"></a>**Repaired the same day, in [pull request 65](https://github.com/attdobi/RUSH/pull/65) from the same branch.** No paid call. The finished studies, their records and their results stay as they are.
+
+- **Point 2, graph and tree.** With `--sum-readings` the gate also holds the first reading to its limits, against the policy before and against the start (`first` in `recall_fpr_rule`). It costs nothing, because that reading is made anyway. All 84 decisions that this gate made on 23 December were put through the new rule from their stored answers, and 83 stay as they were. The other one is the second question of the two-reader photo tree above, which would now be refused. In the [simulation](docs/graph-vs-tree-rule.md#the-first-loop) a rule that repairs 30% of the AI photos and breaks 6% of the real ones is kept in 9 of 100 runs, in place of 76. One that breaks 2% or less is kept as often as before, give or take one run in 100. Close to the limit of 3% the gate has become stricter: with 20% repaired and 3% broken it is 69 in place of 76.
+- **Point 3, graph only.** After a kept rule the stored training answers are dropped, and the next step reads all training images again. Letting the two further readings decide alone would be free, but the stored runs speak against it: in the stopped digit run `exp-20261223T054731-0c8fbc` it would have refused a rule that then gained 25 right answers on the 10,000 validation digits, and 24 more in the two further readings of those that changed. One more reading of the checking half per kept rule costs about $0.40 for 10,000 digits with ten per request, $0.70 to $0.95 with one, under $0.20 for 2,880 photos with Haiku and $0.70 to $1.13 for 600 photos with Sonnet. That is 1% to 5% of what those runs cost.
+- **Also:** the site says in plain words when a first reading was the reason, `numpy` is in `requirements.txt`, and the experiment log has [the correction](EXPERIMENTS.md#graph-harm-corrected) to point 4 of why the graphs stayed small.
+- **Checked.** 3,018 Python tests pass (5 skipped, because they need files that are not in the repository), 316 page tests, and the foundation and sampler checks. Six tests are new, and five of them fail on the code before the repair. `scripts/run_experiment.py` was run with stand-ins only. No paid run has used either change.
+- **Merged on the owner's word,** 25 December, 04:35 UTC.
+- **Left.** The site and the host get it with the next release, which needs the owner's own yes. The default runs of the site count by majority and have the fault of point 2 still, named in the [known limits](docs/TECHNICAL-REFERENCE.md#12-known-limits). A check in code that a final set shares no image with validation. The owner's report still says that the 30 rules did harm.
+
+### 25 December 2026 UTC · Secondary citations in the photo graph
+
+On main, based on `1cb04b0`. The Prompt lab now shows when a judge cited the medical conditions and prosthetics exception while choosing another rule as its main reason. In the example run, four saved citations cover three distinct photos. One training photo and two validation photos appear separately. The baseline link opens an earlier answer for the same photo. A skipped candidate stays labeled. These are judgments about image origin. The final validation pass still has zero primary decisions for this rule.
+
+The change covers `pipeline/web/change_images.py`, `web/change-images.js`, `web/change-images.css`, `web/policy-graph.js`, `web/justifications.js` and both change-images test files. Tests cover the version boundary, split, repeat readings and excluded sources. The browser preview verified the three thumbnails and all four answers on narrow and wide screens. Model inputs, saved judgments and benchmark data are unchanged. Deployment is tracked separately.
+
+### 25 December 2026 UTC · Device references and judge citations
+
+Main on base `0060998`. The photo exception now opens on two credited Science Museum reference images. A separate fold contains the recorded judge citations. These illustrations stay out of the policy, training and evaluation data. Files include `web/change-images.js`, `web/change-images.css`, `web/policy-graph.js`, the two reference JPEGs and `tests/change-images.test.cjs`. The tests check that reference images stay separate from the saved answers even when the run is unavailable.

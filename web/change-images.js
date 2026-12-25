@@ -123,19 +123,71 @@
       says: `${one.id}. Right answer: ${label(one.truth)}. ${plural(n, 'judge')} gave this rule as the reason, ${one.right} ${one.right === 1 ? 'was' : 'were'} right.` };
   });
 
+  // Museum references are for readers only. They never enter the model prompt,
+  // the sample gallery or the evidence drawer.
+  const prosthetics = `<section class="rule-reference">
+    <h4>Examples from the museum</h4>
+    <div>
+      <a href="prosthetic-arm.jpg" target="_blank" rel="noopener"><img src="prosthetic-arm.jpg" alt="Articulated iron forearm and hand">Prosthetic arm</a>
+      <a href="prosthetic-leg.jpg" target="_blank" rel="noopener"><img src="prosthetic-leg.jpg" alt="Wooden leg with a joint at the knee">Prosthetic leg</a>
+    </div>
+    <p class="photo-note">A prosthetic joint can explain an unusual shape. That detail alone gives no reason to label a photo AI-generated.</p>
+    <small>Museum references only. These photos illustrate the rule and sit outside the experiment. Science Museum, London, via Wellcome Images ·
+      <a href="https://commons.wikimedia.org/wiki/File:Iron_artificial_arm,_Europe,_1560-1600_Wellcome_L0057510.jpg" target="_blank" rel="noopener">Arm</a> ·
+      <a href="https://commons.wikimedia.org/wiki/File:Artificial_left_leg,_Europe,_1901-1940_Wellcome_L0057722.jpg" target="_blank" rel="noopener">Leg</a> ·
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></small>
+  </section>`;
+
+  // A secondary citation records what the judge considered. Keep each reading
+  // available, but show a photo only once per split, newest reading first.
+  function mentions(reply, ruleId, records) {
+    const groups = new Map();
+    for (const item of [...records].sort((a, b) => b.k - a.k)) {
+      const key = item.split + '/' + item.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+      remember(reply.run, item.k, item.id, item.src, item.truth, item.votes);
+    }
+    const button = (item, earlier = false) => {
+      const { k, id, src, split, status, truth, votes } = item;
+      const part = split === 'training' ? 'Training' : 'Validation';
+      const when = status === 'baseline' ? 'Baseline' : `Round ${k}${status === 'skipped' ? ' · skipped' : ''}`;
+      const right = votes.filter(([, said]) => said === truth).length;
+      const answer = votes.length === 1 ? `Called ${short(votes[0][1])}` : `${right} of ${votes.length} right`;
+      const result = votes.length > 1 ? answer : right ? 'Correct' :
+        (truth === 'not_gen_ai' && votes[0][1] === 'gen_ai' ? 'False alarm' : 'Incorrect');
+      const context = `${part} · ${when}`;
+      return `<button type="button" class="${earlier ? 'mention-earlier' : 'mention-photo'}"
+        data-photo="${esc(id)}" data-photo-run="${esc(reply.run)}" data-photo-k="${esc(k)}"
+        data-cited-rule="${esc(ruleId)}" data-reading="${esc(context)}"
+        aria-label="${esc(`${context}. ${answer}. Correct label: ${label(truth)}. Open the judge’s reasoning.`)}">${earlier ? esc(when) :
+          `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" decoding="async">
+           <strong>${part}</strong><span>${esc(when)}</span><span class="mention-result">${esc(result)}</span>`}</button>`;
+    };
+    const tiles = [...groups.values()].map(([latest, ...rest]) =>
+      `<li>${button(latest)}${rest.map(item => button(item, true)).join('')}</li>`).join('');
+    return `<details class="rule-mentions">
+      <summary>Where a judge cited this rule (${groups.size})</summary>
+      <p class="photo-note">The rule came from the initial draft. A judge later cited it on these images while giving another rule as the main reason. The labels describe image origin only.</p>
+      <ul>${tiles}</ul>
+    </details>`;
+  }
+
   // For the card of a rule. Empty where the site knows no run for this graph.
   function rule(area, version, id, done) {
     const address = ruleAddress(area, version);
-    if (!read(address, done)) return '<p class="photo-note">Looking for its images…</p>';
+    const examples = area === 'Generative_AI' && id === 'GA.exception.medical_prosthetic' ? prosthetics : '';
+    if (!read(address, done)) return examples || '<p class="photo-note">Looking for its images…</p>';
     const reply = loaded.get(address);
-    if (!reply?.run) return '';
-    const { from, decided: by, cited } = reply.rules[id] || {};
+    if (!reply?.run) return examples;
+    const { from, decided: by, cited, mentions: history } = reply.rules[id] || {};
     const verb = { added: 'Added', modified: 'Reworded', removed: 'Removed' }[from?.change] || 'Changed';
     const source = from?.images.length ? `<h4>${verb} from ${these(from.images.length, 'training image')}</h4>${row(from.images.map((one) => evidence(reply.run, from.k, one)))}` : '';
     const answers = by?.n ? `<h4>The reason for ${plural(by.right + by.wrong, 'answer')}: ${count(by.right)} right, ${count(by.wrong)} wrong</h4>${row(decided(reply, by.images))}
       <p class="photo-note">Judges named this rule as their reason on ${count(by.n)} of the ${count(reply.n)} validation images.${by.images.length < by.n ? ` Here are ${count(by.images.length)}, taken evenly.` : ''}</p>` : '';
-    const nothing = reply.names && !by?.n && !/\.root$/.test(id) ? `<p class="photo-note">No judge named this rule as the reason for an answer on the ${count(reply.n)} validation images${cited ? `. On ${count(cited)} of them it was cited beside another rule` : ''}.</p>` : '';
-    return source || answers || nothing ? `<div class="rule-images">${answers}${source}${nothing}</div>` : '';
+    const nothing = reply.names && !by?.n && !/\.root$/.test(id) ? `<p class="photo-note">No judge named this rule as the main reason for an answer on the ${count(reply.n)} validation images${history?.length ? ' in this version' : ''}${cited ? `. On ${count(cited)} of them it was cited beside another rule` : ''}.</p>` : '';
+    const references = history?.length && !by?.n ? mentions(reply, id, history) : '';
+    return examples + (source || answers || nothing || references ? `<div class="rule-images">${answers}${source}${references}${nothing}</div>` : '');
   }
   // A few images of a rule, for a list of rules.
   function few(area, version, id, done) {
@@ -151,7 +203,11 @@
     button.setAttribute('aria-busy', 'true');
     const record = await window.rushApiGetJson(`/api/experiments/${encodeURIComponent(run)}/images/${encodeURIComponent(k)}/${encodeURIComponent(known.image_id)}`).catch(() => known);
     button.removeAttribute('aria-busy');
-    if (button.isConnected) window.rushShowEvidence?.(record);
+    if (!button.isConnected) return;
+    const { citedRule, reading } = button.dataset;
+    if (!citedRule) { window.rushShowEvidence?.(record); return; }
+    const votes = record === known ? known.votes.map(vote => ({ ...vote, policy_citations: [citedRule] })) : record.votes;
+    window.rushShowEvidence?.({ ...record, votes, citedRule, reading });
   }
   document.addEventListener('click', (event) => {
     const button = event.target instanceof Element && event.target.closest('[data-photo]');

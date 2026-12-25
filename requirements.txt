@@ -13,3 +13,5 @@ pytest>=8.0,<9
 psycopg[binary]>=3.2,<4
 # Shared 25-token limit for the brief GenAI judge explanation.
 tiktoken>=0.12,<1
+# Simulations and offline builders, such as scripts/simulate_reading_noise.py and its test.
+numpy>=1.26,<3

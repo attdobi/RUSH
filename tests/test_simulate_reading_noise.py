@@ -44,6 +44,17 @@ def test_the_three_ways_to_count():
     assert repeated["flips"]["bad"] < images["flips"]["bad"] / 3
 
 
+def test_the_first_reading_shows_harm_that_the_sum_counts_down_to_a_third():
+    world = sim.World(np.random.default_rng(1), 10_000)
+    before, broken = world.read(world.start), world.edited(.3, .06, True)
+    answers = sim._changes(world, before, broken, readings=3, count=sim.SUM)
+    rise = world.start[~world.ai].mean() - broken[~world.ai].mean()
+    assert answers["first"]["fpr_after"] - .5 == pytest.approx(rise, abs=.01) and rise > .05
+    assert answers["fpr_after"] - .5 < .03 < rise
+    # So the majority of runs kept such a rule by the sum alone. The gate holds the first reading to its limit too.
+    assert np.mean([sim.grow((.3, .06, True), sim.SUM, seed) for seed in range(20)]) < .3
+
+
 def test_the_table_prints(capsys):
     assert sim.main(["--runs", "1"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 1 + len(sim.RULES)

@@ -198,8 +198,8 @@
     if (!text) return '';
     if (!alone && /^drifted past the tolerance against the run's starting policy$/i.test(text)) return 'It also drifted past the tolerance against the policy the run started from.';
     const pts = (v) => `${+(Number(v) * 100).toFixed(2)} points`;
-    const moved = text.match(/^(recall fell|fpr rose) (\d*\.?\d+), more than its tolerance (\d*\.?\d+)$/i);
-    if (moved) return `${/^recall/i.test(moved[1]) ? 'Recall fell' : 'False positives rose'} ${pts(moved[2])}, more than its tolerance of ${pts(moved[3])}.`;
+    const moved = text.match(/^(recall fell|fpr rose) (\d*\.?\d+)( in the first reading of all images)?, more than its tolerance (\d*\.?\d+)$/i);
+    if (moved) return `${/^recall/i.test(moved[1]) ? 'Recall fell' : 'False positives rose'} ${pts(moved[2])}${moved[3] || ''}, more than its tolerance of ${pts(moved[4])}.`;
     const own = text.match(/^(\d+) training image\(s\) went wrong to right and (\d+) right to wrong$/);
     if (own) return `${plural(Number(own[1]), 'training image')} went from wrong to right and ${own[2]} from right to wrong.`;
     const undone = text.match(/^(\d+) answer\(s\) on its own training images changed, and further readings took every change back$/);
@@ -1660,6 +1660,7 @@
       : ok === false ? '<span class="audit-ok is-bad" title="Outside the tolerance">outside</span>' : '');
     const pts = (v) => (typeof v === 'number' ? `${+(v * 100).toFixed(2)} points` : '—');
     const anchor = rule.anchor && typeof rule.anchor === 'object' ? rule.anchor : null;
+    const full = rule.first_reading;
     // Which term set the slack: relative, absolute or the image floor.
     const slackTitle = (before, unit, which) => {
       const terms = [];
@@ -1682,6 +1683,7 @@
       </div>
       <details class="audit-more"><summary>More numbers</summary><div class="audit-kvs">
         ${reaskKv(c, esc)}
+        ${full ? `<span class="audit-kv" title="Later readings ask again only about images whose answer changed. This one covers them all, so it has to keep to the same tolerance."><i>First reading of all images</i><b>${flowHtml(fmtPct(full.recall_before, 1), fmtPct(full.recall_after, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(full.fpr_before, rateDigits(full.fpr_before, full.fpr_after)), fmtPct(full.fpr_after, rateDigits(full.fpr_before, full.fpr_after)))} <span class="audit-kv-sub">false positives</span></b></span>` : ''}
         ${anchor ? `<span class="audit-kv" title="The same tolerance against the policy the run started from, so small allowed losses cannot add up"><i>Against the start</i><b>${flowHtml(fmtPct(anchor.recall_start, 1), fmtPct(anchor.recall_candidate, 1))} <span class="audit-kv-sub">recall</span></b><b>${flowHtml(fmtPct(anchor.fpr_start, rateDigits(anchor.fpr_start, anchor.fpr_candidate)), fmtPct(anchor.fpr_candidate, rateDigits(anchor.fpr_start, anchor.fpr_candidate)))} <span class="audit-kv-sub">false positives</span></b><small>${mark(anchor.ok)}</small></span>` : ''}
         ${comparedKv(a, g)}
         ${Array.isArray(g.system_exclude) && g.system_exclude.length ? `<span class="audit-kv" title="Judges the gate leaves out of the panel's vote, fixed when the run started"><i>Left out of the vote</i><b>${g.system_exclude.map((m) => esc(a.seriesName(m))).join(', ')}</b></span>` : ''}

@@ -1462,6 +1462,7 @@ def recall_fpr_rule(
     recall_tol: float = DEFAULT_GATE_RECALL_TOL,
     fpr_tol: float = DEFAULT_GATE_FPR_TOL,
     anchor: dict[str, Any] | None = None,
+    first: dict[str, Any] | None = None,
     flip_alpha: float = DEFAULT_GATE_FLIP_ALPHA,
 ) -> dict[str, Any]:
     """The 2D gate. Pass when, on the same gate items:
@@ -1482,7 +1483,12 @@ def recall_fpr_rule(
       no ``flips`` record, such as an older one, is not checked).
 
     ``comparison`` is :func:`gate_comparison`'s result for current vs
-    candidate. Returns the decision with every number it used.
+    candidate. With :func:`summed_comparison`, ``first`` is the comparison of
+    the first readings alone. The mean of the readings asks again only about
+    images whose answer changed. Harm that falls on other images each time
+    therefore counts for as little as a third in it. The first reading covers
+    every image, so both slacks must hold there too. Returns the decision with
+    every number it used.
     """
     if min(rel_tol, abs_tol, min_items, recall_tol, fpr_tol) < 0:
         raise ValueError("gate tolerances must be >= 0")
@@ -1504,7 +1510,10 @@ def recall_fpr_rule(
     if isinstance(flips, dict):
         out.update({"flips_good": flips.get("good"), "flips_bad": flips.get("bad"),
                     "flip_p": flips.get("sign_p")})
-    if None in (rb, ra, fb, fa):
+    if first is not None:
+        out["first_reading"] = {key: first.get(key) for key in (
+            "recall_before", "recall_after", "fpr_before", "fpr_after")}
+    if None in (rb, ra, fb, fa, *out.get("first_reading", {}).values()):
         out.update({"pass": False, "reason": "recall or FPR could not be measured on the "
                     "common gate items"})
         return out
@@ -1513,8 +1522,18 @@ def recall_fpr_rule(
     # The rates arrive rounded to 6 decimals and the one-image unit does not,
     # so compare with that rounding's margin: 0 -> 1/36 is one image, not
     # "0.0278 more than its tolerance 0.0278".
-    recall_ok = ra >= rb - recall_slack - _RATE_EPS
-    fpr_ok = fa <= fb + fpr_slack + _RATE_EPS
+    fell, rose = [], []
+    for seen, where in ((comparison, ""), (first, " in the first reading of all images")):
+        if seen is None:
+            continue
+        down, up = seen["recall_before"] - seen["recall_after"], seen["fpr_after"] - seen["fpr_before"]
+        may_fall = _slack(seen["recall_before"], rel_tol, recall_abs, seen.get("recall_unit"), min_items)
+        may_rise = _slack(seen["fpr_before"], rel_tol, fpr_abs, seen.get("fpr_unit"), min_items)
+        if down > may_fall + _RATE_EPS:
+            fell.append(f"recall fell {down:.4f}{where}, more than its tolerance {may_fall:.4f}")
+        if up > may_rise + _RATE_EPS:
+            rose.append(f"FPR rose {up:.4f}{where}, more than its tolerance {may_rise:.4f}")
+    recall_ok, fpr_ok = not fell, not rose
     improved = ra > rb + 1e-12 or fa < fb - 1e-12
     out.update({"recall_slack": round(recall_slack, 6), "fpr_slack": round(fpr_slack, 6),
                 "recall_ok": recall_ok, "fpr_ok": fpr_ok, "improved": improved})
@@ -1526,11 +1545,13 @@ def recall_fpr_rule(
         if None in (arb, ara, afb, afa):
             anchor_ok = False
         else:
+            lowest, highest = (ara, afa) if first is None else (
+                min(ara, first["recall_after"]), max(afa, first["fpr_after"]))
             within = (
-                ara >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
-                                    min_items) - _RATE_EPS
-                and afa <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
-                                        min_items) + _RATE_EPS
+                lowest >= arb - _slack(arb, rel_tol, recall_abs, anchor.get("recall_unit"),
+                                       min_items) - _RATE_EPS
+                and highest <= afb + _slack(afb, rel_tol, fpr_abs, anchor.get("fpr_unit"),
+                                            min_items) + _RATE_EPS
             )
             # One dimension at a time, also against the start: after several
             # steps recall may sit below the start or FPR above it, not both.
@@ -1554,11 +1575,7 @@ def recall_fpr_rule(
         reasons = []
         if not improved:
             reasons.append("neither recall nor FPR improved")
-        if not recall_ok:
-            reasons.append(f"recall fell {rb - ra:.4f}, more than its tolerance "
-                           f"{recall_slack:.4f}")
-        if not fpr_ok:
-            reasons.append(f"FPR rose {fa - fb:.4f}, more than its tolerance {fpr_slack:.4f}")
+        reasons += fell + rose
         if not flip_ok:
             reasons.append(f"could be chance: {_flip_words(flips)} ({test} "
                            f"{float(flips.get('sign_p', 1.0)):.3f} > {flip_alpha:g})")
@@ -1617,6 +1634,9 @@ def gate_rule_text(objective: str, *, rel_tol: float, abs_tol: float, epsilon: f
         "one of the two must strictly improve; neither may drift past that tolerance "
         "against the run's starting policy, and the two may not both be worse than at "
         "the start"
+        + ("" if readings == 1 else
+           f"; the tolerances hold for the mean of {readings} readings, which asks again only "
+           "about images whose answer changed, and for the first reading of all images")
         + ("" if flip_alpha >= 1 else
            f"; and the gate images the edit changed must lean right: more went wrong to "
            f"right than right to wrong, with a one-sided sign test p <= {flip_alpha:g}"

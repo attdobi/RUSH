@@ -107,10 +107,51 @@ test('the card of a rule shows the answers it decided and the images it was writ
   assert.equal(images.few('Generative_AI','v5.3','GA.eyes'), '');
 });
 
+test('secondary citations show one photo per split and open the exact reading, including the baseline', async () => {
+  const address = '/api/policy/images?area=Generative_AI&version=v5.3';
+  const id = 'GA.exception.medical_prosthetic';
+  const photo = (k, split, status, image = 'a') => ({id:image, k, src:'photos/' + image + '.jpg', split, status,
+    truth:'not_gen_ai', votes:[['one', k === 1 ? 'not_gen_ai' : 'gen_ai', .95, 'GA.hands']]});
+  const mentions = [photo(0,'validation','baseline'),photo(1,'validation','skipped','b'),
+    photo(2,'validation','accepted'),photo(3,'training','accepted','c')];
+  const record = {image_id:'a', votes:[{labeler_id:'a'},{labeler_id:'one', policy_citations:[id]}]};
+  const {images,calls,drawer,tap} = page({[address]:{run:'exp-1', k:3, n:50, judges:5, names:true, rules:{[id]:{mentions}}},
+    '/api/experiments/exp-1/images/0/a':record});
+  await new Promise(done=>images.rule('Generative_AI','v5.3',id,done));
+  const html = images.rule('Generative_AI','v5.3',id);
+  assert.equal(html.match(/<img src="\/api\/thumbnail/g).length,3);
+  const [refs, history] = html.split('<details class="rule-mentions">');
+  assert.match(refs,/Prosthetic arm.*Prosthetic leg.*Museum references only.*CC BY 4\.0/s);
+  assert.doesNotMatch(refs,/data-photo/);
+  assert.match(history,/initial draft/);
+  assert.equal(html.match(/data-photo-k=/g).length,4);
+  assert.match(html,/Training.*Round 3.*False alarm.*Validation.*Round 2.*Baseline.*Round 1 · skipped.*Correct/s);
+  assert.match(html,/No judge named this rule.*50 validation images/);
+  assert.equal(images.few('Generative_AI','v5.3',id),'');
+  await tap({photoRun:'exp-1',photo:'a',photoK:'0',citedRule:id,reading:'Validation · Baseline'});
+  assert.equal(calls.at(-1),'/api/experiments/exp-1/images/0/a');
+  assert.equal(drawer[0].citedRule,id);
+  assert.equal(drawer[0].reading,'Validation · Baseline');
+  assert.equal(drawer[0].votes.length,2);
+});
+
 test('a graph without a run of its own shows no images', async () => {
   const {images} = page({'/api/policy/images?area=A&version=v1':{run:null, rules:{}}});
   await new Promise(done=>images.rule('A','v1','x',done));
   assert.equal(images.rule('A','v1','x') + images.few('A','v1','x'), '');
+});
+
+test('reference photos stay separate from experiment data, even with no saved answers', async () => {
+  const {images} = page();
+  const id = 'GA.exception.medical_prosthetic';
+  await new Promise(done=>images.rule('Generative_AI','v0.1',id,done));
+  const references = images.rule('Generative_AI','v0.1',id);
+  for (const file of ['prosthetic-arm.jpg', 'prosthetic-leg.jpg']) {
+    assert.ok(references.includes(file));
+    assert.ok(read(file).length > 1000);
+  }
+  assert.doesNotMatch(references,/data-photo|data-reading|rule-mentions/);
+  assert.equal(images.rule('Generative_AI','v0.1','GA.hands'),'');
 });
 
 test('the view is open from the start, and its images stand under the graph as well as in the trail', () => {
