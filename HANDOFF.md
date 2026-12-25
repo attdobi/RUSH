@@ -1200,3 +1200,68 @@ Thread "Add second opinion results to RUSH", branch `claude/project-thread-ztb9l
 - **How far it reaches.** One test, on digits. Nothing is said about other images, and nothing is promised about quality in real use.
 - **Tests.** All pass: the 322 page tests, the 3,018 Python tests (5 skipped) and `tests/overview-place.cjs`, which now also reloads Findings, goes back to it and opens its last part by address, at 320, 390 and 1440 pixels. `tests/escalation.test.cjs` fails when a figure in the README, in EXPERIMENTS or on the page differs from the others. No paid call.
 - **Left.** (1) The release of the part on Findings, which needs the owner's typed yes. **It is built, not live yet.** Its package has to start from what is live now (`4aceb88`, since 25 December, 15:33 UTC). (2) After that release, the README can link to `https://rush.attiladobi.com/?demo=mnist#escalation`. Before it, that address opens the Run page. (3) The owner may want a new version of the analysis note as a new file later. Another agent will write it.
+
+### 25 December 2026 · Graduation & Escalation: which cheap models to pair on AI photos
+
+Thread "Design cheap model escalation for photos", branch `claude/escalation-photos`, from `main` at `ed68e5a`, docs only. The owner prefers the degree of agreement between two or three inexpensive models over two readings by Haiku, at the best price. This is arithmetic on stored answers. No model was called and nothing was spent. Every photo had been scored before, so this picks a design and proves nothing.
+
+#### Haiku pairings on AI photos
+
+- **Older photos** (3,500 from Midjourney, Stable Diffusion 1.4 and WFIR). Haiku with Luna Decisions is the cheapest pair. With the least certain 2.5% sent to Opus it costs $0.46 per 1,000 photos and makes about 7.5 mistakes per 1,000. Haiku twice needs $0.57 for the same (difference 0.1 mistakes, 95% range -1.8 to 2.1).
+- **Gemini Decision 2 is the weaker partner.** On the 2,000 photos it has read, Haiku with it costs $1.05 per 1,000 right answers at 99% recall and at most 1% false alarms. With Luna Decisions it is $0.55.
+- **Newer photos** (2,872 from seven generators, and a pilot of 1,000) need a middle step. Haiku first, Sonnet for the least certain half and Opus for the last 5% costs $1.44 per 1,000 photos and gets 94.7% and 96.0% right. Opus for every photo costs $4.04 and gets 96.1% and 96.0%.
+- **One gap.** No stored set of newer photos was read by both Haiku and a Decisions model. Haiku with Luna chat was, and it does not beat Haiku alone at the same price there.
+
+**Readers.** Haiku 5.5, GPT-6 Luna (chat), Sonnet 5.6 and Opus 5.6 at low effort, one photo per request, the simple question without rules. Haiku in two orders, with the photo or the question first. GPT-6 Luna and Gemini Decision 2 as Decisions models, one photo per request, "Is this image AI-generated (made by a generative image model) rather than a real photograph?" A photo counts as AI from a probability of 0.5. Prices are list prices of 25 December for single readings that find nothing in the cache.
+
+**The same older photos, two readers.** Half are AI. Nobody left a photo unanswered.
+
+| Set | Pair | Same answer | Both said real (missed AI) | Both said AI (false alarms) | Different: first right, second right | Two readings, per 1,000 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| final 1,000 | Haiku, question first + Luna Decisions | 840 | 482 (1) | 358 (1) | 142, 18 | $0.29 |
+| | Haiku, photo first + Luna Decisions | 852 | 501 (8) | 351 (1) | 135, 13 | $0.30 |
+| | Haiku, question first + Gemini Decision 2 | 867 | 464 (1) | 403 (10) | 124, 9 | $0.31 |
+| | Luna Decisions + Gemini Decision 2 | 835 | 526 (56) | 309 (1) | 78, 87 | $0.22 |
+| | Haiku in both orders | 974 | 484 (2) | 490 (6) | 12, 14 | $0.39 |
+| | Haiku, question first + Luna chat | 908 | 472 (0) | 436 (3) | 75, 17 | $0.38 |
+| validation 1,000 | Haiku, question first + Luna Decisions | 836 | 481 (1) | 355 (1) | 144, 20 | $0.29 |
+| | Haiku, question first + Gemini Decision 2 | 869 | 463 (2) | 406 (4) | 115, 16 | $0.31 |
+| | Luna Decisions + Gemini Decision 2 | 831 | 523 (49) | 308 (0) | 72, 97 | $0.22 |
+| | Haiku in both orders | 971 | 483 (3) | 488 (6) | 13, 16 | $0.39 |
+
+**The degree of agreement decides, not the vote.** Sending every difference up would send 14 to 16% of the older photos to Opus, and Haiku was already right on about nine in ten of them. So each reader's probability is turned into log-odds, a logistic regression adds them up (fitted on four fifths, applied to the other fifth), and the photos closest to 50% go up.
+
+**Price of 1,000 right answers, older photos, at least 99% recall, Opus as the judge** (share sent up)
+
+| First readers, 3,500 photos | False alarms 1% or less | False alarms 0.5% or less |
+| --- | ---: | ---: |
+| **Haiku + Luna Decisions** | **$0.37** (1%) | **$0.59** (5%) |
+| Haiku twice | $0.53 (2%) | $1.53 (20%) |
+| Haiku + Luna chat | $0.55 (2.5%) | $0.83 (7.5%) |
+| Haiku + Luna chat + Luna Decisions | $0.59 (1.5%) | $0.72 (4%) |
+| Haiku alone | $0.98 (15%) | not reached |
+
+At the same $0.46 per 1,000 photos Haiku twice makes 3.3 more mistakes per 1,000 than the pair (0.8 to 6.0). The lead is clear on the final thousand (6.8, 1.6 to 12.7) and not on the 2,500 validation photos alone (1.9, -0.9 to 4.8). Opus has read only the 204 older photos on which Haiku's two orders differed, and got 192 right. For the others these figures assume its hit rates there. If Opus were always right on them, the pair would still lead.
+
+**Newer photos, every difference between Haiku and Luna chat sent to Opus** (stored answers of both judges, paired 95% ranges)
+
+| Set | First reader | Same answer | Wrong of those | Right with Opus on the differences | More than Opus on as many random photos | Less than Opus alone |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,500 photos, five generators | photo first | 1,140 | 113 | 90.5% | 2.1 points (1.1 to 3.1) | 5.3 points (4.0 to 6.5) |
+| 372 photos, two unseen generators | photo first | 279 | 32 | 89.8% | 2.6 points (0.8 to 4.6) | 6.5 points (3.8 to 9.4) |
+| pilot, 1,000 photos | question first | 741 | 60 | 92.6% | 2.6 points (1.4 to 3.9) | 3.3 points (1.7 to 4.9) |
+
+**Price of 1,000 right answers, newer photos**
+
+| Recall, false alarms | Haiku, Sonnet, Opus, photo first (2,872) | The same, question first (1,000) | Sonnet for all | Opus for all |
+| --- | ---: | ---: | ---: | ---: |
+| 90% or more, 10% or less | $0.76 | $0.39 | $2.29 | $4.19 |
+| 90% or more, 5% or less | $1.10 | $0.83 | $2.29 | $4.19 |
+| 95% or more, 5% or less | $1.74 | $1.34 | $2.29 | $4.19 |
+| 95% or more, 4% or less | $2.07 | $1.50 | $2.29 | $4.19 |
+
+- **Sonnet needs its own cutoff.** Calling a photo AI from 0.25 instead of 0.5 lifts it from about 91% right to between 95.2 and 96.5% on six sets of newer photos.
+- **Luna Decisions reads newer photos better in groups.** On the same 999 photos it got 78.7% right with 25 per request and 72.4% with one (6.3 points, 3.9 to 8.7), at the same price. The older photos were read one at a time.
+- **Older and newer photos under one rule.** With one newer photo in five and $0.75 per 1,000 photos, Haiku alone makes 20.7 mistakes per 1,000, Haiku twice 19.7 (no clear change) and Haiku with Luna chat 15.3 (3.0 to 7.9 fewer).
+
+**Left.** (1) The owner decides on one paid test. **Nothing is approved.** Proposed: fill the gap on the 8,072 newer photos that already have Sonnet's and Opus' answers ($2.47 with Luna Decisions in groups, no call to either judge), freeze one design, then confirm it once on the 1,515 pairs that no judge has scored ($20.36), with a cap of $25. Those pairs give a range of about 0.8 points to each side. A limit of 0.5 points would take about 3,700 pairs. (2) Codex checks the matched sets, shared mistakes, baselines and costs. (3) The analysis note and the site come later. Scripts, stored answers and the list of unread pairs stay private, in the folder of side tests next to the site.

@@ -11,7 +11,7 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 | Owner | Status | Next action |
 | --- | --- | --- |
-| Claude session | Pair comparison in progress | Check Haiku 5.5 with Luna and with Gemini Decision 2 on the same previously scored photos. Add matched results to the handoff and link the entry here. |
+| Claude session | Pair comparison done from stored answers | [Haiku pairings on AI photos](../HANDOFF.md#haiku-pairings-on-ai-photos). Haiku with Luna Decisions is the cheapest pair on older photos. No newer photos were read by both Haiku and a Decisions model yet. A priced test is proposed there and not approved. |
 | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
 | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
 
