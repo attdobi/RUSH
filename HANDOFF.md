@@ -4,6 +4,8 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Record completed checks in the [notes log](#notes-log).
+
 ## Taking over · 23 December 2026
 
 Enough to go on without the people and agents who did the work so far. Everything below it is detail or history.
@@ -1150,6 +1152,41 @@ The change covers `pipeline/web/change_images.py`, `web/change-images.js`, `web/
 ### 25 December 2026 UTC · Device references and judge citations
 
 Main on base `0060998`. The photo exception now opens on two credited Science Museum reference images. A separate fold contains the recorded judge citations. These illustrations stay out of the policy, training and evaluation data. Files include `web/change-images.js`, `web/change-images.css`, `web/policy-graph.js`, the two reference JPEGs and `tests/change-images.test.cjs`. The tests check that reference images stay separate from the saved answers even when the run is unavailable.
+
+### 25 December 2026 UTC · Learning and Graduation & Escalation
+
+Codex session on `main`, starting at `4aceb88b`. The [coordination page](docs/COORDINATION.md) tracks assignments. Record verified results in this log and link back to the active comparison. The next step is to compare Haiku with each Decisions model on the same photos. This review used saved answers only.
+
+#### Decisions models on 400 photos
+
+Both Decisions models used the plain question selected during validation. The sample contained 200 real photos and 200 generated images. An unanswered image counted as an error.
+
+| Measure | OpenAI GPT-6 Luna | Google Gemini Decision 2 |
+| --- | ---: | ---: |
+| Correct out of 400 | 324 (81.0%) | 262 (65.5%) |
+| AI images found out of 200 | 149 (74.5%) | 71 (35.5%) |
+| Real photos falsely flagged out of 200 | 25 (12.5%) | 8 (4.0%) |
+| Unanswered | 0 | 2 |
+| Estimated API cost per 1,000 images | $0.043 | $0.118 |
+
+Luna detected 78 more AI images and flagged 17 more real photos. Luna processed 20 questions per request. Gemini processed one. The estimate prices Gemini’s two unpriced refusals at the highest observed request price for that prompt. Grouping and caching affect costs.
+
+With labeled photo examples, Gemini made 99 errors and Luna made 111. Both example prompts failed the validation check for false alarms. Keep the plain and example results separate.
+
+**Where agreement failed**
+
+| Outcome | Images | Recorded answers |
+| --- | ---: | --- |
+| Both said real | 211 | 167 correct and 44 missed AI images |
+| Both said AI | 65 | 64 correct and one false alarm |
+| Different answers | 122 | Luna correct on 91 and Gemini correct on 31 |
+| Missing second answer | 2 | Luna correct on both |
+
+The judges agreed on **276 of 400 photos**. They were both wrong on **45 of those 276** (16.3%). Only 31 of Luna’s 76 mistakes would reach review. Even a perfect reviewer deciding the 124 remaining cases would miss the 44 AI images both judges accepted as real. That limits recall to 78% on this sample.
+
+Audit agreements on “real” and “AI” separately, along with the reviewed cases. A balanced sample cannot establish the rate of errors in production.
+
+**Separate digit benchmark.** On 8,500 official MNIST test digits not used before by RUSH language-model judges, Gemini made 169 errors and Luna made 359 with their own digit examples. Luna with selective Gemini review made 173 errors. The digit result does not establish savings on photos.
 
 ### 25 December 2026 · Graduation & Escalation: the second opinion result in README, EXPERIMENTS, on Findings and in the analysis note
 
