@@ -220,7 +220,7 @@ async function testScreen(browser, width, height) {
         await page.waitForFunction(() => document.querySelector('#policyGraphNote')?.textContent.trim());
         if (await at('#policyGraphNote .grow-example').count()) {
           await at('#policyGraphNote .grow-example').click();
-          assert.match(await at('.web-digit:visible').innerText(), /This is an 8\s+The dashed line leads to the model's earlier guess, 2, .*The green line leads to its right answer, 8\./);
+          assert.match(await at('.web-digit:visible').innerText(), /This is an 8\s+The model once read it as 2, .*\(dashed line\)\. Now it gets this picture, labeled 8, with every new digit\./);
           assert.match(await page.evaluate(() => window.rushPolicyGraph.focus), /^digit:/);
           await fit('a chosen digit');
           await shot('chosen-digit');

@@ -65,9 +65,9 @@ test('no picture touches another, on a phone or a computer, and each keeps its p
 
 test('the cards say what is on record and nothing more', () => {
   const web = load(), model = all(web).at(-1), html = (id) => web.card(model, id).html.replace(/\s+/g, ' ');
-  assert.match(html('digit:d1'), /This is an 8.*The dashed line leads to the model's earlier guess, <b class="web-wrong">2<\/b>, 90% sure\. The green line leads to its right answer, 8\..*The prompt for every new digit holds this picture with its label\. The lines are for people\. The model never sees them\..*Step 1: a rule in words/);
+  assert.match(html('digit:d1'), /This is an 8.*The model once read it as <b class="web-wrong">2<\/b>, 90% sure \(dashed line\)\. Now it gets this picture, labeled 8, with every new digit\..*Step 1: a rule in words/);
   assert.doesNotMatch(html('digit:d2'), /dashed line/);
-  assert.match(html('digit:d2'), /This is a 2.*The model had read it right, 90% sure/);
+  assert.match(html('digit:d2'), /This is a 2.*The model had read it right, 90% sure\. Now it gets this picture, labeled 2, with every new digit\./);
   assert.match(html('digit:d10'), /Step 2: 10 labeled digits.*Step 3: 6 labeled digits/);
   assert.match(html('answer:2'), /1 labeled digit shows the model what a 2 can look like.*11 others were read as 2/);
   assert.match(html('answer:3'), /No labeled digit shows a 3\./);
