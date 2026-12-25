@@ -1,0 +1,91 @@
+// Browser check of the two pictures under "Graph or tree" on the Overview while they play. The graph has its
+// one answer before the tree has its second, each part of the tree comes after the one that leads to it, and
+// nothing goes dark again. The lights are painted only while someone can see them, and never when motion is reduced.
+// Run against a local server. Every request other than a GET to this server is refused.
+//   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/graph-or-tree-film.cjs
+'use strict';
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+
+const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').origin;
+assert.match(origin, /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/);
+const PARTS = '.gt-ask.has-sheet, .gt-turns li, .gt-said, .gt-end';
+
+// Runs before the page: counts how often the lights are painted.
+function countPaints() {
+  const clear = CanvasRenderingContext2D.prototype.clearRect;
+  window.paints = 0;
+  CanvasRenderingContext2D.prototype.clearRect = function count(...box) {
+    if (this.canvas.className === 'gt-lights') window.paints += 1;
+    return clear.apply(this, box);
+  };
+}
+
+// Runs in the page. Plays once, and says for each part when it was all there and how often it went dark again.
+function film(parts) {
+  return new Promise(done => {
+    const pair = document.querySelector('.gt'), all = [...pair.querySelectorAll(parts)];
+    const seen = all.map(() => ({ at: 0, dark: 0, light: 0 })), lit = new Set();
+    document.querySelector('.gt-play').click();
+    const began = performance.now();
+    const read = () => {
+      const now = performance.now() - began;
+      all.forEach((part, i) => {
+        const light = Number(getComputedStyle(part).opacity), one = seen[i];
+        if (light < one.light - 0.02) one.dark += 1;
+        if (light > 0.99 && !one.at) one.at = now;
+        one.light = light;
+      });
+      pair.querySelectorAll('.gt-lights').forEach((canvas, i) => {
+        if (!lit.has(i) && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((v, j) => j % 4 === 3 && v > 120)) lit.add(i);
+      });
+      if (now < 5600) requestAnimationFrame(read);
+      else done({ seen, lit: lit.size, moving: pair.getAnimations({ subtree: true }).filter(one => one.playState === 'running').length });
+    };
+    requestAnimationFrame(read);
+  });
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const open = async (width, reducedMotion) => {
+    const phone = width < 600, errors = [];
+    const context = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, reducedMotion });
+    await context.addInitScript(countPaints);
+    const page = await context.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => (route.request().method() === 'GET' && new URL(route.request().url()).origin === origin ? route.continue() : route.abort()));
+    await page.goto(`${origin}/web/?demo=mnist#about-graph-tree`, { waitUntil: 'load' });
+    await page.locator('#about-graph-tree .gt').waitFor({ timeout: 30000 });
+    return { page, errors, close: () => context.close() };
+  };
+  try {
+    await Promise.all([390, 1366].map(async width => {
+      const { page, errors, close } = await open(width, 'no-preference');
+      await page.locator('.gt.is-playing').waitFor();
+      const { seen, lit, moving } = await page.evaluate(film, PARTS);
+      const [sheet, graphEnd, q1, a1, q2, a2, q3, a3, treeEnd] = seen.map(one => one.at);
+      assert.ok(seen.every(one => one.at), `${width}: every part comes in`);
+      assert.deepEqual([q1, a1, q2, a2, q3, a3, treeEnd].map((at, i, all) => !i || at > all[i - 1]), Array(7).fill(true), `${width}: question, answer, question, in turn`);
+      assert.ok(sheet < graphEnd && graphEnd < a2 && graphEnd < treeEnd, `${width}: one answer to the whole sheet, long before the tree is done`);
+      assert.equal(seen.reduce((sum, one) => sum + one.dark, 0), 0, `${width}: what is there stays there`);
+      assert.equal(moving, 0, `${width}: the parts come to rest`);
+      assert.equal(lit, 2, `${width}: both pictures have their lights`);
+      const painted = async () => { const before = await page.evaluate(() => window.paints); await page.waitForTimeout(500); return (await page.evaluate(() => window.paints)) - before; };
+      assert.ok(await painted() > 10, `${width}: the lights go round`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(400);
+      assert.equal(await painted(), 0, `${width}: and rest out of sight`);
+      assert.deepEqual(errors, []);
+      console.log(`${width}: one answer after ${(graphEnd / 1000).toFixed(1)} s, the tree's after ${(treeEnd / 1000).toFixed(1)} s, nothing goes dark`);
+      await close();
+    }));
+    const { page, errors, close } = await open(390, 'reduce');
+    await page.waitForTimeout(800);
+    assert.deepEqual(await page.locator('.gt').evaluate((pair, parts) => [pair.querySelectorAll('.gt-lights').length, pair.getAnimations({ subtree: true }).length, [...pair.querySelectorAll(parts)].filter(part => getComputedStyle(part).opacity !== '1').length], PARTS), [0, 0, 0]);
+    assert.equal(await page.locator('.gt-play').isVisible(), false);
+    assert.deepEqual(errors, []);
+    console.log('reduced motion: the finished pictures, no lights');
+    await close();
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error.message); process.exitCode = 1; });

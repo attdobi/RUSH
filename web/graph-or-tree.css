@@ -10,33 +10,36 @@
   border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2);
 }
 .gt-side > h3 {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 14px;font-size:clamp(20px,1.8vw,23px);font-weight:660;line-height:1.2;letter-spacing:-.02em;color:var(--text)}
-.gt-side > h3 span {padding:5px 12px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--nav-ink) 13%,transparent);font-size:15px;font-weight:640;letter-spacing:0;color:var(--nav-ink)}
+.gt-count {position:relative;padding:5px 12px;border-radius:var(--r-pill);background:color-mix(in srgb,var(--nav-ink) 13%,transparent);font-size:15px;font-weight:640;letter-spacing:0;color:var(--nav-ink)}
 .gt q {quotes:none}
 
 /* 1. The picture: what goes to the model, and what comes back */
 .gt-night {
-  --ink:#f4f2ff;--mint:#46e6bb;--violet:#8f86d8;--amber:#ffb454;--deep:#0b0c1b;
-  display:flex;flex-direction:column;min-width:0;padding:20px;border-radius:var(--r-md);color:var(--ink);
+  --ink:#f4f2ff;--mint:#46e6bb;--violet:#a59bff;--amber:#ffb454;--deep:#0b0c1b;
+  position:relative;display:flex;flex-direction:column;min-width:0;padding:20px;overflow:hidden;border-radius:var(--r-md);color:var(--ink);
   background:
     radial-gradient(60% 40% at 6% 3%,rgba(32,196,164,.24),transparent 100%),
     radial-gradient(54% 40% at 97% 98%,rgba(234,75,139,.2),transparent 100%),
-    radial-gradient(74% 58% at 50% 48%,rgba(112,86,255,.38),transparent 100%),
+    radial-gradient(74% 58% at 50% 48%,rgba(112,86,255,.42),transparent 100%),
+    radial-gradient(circle,rgba(255,255,255,.13) .8px,transparent 1.3px) 0 0/26px 26px,
     var(--deep);
 }
 .gt-digit {display:block;width:100%;height:auto;aspect-ratio:1;border:2px solid #c9c0ff;border-radius:8px;background:#000}
 .gt-ask {
   position:relative;display:grid;grid-template-columns:46px minmax(0,1fr);gap:0 14px;align-items:center;padding:9px 14px 9px 9px;
-  border:1.5px solid var(--violet);border-radius:var(--r-lg);background:#1b1850;
+  border:1.5px solid var(--violet);border-radius:var(--r-lg);background:linear-gradient(180deg,#2c2776,#1b1850);
+  box-shadow:0 0 28px rgba(112,86,255,.42),inset 0 1px 0 rgba(255,255,255,.16);
 }
 .gt-ask p {margin:0;font-size:17px;font-weight:560;line-height:1.3}
 
 .gt-ask.has-sheet {flex:1;grid-template-rows:auto 1fr;padding-right:9px}
 .gt-sheet {
   grid-column:1/-1;align-self:stretch;display:grid;grid-template:auto 1fr/minmax(0,2fr) minmax(0,5fr);gap:9px 22px;margin-top:10px;padding:12px 16px 14px;border-radius:10px;
-  background:#fbf8ee;color:#17171f;box-shadow:0 0 0 1px rgba(255,255,255,.2),0 14px 34px rgba(0,0,0,.5);
+  background:#fbf8ee;color:#17171f;box-shadow:0 0 0 1px rgba(255,255,255,.2),0 12px 30px rgba(0,0,0,.45);
 }
-.gt-sheet h4 {grid-column:1/-1;margin:0;white-space:nowrap;font-size:17px;font-weight:700;line-height:1.2;letter-spacing:-.01em;text-transform:none;color:inherit}
-.gt-sheet b {display:block;margin-bottom:7px;font-size:14.5px;font-weight:680;line-height:1.2;color:#4330d8}
+/* The words of the headline, in its hand. */
+.gt-sheet h4 {grid-column:1/-1;margin:0;white-space:nowrap;font:italic 400 27px/1 var(--font-accent);letter-spacing:-.012em;text-transform:none;color:#4330d8}
+.gt-sheet b {display:block;margin-bottom:7px;font-size:14.5px;font-weight:680;line-height:1.2;color:inherit}
 .gt-rule i {display:block;height:7px;margin-top:10px;border-radius:4px;background:#cfcbbd}
 .gt-rule i:last-child {width:62%}
 .gt-labeled {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:4px 5px}
@@ -48,23 +51,25 @@
 
 /* The zigzag: a line to the answer, and from the answer back to the question that it picked. The first half of
    the way back starts behind the answer, whatever the height of its row. */
-.gt-turns {--gap:36px;flex:1;display:flex;flex-direction:column;gap:var(--gap);margin:0;padding:0;list-style:none}
+.gt-turns {--gap:36px;--way:.5s;flex:1;display:flex;flex-direction:column;gap:var(--gap);margin:0;padding:0;list-style:none}
 .gt-turns li {position:relative;flex:1;display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:34px;align-items:center}
 .gt-turns .gt-ask {height:100%;box-sizing:border-box}
 .gt-said {
-  position:relative;z-index:1;display:grid;place-items:center;height:40px;border-radius:var(--r-pill);background:var(--amber);color:var(--deep);
-  font-size:18px;font-weight:740;line-height:1;
+  position:relative;z-index:1;display:grid;place-items:center;height:40px;border-radius:var(--r-pill);background:linear-gradient(180deg,#ffd391,#ffa63a);color:var(--deep);
+  font-size:18px;font-weight:740;line-height:1;box-shadow:0 0 24px rgba(255,180,84,.5),inset 0 1px 0 rgba(255,255,255,.55);
 }
 .gt-said::before {content:'';position:absolute;right:100%;top:50%;width:34px;height:3px;margin-top:-1.5px;background:var(--violet)}
-.gt-turns li::after,.gt-turns li + li::before,.is-tree .gt-end::before {content:'';position:absolute;box-sizing:border-box;border:0 solid var(--amber)}
+.gt-turns li::after,.gt-turns li + li::before,.is-tree .gt-end::before {content:'';position:absolute;box-sizing:border-box;border:0 solid var(--amber);filter:drop-shadow(0 0 5px rgba(255,180,84,.75))}
 .gt-turns li::after {top:50%;right:30px;bottom:calc(var(--gap) / -2 - 1.5px);left:45px;border-width:0 3px 3px 0;border-bottom-right-radius:14px}
 .gt-turns li + li::before {left:31px;bottom:100%;width:15px;height:calc(var(--gap) / 2 + 1.5px);border-width:3px 0 0 3px;border-top-left-radius:14px}
-.gt-turns li:last-child::after {left:calc(50% + 13px);border-color:var(--mint)}
+.gt-turns li:last-child::after {left:calc(50% + 13px);border-color:var(--mint);filter:drop-shadow(0 0 5px rgba(70,230,187,.75))}
 
 .gt-end {position:relative;display:grid;place-items:center;margin:36px 0 0}
-.gt-end b {display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--mint);color:var(--deep);font-size:31px;font-weight:760;box-shadow:0 0 0 6px rgba(70,230,187,.18),0 0 34px rgba(70,230,187,.45)}
-.gt-end::before {content:'';position:absolute;left:calc(50% - 1.5px);bottom:100%;width:3px;height:36px;background:var(--mint)}
-.is-tree .gt-end::before {width:15px;height:19.5px;border-width:3px 0 0 3px;border-color:var(--mint);border-top-left-radius:14px;background:none}
+.gt-end b {display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#c9fff0,#46e6bb 55%,#1fbf97);color:var(--deep);font-size:31px;font-weight:760;box-shadow:0 0 0 6px rgba(70,230,187,.18),0 0 40px rgba(70,230,187,.6)}
+.gt-end::before {content:'';position:absolute;left:calc(50% - 1.5px);bottom:100%;width:3px;height:36px;background:var(--mint);filter:drop-shadow(0 0 5px rgba(70,230,187,.75))}
+.is-tree .gt-end::before {width:15px;height:19.5px;border-width:3px 0 0 3px;border-color:var(--mint);border-top-left-radius:14px;background:none;filter:drop-shadow(0 0 5px rgba(70,230,187,.75))}
+/* The lights (graph-or-tree.js) lie over the picture. */
+.gt-lights {position:absolute;z-index:2;inset:0;width:100%;height:100%;pointer-events:none}
 
 /* 2. Below it: one sentence, and the way to the real drawing */
 .gt-caption {margin:15px 0 0;font-size:17px;line-height:1.45;color:var(--text);text-wrap:balance}
@@ -96,23 +101,23 @@
   .gt {column-gap:10px}
   .gt-side {padding:0;border:0;border-radius:0;background:none;box-shadow:none}
   .gt-side > h3 {margin-bottom:10px;font-size:17px}
-  .gt-side > h3 span {padding:4px 10px;font-size:14px}
+  .gt-count {padding:4px 10px;font-size:14px}
   .gt-night {padding:10px 10px 14px}
   .gt-ask {grid-template-columns:34px minmax(0,1fr);gap:0 8px;padding:7px;border-radius:12px}
   .gt-ask p {font-size:14.5px;line-height:1.25}
   .gt-ask.has-sheet {padding-right:7px}
   .gt-digit {border-width:1.5px;border-radius:6px}
   .gt-sheet {grid-template:auto auto 1fr/minmax(0,1fr);gap:8px;margin-top:7px;padding:9px 9px 10px;border-radius:8px}
-  .gt-sheet h4 {font-size:15.5px}
+  .gt-sheet h4 {font-size:22px}
   .gt-sheet b {margin-bottom:5px;font-size:14px}
   .gt-rule i {height:5px;margin-top:6px}
   .gt-rule i:nth-of-type(n+4) {display:none}
-  .gt-turns {--gap:16px}
+  .gt-turns {--gap:16px;--way:.4s}
   .gt-turns li {grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:9px}
   .gt-said {justify-self:end;min-width:46px;height:28px;padding:0 11px;font-size:15.5px}
   .gt-said::before {top:auto;right:22px;bottom:100%;width:3px;height:9px;margin:0}
   /* One line is enough here: out of the answer to the left, and down to the next question. */
-  .gt-turns li::after,.gt-turns li:last-child::after {top:auto;right:24px;bottom:calc(var(--gap) * -1);left:21px;height:calc(var(--gap) + 15.5px);border-width:3px 0 0 3px;border-radius:14px 0 0 0}
+  .gt-turns li::after,.gt-turns li:last-child::after {top:auto;right:24px;bottom:calc(var(--gap) * -1);left:24px;height:calc(var(--gap) + 15.5px);border-width:3px 0 0 3px;border-radius:14px 0 0 0}
   .gt-turns li + li::before,.is-tree .gt-end::before {display:none}
   .gt-turns li:last-child::after {bottom:-26px;left:calc(50% - 1.5px);height:41.5px}
   .gt-end {margin-top:26px}
@@ -129,18 +134,25 @@
   .gt-sheet .gt-labeled i {font-size:0}
 }
 
-/* 4. The reading, part by part */
+/* 4. The reading, part by part. graph-or-tree.js gives each part its moment, and its lights keep the same time. */
+.gt-count::before,.gt-count::after {position:absolute;inset:0;display:grid;place-items:center;color:var(--nav-ink);visibility:hidden}
+.gt-count[data-first]::before {content:attr(data-first)}
+.gt-count[data-then]::after {content:attr(data-then)}
 @media (prefers-reduced-motion:no-preference) {
   .gt.is-waiting :is(.gt-part,.gt-turns li) {opacity:0}
-  .gt.is-playing .gt-part {animation:gt-in .5s var(--ease) calc(var(--at) * 1s) both}
-  .gt.is-playing .gt-turns li {animation:gt-in .45s var(--ease) calc(var(--at) * 1s) both}
-  .gt.is-playing .gt-said {animation:gt-land .45s var(--ease) calc(var(--at) * 1s + .55s) both}
-  .gt.is-playing .gt-turns li::after {animation:gt-way .4s linear calc(var(--at) * 1s + 1s) both}
-  .gt.is-playing .gt-end {animation-name:gt-land}
+  .gt.is-playing :is(.gt-part,.gt-turns li) {animation:gt-in .36s var(--ease) calc(var(--at) * 1s - .22s) both}
+  .gt.is-playing .gt-said {animation:gt-land .42s var(--ease) calc(var(--at) * 1s + .74s) both}
+  .gt.is-playing .gt-turns li::after {animation:gt-way var(--way) cubic-bezier(.42,0,.58,1) calc(var(--at) * 1s + .93s) both}
+  .gt.is-playing .gt-end {animation:gt-land .42s var(--ease) calc(var(--at) * 1s - .12s) both}
+  .gt.is-playing .gt-count[data-first] {animation:gt-count 3.18s step-end}
+  .gt.is-playing .gt-count[data-first]::before {animation:gt-number 1.74s}
+  .gt.is-playing .gt-count[data-first]::after {animation:gt-number 1.44s 1.74s}
 }
 @media (prefers-reduced-motion:reduce) {
   .gt-play {display:none}
 }
-@keyframes gt-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
-@keyframes gt-land {from {opacity:0;transform:scale(.9)} 60% {opacity:1;transform:scale(1.04)} to {opacity:1;transform:none}}
-@keyframes gt-way {from {clip-path:inset(0 0 0 100%)} to {clip-path:inset(0)}}
+@keyframes gt-in {from {opacity:0;transform:scale(.95)} to {opacity:1;transform:none}}
+@keyframes gt-land {from {opacity:0;transform:scale(.6)} 55% {opacity:1;transform:scale(1.12)} to {opacity:1;transform:none}}
+@keyframes gt-way {from {clip-path:inset(-12px -12px -12px calc(100% + 12px))} to {clip-path:inset(-12px)}}
+@keyframes gt-count {from {color:transparent} to {color:var(--nav-ink)}}
+@keyframes gt-number {from,to {visibility:visible}}

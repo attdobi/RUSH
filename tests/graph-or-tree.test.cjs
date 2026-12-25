@@ -75,32 +75,51 @@ test('its pictures are there, and nothing in them points elsewhere', () => {
 test('both sides play once in view and again on the button, and stand still when motion is reduced', () => {
   const mounted = (still) => {
     const names = new Set(), heard = {}, watched = [];
-    const pair = { offsetWidth: 1, classList: { add: (...all) => all.forEach((n) => names.add(n)), remove: (...all) => all.forEach((n) => names.delete(n)) } };
+    let plays = 0, seen = null;
+    const add = (name) => { names.add(name); plays += name === 'is-playing'; };
+    const pair = { offsetWidth: 1, querySelectorAll: () => [], classList: { add, remove: (...all) => all.forEach((n) => names.delete(n)) } };
     const button = { addEventListener: (type, act) => { heard[type] = act; } };
-    let seen = null;
     class IntersectionObserver {
       constructor(act) { seen = act; }
       observe(one) { watched.push(one); }
-      disconnect() { watched.length = 0; }
     }
-    const window = { rushShell: { still: () => still }, IntersectionObserver };
-    runInNewContext(read('graph-or-tree.js'), { window, IntersectionObserver });
+    class ResizeObserver { observe(one) { watched.push(one); } }
+    const window = { rushShell: { still: () => still }, IntersectionObserver, ResizeObserver, requestAnimationFrame: () => 1 };
+    runInNewContext(read('graph-or-tree.js'), { window, IntersectionObserver, ResizeObserver, performance });
     window.rushGraphOrTree.mount({ querySelector: (what) => ({ '.gt': pair, '.gt-play': button })[what] });
-    return { names, watched, press: () => heard.click(), see: (isIntersecting) => seen([{ isIntersecting }]) };
+    return { names, watched, press: () => heard.click(), see: (isIntersecting) => seen([{ isIntersecting }]), get plays() { return plays; } };
   };
-  const { names, watched, see, press } = mounted(false);
-  assert.deepEqual([[...names], watched.length], [['is-waiting'], 1]);
-  see(false);
-  assert.deepEqual([[...names], watched.length], [['is-waiting'], 1]);
-  see(true);
-  assert.deepEqual([[...names], watched.length], [['is-playing'], 0], 'plays once, then nothing is watched');
-  press();
-  assert.deepEqual([...names], ['is-playing']);
+  const film = mounted(false);
+  assert.deepEqual([[...film.names], film.plays], [['is-waiting'], 0]);
+  film.see(false);
+  assert.deepEqual([[...film.names], film.plays], [['is-waiting'], 0]);
+  film.see(true);
+  assert.deepEqual([[...film.names], film.plays], [['is-playing'], 1]);
+  film.see(false);
+  film.see(true);
+  assert.equal(film.plays, 1, 'back in view, the finished pictures stay');
+  film.press();
+  assert.deepEqual([[...film.names], film.plays], [['is-playing'], 2]);
   const calm = mounted(true);
-  assert.deepEqual([calm.names.size, calm.watched.length], [0, 0], 'nothing is hidden or watched');
+  assert.deepEqual([calm.names.size, calm.watched.length], [0, 0], 'nothing is hidden, watched or lit');
   const css = read('graph-or-tree.css'), moving = css.slice(css.indexOf('@media (prefers-reduced-motion:no-preference)'));
   assert.doesNotMatch(css.slice(0, css.indexOf(moving)), /is-waiting|is-playing|animation/);
   assert.match(moving, /prefers-reduced-motion:reduce\) \{\s*\.gt-play \{display:none/);
+});
+
+test('the parts and the lights keep the same time', () => {
+  const [, first, read_, step] = /const FIRST = (\d+), READ = (\d+), STEP = (\d+),/.exec(read('graph-or-tree.js')).map(Number);
+  assert.deepEqual([...tree.matchAll(/<li style="--at:([\d.]+)">/g)].map((m) => Math.round(m[1] * 1000)), [first, first + step, first + 2 * step]);
+  assert.match(tree, new RegExp(`class="gt-end gt-part" style="--at:${(first + 3 * step) / 1000}"`));
+  const css = read('graph-or-tree.css'), second = (ms) => String(ms / 1000).replace(/^0/, '').replace('.', '\\.');
+  // An answer comes in just before its light arrives. Then the line goes along with the digit.
+  assert.match(css, new RegExp(`\\.gt-said \\{animation:[^}]*\\+ ${second(read_ - 120)}s\\)`));
+  assert.match(css, new RegExp(`li::after \\{animation:[^}]*\\+ ${second(read_ + 70)}s\\)`));
+  // The number of messages counts along with the questions.
+  assert.match(css, new RegExp(`gt-count ${second(first + 2 * step)}s step-end`));
+  assert.match(css, new RegExp(`::before \\{animation:gt-number ${second(first + step)}s\\}`));
+  assert.match(css, new RegExp(`::after \\{animation:gt-number ${second(step)}s ${second(first + step)}s\\}`));
+  assert.match(tree, /data-first="1 message" data-then="2 messages">3 messages</);
 });
 
 test('the Overview holds the part, with a link to it at the top', () => {
