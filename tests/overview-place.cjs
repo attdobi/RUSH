@@ -32,7 +32,13 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
     });
     return {
       page,
-      async loaded(way) { await way(); await page.waitForTimeout(400); return place(page); },
+      // A page slides in by a few pixels when it opens. What counts is where it stands after that.
+      async loaded(way) {
+        await way();
+        await page.waitForTimeout(400);
+        await page.waitForFunction(() => document.getAnimations().every(one => one.animationName !== 'ui-view-in' || one.playState === 'finished'));
+        return place(page);
+      },
       async listed() {
         await Promise.all(waiting.splice(0).map(route => route.continue().catch(() => {}))); // One can be of a page that is gone.
         await page.waitForFunction(() => document.querySelector('#introExperiments').childElementCount);
