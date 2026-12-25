@@ -172,8 +172,7 @@
     if (node?.kind === 'labeled') {
       const wrong = node.read && node.read !== node.label, sure = node.sure == null ? '' : `, ${Math.round(100 * node.sure)}% sure`;
       return { name: 'Labeled digit', tone: node.tone, html: `<div class="web-card web-digit">${picture(node, `A handwritten ${node.label}`)}<div><h3>This is ${an(node.label)} ${esc(node.label)}</h3>
-        <p>${wrong ? `The dashed line leads to the model's earlier guess, <b class="web-wrong">${esc(node.read)}</b>${sure}.` : node.read ? `The model had read it right${sure}.` : ''} The green line leads to its right answer, ${esc(node.label)}.</p>
-        <p>The prompt for every new digit holds this picture with its label. The lines are for people. The model never sees them.</p>
+        <p>${wrong ? `The model once read it as <b class="web-wrong">${esc(node.read)}</b>${sure} (dashed line). Now it` : node.read ? `The model had read it right${sure}. Now it` : 'The model'} gets this picture, labeled ${esc(node.label)}, with every new digit.</p>
         <p class="web-chips">${node.rules.map((rule) => model.nodes.find((one) => one.id === rule)).filter(Boolean).map((rule) => `<button type="button" class="web-chip ${rule.tone}" data-node-id="${esc(rule.id)}"><i aria-hidden="true"></i>Step ${rule.order}: ${wordsOf(rule)}</button>`).join('')}</p></div></div>` };
     }
     if (node?.kind !== 'answer') return null;
@@ -203,7 +202,7 @@
     const digit = mistakes.find((one) => one.label === '8' && one.read === '2') || mistakes[0];
     return digit ? ` <button type="button" class="grow-example" data-example-digit="${esc(digit.id)}">See ${an(digit.label)} ${esc(digit.label)} once read as ${esc(digit.read)} <span aria-hidden="true">→</span></button>` : '';
   }
-  const KEYS = `<span><i class="is-teaches"></i>its right answer</span><span><i class="is-misread"></i>an earlier wrong guess</span><span><i class="is-shows"></i>the step that added it</span>`;
+  const KEYS = `<span><i class="is-teaches"></i>its right answer</span><span><i class="is-misread"></i>an earlier wrong guess</span><span><i class="is-shows"></i>the step that added it</span><span>The model never sees the lines.</span>`;
 
   // With a step, its digits' links to the answers are lit too: their keys, and the answers.
   function reach(model, id) {
