@@ -4,7 +4,6 @@ import gzip
 import http.client
 import json
 import os
-import socket
 import threading
 from pathlib import Path
 
@@ -17,7 +16,9 @@ from pipeline.web._safety import (
     validate_cascade_payload,
     validate_start_payload,
 )
-from pipeline.web.server import RushHTTPServer, RushWebRequestHandler, create_server
+from pipeline.web import server as web_server_module
+from pipeline.web.handlers_runs import send_json
+from pipeline.web.server import create_server
 
 
 _VALID = {
@@ -342,31 +343,85 @@ def test_a_server_that_starts_with_room_for_few_files_makes_more(tmp_path: Path)
 
 
 @pytest.fixture
-def two_threads(monkeypatch):
-    monkeypatch.setattr(RushHTTPServer, "threads", 2)
-    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+def worked(monkeypatch):
+    """Every time the server works an answer out, this list gets longer, and the answer says how long it is."""
+    turns: list[str] = []
+
+    def slowly(handler, _registry, *, method: str) -> None:
+        turns.append(method)
+        turn = len(turns)
+        threading.Event().wait(0.2)
+        if handler.path == "/api/broken":
+            raise RuntimeError("no answer")
+        send_json(handler, 200, {"turn": turn})
+
+    monkeypatch.setattr(web_server_module, "handle_api", slowly)
+    return turns
 
 
-@pytest.mark.parametrize("silent", [0, 6])
-def test_more_visitors_than_threads_are_all_answered(two_threads, web_server, silent: int) -> None:
-    quiet = [socket.create_connection(web_server.server_address) for _ in range(silent)]  # They never ask for anything.
-    visitors = [http.client.HTTPConnection(*web_server.server_address, timeout=10) for _ in range(40)]
+def _ask(server, *paths: str, method: str = "GET", **headers: str) -> list[int | None]:
+    """The turns that the answers name, for requests that all come at the same moment."""
+    visitors = [http.client.HTTPConnection(*server.server_address, timeout=10) for _ in paths]
+    for visitor, path in zip(visitors, paths):
+        visitor.request(method, path, headers=headers)
+    turns = []
     for visitor in visitors:
-        visitor.request("GET", "/api/health")
-    assert {visitor.getresponse().status for visitor in visitors} == {200}
-    for connection in quiet + visitors:
-        connection.close()
+        try:
+            turns.append(json.loads(visitor.getresponse().read())["turn"])
+        except http.client.RemoteDisconnected:
+            turns.append(None)
+        visitor.close()
+    return turns
 
 
-def test_a_long_answer_has_no_time_limit(two_threads, web_server, tmp_path: Path) -> None:
-    big = tmp_path / "web/big.bin"
-    big.parent.mkdir()
-    big.write_bytes(os.urandom(1 << 20) * 16)
-    with socket.create_connection(web_server.server_address, timeout=10) as slow:
-        slow.sendall(b"GET /web/big.bin HTTP/1.0\r\n\r\n")
-        threading.Event().wait(0.6)  # Longer than a request may take to come in.
-        got = b"".join(iter(lambda: slow.recv(1 << 20), b""))
-    assert got.partition(b"\r\n\r\n")[2] == big.read_bytes()
+def test_visitors_who_ask_the_same_at_once_share_the_work(worked, web_server) -> None:
+    assert _ask(web_server, *["/api/studies"] * 40) == [1] * 40
+    assert sorted(_ask(web_server, "/api/studies", "/api/studies?a=1")) == [1, 2]
+
+
+def test_an_answer_is_worked_out_again_after_a_moment(worked, web_server, monkeypatch) -> None:
+    monkeypatch.setattr(web_server.answers, "seconds", 0.05)
+    assert _ask(web_server, "/api/studies") == [1]
+    threading.Event().wait(0.1)
+    assert _ask(web_server, "/api/studies") == [2]
+
+
+def test_what_a_visitor_changes_shows_at_once(worked, web_server) -> None:
+    assert _ask(web_server, "/api/adjudication") == [1]
+    assert _ask(web_server, "/api/adjudication/review", method="POST") == [2]
+    assert _ask(web_server, "/api/adjudication") == [3]
+
+
+def test_a_change_also_drops_the_answer_that_is_still_being_worked_out() -> None:
+    answers, begun, go, old = web_server_module.SharedAnswers(), threading.Event(), threading.Event(), []
+
+    def slowly() -> bytes:
+        begun.set()
+        go.wait(5)
+        return b"old"
+
+    early = threading.Thread(target=lambda: old.append(answers.get("jobs", slowly)))
+    early.start()
+    begun.wait(5)
+    answers.forget()
+    assert answers.get("jobs", lambda: b"new") == (b"new", False)
+    go.set()
+    early.join(5)
+    assert old == [(b"old", False)]
+    assert answers.get("jobs", lambda: b"newer") == (b"new", True)
+
+
+def test_an_answer_behind_a_password_is_never_shared(worked, web_server) -> None:
+    assert sorted(_ask(web_server, *["/api/training-traces"] * 2, Authorization="Basic eDp5")) == [1, 2]
+    assert _ask(web_server, "/api/training-traces") == [3]
+
+
+def test_a_broken_answer_reaches_all_who_wait_and_nobody_after(worked, web_server) -> None:
+    web_server.handle_error = lambda *_: None  # Its report of the error.
+    assert _ask(web_server, *["/api/broken"] * 3) == [None] * 3
+    assert len(worked) < 3
+    before = len(worked)
+    assert _ask(web_server, "/api/broken") == [None] and len(worked) == before + 1
 
 
 def test_server_refuses_non_localhost_bind(tmp_path: Path) -> None:

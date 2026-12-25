@@ -2712,7 +2712,7 @@
   // ---- gate ledger with expandable evidence ---------------------------------
 
   function thumbnailUrl(repoRelPath) {
-    return `/api/thumbnail?path=${encodeURIComponent(repoRelPath)}`;
+    return window.rushStudyFormat.pictureUrl(repoRelPath);
   }
 
   // image_id -> the last-rendered anchor record; the click handler below

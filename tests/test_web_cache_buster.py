@@ -155,6 +155,24 @@ def test_thumbnail_redirect_has_version_param(web_server) -> None:
     assert headers["location"].endswith(f"?v={build_id}")
 
 
+def test_digits_may_be_kept_and_photos_are_asked_for_each_time(web_server, cache_buster_repo: Path) -> None:
+    images = cache_buster_repo / "data/images"
+    for name in ("mnist-classification/study-training/trn2k_0001.png", "mnist-classification/manifests/train.csv",
+                 "genai-classification/study-training/trn2k_0001.jpg"):
+        (images / name).parent.mkdir(parents=True)
+        (images / name).write_bytes(b"picture")
+
+    def kept(path: str) -> tuple[int, str]:
+        status, _body, headers = _request(web_server, "GET", f"/data/images/{path}?v=1")
+        return status, headers["cache-control"]
+
+    assert kept("mnist-classification/study-training/trn2k_0001.png") == (200, "public, max-age=86400")
+    # A digit that is not there yet may come, and a photo may get covered.
+    assert kept("mnist-classification/study-training/trn2k_0002.png") == (404, "no-store")
+    assert kept("mnist-classification/manifests/train.csv") == (200, "no-store")
+    assert kept("genai-classification/study-training/trn2k_0001.jpg") == (200, "no-store")
+
+
 def test_cdn_scripts_unmodified(web_server) -> None:
     status, body, _headers = _request(web_server, "GET", "/web/index.html")
 

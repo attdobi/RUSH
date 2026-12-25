@@ -4,7 +4,7 @@
 // {id, study, stopped, run, error, every, shown, reader}.
 (() => {
   'use strict';
-  const { esc, count, plural, pct, clock, label, capital, readerName } = window.rushStudyFormat;
+  const { esc, count, plural, pct, clock, label, capital, readerName, pictureUrl } = window.rushStudyFormat;
   const PAGE = 40;
   // What a growth run was reading when it stopped.
   const PASSES = {
@@ -15,7 +15,7 @@
   // The model's own probability for its answer. A service's separate confidence value can be on
   // another scale: OpenAI's says how far the probability is above a guess.
   const sure = (a) => a.probabilities?.[a.answer];
-  const picture = (a) => (a.repo_rel_path ? `<img src="/api/thumbnail?path=${encodeURIComponent(a.repo_rel_path)}" alt="" loading="lazy">` : '');
+  const picture = (a) => (a.repo_rel_path ? `<img src="${pictureUrl(a.repo_rel_path)}" alt="" loading="lazy">` : '');
 
   // The images that matter, most first, or all of them after those, a page at a time.
   function listHtml(reading, { matters, only, all, none, kind = '', wrong = matters }, card) {

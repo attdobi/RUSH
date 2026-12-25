@@ -1652,7 +1652,7 @@
     picture.exit().remove();
     const enter = picture.enter().append('g').attr('class', 'policy-picture').style('--pg-picture', (d, index) => `${index * 45}ms`);
     enter.append('line');
-    enter.append('image').attr('href', d => `/api/thumbnail?path=${encodeURIComponent(d.src)}`);
+    enter.append('image').attr('href', d => window.rushStudyFormat.pictureUrl(d.src));
     enter.append('rect').attr('rx', 4);
     enter.append('text').attr('dy', '.36em').text(answerOf);
     enter.merge(picture).each(function(d, index) {

@@ -1,14 +1,17 @@
 """Stdlib HTTP server for the local RUSH web UI/API."""
 from __future__ import annotations
 
+from collections.abc import Callable, Hashable
+from concurrent.futures import Future
 from contextlib import suppress
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+import math
 from pathlib import Path
-from queue import SimpleQueue
 import re
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -62,7 +65,6 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     """Serve web-root static files and dispatch ``/api/*`` to JSON handlers."""
 
     server_version_name = SERVER_VERSION
-    timeout = 10  # Seconds for a request to come in. A connection that says nothing must not keep a thread.
 
     def __init__(
         self,
@@ -78,11 +80,6 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         self.started_at = started_at
         super().__init__(*args, directory=str(self.web_root), **kwargs)
 
-    def parse_request(self) -> bool:
-        understood = super().parse_request()
-        self.connection.settimeout(None)  # The answer takes as long as the visitor's line needs.
-        return understood
-
     def version_string(self) -> str:  # pragma: no cover - cosmetic header only
         return self.server_version_name
 
@@ -96,14 +93,25 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         if not self.path.startswith("/api/") and not self.path.startswith("/download"):
             cache_control = getattr(self, "_cache_control_override", None)
-            if cache_control is None:
-                try:
-                    is_whitelisted = whitelisted_static_prefix(self.path) is not None
-                except APIError:
-                    is_whitelisted = True
-                cache_control = "no-store" if is_whitelisted else "public, max-age=300"
-            self.send_header("Cache-Control", cache_control)
+            self.send_header("Cache-Control", cache_control or self._may_be_kept())
         super().end_headers()
+
+    def _may_be_kept(self) -> str:
+        """How long the browser and the edge of the network may keep a file. A photo is asked for each time,
+        because one that gets covered has to be blurred at once. A digit stays as it is, and its picture goes
+        out so often that the edge should answer for it."""
+        try:
+            folder = whitelisted_static_prefix(self.path)
+        except APIError:
+            return "no-store"
+        if folder is None:
+            return "public, max-age=300"
+        digits = folder.startswith("/data/images/mnist-classification/") and not folder.endswith("/manifests/")
+        return "public, max-age=86400" if digits and self._status in {200, 304} else "no-store"
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._status = code
+        super().send_response(code, message)
 
     def _handle_download(self, *, method: str) -> bool:
         if not (self.path.startswith("/download/") or self.path == "/download"):
@@ -180,7 +188,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         if self._handle_download(method="GET"):
             return
         if self.path.startswith("/api/"):
-            handle_api(self, self.registry, method="GET")
+            self._send_api_answer()
             return
         if self._is_index_request():
             self._send_rewritten_index()
@@ -190,9 +198,30 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         except APIError as exc:
             send_api_error(self, exc)
 
+    def _send_api_answer(self) -> None:
+        if "Authorization" in self.headers:  # Such an answer is for this visitor alone.
+            handle_api(self, self.registry, method="GET")
+            return
+        asked = self.path, self.request_version, self.headers.get("Accept-Encoding")
+        answer, shared = self.server.answers.get(asked, self._api_answer)
+        if shared:
+            self.log_request(answer[9:12].decode("latin-1"))  # The status, as in "HTTP/1.0 200 OK".
+        self.wfile.write(answer)
+
+    def _api_answer(self) -> bytes:
+        line, self.wfile = self.wfile, BytesIO()
+        try:
+            handle_api(self, self.registry, method="GET")
+            return self.wfile.getvalue()
+        finally:
+            self.wfile = line
+
     def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         if self.path.startswith("/api/"):
-            handle_api(self, self.registry, method="POST")
+            try:
+                handle_api(self, self.registry, method="POST")
+            finally:
+                self.server.answers.forget()  # What it changed shows at once.
             return
         self.send_error(405, "Method not allowed")
 
@@ -211,32 +240,45 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
             send_api_error(self, exc)
 
 
-class RushHTTPServer(ThreadingHTTPServer):
-    """Answers many visitors at once. One page opens a burst of connections, and macOS keeps no more than 128 of
-    them waiting. Starting a thread for each is too slow for that, and the rest is lost. So the threads are there
-    from the start, and a connection that finds none free waits in this process."""
+class SharedAnswers:
+    """What several visitors ask for at the same moment is worked out once. A page asks for some lists several
+    times, and when several people open the site together, the server would do all of it again for each. Python
+    does one thing at a time, so meanwhile it would take no new connection, and macOS drops all beyond 128."""
 
+    seconds = 1.0  # An answer is handed on for this long after it is ready.
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._answers: dict[Hashable, list[Any]] = {}
+
+    def get(self, asked: Hashable, work: Callable[[], bytes]) -> tuple[bytes, bool]:
+        """The answer, and whether another visitor's request had it worked out."""
+        with self._lock:
+            now = time.monotonic()
+            self._answers = {key: kept for key, kept in self._answers.items() if now < kept[1]}
+            shared = asked in self._answers
+            answer = self._answers.setdefault(asked, [Future(), math.inf])
+        if not shared:
+            try:
+                answer[0].set_result(work())
+                answer[1] = time.monotonic() + self.seconds
+            except BaseException as exc:  # Whoever waits for it has to hear of it. The next one tries again.
+                answer[0].set_exception(exc)
+                answer[1] = 0.0
+        return answer[0].result(), shared
+
+    def forget(self) -> None:
+        with self._lock:
+            self._answers = {}
+
+
+class RushHTTPServer(ThreadingHTTPServer):
+    # The tunnel opens a burst of connections for both policy versions on page load.
     request_queue_size = 128
-    threads = 64
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._waiting: SimpleQueue = SimpleQueue()
+        self.answers = SharedAnswers()
         super().__init__(*args, **kwargs)
-        for _ in range(self.threads):
-            threading.Thread(target=self._answer, daemon=True).start()
-
-    def _answer(self) -> None:
-        while connection := self._waiting.get():
-            with suppress(SystemExit):  # It ends one answer, never the thread.
-                self.process_request_thread(*connection)
-
-    def process_request(self, request: Any, client_address: Any) -> None:
-        self._waiting.put((request, client_address))
-
-    def server_close(self) -> None:
-        super().server_close()
-        for _ in range(self.threads):
-            self._waiting.put(None)
 
 
 def _allow_open_files(wanted: int = 4096) -> None:

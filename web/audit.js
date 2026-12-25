@@ -1877,11 +1877,15 @@
     if (refocus && current) current.focus({ preventScroll: true });
     drawChart();
     drawTrade();
-    fillSizes(a, token);
     fillCase(a, c, token);
-    const showImages = () => { keptImages.innerHTML = imagesHtml(a, exp, cycles, c.k); };
+    let shown;
+    const showImages = () => {
+      const html = token === state.token ? imagesHtml(a, exp, cycles, c.k) : shown;
+      if (html !== shown) keptImages.innerHTML = shown = html;
+    };
     showImages();
-    window.rushChangeImages.load(exp, () => { if (token === state.token) showImages(); });
+    fillSizes(a, token).then(showImages); // The names of the rules come with the sizes, on a slow line after the images.
+    window.rushChangeImages.load(exp, showImages);
     const details = host.querySelector('[data-audit-diff]');
     if (details) {
       details.addEventListener('toggle', () => { if (details.open) fillDiff(a, c, details); });

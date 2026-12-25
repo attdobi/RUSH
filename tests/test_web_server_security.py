@@ -247,6 +247,7 @@ def test_a_pass_over_final_images_opens_with_its_reading(
     for status, expected in (("stopped", ({404}, 0, 0)), ("completed", ({200}, 1, 1))):
         (folder / "final.json").write_text(json.dumps(dict(area="MNIST_Digits", live=True, status=status)))
         study_images._images_of.cache_clear()
+        secure_web_server.answers.forget()  # A visit a moment later.
         assert answers() == expected
 
 

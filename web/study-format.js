@@ -9,12 +9,16 @@
   // The question in everything a judge reads: it stands under "Question", before any learned rules.
   const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
   const questions = new Map();
+  // The address of a picture. The image sets of the studies are small already, so the page asks for their files
+  // themselves, and the edge of the network can keep the digits. Of an older photo the server knows a small copy.
+  const pictureUrl = (path) => (/^data\/images\/(genai|mnist)-classification\/(study|hidden-rule)-[\w-]+\/[\w-]+\.(jpg|png)$/.test(path)
+    ? window.cacheBust(`/${path}`) : `/api/thumbnail?path=${encodeURIComponent(path)}`);
   // A rule can come with labeled training pictures. The judges see them before the image to judge.
   // Its file lists them in the header, each as the correct label and the path of the picture.
   const picturesIn = (markdown) => [...new Map([...String(markdown || '').matchAll(/^canonical_examples:\r?\n((?:  - .+(?:\r?\n|$))+)/gm)]
     .flatMap(([, listed]) => listed.trim().split(/\r?\n/)).map((line) => /^\s*- (\S+) (.+?)\s*$/.exec(line)).filter(Boolean).map(([, label, src]) => [src, { label, src }])).values()];
   const picturesHtml = (examples) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer</figcaption><ul>${
-    examples.map(({ label, src }) => `<li>${src ? `<img src="/api/thumbnail?path=${encodeURIComponent(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
+    examples.map(({ label, src }) => `<li>${src ? `<img src="${pictureUrl(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
   // A rule that only shows has this text on record. Judges do not get it, only the pictures
   // (kg_label.BY_EXAMPLE).
   const BY_EXAMPLE = 'Compare the image with the labeled examples of this rule.';
@@ -31,7 +35,7 @@
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed,
+    esc, count, pictureUrl, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed,
     // What a prompt holds beside the question: the first file is the question, and some rules are pictures without words.
     promptGuidance({ body, files }) {
       const pictures = picturesIn(body), written = files - 1 - wordless(body);

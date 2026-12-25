@@ -43,7 +43,7 @@
   function sourceImageSrc(record) {
     const path = String(record.repo_rel_path || record.synthetic_repo_rel_path || '').replace(/^\.\//, '').replace(/^\/+/, '');
     if (!path) return '';
-    return window.RUSH_API?.available ? `/api/thumbnail?path=${encodeURIComponent(path)}` : `../${path}`;
+    return window.RUSH_API?.available ? window.rushStudyFormat.pictureUrl(path) : `../${path}`;
   }
 
   function tokenValue(vote, ...keys) {
