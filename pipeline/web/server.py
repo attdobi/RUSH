@@ -4,12 +4,13 @@ from __future__ import annotations
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from contextlib import suppress
-from functools import partial
+from functools import lru_cache, partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 import math
 from pathlib import Path
 import re
+import socket
 import threading
 import time
 from typing import Any
@@ -18,10 +19,13 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from . import covers
 from ._safety import APIError, safe_static_path, utcnow_iso, whitelisted_static_prefix
 from .build_id import get_build_id
-from .handlers_runs import handle_api, packed, public_text, send_api_error
+from .handlers_runs import gzipped, handle_api, packed, public_text, send_api_error
 from .run_registry import RunRegistry
 
 SERVER_VERSION = "rush-web-server-v1"
+
+# The page's own files are the same for every visitor.
+_gzipped_once = lru_cache(maxsize=256)(gzipped)
 
 
 _LOCAL_ASSET_RE = re.compile(
@@ -99,15 +103,18 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     def _may_be_kept(self) -> str:
         """How long the browser and the edge of the network may keep a file. A photo is asked for each time,
         because one that gets covered has to be blurred at once. A digit stays as it is, and its picture goes
-        out so often that the edge should answer for it."""
+        out so often that the edge should answer for it. So should it for a part of the page whose address
+        names this build: the next one has another address."""
         try:
             folder = whitelisted_static_prefix(self.path)
         except APIError:
             return "no-store"
+        found = self._status in {200, 304}
         if folder is None:
-            return "public, max-age=300"
+            of_this_build = f"v={get_build_id()}" in urlsplit(self.path).query.split("&")
+            return "public, max-age=300, s-maxage=86400" if found and of_this_build else "public, max-age=300"
         digits = folder.startswith("/data/images/mnist-classification/") and not folder.endswith("/manifests/")
-        return "public, max-age=86400" if digits and self._status in {200, 304} else "no-store"
+        return "public, max-age=86400" if found and digits else "no-store"
 
     def send_response(self, code: int, message: str | None = None) -> None:
         self._status = code
@@ -135,7 +142,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         if not index_path.is_file():
             self.send_error(404, "not_found")
             return
-        raw, headers = packed(self, _rewrite_index_html(index_path.read_bytes(), get_build_id()))
+        raw, headers = packed(self, _rewrite_index_html(index_path.read_bytes(), get_build_id()), _gzipped_once)
         self._cache_control_override = "no-cache, must-revalidate"
         try:
             self.send_response(200)
@@ -173,7 +180,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         return BytesIO(raw)
 
     def _send_page_part(self, path: Path):  # noqa: ANN202 - what send_head returns
-        raw, headers = packed(self, path.read_bytes())
+        raw, headers = packed(self, path.read_bytes(), _gzipped_once)
         if "Content-Encoding" not in headers or "If-Modified-Since" in self.headers:
             return super().send_head()  # It knows when the visitor's copy is still good.
         self.send_response(200)
@@ -273,12 +280,37 @@ class SharedAnswers:
 
 
 class RushHTTPServer(ThreadingHTTPServer):
-    # The tunnel opens a burst of connections for both policy versions on page load.
+    """Takes many connections at once. When several people open the site together, hundreds arrive at the same
+    moment, and macOS drops what goes beyond the 128 that may wait. One thread that takes them all is too slow,
+    because Python lets it work only in turns with those that answer. So every thread waits for a connection
+    itself, and the system hands them out at once, however busy Python is."""
+
     request_queue_size = 128
+    threads = 512
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.answers = SharedAnswers()
+        self._over = threading.Event()
         super().__init__(*args, **kwargs)
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        for _ in range(self.threads):
+            threading.Thread(target=self._take_connections, daemon=True).start()
+        self._over.wait()
+
+    def _take_connections(self) -> None:
+        while not self._over.is_set():
+            try:
+                self.process_request_thread(*self.socket.accept())
+            except SystemExit:  # It ends one answer, never the thread.
+                pass
+            except OSError:  # The server ends, or too many files are open for a moment.
+                self._over.wait(0.1)
+
+    def shutdown(self) -> None:
+        self._over.set()
+        with suppress(OSError):  # Linux wakes the threads that wait now, macOS once the server closes.
+            self.socket.shutdown(socket.SHUT_RDWR)
 
 
 def _allow_open_files(wanted: int = 4096) -> None:

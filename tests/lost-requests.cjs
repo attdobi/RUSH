@@ -1,5 +1,5 @@
-// Opens the site while the network loses the first turn of every reading request and picture, and compares the pages
-// with the same ones without a loss. Needs a server with the site's data.
+// Opens the site while the network loses the first turn of every script, style, reading request and picture, and
+// compares the pages with the same ones without a loss. Needs a server with the site's data.
 //
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/lost-requests.cjs
 const assert = require('node:assert/strict');
@@ -18,12 +18,12 @@ const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').ori
       if (request.method() !== 'GET') return route.abort();
       const turn = (turns.get(request.url()) || 0) + 1;
       turns.set(request.url(), turn);
-      if (!losing || turn > 1 || !['fetch', 'image'].includes(request.resourceType())) return route.continue();
+      if (!losing || turn > 1 || request.resourceType() === 'document') return route.continue();
       // Half of them end with an answer of the network, the others with none.
       return url.href.length % 2 ? route.fulfill({ status: 502, contentType: 'text/html', body: 'Bad gateway' }) : route.abort('connectionreset');
     });
     await page.goto(origin + address, { waitUntil: 'load' });
-    await page.waitForTimeout(losing ? 7000 : 3000);
+    await page.waitForTimeout(losing ? 9000 : 3000);
     // Pictures further down load when a reader comes near.
     await page.evaluate(async () => {
       for (let y = 0; y < document.documentElement.scrollHeight; y += 600) { window.scrollTo(0, y); await new Promise((go) => { setTimeout(go, 60); }); }
@@ -53,5 +53,14 @@ const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').ori
     assert.equal(patched.words, whole.words, address);
     console.log(`${address}: the same page after ${patched.repeated} lost requests, with ${patched.pictures} pictures and ${patched.drawn} in a drawing`);
   }
+  // A script that never comes: the page loads four times in all and then stays as it is.
+  const page = await browser.newPage();
+  let opened = 0;
+  page.on('domcontentloaded', () => { opened += 1; });
+  await page.route('**/graph-or-tree.js*', (route) => route.fulfill({ status: 502, body: '' }));
+  await page.goto(origin + '/?demo=mnist', { waitUntil: 'load' });
+  await page.waitForTimeout(25000);
+  assert.equal(opened, 4);
+  console.log('Without one of its scripts the page loads four times and then stays');
   await browser.close();
 })().catch((error) => { console.error(error); process.exit(1); });

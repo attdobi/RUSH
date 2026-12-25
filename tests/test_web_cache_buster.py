@@ -145,6 +145,17 @@ def test_web_prefixed_static_assets_load(web_server) -> None:
         assert headers["content-type"].startswith(content_type)
 
 
+def test_the_edge_may_keep_a_part_of_this_build_for_a_day(web_server) -> None:
+    def kept(address: str) -> tuple[int, str]:
+        status, _body, headers = _request(web_server, "GET", address)
+        return status, headers["cache-control"]
+
+    build = _build_id_from_api(web_server)
+    assert kept(f"/web/app.js?v={build}") == (200, "public, max-age=300, s-maxage=86400")
+    assert kept(f"/web/app.js?v={build}0") == kept("/web/app.js?v=1") == kept("/web/app.js") == (200, "public, max-age=300")
+    assert kept(f"/web/none.js?v={build}") == (404, "public, max-age=300")
+
+
 def test_thumbnail_redirect_has_version_param(web_server) -> None:
     build_id = _build_id_from_api(web_server)
     path = "data/images/genai-classification/source-datasets/wfir/not_ai_generated/00046.jpg"

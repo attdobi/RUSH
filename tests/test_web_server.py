@@ -4,6 +4,8 @@ import gzip
 import http.client
 import json
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -18,7 +20,7 @@ from pipeline.web._safety import (
 )
 from pipeline.web import server as web_server_module
 from pipeline.web.handlers_runs import send_json
-from pipeline.web.server import create_server
+from pipeline.web.server import RushHTTPServer, create_server
 
 
 _VALID = {
@@ -340,6 +342,97 @@ def test_a_server_that_starts_with_room_for_few_files_makes_more(tmp_path: Path)
             assert resource.getrlimit(resource.RLIMIT_NOFILE) == (after, before[1])
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, before)
+
+
+# Forty visitors come from another process, one every two milliseconds. How many have no connection 0.9 seconds later?
+_CROWD = """
+import select, socket, sys, time
+crowd = [socket.socket() for _ in range(40)]
+for visitor in crowd:
+    visitor.setblocking(False)
+    visitor.connect_ex(("127.0.0.1", int(sys.argv[1])))
+    time.sleep(0.002)
+waiting, end = set(crowd), time.monotonic() + 0.9
+while waiting and time.monotonic() < end:
+    waiting -= {one for one in select.select([], [*waiting], [], 0.05)[1] if not one.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)}
+print(len(waiting))
+"""
+
+
+def test_a_crowd_gets_its_connections_while_python_is_busy(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "request_queue_size", 1)  # The system lets hardly anyone wait.
+    monkeypatch.setattr(RushHTTPServer, "threads", 60)
+    server, over, pace = create_server(port=0, repo_root=tmp_path), threading.Event(), sys.getswitchinterval()
+
+    def busy() -> None:
+        while not over.is_set():
+            pass
+
+    threads = [threading.Thread(target=target, daemon=True) for target in (server.serve_forever, busy)]
+    threads[0].start()
+    threading.Event().wait(0.2)
+    try:
+        sys.setswitchinterval(0.05)  # A thread that wants to go on has to wait for so long.
+        threads[1].start()
+        crowd = subprocess.run([sys.executable, "-c", _CROWD, str(server.server_address[1])], capture_output=True, text=True, timeout=20)
+    finally:
+        over.set()
+        sys.setswitchinterval(pace)
+        server.shutdown()
+        server.server_close()
+    assert (crowd.stdout.strip(), crowd.stderr) == ("0", "")
+
+
+@pytest.fixture
+def two_threads(monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "threads", 2)
+
+
+def test_more_visitors_than_threads_are_all_answered(two_threads, web_server) -> None:
+    visitors = [http.client.HTTPConnection(*web_server.server_address, timeout=10) for _ in range(40)]
+    for visitor in visitors:
+        visitor.request("GET", "/api/health")
+    assert {visitor.getresponse().status for visitor in visitors} == {200}
+    for visitor in visitors:
+        visitor.close()
+
+
+def test_a_handler_that_ends_itself_takes_no_thread_along(two_threads, web_server, monkeypatch) -> None:
+    def end(*_args, **_named) -> None:
+        raise SystemExit
+
+    with monkeypatch.context() as patched:
+        patched.setattr(web_server_module, "handle_api", end)
+        assert _ask(web_server, *(f"/api/end?{turn}" for turn in range(5))) == [None] * 5
+    visitor = http.client.HTTPConnection(*web_server.server_address, timeout=5)
+    visitor.request("GET", "/api/health")
+    assert visitor.getresponse().status == 200
+    visitor.close()
+
+
+def test_the_threads_end_with_the_server(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushHTTPServer, "threads", 30)
+    before, server = set(threading.enumerate()), create_server(port=0, repo_root=tmp_path)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Event().wait(0.2)
+    own = set(threading.enumerate()) - before
+    assert len(own) == 31
+    server.shutdown()
+    server.server_close()
+    for thread in own:
+        thread.join(timeout=5)
+    assert not any(thread.is_alive() for thread in own)
+
+
+def test_a_changed_part_of_the_page_goes_out_changed(web_server, tmp_path: Path) -> None:
+    part = tmp_path / "web/lab.js"
+    part.parent.mkdir()
+    for words in ("first", "second", "first"):
+        part.write_text(f"// {words}\n" * 500, encoding="utf-8")
+        visitor = http.client.HTTPConnection(*web_server.server_address, timeout=5)
+        visitor.request("GET", "/web/lab.js", headers={"Accept-Encoding": "gzip"})
+        assert gzip.decompress(visitor.getresponse().read()) == part.read_bytes()
+        visitor.close()
 
 
 @pytest.fixture

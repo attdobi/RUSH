@@ -10,6 +10,7 @@ plumbing per slice; per-feature handlers stay in their own modules.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 import gzip
 import json
 import re
@@ -78,13 +79,17 @@ def public_text(handler, text: str) -> str:
     return text
 
 
-def packed(handler, raw: bytes) -> tuple[bytes, dict[str, str]]:
+def gzipped(raw: bytes) -> bytes:
+    return gzip.compress(raw, compresslevel=5, mtime=0)
+
+
+def packed(handler, raw: bytes, squeeze: Callable[[bytes], bytes] = gzipped) -> tuple[bytes, dict[str, str]]:
     """The body as it goes out, and the headers that say so. Text shrinks to about a tenth, which
     counts when a study fills the line with images at the same time."""
     headers = {"Vary": "Accept-Encoding"}
     asked = handler.headers.get("Accept-Encoding") or ""
     if len(raw) > 1400 and re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))", asked):
-        raw = gzip.compress(raw, compresslevel=5, mtime=0)
+        raw = squeeze(raw)
         headers["Content-Encoding"] = "gzip"
     return raw, {**headers, "Content-Length": str(len(raw))}
 
