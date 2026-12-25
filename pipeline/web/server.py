@@ -1,6 +1,7 @@
 """Stdlib HTTP server for the local RUSH web UI/API."""
 from __future__ import annotations
 
+from contextlib import suppress
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -207,6 +208,20 @@ class RushHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
 
 
+def _allow_open_files(wanted: int = 4096) -> None:
+    """Make room for many visitors at once. Every request holds a connection and a file open,
+    and macOS starts a service with room for 256 of both together."""
+    try:
+        import resource
+    except ImportError:  # Windows has no such limit.
+        return
+    limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+    soft, hard = (wanted if limit == resource.RLIM_INFINITY else limit for limit in limits)
+    if soft < min(wanted, hard):
+        with suppress(OSError, ValueError):  # The site also runs with less room.
+            resource.setrlimit(resource.RLIMIT_NOFILE, (min(wanted, hard), limits[1]))
+
+
 def create_server(
     *,
     host: str = "127.0.0.1",
@@ -226,4 +241,5 @@ def create_server(
         registry=active_registry,
         started_at=started_at,
     )
+    _allow_open_files()
     return RushHTTPServer((host, port), handler_cls)

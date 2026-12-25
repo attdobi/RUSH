@@ -327,6 +327,19 @@ def test_static_path_validation_rejects_dotdot(tmp_path: Path) -> None:
         safe_static_path(tmp_path, "/web/%2e%2e/secret.txt")
 
 
+def test_a_server_that_starts_with_room_for_few_files_makes_more(tmp_path: Path) -> None:
+    resource = pytest.importorskip("resource")
+    before = resource.getrlimit(resource.RLIMIT_NOFILE)
+    room = 4096 if before[1] == resource.RLIM_INFINITY else min(4096, before[1])
+    try:
+        for start, after in ((256, room), (room, room)):  # What was enough stays as it is.
+            resource.setrlimit(resource.RLIMIT_NOFILE, (start, before[1]))
+            create_server(port=0, repo_root=tmp_path).server_close()
+            assert resource.getrlimit(resource.RLIMIT_NOFILE) == (after, before[1])
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, before)
+
+
 def test_server_refuses_non_localhost_bind(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="127.0.0.1"):
         create_server(host="0.0.0.0", port=0, repo_root=tmp_path)
