@@ -55,6 +55,15 @@ def test_the_first_reading_shows_harm_that_the_sum_counts_down_to_a_third():
     assert np.mean([sim.grow((.3, .06, True), sim.SUM, seed) for seed in range(20)]) < .3
 
 
-def test_the_table_prints(capsys):
+def test_after_a_kept_rule_the_next_one_looks_worse_than_it_is():
+    looks = [look for seed in range(200) if (look := sim.next_rule(sim.THIN, sim.NOTHING, seed))]
+    # Next to the reading that the last rule was kept for, one that does nothing seems to do harm. Next to a new one it
+    # does not. tests/test_nothing_rule.py asks the growth loop itself.
+    picked, new = (np.array([look[side][0] for look in looks]) for side in (0, 1))
+    error = np.std([picked, new], axis=1) / len(looks) ** .5
+    assert picked.mean() < -3 * error[0] and abs(new.mean()) < 3 * error[1]
+
+
+def test_the_tables_print(capsys):
     assert sim.main(["--runs", "1"]) == 0
-    assert len(capsys.readouterr().out.splitlines()) == 1 + len(sim.RULES)
+    assert len(capsys.readouterr().out.splitlines()) == 1 + len(sim.RULES) + 1 + 6
