@@ -5,8 +5,8 @@ Judges change some answers when they are asked again. This makes up answers with
 the noise that Luna had in the baseline of 22 December 2026 and puts them
 through the real checks: the screen on training images, the gate and the final
 verdict. The two tables in ``docs/graph-vs-tree-rule.md`` come from here, and so
-do the numbers on what a kept rule does to the next one, in the known limits of
-``docs/TECHNICAL-REFERENCE.md``. It reads no image, calls no model and needs a
+do the numbers there on what a kept rule did to the next one before the graph
+read its validation images again. It reads no image, calls no model and needs a
 few minutes::
 
     python -m scripts.simulate_reading_noise
@@ -148,8 +148,9 @@ def grow(rule: tuple, count: str, seed: int) -> bool:
 def next_rule(kept: tuple, rule: tuple, seed: int) -> list[tuple[float, bool]] | None:
     """The gate's look at another rule after it kept one: the right answers it seems to gain, and whether it passes.
 
-    First as in the growth loop, next to the reading that the kept rule passed on. That one was picked, partly because
-    it came out high. Then next to a new reading of the same policy. ``None`` if the run kept nothing.
+    First next to the reading that the kept rule passed on, as in the graph's loop until 25 December 2026. That one was
+    picked, partly because it came out high. Then next to a new reading of the same policy, as the loop does it now.
+    ``None`` if the run kept nothing.
     """
     found = _first_kept(kept, SUM, np.random.default_rng(seed))
     if found is None:

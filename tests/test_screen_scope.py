@@ -1,4 +1,4 @@
-"""Graph drafts can be screened on every training image seen so far. No paid calls."""
+"""Graph drafts can be screened on every training image seen so far, and a kept rule is read again. No paid calls."""
 import json
 
 import pytest
@@ -94,6 +94,50 @@ def test_a_kept_rule_is_read_again_before_the_next_draft(run):
         i for i in old + new if int(i[4:]) % 3 == 0}
     # The drafter still learns from the new batch alone.
     assert second["anchor_ids"] and {*second["anchor_ids"], *second["aligned_anchor_ids"]} <= set(new)
+
+
+@pytest.fixture
+def one_kept(run, monkeypatch):
+    """The first rule is kept. The next two pass their training check, and validation refuses them."""
+    read, cached = driver._run_child, {}
+
+    def is_wrong(i, name):
+        if name.startswith(("k2 candidate", "k3 candidate")) or "baseline" in name or "k1 train" in name:
+            return True
+        return "draft screen" not in name and int(i[4:]) % 3 == 0
+
+    def go(breaks=None):
+        def judge(**asked):
+            if asked["label"] == breaks:
+                raise RuntimeError("lost its connection")
+            cached[asked["label"]] = not asked.get("bypass_label_cache")
+            return read(**asked)
+
+        monkeypatch.setattr(driver, "_run_child", judge)
+        _, state, passes, _ = run(is_wrong, "--screen-scope", "seen", "--k-max", "3")
+        # Every reading costs a cent here, and each is in the cost of its step.
+        assert .01 + sum(c["cost_usd"] for c in state["cycles"][1:]) == pytest.approx(state["cost_usd_total"])
+        return state, {name.split()[0]: sorted(ids) for name, ids in passes if "incumbent" in name}, cached
+
+    return go
+
+
+def test_a_kept_rule_has_its_validation_images_read_again_once(one_kept):
+    # Otherwise the next check would go on from the reading that the rule was kept for.
+    state, again, cached = one_kept()
+    first, second, third = state["cycles"][1:]
+    assert [c["status"] for c in (first, second, third)] == ["accepted", "skipped", "skipped"]
+    assert again == {"k2": sorted(state["splits"]["test_ids"])}
+    assert not cached["k2 incumbent validation (gate) eval"] and cached["k2 candidate validation (gate) eval"]
+    assert [bool(c.get("test_run_id")) for c in state["cycles"]] == [True, False, True, False]
+    assert second["cost_usd"] == pytest.approx(third["cost_usd"] + .01)
+
+
+@pytest.mark.parametrize("breaks, read_in", [("candidate", "k2"), ("incumbent", "k3")])
+def test_a_step_that_fails_does_not_pay_for_the_new_reading_twice(one_kept, breaks, read_in):
+    state, again, _ = one_kept(f"k2 {breaks} validation (gate) eval")
+    assert [c["status"] for c in state["cycles"][1:]] == ["accepted", "failed", "skipped"]
+    assert list(again) == [read_in]
 
 
 def test_default_screens_only_the_batch(run):

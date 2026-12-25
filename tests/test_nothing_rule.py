@@ -83,9 +83,6 @@ def test_a_rule_that_does_nothing_scores_zero_in_the_training_check(later_steps,
     assert all(c["flips_good"] for c in checks)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "Known limit: validation goes on from the reading that a rule was kept for (docs/TECHNICAL-REFERENCE.md, section "
-    "12). A new reading costs money in every run, so it is the owner's decision."))
 @pytest.mark.parametrize("loop", [ONE_WRITER, POOL], ids=["one writer", "a pool of rules"])
 def test_a_rule_that_does_nothing_scores_zero_at_validation(later_steps, loop):
     # A rule gets here if it helps on training images.

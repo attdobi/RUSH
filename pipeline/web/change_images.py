@@ -94,13 +94,13 @@ def _passes(state: dict[str, Any]) -> list[tuple[dict[str, Any], str | None, str
     """The start and every kept change, each with the validation pass before it and its own."""
     out, before = [], None
     for cycle in state.get("cycles") or []:
+        # The policy in force may be read again before a check, also in an iteration that then keeps nothing.
+        before = cycle.get("test_run_id") or before
         if cycle.get("k") == 0:
-            out.append((cycle, None, cycle.get("test_run_id")))
+            out.append((cycle, None, before))
         elif cycle.get("status") == "accepted":
             out.append((cycle, before, cycle.get("candidate_run_id")))
-        else:
-            continue
-        before = out[-1][2]
+            before = out[-1][2]
     return out
 
 
