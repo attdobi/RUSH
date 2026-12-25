@@ -46,10 +46,10 @@ Here is a real handwritten 8 from the run records, read both ways. With the simp
 | Requests for one digit | 1 | 1 to 6, about 2.3 on average |
 | When a rule or a question counts | For every image | Only for the images that reach it |
 | What the lines in the drawings mean | They show people which rules and examples belong together. Haiku does not walk along them | The route from each answer to the next question |
-| The final one for digits | One rule in words and 27 labeled digits | 11 questions in 18 places |
+| The final one for digits | One rule in words and 27 labeled digits | 11 yes or no questions in 18 places, after the simple question |
 | Where to see it | [The graph](https://rush.attiladobi.com/?demo=mnist#lab) and [everything Haiku gets, word for word](https://rush.attiladobi.com/?demo=mnist#lab-prompt) | [The tree](https://rush.attiladobi.com/?demo=mnist#policy-tree) |
 
-The graph that the site opens for AI-generated images is older and larger, from July. It works the same way: all of its rules go into one request, and the model answers once per image. [Both digit policies in full](EXPERIMENTS.md#the-fourth-round-digits--23-december-2026)
+The site plays the same example [step by step, side by side](https://rush.attiladobi.com/?demo=mnist#about-graph-tree). The graph that it opens for AI-generated images is older and larger, from July. It works the same way: all of its rules go into one request, and the model answers once per image. [Both digit policies in full](EXPERIMENTS.md#the-fourth-round-digits--23-december-2026)
 
 **Why a graph might suit people and AI better (a hypothesis, not a result).** Burn your hand on a stove and you don't learn "blue rings cause pain". You already know that fire causes heat and heat damages skin, so you never need to test the neighbor's stove, turn your hand or try a campfire. Strong prior knowledge lets you learn a general rule from one example. RUSH tests whether an AI model can do the same. [More on priors and fundamental rules](docs/DESIGN-priors-and-fundamental-rules.md).
 
@@ -158,6 +158,7 @@ Each link below opens a section of the [web app guide](docs/web-app-guide.md), w
 
 | Where to start | What to do |
 | --- | --- |
+| [Graph or tree](docs/web-app-guide.md#graph-or-tree) | Watch one real digit being read both ways: with the whole graph in one request, and with the tree one question at a time. |
 | [About](docs/web-app-guide.md#about) | Follow a decision, check the human reference, compare the revised instruction and inspect the proposed production review. |
 | [Model costs](docs/web-app-guide.md#model-costs) | Enter the same token budget for all judges. Change call volume and compare uncached list rates. |
 | [Prompt lab](docs/web-app-guide.md#prompt-lab) | Read the policy the judges use as a knowledge graph or a decision tree and watch it grow. For every change that a run kept, see the images it was written from and the images it turned right or wrong. |

@@ -1,0 +1,138 @@
+/* The graph and the tree side by side on the Overview (graph-or-tree.js). The upper part of each side is
+   night in both themes, like the drawings of Prompt lab, and names its own colours. The rest follows the
+   page. What stands in the night depends on its own width, not on the window's: two sides on a small
+   computer are as narrow as one on a phone. */
+/* An address or a jump link brings the heading right under the top bar, so that both answers fit on the screen. */
+#about-graph-tree {scroll-margin-top:calc(var(--topbar-h) - 40px)}
+#about-graph-tree .topic-lede {margin-bottom:26px}
+.gt {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.gt-side {
+  display:flex;flex-direction:column;min-width:0;padding:20px;
+  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2);
+}
+.gt-side > h3 {margin:0 0 14px;font-size:clamp(18px,1.6vw,21px);font-weight:640;line-height:1.25;letter-spacing:-.02em;color:var(--text);text-wrap:balance}
+.gt q {quotes:none}
+
+/* 1. The night: what goes to the model, and what comes back */
+.gt-night {
+  --ink:#f4f2ff;--soft:#b9b6d6;--mint:#46e6bb;--violet:#b3a6ff;--amber:#ffb454;--deep:#0b0c1b;
+  container:gt-night/inline-size;flex:1;display:flex;flex-direction:column;min-width:0;padding:16px 18px 18px;border-radius:var(--r-md);color:var(--ink);
+  background:
+    radial-gradient(60% 40% at 6% 3%,rgba(32,196,164,.24),transparent 100%),
+    radial-gradient(54% 40% at 97% 98%,rgba(234,75,139,.2),transparent 100%),
+    radial-gradient(74% 58% at 50% 48%,rgba(112,86,255,.38),transparent 100%),
+    var(--deep);
+}
+.gt-lead {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;margin-bottom:12px}
+.gt-lead p {margin:0;font-size:15px;line-height:1.45;color:var(--soft)}
+.gt-night b {font-weight:660}
+.gt-lead b,.gt-ask b {color:#fff}
+.gt-side .gt-play,.gt-side .gt-play:hover {
+  flex:none;display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 13px 0 11px;border:1px solid rgba(179,166,255,.45);
+  border-radius:var(--r-pill);background:rgba(27,27,56,.7);color:var(--ink);font:600 13.5px/1 var(--font-sans);white-space:nowrap;cursor:pointer;
+}
+.gt-side .gt-play:hover {border-color:var(--violet);background:rgba(70,62,140,.8)}
+.gt-play:focus-visible {outline:2px solid var(--violet);outline-offset:2px}
+.gt-play .glyph {width:15px;height:15px}
+.gt-digit {display:block;width:100%;height:auto;aspect-ratio:1;border:2px solid #c9c0ff;border-radius:10px;background:#000}
+
+.gt-in {display:grid;grid-template-columns:92px minmax(0,1fr);gap:30px;align-items:center}
+.gt-in figure {margin:0}
+.gt-in figcaption {margin-top:8px;font-size:14px;font-weight:600;text-align:center;color:var(--soft)}
+.gt-sheet {
+  position:relative;display:grid;gap:12px;min-width:0;padding:14px 16px 16px;border-radius:var(--r-md);background:#fbf8ee;color:#17171f;
+  font-size:15px;line-height:1.45;box-shadow:0 0 0 1px rgba(255,255,255,.2),0 16px 40px rgba(0,0,0,.5);
+}
+.gt-sheet::before {
+  content:'+';position:absolute;left:-29px;top:50%;display:grid;place-items:center;box-sizing:border-box;width:28px;height:28px;margin-top:-14px;
+  border:2px solid #c9c0ff;border-radius:50%;background:#5b3ff0;color:#fff;font:650 20px/1 var(--font-sans);
+}
+.gt-sheet h4 {margin:0 0 3px;font-size:13.5px;font-weight:680;line-height:1.35;letter-spacing:0;text-transform:none;color:#4330d8}
+.gt-labeled {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;margin-top:6px}
+.gt-labeled i {font-style:normal;font-size:13px;font-weight:660;line-height:1.2;text-align:center}
+.gt-labeled i::before {
+  content:'';display:block;aspect-ratio:1;margin-bottom:2px;border-radius:4px;
+  background:#000 url(graph-or-tree/sheet.png) calc(var(--col) * 12.5%) calc(var(--row) * 50%)/900% 300%;
+}
+.gt-wire {display:block;flex:1;width:4px;min-height:26px;margin:6px auto;border-radius:2px;background:repeating-linear-gradient(#fff 0 4px,#8f7bff 4px 13px)}
+.gt-answer {
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;padding:12px 16px 12px 12px;border-radius:var(--r-lg);
+  background:rgba(15,138,107,.4);box-shadow:inset 0 0 0 1.5px var(--mint);
+}
+.gt-answer > b {display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--mint);color:var(--deep);font-size:28px;font-weight:740}
+.gt-answer p {margin:0;font-size:15px;line-height:1.42}
+.gt-answer strong {display:block;font-weight:680}
+
+.gt-asked {flex:1;display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.gt-asked li {display:flex;flex-direction:column}
+.gt-asked li:last-child {flex:1}
+.gt-ask {
+  display:grid;grid-template-columns:58px minmax(0,1fr);gap:13px;align-items:center;padding:11px 14px 11px 11px;border:1.5px solid #8f86d8;
+  border-radius:var(--r-lg);background:rgba(27,23,80,.8);
+}
+.gt-ask .gt-digit {border-radius:8px}
+.gt-ask p {margin:0 0 3px;font-size:13.5px;line-height:1.35;color:var(--soft)}
+.gt-ask q {display:block;font-size:15px;line-height:1.42}
+.gt-options {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:9px 0 0 14px;font-size:14px;line-height:1.35;color:var(--soft)}
+.gt-options b {
+  display:inline-grid;place-items:center;box-sizing:border-box;min-width:26px;height:26px;padding:0 6px;border-radius:var(--r-pill);
+  box-shadow:inset 0 0 0 1.5px #59618a;color:#aab4d4;font-size:14px;
+}
+.gt-options .is-said {background:var(--amber);box-shadow:none;color:var(--deep);font-weight:740}
+.gt-options > span {margin-left:4px}
+.gt-asked .gt-wire {flex:none;height:24px;min-height:24px;margin:3px 0 3px 31px;background:repeating-linear-gradient(#fff 0 4px,var(--amber) 4px 13px)}
+/* The first answer is the third of ten, so its wire starts there. */
+.gt-asked li:first-child .gt-wire {margin-left:89px}
+.gt-asked li:last-child .gt-wire {flex:1;height:auto;margin-bottom:6px}
+
+/* 2. Below it: the difference in words, and the same thing as Prompt lab draws it */
+.gt-caption {margin:16px 0 0;font-size:16px;line-height:1.6;color:var(--text);text-wrap:pretty}
+.gt-drawing {display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:18px;align-items:center;margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.gt-drawing img {display:block;width:100%;height:auto;border-radius:var(--r-md)}
+.gt-drawing p {margin:0 0 4px;font-size:15px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.gt-drawing p b {font-weight:620;color:var(--text)}
+.gt-drawing div a {display:block;width:fit-content;padding:5px 0;font-size:15.5px;font-weight:600;color:var(--nav-ink)}
+.gt-drawing div a:hover {text-decoration:underline;text-underline-offset:3px}
+
+@container gt-night (max-width:420px) {
+  .gt-in {grid-template-columns:minmax(0,1fr);gap:18px}
+  .gt-in figure {display:flex;align-items:center;gap:13px}
+  .gt-in .gt-digit {width:72px}
+  .gt-in figcaption {margin:0}
+  .gt-sheet {padding:17px 13px 14px}
+  .gt-sheet::before {left:22px;top:-14px;margin:0}
+  .gt-options {margin-left:11px}
+  .gt-asked li:first-child .gt-options {flex-wrap:nowrap;gap:3px}
+  .gt-asked li:first-child .gt-options b {flex:0 1 26px;min-width:0;padding:0}
+  .gt-asked li:first-child .gt-wire {margin-left:80px}
+}
+@media (min-width:981px) {
+  /* The words and the drawings of both sides stand on the same lines. */
+  .gt {grid-template-rows:auto 1fr auto auto;row-gap:0}
+  .gt-side {display:grid;grid-row:1/5;grid-template-rows:subgrid}
+}
+@media (max-width:980px) {
+  .gt {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:560px) {
+  #about-graph-tree .topic-lede {margin-bottom:20px}
+  .gt-side {padding:14px}
+  .gt-night {padding:12px 12px 14px}
+  .gt-side .gt-play,.gt-side .gt-play:hover {min-height:44px}
+  .gt-drawing {grid-template-columns:minmax(0,1fr);gap:14px}
+  .gt-drawing div a {padding:11px 0}
+}
+
+/* 3. The reading, part by part */
+@media (prefers-reduced-motion:no-preference) {
+  .gt-side.is-waiting .gt-part {opacity:0}
+  .gt-side.is-playing .gt-part {animation:gt-in .5s var(--ease) calc(var(--at) * 1s) both}
+  .gt-side.is-playing .gt-wire {animation-name:gt-run;transform-origin:top}
+  .gt-side.is-playing .gt-answer {animation-name:gt-land}
+}
+@media (prefers-reduced-motion:reduce) {
+  .gt-play {display:none !important}
+}
+@keyframes gt-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
+@keyframes gt-run {from {opacity:0;transform:scaleY(0)} to {opacity:1;transform:none}}
+@keyframes gt-land {from {opacity:0;transform:scale(.94)} 60% {opacity:1;transform:scale(1.02)} to {opacity:1;transform:none}}

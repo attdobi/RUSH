@@ -1,4 +1,5 @@
-// Public explainer. All examples are constructed, with no API calls or run mutations.
+// Public explainer, with no API calls or run mutations. Its examples are constructed, except the digit that
+// is read with the graph and with the tree: that one is recorded (graph-or-tree.js).
 (() => {
   const host = document.querySelector('#aboutContent');
   if (!host) return;
@@ -175,6 +176,7 @@
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
       <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>
+      <a href="#about-graph-tree">${icon('M12 5v5m0 0H6v4m6-4h6v4M12 5m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0m12 0m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0')}Graph or tree ${down}</a>
       <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
       <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
       <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
@@ -207,6 +209,9 @@
           <div><b>Our hypothesis.</b> A knowledge graph can explain why a cue matters and when to ignore it. That may help a judge learn from fewer labels. We test this by comparing a direct question, a tree of yes or no questions and the written graph on the same images. Any of them can pick up a shortcut such as image shape.</div>
         </div>
       </div>
+    </section>
+    <section class="topic" id="about-graph-tree" aria-labelledby="graph-tree-title">
+      ${head('Graph or tree', 'The graph is a <em>cheat sheet</em>. The tree plays <em>20 questions</em>.', '', 'graph-tree-title')}${window.rushGraphOrTree.html}
     </section>
     <section class="topic demo-showcase" aria-labelledby="demos-title">
       ${head('Hosted demos', 'See the loop in motion', '<p class="context-note">Two interactive demos. Each opens in a new tab.</p>', 'demos-title')}
@@ -333,6 +338,7 @@
   selectStep(0);
   // The hero animation doubles as a way into the walkthrough.
   window.rushLoopHero?.mount(host.querySelector('[data-loop-hero]'));
+  window.rushGraphOrTree.mount(host);
   host.addEventListener('loopstation', event => {
     selectStep(event.detail.index);
     host.querySelector('#about-example').scrollIntoView({ block: 'start', behavior: gentle() });

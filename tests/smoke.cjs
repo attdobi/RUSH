@@ -185,6 +185,24 @@ async function testScreen(browser, width, height) {
     await at('[data-stove="4"]').click();
     assert.match(await at('[data-stove-col="3"]').textContent(), /cold/);
     await fit('stove comparison');
+    // One digit, read with the graph and with the tree. Each side leads to its drawing, and a line there leads back.
+    await at('a[href="#about-graph-tree"]:visible').first().click();
+    await page.waitForURL(/#about-graph-tree$/);
+    assert.equal(await at('.gt-labeled i').count(), 27);
+    assert.deepEqual(await at('.gt-options .is-said').evaluateAll(all => all.map(one => one.lastChild.textContent)), ['2', 'yes', 'yes']);
+    assert.equal(await at('.gt-play:visible').count(), 0, 'Nothing moves here, so nothing can play again');
+    await fit('graph or tree');
+    await shot('graph-or-tree');
+    for (const [hash, words] of [['#lab', /^A cheat sheet\./], ['#policy-tree', /^20 questions\./]]) {
+      await at('.gt-drawing div a[href="?demo=mnist' + hash + '"]').click();
+      await at('body.view-lab[data-rush-demo="mnist"] #labWay:visible').waitFor();
+      assert.match(await at('#labWay').innerText(), words);
+      await fit('line beside the tabs');
+      await at('#labDetails').click();
+      assert.equal(await at('#labWay').isVisible(), false, 'Details has no such line');
+      await page.goBack();
+      await at('body.view-about[data-rush-demo="genai"]').waitFor();
+    }
     await view('loop');
     await spendOff();
     // Schedules arrive with area statistics. The field starts hidden on every server.
