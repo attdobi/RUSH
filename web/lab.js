@@ -49,6 +49,14 @@
   const panes = { drafter: byId('lab-drafter'), tree: byId('policy-tree'), sandbox: byId('lab-sandbox'), history: byId('lab-history'), prompt: byId('lab-prompt') };
   const provenance = byId('provenance');
 
+  // How a model uses what these two tabs draw, in one line beside them. The Overview shows the same thing
+  // on one real digit (graph-or-tree.js).
+  const way = byId('labWay');
+  const WAYS = {
+    graph: () => `<b>A cheat sheet.</b> The model gets all of this at once<span class="is-extra">, with every ${area() === 'Generative_AI' ? 'image' : 'digit'},</span> and answers once. <span class="is-extra">The lines show what belongs together. They are not steps.</span>`,
+    tree: () => '<b>20 questions.</b> <span data-asks="path">The model gets one at a time.</span> Each answer picks the next<span class="is-extra"> question, until a branch ends at an answer</span>.'
+  };
+
   const state = {
     mode: 'graph',
     // The part that Details opens: the one that was open last.
@@ -73,6 +81,8 @@
     }));
     details.setAttribute('aria-pressed', String(inDetails));
     partBar.hidden = !inDetails;
+    way.hidden = inDetails;
+    if (!inDetails) way.innerHTML = `${WAYS[mode]()} <a href="#about-graph-tree">Graph or tree? <i aria-hidden="true">→</i></a>`;
     Object.entries(panes).forEach(([name, pane]) => { if (pane) pane.hidden = name !== view; });
     if (view === 'graph') window.rushGraphExplorer?.setMode(mode === 'rules' ? 'records' : 'map', { hash: false });
     window.rushTreeView?.setActive(view === 'tree');
@@ -253,7 +263,7 @@
         <div class="lab-prompt-head">
           <div class="lab-prompt-heading">
             <h3 id="labPromptTitle">What the judges are asked</h3>
-            <p id="labPromptHow">Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.</p>
+            <p id="labPromptHow">Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text, all of it at once.</p>
           </div>
           <div class="lab-prompt-controls">
             <label class="lab-prompt-pick" data-only="archive"><span class="ui-kicker">Graph</span>
@@ -345,7 +355,7 @@
     // The graph on show can be another experiment's when this one grew only a tree.
     const treeOnly = window.rushLabAlone === 'tree', below = window.rushLabAlone === 'below';
     byId('labPromptHow').textContent = below ? 'This run starts from the question and the rules of a graph that an earlier run grew. Each question that passes the checks is asked after them, about the images it is meant for.'
-      : 'Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text.';
+      : 'Every run starts from the question alone. Each rule that passes the checks is added below it, and every judge reads the same text, all of it at once.';
     const version = treeOnly ? 'v0.0' : graphVersion?.value || '';
     const token = ++state.prompt.token;
     const note = byId('labPromptNote');

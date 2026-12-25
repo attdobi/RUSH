@@ -67,6 +67,24 @@ body.view-lab .hero .hero-grid[data-hero="loop"] {display:none}
 #policyEvolution .policy-mode {display:inline-grid;grid-auto-flow:column;grid-auto-columns:auto;width:auto;max-width:100%}
 #policyEvolution .policy-mode button {min-width:104px;padding:0 14px;white-space:nowrap;line-height:1.2}
 #policyEvolution .policy-mode button[hidden] {display:none}
+/* How a model uses the graph or the tree below, in the free space beside the tabs, so that the drawing
+   keeps its place. On a phone it stands under them, in two lines. */
+.lab-way {margin:10px 0 0;font-size:15px;line-height:1.42;color:var(--muted);text-wrap:pretty}
+.lab-way b {font-weight:640;color:var(--text)}
+.lab-way a {font-weight:600;white-space:nowrap;color:var(--nav-ink)}
+.lab-way i {font-style:normal}
+/* Hidden where there is nothing to draw. A run that asked all questions of its tree in one request
+   (tree-view.js marks it) goes without the words about one question at a time. */
+.lab-way[hidden], #policyEvolution:is([data-lab-nothing],[data-tree-nothing][data-lab-mode="tree"]) .lab-way,
+#policyEvolution:has(> #policy-tree[data-asks="tree"]) .lab-way [data-asks="path"] {display:none}
+@media(max-width:700px) {
+  .lab-way .is-extra {display:none}
+}
+@media(min-width:901px) {
+  #policyEvolution > .policy-mode-head {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:24px}
+  #policyEvolution .lab-parts {grid-column:1/-1}
+  .lab-way {margin:0}
+}
 /* Beside the parts only where it is slim: the graph, with a run chosen or with none to choose. */
 @media(min-width:1161px) {
   #policyEvolution[data-lab-mode="graph"]:is([data-lab-run="ready"],[data-lab-run="empty"]) > #labRun {grid-column:2;justify-self:end}
