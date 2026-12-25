@@ -229,7 +229,7 @@
                   <span class="experiment-group-label">Optimizer</span>
                   <div class="run-fields">
                     <label><span class="field-label">Drafter</span>
-                      <select id="experimentDrafterModel">
+                      <select id="experimentDrafterModel" autocomplete="off">
                         <option value="openai/gpt-6.2-sol-medium">GPT-6.2 Sol · medium</option>
                         <option value="openai/gpt-6-luna-low">GPT-6 Luna · low</option>
                         <option value="openai/gpt-6.1-terra-low">GPT-6.1 Terra · low</option>
@@ -245,7 +245,7 @@
                       </select>
                     </label>
                     <label title="Each example includes the expert label, judge votes and up to 400 characters of each explanation. Visual mode attaches the chosen images. Gemini drafters use text only."><span class="field-label">Input</span>
-                      <select id="experimentDrafterContext" disabled>
+                      <select id="experimentDrafterContext" disabled autocomplete="off">
                         <option value="text_and_images" selected>images and text (default)</option>
                         <option value="text_only">text only</option>
                       </select>
@@ -310,7 +310,7 @@
                   </div>
                   <div class="run-fields">
                     <label><span class="field-label">Mode</span>
-                      <select id="experimentGateModel" disabled aria-describedby="gateModeHint">
+                      <select id="experimentGateModel" disabled aria-describedby="gateModeHint" autocomplete="off">
                         <option value="metric_only" selected>Metric rule only (default)</option>
                         <optgroup label="Metric rule with critic veto">
                         <option value="openai/gpt-6.2-sol-medium">GPT-6.2 Sol · medium</option>

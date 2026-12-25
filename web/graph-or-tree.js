@@ -106,8 +106,8 @@
       x += one.offsetLeft + (one === part ? 0 : one.clientLeft);
       y += one.offsetTop + (one === part ? 0 : one.clientTop);
     }
-    const w = part.offsetWidth, h = part.offsetHeight;
-    return { x, y, w, h, cx: x + w / 2, cy: y + h / 2, r: parseFloat(getComputedStyle(part).borderTopLeftRadius) || 0 };
+    const w = part.offsetWidth, h = part.offsetHeight, look = getComputedStyle(part);
+    return { x, y, w, h, cx: x + w / 2, cy: y + h / 2, r: parseFloat(look.borderTopLeftRadius) || 0, edge: parseFloat(look.borderTopWidth) || 0 };
   }
   // A way as points, so that a light can follow it without asking for it again.
   const POINTS = 48;
@@ -208,8 +208,31 @@
     burst(pen, end, (t - ONCE - 40) / 1000, MINT, 22);
   }
 
+  // The digit on its way, with its frame and its glow in one picture. So it fades as a whole over the digit that
+  // stands in the next question. Painted layer by layer, the black ground shines through and dims the white.
+  const GLOW = 24;
+  function traveler(picture, { w, r, edge }, rgb, k) {
+    const canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+    canvas.width = canvas.height = Math.ceil((w + GLOW * 2) * k);
+    pen.setTransform(k, 0, 0, k, GLOW * k, GLOW * k);
+    pen.beginPath();
+    pen.roundRect(0, 0, w, w, r);
+    pen.shadowColor = `rgba(${rgb},.9)`;
+    pen.shadowBlur = 15 * k;
+    pen.fill();
+    pen.shadowBlur = 0;
+    pen.imageSmoothingQuality = 'high';
+    pen.drawImage(picture, edge, edge, w - edge * 2, w - edge * 2);
+    pen.beginPath();
+    pen.roundRect(edge / 2, edge / 2, w - edge, w - edge, r - edge / 2);
+    pen.lineWidth = edge;
+    pen.strokeStyle = '#e4dfff';
+    pen.stroke();
+    return canvas;
+  }
+
   // The tree: one question is read, its answer lands, and the digit travels on to the next question.
-  function planTree(night) {
+  function planTree(night, k) {
     const end = place(night, night.querySelector('.gt-end b')), picture = night.querySelector('.gt-digit');
     const steps = [...night.querySelectorAll('.gt-turns li')].map((li) => ({ ask: place(night, li.querySelector('.gt-ask')), digit: place(night, li.querySelector('.gt-digit')), said: place(night, li.querySelector('.gt-said')) }));
     steps.forEach((one, i) => {
@@ -220,9 +243,11 @@
       const out = below ? `M${said.x} ${said.cy}` : `M${said.cx} ${said.y + said.h}V${turn - r}Q${said.cx} ${turn} ${said.cx - r} ${turn}`;
       one.on = way(`${out}H${to.cx + r}Q${to.cx} ${turn} ${to.cx} ${turn + r}V${to === end ? end.y + 9 : to.cy}`);
     });
-    return { steps, end, picture };
+    // Painted when it is first needed, because the picture itself can come in later.
+    const painted = {}, flying = (rgb) => (picture.naturalWidth ? painted[rgb] ||= traveler(picture, steps[0].digit, rgb, k) : null);
+    return { steps, end, flying };
   }
-  function paintTree(pen, t, { steps, end, picture }) {
+  function paintTree(pen, t, { steps, end, flying }) {
     steps.forEach(({ ask, digit, said, answer, on: next }, i) => {
       const since = t - FIRST - i * STEP, last = i === steps.length - 1;
       if (since < -200 || since > STEP + 600) return;
@@ -246,20 +271,10 @@
       const go = (since - READ - 70) / (STEP - READ - 70), head = smooth(go), rgb = last ? MINT : AMBER;
       if (go <= 0 || go >= 1.4) return;
       light(pen, next, go < 1 ? head : 1 + (go - 1), 0.4, 4, () => rgb);
-      const size = digit.w * (last ? 0.72 - 0.36 * head : 0.5 + 0.5 * head), [x, y] = on(next, head);
+      const picture = flying(rgb), [x, y] = on(next, head), size = (digit.w + GLOW * 2) * (last ? 0.72 - 0.36 * head : 0.5 + 0.5 * head);
       // The picture in the next question takes over from it.
-      pen.globalAlpha = clamp((last ? 1 - go : 1.16 - go) / 0.12) * clamp(go / 0.1);
-      pen.beginPath();
-      pen.roundRect(x - size / 2, y - size / 2, size, size, digit.r);
-      pen.shadowColor = `rgba(${rgb},.9)`;
-      pen.shadowBlur = 22;
-      pen.fillStyle = '#000';
-      pen.fill();
-      pen.shadowBlur = 0;
-      if (picture.complete && picture.naturalWidth) pen.drawImage(picture, x - size / 2 + 1, y - size / 2 + 1, size - 2, size - 2);
-      pen.lineWidth = 2;
-      pen.strokeStyle = '#e4dfff';
-      pen.stroke();
+      pen.globalAlpha = clamp(last ? (1 - go) / 0.12 : (1.36 - go) / 0.3) * clamp(go / 0.1);
+      if (picture) pen.drawImage(picture, x - size / 2, y - size / 2, size, size);
       pen.globalAlpha = 1;
     });
     burst(pen, end, (t - LAST) / 1000, MINT, 22);
@@ -282,7 +297,7 @@
       one.k = Math.min(2, window.devicePixelRatio || 1);
       one.canvas.width = Math.round(w * one.k);
       one.canvas.height = Math.round(h * one.k);
-      one.plan = w ? one.make(one.night) : null;
+      one.plan = w ? one.make(one.night, one.k) : null;
     });
     function draw() {
       frame = 0;

@@ -434,28 +434,42 @@
     renderCosts();
   });
   renderCosts();
+  // Where the experiments stand comes in after the page has loaded and pushes everything below it down. A tab
+  // that has shown it before keeps its height free, so that Back and Reload come out where the reader was.
+  const LATE = 'rush-overview-late', late = ['introStanding', 'introExperiments'].map((id) => document.getElementById(id));
+  const width = () => document.documentElement.clientWidth;
+  let returning = false;
+  try {
+    const known = JSON.parse(window.sessionStorage.getItem(LATE));
+    if (known?.width === width()) {
+      late.forEach((part, i) => { part.hidden = false; part.style.setProperty('--late', `${known.heights[i]}px`); });
+      returning = ['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type);
+    }
+  } catch { /* Without storage it comes in as on a first visit. */ }
+  function noteHeights() {
+    if (!host.offsetHeight || !late.at(-1).childElementCount) return; // Another view is open, or it is not in yet.
+    const heights = late.map((part) => part.getBoundingClientRect().height);
+    try { window.sessionStorage.setItem(LATE, JSON.stringify({ width: width(), heights })); } catch { /* see above */ }
+  }
+  // The part that the address names keeps its place until the reader moves the page. The page also moves by
+  // itself while its fonts and that list come in, so only the reader's hand counts.
+  let kept = null;
   function showSection() {
-    if (!location.hash.startsWith('#about-')) return;
-    const section = document.getElementById(location.hash.slice(1));
+    const there = returning, section = location.hash.startsWith('#about-') && document.getElementById(location.hash.slice(1));
+    returning = false;
+    kept = null;
     if (!section || !host.contains(section)) return;
     const details = section.closest('details');
     if (details) details.open = true;
+    if (there) return; // The browser itself goes back to the reader's place.
     section.scrollIntoView({block:'start'});
-    kept = {section, top:section.getBoundingClientRect().top, at:window.scrollY};
+    kept = {section, top:section.getBoundingClientRect().top};
   }
-  // The list of the current experiments comes in after the page has loaded and pushes everything
-  // below it down. The part that the address names keeps its place, until the reader moves the page.
-  let kept = null;
   function keepPlace() {
-    if (!kept) return;
-    if (location.hash.slice(1) !== kept.section.id) { kept = null; return; }
-    if (Math.abs(kept.section.getBoundingClientRect().top - kept.top) > 1) {
-      if (Math.abs(window.scrollY - kept.at) > 1) { kept = null; return; }
-      kept.section.scrollIntoView({block:'start'});
-    }
-    kept.at = window.scrollY;
+    if (kept && Math.abs(kept.section.getBoundingClientRect().top - kept.top) > 1) kept.section.scrollIntoView({block:'start'});
   }
+  for (const sign of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(sign, () => { kept = null; }, {capture:true, passive:true});
   window.addEventListener('hashchange',showSection);
   showSection();
-  new ResizeObserver(keepPlace).observe(host);
+  new ResizeObserver(() => { keepPlace(); noteHeights(); }).observe(host);
 })();
