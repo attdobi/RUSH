@@ -15,8 +15,8 @@ const learning = [{ id: 'mnist-growth', learner: 'anthropic/claude-haiku-5-5-low
 
 async function page(records, studies = learning) {
   const element = (hidden) => ({ innerHTML: '', hidden, dataset: {}, querySelectorAll: () => [], contains: () => false });
-  const line = element(false), top = element(true), card = element(true), events = {};
-  const window = { addEventListener: (name, run) => { events[name] = run; }, rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
+  const line = element(false), top = element(true), card = element(true), events = {}, soon = [];
+  const window = { addEventListener: (name, run) => { events[name] = run; }, setTimeout: (run) => { soon.push(run); }, rushActiveDemo: () => ({ id: 'mnist', policyGraph: { area: 'MNIST_Digits' } }), rushAreaQuery: (area) => `area=${area}`,
     rushStudies: Promise.resolve(records && { records, studies }) };
   const scope = { window, Intl, document: { getElementById: (id) => ({ introStanding: line, studyStanding: top, introExperiments: card }[id]) },
     fetch: async (url) => ({ ok: true, text: async () => `Instructions\n\nReply in JSON.\n\nQuestion\n\nQuestion of ${/area=(\w+)/.exec(url)[1]} <?>\n\nRules\n- One.` }) };
@@ -24,7 +24,8 @@ async function page(records, studies = learning) {
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
   await settle();
   const change = async (later) => { events['rush-studies-changed']({ detail: { records: later, studies } }); await settle(); };
-  return { line, top, card, change };
+  const wait = async () => { soon.splice(0).forEach((run) => run()); await settle(); };
+  return { line, top, card, change, wait };
 }
 
 test('the numbers to beat are those of the model that learns and of the best model, not the majority', async () => {
@@ -413,7 +414,10 @@ test('a study shows its finished readings while it runs, with remarks, and older
 
 test('unfinished studies and a missing server are said on Results, and leave the Overview line empty', async () => {
   for (const [records, words] of [[null, /could not be loaded/], [[], /No study has finished on MNIST digits yet\./], [[{ ...baseline, status: 'stopped' }], /No study has finished/]]) {
-    const { line, top } = await page(records);
+    const { line, top, wait } = await page(records);
+    // The request also breaks off when the reader leaves the page. What is on it stays until a moment later.
+    if (!records) assert.deepEqual([line.hidden, top.hidden, top.innerHTML], [false, true, '']);
+    await wait();
     assert.equal(line.innerHTML, '');
     assert.equal(line.hidden, true);
     assert.equal(top.hidden, false);

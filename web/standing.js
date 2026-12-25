@@ -215,6 +215,8 @@
   }
 
   async function show(found) {
+    // The request also breaks off when the reader leaves the page. Nothing may move then: Back returns to that place.
+    if (!found) await new Promise((resolve) => window.setTimeout(resolve, 1000));
     const every = found?.records || [], records = every.filter(agreed), data = found && { ...found, records, studies: (found.studies || []).filter(agreed) };
     const base = baseline(data || {}, here), grown = growth(records, here), now = growing(data || {}, here);
     // What comes in above the reader's place, or changes its height there, must not push that place away.
