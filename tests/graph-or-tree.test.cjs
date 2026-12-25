@@ -12,35 +12,51 @@ const section = (window = {}) => {
   runInNewContext(read('graph-or-tree.js'), { window });
   return window.rushGraphOrTree;
 };
-const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-const [graph, tree] = section().html.split('class="gt-side is-tree"');
+const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+const [shown, exact] = section().html.split('<details class="gt-words">');
+const [graph, tree] = shown.split('class="gt-side is-tree"');
+const DIGITS = '882286580446880554497754977';
+const labeled = (html) => [...html.matchAll(/<i style="--col:(\d);--row:(\d)">(\d)<\/i>/g)];
 
-test('the graph goes in whole: the question, the rule and every labeled digit, for one answer', () => {
+test('with the graph, one message holds the question and the whole sheet, and one answer comes back', () => {
   const words = plain(graph);
-  assert.match(words, /One request:.*Review the image and return the digit in the image \(0–9\)\./);
-  assert.match(words, /At the top of the lower loop, trace both strokes away from the junction\. Choose 8 if they outline opposite sides of an upper loop, even if their tips don’t meet\. Choose 2 if only one rises into an arch and the other trails rightward or downward as a free foot\./);
-  const labeled = [...graph.matchAll(/<i style="--col:(\d);--row:(\d)">(\d)<\/i>/g)];
-  assert.equal(labeled.map((m) => m[3]).join(''), '882286580446880554497754977');
-  assert.deepEqual(labeled.map((m) => Number(m[2]) * 9 + Number(m[1])), [...Array(27).keys()], 'every picture stands over its own label');
-  assert.match(words, /8 One answer, and it is done “Upper loop and lower loop both present, strokes outline opposite sides of the upper loop\.”/);
-  assert.doesNotMatch(graph, /Request \d/);
+  assert.match(words, /Knowledge graph 1 message .*Which digit is this\? Cheat sheet 1 rule 27 examples .*Haiku’s answer: 8 Haiku gets everything at once and answers once\./);
+  assert.equal(labeled(graph).map((m) => m[3]).join(''), DIGITS);
+  assert.deepEqual(labeled(graph).map((m) => Number(m[2]) * 9 + Number(m[1])), [...Array(27).keys()], 'every picture stands over its own label');
+  assert.equal((graph.match(/class="gt-ask/g) || []).length, 1);
+  assert.equal((graph.match(/class="gt-digit"/g) || []).length, 1);
 });
 
-test('the tree asks three questions, each in a request of its own, and an answer picks the next one', () => {
-  const words = plain(tree), asked = tree.split('<li>').slice(1).map(plain);
-  assert.deepEqual(asked.map((one) => /Request (\d)/.exec(one)[1]), ['1', '2', '3']);
-  assert.match(asked[0], /Review the image and return the digit in the image \(0–9\)\./);
-  assert.match(asked[1], /asked because Haiku said 2 Does the white shape widen out below a narrow waist and then narrow again toward the bottom, forming a rounded lower bulge\?.*A no would end at 2/);
-  assert.match(asked[2], /asked because Haiku said yes Does the upper half of the digit contain a dark pocket completely enclosed by the white stroke\?.*A no would lead to another question/);
-  assert.deepEqual([...tree.matchAll(/<b class="is-said"><span class="ov-sr">Haiku’s answer: <\/span>(\w+)<\/b>/g)].map((m) => m[1]), ['2', 'yes', 'yes']);
-  assert.match(words, /8 This branch ends at 8/);
+test('with the tree, three questions follow one another, each with the picture and its answer', () => {
+  const asked = tree.split(/<li\b[^>]*>/).slice(1).map(plain);
+  assert.match(plain(tree), /Decision tree 3 messages /);
+  assert.deepEqual(asked.map((one) => one.split('Haiku’s answer:')[0].trim()), ['Which digit is this?', 'A rounded bulge at the bottom?', 'A closed loop at the top?']);
+  assert.deepEqual([...tree.matchAll(/<b class="gt-said"><span class="ov-sr">Haiku’s answer: <\/span>(\w+)<\/b>/g)].map((m) => m[1]), ['2', 'yes', 'yes']);
+  assert.match(asked[2], /This branch ends at 8 Each answer picks the next question\./);
   assert.equal((tree.match(/class="gt-digit"/g) || []).length, 3, 'the digit goes along with every question');
 });
 
-test('the example is no score, and leads to both drawings and to the whole text', () => {
-  const { html } = section();
-  assert.doesNotMatch(plain(html), /%|\d,\d{3}|fewer|better|wins?\b|beats?\b|accura/i);
-  assert.deepEqual([...html.matchAll(/<a href="([^"]+)">/g)].map((m) => m[1]), ['?demo=mnist#lab', '?demo=mnist#lab-prompt', '?demo=mnist#policy-tree']);
+test('the exact words of the rule and the questions stand behind one tap', () => {
+  assert.match(exact, /^\s*<summary><span>The questions are shortened\.<\/span> Show the exact words<\/summary>/);
+  const [one, three] = exact.split('<h4>The three messages with the tree</h4>');
+  assert.match(plain(one), /Review the image and return the digit in the image \(0–9\)\./);
+  assert.match(plain(one), /The rule\. At the top of the lower loop, trace both strokes away from the junction\. Choose 8 if they outline opposite sides of an upper loop, even if their tips don’t meet\. Choose 2 if only one rises into an arch and the other trails rightward or downward as a free foot\./);
+  assert.equal(labeled(one).map((m) => m[3]).join(''), DIGITS);
+  assert.match(plain(one), /Haiku said 8: “Upper loop and lower loop both present, strokes outline opposite sides of the upper loop\.”/);
+  assert.match(plain(one), /The lines in the drawing help people see what belongs together\. Haiku does not get them\./);
+  const asked = three.split('<li>').slice(1).map(plain);
+  assert.match(asked[0], /Review the image and return the digit in the image \(0–9\)\. Haiku said 2\./);
+  assert.match(asked[1], /Does the white shape widen out below a narrow waist and then narrow again toward the bottom, forming a rounded lower bulge\? Haiku said yes\. A no would end at 2\./);
+  assert.match(asked[2], /Does the upper half of the digit contain a dark pocket completely enclosed by the white stroke\? Haiku said yes\. A no would lead to another question\./);
+  assert.match(asked[2], /Haiku never sees the rest of the tree\. Depending on the digit it takes one to six messages\./);
+});
+
+test('without a tap there is little to read, no score, and one way to each drawing', () => {
+  const words = plain(shown.replace(/<i style=[^>]+>\d<\/i>/g, ''));
+  assert.ok(words.split(' ').filter(Boolean).length < 100, `${words.split(' ').length} words`);
+  assert.doesNotMatch(plain(section().html), /%|\d,\d{3}|fewer|better|wins?\b|beats?\b|accura/i);
+  const ways = (html) => [...html.matchAll(/<a\b[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([ways(shown), ways(exact)], [['?demo=mnist#lab', '?demo=mnist#policy-tree'], ['?demo=mnist#lab-prompt']]);
 });
 
 test('its pictures are there, and nothing in them points elsewhere', () => {
@@ -56,35 +72,32 @@ test('its pictures are there, and nothing in them points elsewhere', () => {
   assert.equal(read('graph-or-tree/graph.svg').match(/<image\b/g).length, 27);
 });
 
-test('each side plays once in view and again on its button, and stands still when motion is reduced', () => {
-  const side = () => {
-    const names = new Set();
-    return { names, offsetWidth: 1, classList: { add: (...all) => all.forEach((n) => names.add(n)), remove: (...all) => all.forEach((n) => names.delete(n)) } };
-  };
+test('both sides play once in view and again on the button, and stand still when motion is reduced', () => {
   const mounted = (still) => {
-    const sides = [side(), side()], heard = {}, watched = [];
+    const names = new Set(), heard = {}, watched = [];
+    const pair = { offsetWidth: 1, classList: { add: (...all) => all.forEach((n) => names.add(n)), remove: (...all) => all.forEach((n) => names.delete(n)) } };
+    const button = { addEventListener: (type, act) => { heard[type] = act; } };
     let seen = null;
     class IntersectionObserver {
       constructor(act) { seen = act; }
       observe(one) { watched.push(one); }
-      unobserve(one) { watched.splice(watched.indexOf(one), 1); }
+      disconnect() { watched.length = 0; }
     }
     const window = { rushShell: { still: () => still }, IntersectionObserver };
     runInNewContext(read('graph-or-tree.js'), { window, IntersectionObserver });
-    window.rushGraphOrTree.mount({ querySelectorAll: () => sides, addEventListener: (type, act) => { heard[type] = act; } });
-    const press = (one) => heard.click({ target: { closest: (what) => (what === '.gt-play' ? { closest: () => one } : null) } });
-    return { sides, watched, press, see: (one, isIntersecting) => seen([{ isIntersecting, target: one }]) };
+    window.rushGraphOrTree.mount({ querySelector: (what) => ({ '.gt': pair, '.gt-play': button })[what] });
+    return { names, watched, press: () => heard.click(), see: (isIntersecting) => seen([{ isIntersecting }]) };
   };
-  const { sides: [left, right], watched, see, press } = mounted(false);
-  assert.deepEqual([[...left.names], [...right.names]], [['is-waiting'], ['is-waiting']]);
-  see(left, false);
-  assert.deepEqual([...left.names], ['is-waiting']);
-  see(left, true);
-  assert.deepEqual([[...left.names], [...right.names], watched], [['is-playing'], ['is-waiting'], [right]]);
-  press(right);
-  assert.deepEqual([...right.names], ['is-playing']);
+  const { names, watched, see, press } = mounted(false);
+  assert.deepEqual([[...names], watched.length], [['is-waiting'], 1]);
+  see(false);
+  assert.deepEqual([[...names], watched.length], [['is-waiting'], 1]);
+  see(true);
+  assert.deepEqual([[...names], watched.length], [['is-playing'], 0], 'plays once, then nothing is watched');
+  press();
+  assert.deepEqual([...names], ['is-playing']);
   const calm = mounted(true);
-  assert.deepEqual([calm.sides.map((one) => one.names.size), calm.watched], [[0, 0], []], 'nothing is hidden or watched');
+  assert.deepEqual([calm.names.size, calm.watched.length], [0, 0], 'nothing is hidden or watched');
   const css = read('graph-or-tree.css'), moving = css.slice(css.indexOf('@media (prefers-reduced-motion:no-preference)'));
   assert.doesNotMatch(css.slice(0, css.indexOf(moving)), /is-waiting|is-playing|animation/);
   assert.match(moving, /prefers-reduced-motion:reduce\) \{\s*\.gt-play \{display:none/);

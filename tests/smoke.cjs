@@ -188,8 +188,10 @@ async function testScreen(browser, width, height) {
     // One digit, read with the graph and with the tree. Each side leads to its drawing, and a line there leads back.
     await at('a[href="#about-graph-tree"]:visible').first().click();
     await page.waitForURL(/#about-graph-tree$/);
-    assert.equal(await at('.gt-labeled i').count(), 27);
-    assert.deepEqual(await at('.gt-options .is-said').evaluateAll(all => all.map(one => one.lastChild.textContent)), ['2', 'yes', 'yes']);
+    assert.equal(await at('.gt-sheet .gt-labeled i').count(), 27);
+    assert.deepEqual(await at('.gt-said').evaluateAll(all => all.map(one => one.lastChild.textContent)), ['2', 'yes', 'yes']);
+    assert.deepEqual(await at('.gt-end b').allTextContents(), ['8', '8']);
+    assert.ok(await at('.gt').evaluate(pair => pair.children[0].getBoundingClientRect().right <= pair.children[1].getBoundingClientRect().left), 'Side by side, on a phone too');
     assert.equal(await at('.gt-play:visible').count(), 0, 'Nothing moves here, so nothing can play again');
     // The list of experiments above can come in later, and not every browser holds the page still then.
     const [stood, stands] = await at('#about-graph-tree').evaluate(async part => {
@@ -210,8 +212,13 @@ async function testScreen(browser, width, height) {
     assert.equal(stands, stood, 'The part in the address keeps its place when something comes in above it');
     await fit('graph or tree');
     await shot('graph-or-tree');
+    assert.equal(await at('.gt-words > div').isVisible(), false);
+    await at('.gt-words summary').click();
+    assert.match(await at('.gt-words > div').innerText(), /At the top of the lower loop, trace both strokes away from the junction\./);
+    await fit('the exact words');
+    await shot('graph-or-tree-exact-words');
     for (const [hash, words] of [['#lab', /^A cheat sheet\./], ['#policy-tree', /^20 questions\./]]) {
-      await at('.gt-drawing div a[href="?demo=mnist' + hash + '"]').click();
+      await at('.gt-open[href="?demo=mnist' + hash + '"]').click();
       await at('body.view-lab[data-rush-demo="mnist"] #labWay:visible').waitFor();
       assert.match(await at('#labWay').innerText(), words);
       await fit('line beside the tabs');

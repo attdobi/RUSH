@@ -43,9 +43,9 @@ One line below the cards says where the experiments stand for the dataset on scr
 
 **Menu:** Overview, then **Graph or tree** under "On this page". **Address:** `#about-graph-tree`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=mnist#about-graph-tree)
 
-"The graph is a cheat sheet. The tree plays 20 questions." Two panels stand side by side and show how Claude Haiku 5.5 read one real handwritten 8. The question, the rule, the labeled digits and all answers are the recorded ones. On the left the digit goes in together with the whole graph, and one answer comes back. On the right the tree asks three questions, each in a request of its own, and each answer picks the next question. The parts come in one after another, and **Play again** repeats that. When your device asks for less motion, everything stands there at once.
+"The graph is a cheat sheet. The tree plays 20 questions." Two small pictures stand side by side, on a phone too, and show how Claude Haiku 5.5 read one real handwritten 8. On the left, one message holds the digit, the question and the whole cheat sheet, and one answer comes back. On the right, three messages follow one another, and each answer picks the next question. Under each picture stand one sentence and a link to the real drawing in the [Prompt lab](#prompt-lab). The parts come in one after another, and **Play again** repeats that. When your device asks for less motion, everything stands there at once.
 
-Below each panel is the drawing from the [Prompt lab](#prompt-lab), with links to the graph, to everything the model gets, word for word, and to the tree. Both datasets show the same digit.
+The pictures shorten the questions and draw the rule as grey lines. **Show the exact words** opens the full text of both ways: the question, the rule, the 27 labeled digits, the three questions and every answer as recorded, with a link to everything the model gets, word for word. Both datasets show the same digit.
 
 More in this repository: [How the graph differs from the tree](../README.md#how-the-graph-differs-from-the-tree) has the same example and a table.
 
