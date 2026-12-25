@@ -12,7 +12,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **Where things stand.** The experiments of 22 and 23 December have ended. We fixed one model as the labeler, Claude Haiku 5.5, and tried to improve its decision quality with a policy that grows from its mistakes, as a graph or as a tree. On digits both beat the simple question. On AI photos there is no proven gain. Rules written for Haiku do not carry over reliably to GPT-6 Luna and Gemini 3.5 Flash-Lite. Nor does the digit tree help the Decisions APIs of OpenAI and Google. [What we tested, learned and spent](EXPERIMENTS.md#the-answer--22-and-23-december-2026) is the first section of the experiment log, and the owner's report in Google Docs tells the same story. Nothing paid is running and nothing restarts by itself.
 
-**RUSH has two pillars since 25 December.** All of the above is the first, *Learning*. The second is *Graduation & Escalation*: bring down the cost of decisions while the required quality is kept. Its test of 24 December is on record: on digits, a stronger judge that decides only where a cheap one is unsure came within 0.05 points of the stronger one alone, for 63% less ([README](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion), [all numbers](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)).
+**RUSH has two pillars since 25 December.** All of the above is the first, *Learning*. The second is *Graduation & Escalation*: bring down the cost of decisions while the required quality is kept. Its test of 24 December is on record: on digits, a stronger judge that decides only where a cheap one is unsure came within 0.05 points of the stronger one alone, for 63% less ([README](README.md#graduation--escalation-know-when-to-pay-for-a-second-opinion), [all numbers](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)). On AI photos it saves less so far. On newer photos the designs that stay within 0.5 points of Opus save about 25%, and no mix of cheap judges without Anthropic models reaches Haiku alone ([stored answers, 25 December](#haiku-pairings-on-ai-photos)).
 
 **Where everything is.**
 
@@ -1203,9 +1203,13 @@ Thread "Add second opinion results to RUSH", branch `claude/project-thread-ztb9l
 
 ### 25 December 2026 · Graduation & Escalation: which cheap models to pair on AI photos
 
-Thread "Design cheap model escalation for photos", branch `claude/escalation-photos`, from `main` at `ed68e5a`, docs only. The owner prefers the degree of agreement between two or three inexpensive models over two readings by Haiku, at the best price. This is arithmetic on stored answers. No model was called and nothing was spent. Every photo had been scored before, so this picks a design and proves nothing.
+Thread "Design cheap model escalation for photos", branch `claude/escalation-photos`, from `main` at `ed68e5a`, docs only, brought to `main` at the owner's word. The owner prefers the degree of agreement between two or three inexpensive models over two readings by Haiku, at the best price. This is arithmetic on stored answers. No model was called and nothing was spent. Every photo had been scored before, so this picks a design and proves nothing.
 
 #### Haiku pairings on AI photos
+
+**Correction, the same day.** Haiku, then Sonnet, then Opus was first reported as 64% cheaper than Opus on newer photos. The price is right, but the design raises 2.9 points more false alarms than Opus (95% range 1.8 to 3.9), and the limit is 0.5 points. Designs that keep the limit cost about $3.00 per 1,000 photos instead of $4.04, so the saving there is **about 25%**. The result for older photos stands.
+
+**The target for a local model on photos.** It has to beat Haiku alone, which gets 98% of the older and 87% of the newer photos right, and may be wrong on at most about 1% of the half it is surest about. To take the place of Opus on newer photos it may raise at most 1.9% false alarms and has to find at least 92.6% of the AI photos.
 
 - **Older photos** (3,500 from Midjourney, Stable Diffusion 1.4 and WFIR). Haiku with Luna Decisions is the cheapest pair. With the least certain 2.5% sent to Opus it costs $0.46 per 1,000 photos and makes about 7.5 mistakes per 1,000. Haiku twice needs $0.57 for the same (difference 0.1 mistakes, 95% range -1.8 to 2.1).
 - **Gemini Decision 2 is the weaker partner.** On the 2,000 photos it has read, Haiku with it costs $1.05 per 1,000 right answers at 99% recall and at most 1% false alarms. With Luna Decisions it is $0.55.

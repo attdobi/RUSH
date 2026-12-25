@@ -11,11 +11,27 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 | Owner | Status | Next action |
 | --- | --- | --- |
-| Claude session | Pair comparison done from stored answers | [Haiku pairings on AI photos](../HANDOFF.md#haiku-pairings-on-ai-photos). Haiku with Luna Decisions is the cheapest pair on older photos. On newer photos a cheap first judge saves almost nothing within 0.5 points of Opus. Without Anthropic models the cheap judges stay below Haiku alone. No newer photos were read by both Haiku and a Decisions model yet. The paid test proposed earlier was not run. |
+| Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
 | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
 
 The [Decisions comparison](../HANDOFF.md#decisions-models-on-400-photos) is the baseline. The next question is whether a different pair catches more mistakes at a lower cost while meeting the same quality limits.
+
+## AI photos: what the stored answers show
+
+No model was called for this. [All tables and ranges](../HANDOFF.md#haiku-pairings-on-ai-photos).
+
+**Correction of 25 December.** Haiku, then Sonnet, then Opus was first reported as 64% cheaper than Opus on newer photos. It is, but it raises 2.9 points more false alarms than Opus. The limit stays at 0.5 points. Designs that keep it cost about $3.00 per 1,000 photos instead of $4.04, so the saving there is **about 25%**. The result for older photos stands: Haiku with Luna Decisions is the cheapest pair.
+
+| Photos | Best without Anthropic models | Haiku alone |
+| --- | --- | --- |
+| Older | 95.4% right, $0.29 per 1,000 | 98% right, $0.20 per 1,000 |
+| Newer | 83% right, $1.06 per 1,000 | 87% right, $0.14 per 1,000 |
+
+- **Escalation between cheap judges works on digits, but not on photos yet.**
+- **Target for a local model:** beat Haiku alone on photos, and be wrong on at most about 1% of the half it is surest about.
+- **The $25 test with Sonnet and Opus was not run.** The owner wants no more paid tests with Anthropic models, unless they matter for the original work or are very cheap.
+- **Still open:** no newer photos were read by both Haiku and a Decisions model.
 
 ## Haiku pairings
 
