@@ -4,6 +4,7 @@ import gzip
 import http.client
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ from pipeline.web._safety import (
 )
 from pipeline.web import server as web_server_module
 from pipeline.web.handlers_runs import send_json
-from pipeline.web.server import RushHTTPServer, create_server
+from pipeline.web.server import RushHTTPServer, RushWebRequestHandler, create_server
 
 
 _VALID = {
@@ -408,6 +409,30 @@ def test_a_handler_that_ends_itself_takes_no_thread_along(two_threads, web_serve
     visitor.request("GET", "/api/health")
     assert visitor.getresponse().status == 200
     visitor.close()
+
+
+@pytest.mark.parametrize("words", [
+    b"",
+    b"GET /api/health HTTP/1.1\r\n",
+    b"POST /api/runs/start HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 50\r\n\r\n{",
+])
+def test_a_visitor_who_says_no_more_is_let_go(web_server, monkeypatch, words: bytes) -> None:
+    assert 5 <= RushWebRequestHandler.timeout <= 60
+    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+    with socket.create_connection(web_server.server_address, timeout=5) as visitor:
+        visitor.sendall(words)
+        assert b" 200 " not in visitor.makefile("rb").read()  # It ends when the server hangs up.
+
+
+def test_a_visitor_on_a_slow_line_gets_the_whole_answer(web_server, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(RushWebRequestHandler, "timeout", 0.2)
+    picture = tmp_path / "web/picture.png"
+    picture.parent.mkdir()
+    picture.write_bytes(os.urandom(24_000_000))  # More than waits on the way.
+    with socket.create_connection(web_server.server_address, timeout=5) as visitor:
+        visitor.sendall(b"GET /web/picture.png HTTP/1.0\r\n\r\n")
+        threading.Event().wait(0.8)
+        assert visitor.makefile("rb").read().endswith(picture.read_bytes())
 
 
 def test_the_threads_end_with_the_server(tmp_path: Path, monkeypatch) -> None:

@@ -2,7 +2,7 @@
 // has loaded, above most of it. The address of a part, a reader who scrolls on before that, and the browser's Back
 // from a drawing all have to come out right. After Back the Run form still has its own drafter. The same goes for
 // Findings, where everything comes in late: its last part by its address and its link, Back and Reload, and Back from the
-// archived side test, which is the same dataset with a Findings page of its own.
+// archived side test, which is the same dataset with a Findings page of its own. Nothing slides for a reader who comes back.
 // Run against a local server. Every request other than a GET to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/overview-place.cjs
 'use strict';
@@ -120,6 +120,26 @@ const near = (now, then, what) => assert.ok(Math.abs(now - then) <= 4, `${what}:
           await listed();
           near(await spot(), left, `${width}: ${way} on Findings, with the studies`);
         }
+        await close();
+      }
+      // The browser puts a reader back to a part of the page, wherever that part is at the moment. So nothing may slide
+      // then. Here a slide takes a minute, so that a reader always comes back during one.
+      for (const [address, top] of [['/web/?demo=mnist#findings', 300], ['/web/?demo=mnist', 4000], ['/web/?demo=mnist', 6400]]) {
+        const { page, listed, close } = await open(width, 'no-preference'), spot = () => page.evaluate(() => window.scrollY);
+        const over = async () => { await page.waitForTimeout(300); await page.evaluate(() => document.getAnimations().filter(one => one.effect.getComputedTiming().endTime < 1e6).forEach(one => one.finish())); };
+        await page.addInitScript(() => { const css = new CSSStyleSheet(); css.replaceSync(':root {--slow:60s !important}'); document.adoptedStyleSheets = [css]; });
+        await page.goto(origin + address);
+        await listed();
+        await page.evaluate(to => window.scrollTo({ top: to, behavior: 'instant' }), top);
+        await over();
+        const left = await spot();
+        for (const [way, go] of [['Reload', () => page.reload()], ['Back', async () => { await page.goto(origin + '/web/?demo=genai#findings'); await page.goBack(); }]]) {
+          await go();
+          await over();
+          near(await spot(), left, `${width}: ${way} during a slide on ${address}`);
+          await listed();
+        }
+        await page.waitForFunction(() => !document.documentElement.style.getPropertyValue('--slide')); // The next view slides in again.
         await close();
       }
       // The side test shows its own result alone, with no room kept free for the parts of the digits. A server without its

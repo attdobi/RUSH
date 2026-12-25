@@ -75,6 +75,7 @@ html[data-theme] {
 
   --ease:cubic-bezier(.2,.7,.2,1);
   --fast:.14s; --base:.22s; --slow:.46s;
+  --slide:1; /* 0 while a reader is put back to a place on the page (theme.js) */
 }
 html[data-theme="light"] {
   --stage-1:#6a4fc7; --stage-2:#946200; --stage-3:#0a7a5e; --stage-4:#c0452e;
@@ -365,13 +366,13 @@ body .rush-tip {background:var(--panel-2);color:var(--text);border:1px solid var
   main :is(#experiment,#summary,#adjudicate,#benchmarks) :is(button,select,input),.ui-btn,.ui-field,.ui-card {
     transition:background-color var(--fast),border-color var(--fast),color var(--fast),box-shadow var(--fast),transform var(--fast);
   }
-  html.ui-reveal [data-reveal]:not(.is-in) {opacity:0;transform:translateY(14px)}
+  html.ui-reveal [data-reveal]:not(.is-in) {opacity:0;transform:translateY(calc(14px*var(--slide)))}
   html.ui-reveal [data-reveal] {transition:opacity var(--slow) var(--ease),transform var(--slow) var(--ease)}
   .ui-skeleton {animation:ui-shimmer 1.4s linear infinite}
   .ui-lift {transition:transform var(--base) var(--ease),border-color var(--base),box-shadow var(--base)}
   .ui-lift:hover {transform:translateY(-3px);border-color:var(--edge);box-shadow:var(--shadow-2)}
 }
-@keyframes ui-view-in {from {opacity:0;transform:translateY(10px)} to {opacity:1;transform:none}}
+@keyframes ui-view-in {from {opacity:0;transform:translateY(calc(10px*var(--slide)))} to {opacity:1;transform:none}}
 @keyframes ui-shimmer {to {background-position:-200% 0}}
 
 /* The code asked for before anything is started or saved */

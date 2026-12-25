@@ -69,6 +69,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
     """Serve web-root static files and dispatch ``/api/*`` to JSON handlers."""
 
     server_version_name = SERVER_VERSION
+    timeout = 30  # A visitor who says nothing for so many seconds is let go, because each one holds a thread.
 
     def __init__(
         self,
@@ -83,6 +84,12 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         self.registry = registry
         self.started_at = started_at
         super().__init__(*args, directory=str(self.web_root), **kwargs)
+
+    def parse_request(self) -> bool:
+        understood = super().parse_request()
+        if self.command in {"GET", "HEAD"}:  # All is said. A slow line may take its time for the answer.
+            self.connection.settimeout(600)
+        return understood
 
     def version_string(self) -> str:  # pragma: no cover - cosmetic header only
         return self.server_version_name
