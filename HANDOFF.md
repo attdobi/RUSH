@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1369,9 +1369,65 @@ Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-t
 | Older photos of Stable Diffusion 1.4 | 5,860 of 12,000 | 2,948 real, 2,912 AI. 5,000 are set aside for the test above. Every AI photo is square and only 117 of the real ones are, so the shape alone tells most of them apart |
 | Newer photos | 1,515 pairs | Reserved. They need the owner's word. GPT-6 Luna saw them once, only to sort out paintings and drawings |
 
+**After the final reading of the same day** ([its result](#example-pictures-against-a-simpler-choice)) 45,000 QMNIST digits and 860 older photos are left. The other two rows are unchanged. 5,000 of the QMNIST digits are set aside for a final reading with open models on the 3090s, on the owner's word.
+
 The official MNIST test digits are used and stay closed.
 
 - **Two ideas for the graph, checked against the code.**
   - *`--clusters`* is built, tested without a model and has never been used. A Decisions model cannot grow a graph with it, or without it: `scripts/run_experiment.py` hands its judges to `build_client`, which knows chat models only.
   - *The same rules read freely ([H8, test E6](docs/DESIGN-priors-and-fundamental-rules.md#experiments))* is half built. `--ask-scope tree` in `scripts/run_tree_experiment.py` already sends all questions of a tree in one request, and then follows its path. What is missing is a way to turn a graph's rules into questions and to weigh the answers.
 - **Left.** (1) Check the finished test from its stored answers. (2) Let a decision model learn in the growth loop. That is code and tests only, and both the RTX 3090s and the Decisions APIs need it for a graph that grows from their own mistakes. (3) The 3090s wait for access to that computer and for the owner's go. The review and the list of the unread MNIST digits are in the private folder of side tests next to the site.
+
+### 26 December 2026 · A graph of example pictures against a simpler choice
+
+<a id="example-pictures-against-a-simpler-choice"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `8692b653`. This is the result of step 1 of the plan, [the test reviewed above](#26-december-2026--the-knowledge-graph-comes-first-a-plan-and-a-review-of-the-decisions-test). The Codex session ran it with GPT-6 Luna in OpenAI's Decisions API, for $3.03 of the $5 that the owner had allowed. This thread worked out the numbers again from the stored counts and found no difference. It has not read the single answers, called no model and paid nothing. Only this file, [the coordination page](docs/COORDINATION.md#knowledge-graph-the-next-steps) and [the table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence) changed.
+
+**The graph did not pass, neither on digits nor on photos.** Labeled example pictures help Luna a lot on digits. But the graph chose them no better than a simple rule that needs no graph.
+
+**What came with the question:**
+
+- **Simple choice,** RUSH's method of December, called "Confidence" in the test: for each digit, the training digit that Luna had got wrong while it was surest.
+- **Graph 1:** for each digit, an example of its most frequent confusion. That changes four of the ten pictures. **Graph 2:** two pictures more, another 0 read as a 6 and a 6 read correctly. **Graph 3:** a written rule as well. **Graph 4:** an exception to that rule as well.
+- **Random:** as many labeled training pictures with the same labels, drawn by chance.
+
+All of it comes from Luna's answers to 800 training digits and 200 pairs of training photos. For photos the simple choice and graph 1 hold eight pictures.
+
+**Digits,** 25 in each request:
+
+| With the question | Mistakes on 1,300 practice digits, read before | Mistakes on 4,975 fresh digits, read once |
+| --- | ---: | ---: |
+| Nothing | 101 | 410 |
+| Random, 10 pictures | 73, the mean of eight sets (60 to 88) | |
+| Random, 12 pictures | 72, the mean of eight sets (64 to 82) | 298, one set |
+| **Simple choice, 10 pictures** | 60 | **250** |
+| Graph 1, 10 pictures | 66 | |
+| **Graph 2, 12 pictures** | 57, so chosen for the final reading | **265** |
+| Graph 3, 12 pictures and a rule | 58 | |
+| Graph 4, 12 pictures, the rule and its exception | 92 | |
+
+- **The pictures are what helps.** With the question alone Luna makes 82 mistakes per 1,000 fresh digits, with 12 random labeled digits 60, with the simple choice 50.
+- **The graph had to beat the simple choice to pass, and did not.** It makes 3.0 mistakes per 1,000 more, with two pictures more (95% range: 1.6 fewer to 7.6 more). It misses 21 fewer eights and 26 more twos.
+- **Against random pictures the result is open.** Graph 2 makes 6.6 fewer mistakes per 1,000 than the one random set (1.0 to 12.3 fewer). But one of its requests broke off, and by the rules of the test it was not sent again, so 25 digits have no answer. The other three got all 25 right. Counted as wrong, they shrink the lead to 1.6 per 1,000 (10.9 fewer to 11.5 more).
+- **Written lines did not help.** The rule changed nothing, and its exception did harm: 19 of 130 zeros were then read as a 6, in place of 7.
+
+**Photos.** The practice photos are 300 AI pictures of newer generators and the 300 real photos that they were made after:
+
+| With the question | False alarms, of 300 real photos | AI pictures found, of 300 |
+| --- | ---: | ---: |
+| Nothing | 48 | 217 |
+| Simple choice | 99 | 238 |
+| Graph 1, 2, 3 and 4 | 88, 110, 116 and 121 | 223, 246, 221 and 241 |
+
+- **No version could pass.** Every one raised false alarms by 13 points or more, and the limit is 0.5.
+- **Graph 1 was then read on 5,000 older photos only to learn more.** It found 99 more AI pictures than the question alone and flagged 33 more real photos, 49 of 2,500 in place of 16. Eight random labeled photos did better than the graph, 228 mistakes against 383. They too raised false alarms by more than the limit.
+- **That collection says little about seeing.** All 2,500 AI pictures are square and only 104 of the 2,500 real photos are, so the shape alone gives the right answer for 97.9% of them.
+
+**What we conclude:**
+
+1. **Show labeled examples before writing rules.** On digits [Haiku did the same in December](EXPERIMENTS.md#example-pictures--23-december-2026).
+2. **The bar for every later graph:** fewer mistakes than the simple choice with as many pictures, and fewer than several random sets of that size, on images that nobody has read. Digits come first.
+3. **A graph that grows from a Decisions model's own mistakes is still untested.** This one was written in four fixed steps, and no check could refuse any of them.
+
+**Used up.** The 5,000 digits and the 5,000 photos. Never tune on them, and call a later reading of them a repeat on known images. [What is left](#unread-images).
+
+**Left.** (1) The growth loop now takes a decision model as the learner. It is built on this branch, tested without calling a model, and comes in a pull request of its own. (2) The same comparison with an open model on the 3090s, by the Codex session and the thread "Set up local judges on 3090s". (3) A photo set whose shape gives nothing away: [the plan](docs/COORDINATION.md#the-next-photo-set).

@@ -11,39 +11,41 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
-| **Knowledge graph test** | Codex session | Running since 26 December with GPT-6 Luna Decisions. Approved by the study owner, at most $5 | Choose one version on development images, then read the final images once. |
-| Knowledge graph test | Claude session | Plan and code reviewed before the final reading | Check the result from the stored answers. No paid run. See [the next steps](#knowledge-graph-the-next-steps) below. |
+| **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
+| **A graph that grows by itself** | Claude session | Result above checked from the stored counts. The growth code for decision models is built and tested without a model | Put the code in a pull request of its own. No paid run. See [the next steps](#knowledge-graph-the-next-steps) below. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
 | Escalation on photos | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
 
 ## Knowledge graph: the next steps
 
-The study owner put the knowledge graph first on 26 December. The decision tree is its comparison. **Only step 1 is approved.**
+The study owner put the knowledge graph first on 26 December. The decision tree is its comparison. **Step 1 is done.** Every paid run needs the owner's word.
 
-### 1. Now: does a growing graph help a Decisions API?
+### 1. Done: example pictures help a Decisions API, and a graph chose them no better
 
-GPT-6 Luna reads the same images with the plain question, with four versions of a graph and with random labeled examples. On digits the versions are:
+GPT-6 Luna read the same images with the question alone, with four versions of a graph, with random labeled examples and with RUSH's simple choice of December. The simple choice needs no graph: for each digit it takes the training digit that Luna had got wrong while it was surest. [All numbers and how they were checked](../HANDOFF.md#example-pictures-against-a-simpler-choice).
 
-| Version | What it holds |
-| --- | --- |
-| 1 | Ten labeled examples, one for the most frequent confusion of each digit |
-| 2 | Two more: another example of the strongest confusion, and a counterexample |
-| 3 | The same twelve and a rule |
-| 4 | The same twelve, the rule and an exception to it |
+| With the question | Mistakes on 4,975 fresh digits |
+| --- | ---: |
+| Nothing | 410 |
+| 12 random labeled digits | 298 |
+| 12 labeled digits chosen by the graph | 265 |
+| **10 labeled digits of the simple choice** | **250** |
 
-- **Fair comparison.** All arms get the same question and the same requests. Each version has a random control with as many examples, and is also compared with the version before it.
-- **Images.** The version is chosen on 1,300 digits and 600 photos that were read before. The final digits are 5,000 from [QMNIST](https://github.com/facebookresearch/qmnist) that no model here has read, because [MNIST has too few left](../HANDOFF.md#unread-images). 5,000 older photos are set aside as well. They go out whole, not cropped.
-- **What it can show.** On 1,300 digits two versions have to differ by about 10 mistakes per 1,000 before chance is ruled out, on 5,000 by about 5. The graph's choice of examples has shown its worth only if it clearly beats random ones too. [Any labeled digits help](../EXPERIMENTS.md#the-fourth-round-digits--23-december-2026), that is known.
-- **Two choices for the study owner, before the final reading.** Only the chosen version is read at the end so far. Reading all four versions and four random sets would show what each step of the growth adds, for about $1 more. And if no version passes on the development photos, the final photos could stay unread for step 2.
+- **The pictures are what helps.** The gap between the graph and the simple choice is small enough to be chance.
+- **Written lines did not help.** The graph with 12 pictures made 57 mistakes on 1,300 practice digits, with a rule 58, and with an exception to that rule 92.
+- **On photos no version could pass.** Each raised false alarms on newer photos by 13 points or more, and the limit is 0.5.
+- **The bar for every later graph:** fewer mistakes than the simple choice with as many pictures, and fewer than several random sets of that size, on images that nobody has read. Digits come first.
+
+This graph was written in four fixed steps, and no check could refuse any of them. So a graph that grows is the next test.
 
 ### 2. Next: a graph that really grows, on the two RTX 3090s
 
 - **First the same test with open decision models:** the same images, graph versions and random examples. That shows whether the result holds for them too.
 - **Then one of them grows its own graph** with [`--clusters 8`](TECHNICAL-REFERENCE.md#clusters), which keeps up to eight rules in one step, each for another kind of mistake. The setting is built, and no run has used it. It needs about 1.8 times as many answers per step, and on our own cards answers cost only electricity.
 - **Digits first.** Haiku's mistakes on them fell into [14 or 15 clusters, those on the older photos into 3 to 5](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026).
-- **Code that is missing.** Growth works with chat models only ([`build_client`](../pipeline/providers/registry.py) knows no `decisions/` model). A decision model has to be able to learn, whether it runs on our cards or at OpenAI or Google. Writing and testing this costs nothing.
-- About 45,000 more QMNIST digits are unread, enough for the final readings.
+- **The code for it is built.** On `main` growth works with chat models of the three providers only. With the new code a decision model can learn, whether it runs on our cards or at OpenAI or Google. The number of example pictures can be held constant, and the final reading sets the simple choice and several random sets of that size beside the graph. It is tested without calling a model, no real model has used it, and it comes in a pull request of its own.
+- 45,000 QMNIST digits are unread, enough for several final readings. 5,000 of them are set aside for one with the models on the 3090s.
 
 ### 3. Later: each image gets only its part of the graph
 
@@ -54,6 +56,23 @@ The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits 
 ### 4. The tree as the comparison
 
 The same rules, once as a graph with all questions in one request, and once as a fixed path ([H8, test E6](DESIGN-priors-and-fundamental-rules.md#experiments)). A few dollars. It can wait, because on digits [a tree helped neither Decisions API](../EXPERIMENTS.md#the-decisions-apis-on-the-grown-tree).
+
+### The next photo set
+
+In the older photos the shape gives the label away: every AI picture is square, and in the last test only 104 of the 2,500 real photos were. We don't crop, so the next set has to be free of this from the start. **A plan, nothing of it has begun.**
+
+| For | Photos | Shape | Before they are used |
+| --- | --- | --- | --- |
+| Practice | 3,536 pairs of newer photos that judges have read | Safe, all are 512 x 512 | Ready |
+| A small final test | 1,515 pairs of the same collection | Safe, the same | Reserved, they need the owner's word |
+| A final test that can prove the limit on false alarms | Several thousand new pairs, made on the 3090s | Safe by how they are made | The four steps below. They cost electricity only |
+
+1. Take real photographs that are older than image generators, each in its own shape. No paintings, drawings or renderings.
+2. A model describes each photo, and an open generator makes a picture from the description in exactly the same shape. Use two or three generators, so that no graph learns the habits of one.
+3. The new picture is first saved with the JPEG quality of the real one, so that both have been compressed alike. Then [`build_photo_pairs.py`](../scripts/build_photo_pairs.py) scales and saves both in the same way and keeps a pair in one set. [Size and compression are known traps](https://arxiv.org/abs/2403.17608) in such collections.
+4. Before any judge reads them, guess the labels from width, height and file type alone. That guess must be right about half of the time.
+
+**How many.** The limit on false alarms is 0.5 points. If a graph changes the answer on 2% of the real photos, chance alone moves the rate by that much with 3,000 of them (95% range). If it changes 5%, that takes 7,700.
 
 ## Escalation on photos
 
