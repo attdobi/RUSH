@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,23 @@ def test_list_runs_ignores_internal_dirs(tmp_path: Path) -> None:
     ]
     assert runs[0]["scoring_done"] is True
     assert all(not r["run_id"].startswith("_") for r in runs)
+
+
+def test_visitors_who_come_at_once_have_each_manifest_read_once(monkeypatch, tmp_path: Path) -> None:
+    for n in range(3):
+        _make_run(tmp_path / "data/runs", f"20260510T23000{n}-aaaaaaaa", started_at=f"2026-05-10T23:00:0{n}Z")
+    read, read_json = [], run_registry_mod._read_json
+
+    def slowly(path: Path) -> dict:
+        read.append(path)
+        time.sleep(0.03)
+        return read_json(path)
+
+    monkeypatch.setattr(run_registry_mod, "_read_json", slowly)
+    registry = RunRegistry(tmp_path)
+    with ThreadPoolExecutor(6) as visitors:
+        lists = list(visitors.map(lambda _: registry.list_runs(), range(6)))
+    assert len(read) == 3 and all(one == lists[0] and len(one) == 3 for one in lists)
 
 
 def test_status_includes_running_cost_estimate(tmp_path: Path) -> None:
