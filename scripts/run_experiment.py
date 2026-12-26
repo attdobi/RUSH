@@ -95,8 +95,10 @@ from pipeline.policy_diff import (  # noqa: E402
     reject_proposal,
 )
 from pipeline.providers import anthropic_files, decisions, kg_label, retries  # noqa: E402
+from pipeline.providers.registry import limit_on_record, local_reasoning_default  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION, reads_alone  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
+from pipeline.stored_answers import cut_off  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
     DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
@@ -653,14 +655,23 @@ def _explained(vote: dict, prompt: str, classes: Collection[str]) -> bool:
     return type(score) in (float, int) and 0 <= score <= 1 and bool((vote.get("justification") or "").strip())
 
 
-def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
+def _check_live_votes(result: dict, request: dict, *, task: ScoringTask,
+                      gate_basis: str = exp.DEFAULT_GATE_BASIS) -> None:
     """Reject incomplete or mismatched judge batches before they change a rule.
 
     A judge may leave a few images unanswered, for example photos that Gemini
     refuses to read. Each was asked again and has an error on file. They stay
     undecided, and the gate counts them against the policy.
+
+    With digits, any number of answers may be ``cut_off``. They are wrong there,
+    so a policy that makes the model think too long loses at the gate. Where the
+    gate could not see that, they count like all others that are missing: on a
+    yes/no question it takes them for a no, and on images that both policies
+    decided (``gate_basis``) it leaves them out.
     """
     run_id = result["run_id"]
+    cut = cut_off(_run_dir(run_id))
+    lost_at_the_gate = task.positive_class is None and gate_basis == "all"
     pairs = {(model, image) for model in request["models"] for image in request["sample_ids"]}
     version = request.get("policy_label") or _gen_id(request["area"], request["policy_version"])
     prompt = request.get("judge_prompt", kg_label.BRIEF)
@@ -672,13 +683,14 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
                     or not _explained(vote, prompt, task.classes)):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
-        unanswered = Counter(model for model, _ in pairs)
+        unanswered = Counter(model for model, _ in (pairs - cut if lost_at_the_gate else pairs))
         allowed = exp.allowed_unanswered(len(request["sample_ids"]))
         if (len(pairs) != (result.get("errored_calls") or 0)
                 or any(n > allowed for n in unanswered.values())):
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
-        raise LabelPassFailed(f"{request['label']}: missing, duplicate or invalid judge votes", run_id) from None
+        raise LabelPassFailed(f"{request['label']}: missing, duplicate or invalid judge votes" + (
+            f", {len(cut)} of them cut off at the limit (max_tokens)" if cut else ""), run_id) from None
 
 
 def _validation_panel(
@@ -984,6 +996,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help="With --rules-by-example of two or more: one of these drafts shows the mistakes that the "
                          "judge was surest of, one for each label in turn. That is the simplest way to choose "
                          "pictures, and a graph should do better than that alone.")
+    ap.add_argument("--sure-by", choices=(rule_pool.CONFIDENCE, rule_pool.THINKING), default=rule_pool.CONFIDENCE,
+                    help="With --surest-mistakes: how sure the judge was, as it says itself, or by its thinking, "
+                         "where the shortest counts as the surest. The second needs one judge that thinks on a "
+                         "card of our own (default %(default)s).")
     ap.add_argument("--max-pictures", type=int, default=0, metavar="N",
                     help="With --example-pictures: a graph never shows more than N labeled pictures. New rules "
                          "get the room that is left, and with --clusters they share it (default %(default)s, no "
@@ -1291,6 +1307,12 @@ def main(argv: list[str] | None = None) -> int:
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     if live and len(set(models)) != len(models):
         print("[experiment] choose distinct judges", file=sys.stderr)
+        return 2
+    if args.sure_by == rule_pool.THINKING and not (
+            args.surest_mistakes and len(models) == 1 and _chat_model(models[0], "local")
+            and local_reasoning_default(models[0]) != "none"):
+        print("[experiment] --sure-by thinking needs --surest-mistakes and one judge that thinks on a card of our own",
+              file=sys.stderr)
         return 2
     label_only = args.judge_prompt == kg_label.VERSION
     brief_evidence = args.judge_prompt == kg_label.BRIEF
@@ -1612,7 +1634,7 @@ def main(argv: list[str] | None = None) -> int:
         "writers": args.writers, "pool_min_net": args.pool_min_net if pooled else None,
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
         "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if pooled else None,
-        **({"surest_mistakes": True} if args.surest_mistakes else {}),
+        **({"surest_mistakes": True, "sure_by": args.sure_by} if args.surest_mistakes else {}),
         **({"max_pictures": args.max_pictures} if args.max_pictures else {}),
         "short_trials": args.short_trials, "trial_part": args.trial_part if pooled else None,
         **({"clusters": args.clusters} if args.clusters else {}),
@@ -1658,7 +1680,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
-        **anthropic_files.on_record(), **kg_label.order_on_record(),
+        **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(models),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
@@ -1760,7 +1782,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             result = _run_child(**kwargs)
             if live:
-                _check_live_votes(result, kwargs, task=task)
+                _check_live_votes(result, kwargs, task=task, gate_basis=state["gate_basis"])
         except (LabelPassFailed, ExperimentStopped) as exc:
             if exc.run_id:
                 _note_requests(exc.run_id, kwargs["label"] + " (interrupted)")
@@ -1885,6 +1907,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         last_run_id = baseline["run_id"]
         _add_cost(_run_cost(baseline["run_id"]))
+        judge_pass.must_be_long_enough(cut_off(_run_dir(baseline["run_id"])), len(test_ids))
         # Compliance flag from the k=0 eval itself: a non-compliant judge is
         # known BEFORE the first drafter call, and (when deweighting is on)
         # its votes leave the system majority + the optimization signal from
@@ -2477,10 +2500,13 @@ def main(argv: list[str] | None = None) -> int:
                         label=f"k{k} rule {rule.name} tried out", step=k, stage="draft_check", **short)
                     cost = _run_cost(run["run_id"])
                     _add_cost(cost)
+                    read_in = _run_dir(run["run_id"])
+                    # An answer that this rule made too long is a wrong one.
+                    after = {**{i: exp.UNDECIDED for _, i in cut_off(read_in)},
+                             **_answers(exp.load_votes(read_in), ids)}
                     rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
-                                  **rule_pool.tried_out(rule, before, _answers(
-                                      exp.load_votes(_run_dir(run["run_id"])), ids), look_truth,
-                                      both_ways=bool(args.clusters))}
+                                  **rule_pool.tried_out(rule, before, after, look_truth,
+                                                        both_ways=bool(args.clusters))}
                     rule.under = version
                     return cost
 
@@ -2575,8 +2601,8 @@ def main(argv: list[str] | None = None) -> int:
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
                           for n in range(of_one_kind + 1, args.rules_by_example + 1)]
                 if args.surest_mistakes:
-                    sure = {i: [v["confidence"] for v in seen_votes[i] if v.get("label") == answers[0][i]
-                                and v.get("confidence") is not None] for i in lasting}
+                    sure = {i: [one for v in seen_votes[i] if v.get("label") == answers[0][i]
+                                and (one := rule_pool.sureness(v, args.sure_by)) is not None] for i in lasting}
                     surest = rule_pool.the_surest({i: (answers[0][i], fmean(sure[i] or [0.0])) for i in lasting},
                                                   look_truth, k, args.rules_by_example, args.example_pictures)
                     if not any(rule.examples == surest.examples[:room] for rule in rules):

@@ -1,23 +1,27 @@
 """A chat model on a server of our own as a judge: a server that is away or slow, and what its replies look like."""
+import json
 from types import SimpleNamespace
 
 import httpx
 import openai
 import pytest
 
+from pipeline import runner
 from pipeline.experiment import judge_pass
 from pipeline.providers import kg_label, retries
 from pipeline.providers.openai_client import only_json
-from pipeline.providers.registry import build_client
+from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, limit_on_record
 from pipeline.providers.retries import OwnServer
+from pipeline.stored_answers import cut_off
+from scripts import run_bulk_labeling
 from scripts import run_experiment as graph_cli
-from tests.test_decisions_learner import _asked
+from tests.test_decisions_learner import _asked, _run
 from tests.test_equal_arms import grow  # noqa: F401 - fixture
 from tests.test_hidden_rule import AREA, sets  # noqa: F401 - fixture
 from tests.test_rule_pool import wide  # noqa: F401 - fixture
 
 POST = httpx.Request("POST", "http://127.0.0.1:1/v1/chat/completions")
-QWEN = "local/qwen4-35b-a3b-low"
+QWEN, LUNA = "local/qwen4-35b-a3b-low", "openai/gpt-6-luna-low"
 A_FIVE = '{"items": [{"image_id": "img001", "label": "5", "conf_score": 0.9, "reasoning": "A flat top."}]}'
 
 
@@ -108,9 +112,92 @@ def test_a_local_model_may_write_around_its_json(tmp_path, monkeypatch, reply):
     vote = client.label(_asked(tmp_path, QWEN, 1)[0])
     assert (vote.label, vote.confidence, vote.justification, vote.error) == ("5", .9, "A flat top.", None)
     (call,) = sent
-    assert (call["model"], call["reasoning_effort"], call["max_completion_tokens"]) == ("qwen/qwen4-35b-a3b", "low", 6000)
+    assert (call["model"], call["reasoning_effort"], call["max_tokens"]) == ("qwen/qwen4-35b-a3b", "low", 2048)
     # LM Studio refuses the way in which OpenAI is asked for JSON, and has no use for the key to its cache.
     assert call["response_format"] == {"type": "text"} and "extra_body" not in call
+
+
+@pytest.fixture
+def thinker(tmp_path, monkeypatch):
+    """``thinker(model)`` has a chat model read seven digits. Its second answer reaches the limit and is cut off."""
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://127.0.0.1:1/v1")
+
+    def go(model, **more):
+        limits = []
+
+        def create(**call):
+            # LM Studio lists only the older name for the limit, and OpenAI's reasoning models take only the newer one.
+            (name,) = call.keys() & {"max_tokens", "max_completion_tokens"}
+            assert name == ("max_tokens" if model == QWEN else "max_completion_tokens")
+            limits.append(call[name])
+            cut = len(limits) == 2
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="" if cut else A_FIVE),
+                                         finish_reason="length" if cut else "stop")],
+                usage=SimpleNamespace(prompt_tokens=700, completion_tokens=500, prompt_tokens_details=None,
+                                      completion_tokens_details=SimpleNamespace(reasoning_tokens=100 * len(limits))))
+
+        service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        file, votes = _run(tmp_path, [model], batch_size=1, dry_run=False,
+                           client_factory=lambda _: build_client(model, client=service), **more)
+        return file, votes, limits
+
+    return go
+
+
+def test_an_answer_that_was_cut_off_is_not_asked_again_on_our_own_card(thinker):
+    file, votes, limits = thinker(QWEN)
+    assert len(limits) == 7 and len(votes) == 6
+    (cut,) = cut_off(file.parent)
+    assert cut[0] == QWEN and cut[1] not in {v["image_id"] for v in votes}
+    # Every vote says how long the model had thought.
+    assert [v["reasoning_tokens"] for v in votes] == [100, 300, 400, 500, 600, 700]
+    (row,) = [json.loads(line) for line in (file.parent / "errors.jsonl").read_text().splitlines()]
+    assert (row["reason"], row["record"]["batch_parse_failure"], row["attempts"]) == ("parse_failed", "max_tokens", 1)
+    # A hosted model gets its second try, as ever. Its limit is no choice between time and answers.
+    file, votes, limits = thinker(LUNA)
+    assert len(limits) == 8 and len(votes) == 7 and cut_off(file.parent) == set()
+
+
+def test_a_later_run_takes_over_what_was_cut_off_and_asks_nothing(thinker, monkeypatch):
+    first, votes, _ = thinker(QWEN)
+    again, taken, limits = thinker(QWEN, stored_answers=[first])
+    assert limits == [] and cut_off(again.parent) == cut_off(first.parent) != set()
+    assert [(v["image_id"], v["label"], v["reasoning_tokens"]) for v in taken] == [
+        (v["image_id"], v["label"], v["reasoning_tokens"]) for v in votes]
+    manifest = json.loads((again.parent / "run_manifest.json").read_text())
+    assert manifest["totals"] == {"expected_calls": 7, "completed_calls": 6, "errored_calls": 1}
+    # With a longer limit it could have answered, so these answers no longer stand beside new ones.
+    monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "4096")
+    with pytest.raises(ValueError, match="given with another max_tokens"):
+        thinker(QWEN, stored_answers=[first])
+
+
+def test_the_longest_answer_on_our_own_card_is_a_setting(thinker, monkeypatch):
+    def noted(file):
+        return json.loads((file.parent / "run_manifest.json").read_text()).get("max_tokens")
+
+    file, _, limits = thinker(QWEN)
+    assert set(limits) == {2048} and noted(file) is None and limit_on_record([QWEN]) == {}
+    monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "1500")
+    file, _, limits = thinker(QWEN)
+    assert set(limits) == {1500} and noted(file) == 1500 and limit_on_record([LUNA, QWEN]) == {"max_tokens": 1500}
+    # It says nothing about a hosted model.
+    file, _, limits = thinker(LUNA)
+    assert set(limits) == {2000} and noted(file) is None and limit_on_record([LUNA]) == {}
+    monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "a lot")
+    assert set(thinker(QWEN)[2]) == {2048}
+
+
+def test_the_record_of_a_run_says_how_long_the_answers_of_each_model_may_be(tmp_path, monkeypatch):
+    monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "1500")
+    assert run_bulk_labeling.main(["--models", f"{QWEN},{LUNA}", "--split", "dev_golden", "--limit", "2",
+                                   "--runs-root", str(tmp_path)]) == 0
+    manifest = json.loads(next(tmp_path.glob("*/run_manifest.json")).read_text())
+    assert manifest["max_tokens"] == 1500 and {
+        m["model_id"]: m["params"]["max_completion_tokens"] for m in manifest["models"]} == {QWEN: 1500, LUNA: 2000}
 
 
 def test_only_the_last_object_counts():

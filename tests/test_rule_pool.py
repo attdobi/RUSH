@@ -6,12 +6,13 @@ from dataclasses import replace
 import itertools
 import json
 import re
+import shutil
 import threading
 
 import pytest
 
 from pipeline import experiment as exp
-from pipeline.experiment import judge_pass, rule_pool
+from pipeline.experiment import UNDECIDED, judge_pass, rule_pool
 from pipeline.manifest import load_policy_markdown
 from pipeline.providers import anthropic_files
 from pipeline.providers.kg_label import BRIEF, BY_EXAMPLE, LABEL_ONLY, example_pictures
@@ -21,6 +22,8 @@ from scripts import run_experiment as graph_cli
 from tests.test_deeper_growth import DEEPER
 from tests.test_equal_arms import grow  # noqa: F401 - fixture
 from tests.test_hidden_rule import AREA, reply, sets  # noqa: F401 - fixture
+
+QWEN = "local/qwen4-35b-a3b-low"
 
 # ---- the chance test on a rule's own label ------------------------------------------------------
 
@@ -86,6 +89,15 @@ def test_only_lasting_mistakes_and_safe_answers_count_when_a_rule_is_tried_out()
     assert (trial["fixed_ids"], trial["broke_ids"], trial["n_images"]) == (["a"], ["c"], 5)
     # Two of the five safe answers (c, e, f, g, h) were in the trial, and one of the two broke.
     assert (trial["broke_in_all"], trial["net"]) == (2.5, round(1 - 2.5))
+
+
+def test_an_answer_that_was_cut_off_counts_against_every_rule():
+    truth = dict(a="8", b="8", c="9", d="1", e="1")
+    before = [{**truth, "a": "9", "b": "9"}] * 2
+    after = dict(a="8", b=UNDECIDED, c="9", d=UNDECIDED, e="7")
+    # The rule speaks for the 8. That e moved to a 7 is not its doing, but d thought longer because of it.
+    trial = rule_pool.tried_out(_rule(1), before, after, truth)
+    assert (trial["fixed_ids"], trial["broke_ids"], trial["net"]) == (["a"], ["d"], 0)
 
 
 def test_a_rule_about_several_labels_answers_for_the_mistakes_it_was_written_for():
@@ -158,6 +170,16 @@ def test_the_simplest_set_shows_the_surest_mistakes_of_every_label_in_turn():
     assert rule.sheet == {"wrong_ids": [i for _, i in in_turn], "right_ids": []}
 
 
+def test_a_judge_is_surest_after_the_shortest_thought_if_that_is_asked_for():
+    votes = [dict(model_id=QWEN, confidence=sure, reasoning_tokens=tokens)
+             for sure, tokens in ((.99, 900), (.5, 0), (None, 80), (.8, 81))]
+    assert [rule_pool.sureness(v) for v in votes] == [.99, .5, None, .8]
+    by_thought = [rule_pool.sureness(v, rule_pool.THINKING) for v in votes]
+    assert sorted(by_thought, reverse=True) == [by_thought[n] for n in (1, 2, 3, 0)] and by_thought[1] == 1
+    with pytest.raises(ValueError, match=f"the answers of {QWEN} do not say how long it thought"):
+        rule_pool.sureness(dict(model_id=QWEN, confidence=.9), rule_pool.THINKING)
+
+
 def test_pictures_drawn_by_chance_have_the_labels_of_the_ones_they_stand_for():
     truth = {f"{label}{n}": label for label in "489" for n in range(30)}
     shown = (("8", "80"), ("9", "91"), ("8", "82"), ("4", "43"))
@@ -196,6 +218,10 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
     odd: set[str] = set()
     # How sure the judges are when they flag nothing. A rule can tell them what to do then.
     sure: dict[str, float] = {}
+    # How long they think about an image, and which ones they never finish: always, or with pictures in front.
+    thought: dict[str, int] = {}
+    endless: set[str] = set()
+    endless_with_pictures: set[str] = set()
     reads: dict[str, list[str]] = {}
     prompts: dict[str, str] = {}
     given: dict[str, list] = {}
@@ -219,21 +245,26 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         caught |= odd if judge_prompt == LABEL_ONLY else set()
         folder = tmp_path / "data/runs" / run_id
         (folder / "scoring").mkdir(parents=True)
+        cut = set(sample_ids) & (endless | (endless_with_pictures if example_pictures(rules) else set()))
+        (folder / "errors.jsonl").write_text("".join(json.dumps(dict(
+            image_id=i, model_id=m, reason="parse_failed", record=dict(batch_parse_failure="max_tokens"))) + "\n"
+            for i in sorted(cut) for m in models))
         records = [dict(image_id=i, sme_truth=truth[i], votes=[
             dict(image_id=i, model_id=m, label="flag" if i in caught else "no_flag",
-                 **({"confidence": sure[i]} if i in sure else {})) for m in models])
-            for i in sample_ids]
+                 **({"confidence": sure[i]} if i in sure else {}),
+                 **({"reasoning_tokens": thought[i]} if i in thought else {})) for m in models])
+            for i in sample_ids if i not in cut]
         for r in records:
             r["misalignment_type"] = ("all_agree" if all(v["label"] == r["sme_truth"] for v in r["votes"])
                                       else "all_wrong")
         (folder / "label_votes.jsonl").write_text("".join(
             json.dumps(v) + "\n" for r in records for v in r["votes"]))
         (folder / "scoring/misalignment.json").write_text(json.dumps({"records": records}))
-        return dict(run_id=folder.name, errored_calls=0)
+        return dict(run_id=folder.name, errored_calls=len(cut) * len(models))
 
     monkeypatch.setattr(graph_cli, "_run_child", judge)
 
-    def go(*titles, options=()):
+    def go(*titles, options=(), ends=0):
         reads.clear()
         lock, turn, told = threading.Lock(), itertools.cycle(titles), []
 
@@ -246,12 +277,13 @@ def wide(grow, tmp_path, monkeypatch):  # noqa: F811
         code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", *grow["files"], "--seed", "42",
                                "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE, "--k-max", "9",
                                "--draft-attempts", "3", "--writers", "3", *options])
-        assert code == 0
+        assert code == ends
         (path,) = (tmp_path / "data/experiments").glob("*/experiment.json")
         state = json.loads(path.read_text())
         return state, [c for c in state["cycles"] if c["k"]], told
 
     return dict(go=go, reads=reads, truth=truth, one=one, two=two, shaky=shaky, odd=odd, sure=sure, prompts=prompts, sizes=sizes, given=given,
+                thought=thought, endless=endless, endless_with_pictures=endless_with_pictures,
                 out=tmp_path / "data/experiments")
 
 
@@ -411,13 +443,63 @@ def test_one_set_can_show_the_mistakes_that_the_judge_was_surest_of(wide, monkey
     wide["sure"].update({i: .5 + n / 1000 for n, i in enumerate(sorted(truth, key=lambda i: i[::-1]))})
     state, steps, _ = wide["go"]("Nothing", options=[
         "--example-pictures", "2", "--rules-by-example", "2", "--surest-mistakes", "--k-max", "2"])
-    assert state["surest_mistakes"] and "max_pictures" not in state
+    assert (state["surest_mistakes"], state["sure_by"]) == (True, "confidence") and "max_pictures" not in state
     sets = {row["rule_id"]: row for row in state["pool"] if row.get("by_example")}
     # It takes the place of the last set, once. Showing it again would teach nothing new.
     assert [row["title"] == "Misread: the surest mistakes" for row in sets.values()] == [False, True, False, False]
     look = question_pool.half_to_look_at(steps[0]["train_ids"])
     missed = sorted((i for i in look if truth[i] == "flag"), key=wide["sure"].get, reverse=True)
     assert [e["image_id"] for e in sets["k1-e2"]["examples"]] == missed[:12]
+
+
+OWN_CARD = ["--models", QWEN, "--batch-size", "1", "--example-pictures", "2", "--rules-by-example", "2"]
+BY_THOUGHT = [*OWN_CARD, "--surest-mistakes", "--sure-by", "thinking"]
+
+
+def test_the_surest_mistakes_can_be_the_ones_it_thought_about_the_least(wide, monkeypatch):
+    monkeypatch.setattr(rule_pool, "worth_a_check", lambda *_, **__: [])
+    truth = wide["truth"]
+    # What the judge says about itself points the other way.
+    order = sorted(truth, key=lambda i: i[::-1])
+    wide["thought"].update({i: 100 + n for n, i in enumerate(order)})
+    wide["sure"].update({i: .5 + n / 1000 for n, i in enumerate(order)})
+    state, steps, _ = wide["go"]("Nothing", options=[*BY_THOUGHT, "--k-max", "1"])
+    assert state["sure_by"] == "thinking"
+    (shown,) = [row["examples"] for row in state["pool"] if row["title"] == "Misread: the surest mistakes"]
+    look = question_pool.half_to_look_at(steps[0]["train_ids"], {}, judge_pass.PER_REQUEST)
+    missed = sorted((i for i in look if truth[i] == "flag"), key=wide["thought"].get)
+    assert [e["image_id"] for e in shown] == missed[:12]
+
+
+def test_growth_by_thought_ends_if_the_server_does_not_say_how_long_it_was(wide, capsys):
+    state, _, _ = wide["go"]("Nothing", options=[*BY_THOUGHT, "--k-max", "1"], ends=1)
+    assert state["status"] == "failed" and "do not say how long it thought" in capsys.readouterr().err
+
+
+def test_pictures_that_make_the_judge_think_too_long_are_worth_no_check(wide):
+    truth = wide["truth"]
+    # Pictures teach it half of what it missed. Here they also cost it two thirds of its right answers.
+    wide["endless_with_pictures"].update(i for n, i in enumerate(sorted(truth)) if truth[i] == "no_flag" and n % 3)
+    state, (step,), _ = wide["go"]("Never asked", options=[
+        *OWN_CARD, "--writers", "0", "--k-max", "1", "--trial-part", "1"])
+    trials = [row["trial"] for row in state["pool"]]
+    assert len(trials) == 2 and all(t["broke"] > t["fixed"] > 40 and t["net"] < 0 for t in trials)
+    assert step["status"] == "skipped" and state["status"] == "completed"
+
+
+def test_growth_does_not_start_with_a_limit_that_cuts_off_most_answers(wide, capsys):
+    # A few images that it never finishes are wrong answers, from the first reading on.
+    truth = wide["truth"]
+    wide["endless"].update(sorted(truth)[::10])
+    state, (step,), _ = wide["go"]("Half one", options=["--models", QWEN, "--batch-size", "1", "--k-max", "1"])
+    assert step["status"] == "accepted"
+    start = state["cycles"][0]
+    assert start["errored_calls"] == len(wide["endless"] & set(state["splits"]["test_ids"])) > 3
+    shutil.rmtree(wide["out"])
+    wide["endless"].update(sorted(truth)[::2], sorted(truth)[1::4])
+    state, steps, told = wide["go"]("Half one", options=["--models", QWEN, "--batch-size", "1"], ends=1)
+    assert state["status"] == "failed" and steps == told == []
+    assert "Its limit is too low (max_tokens)." in capsys.readouterr().err
 
 
 def test_a_graph_never_shows_more_pictures_than_it_may(wide):
@@ -441,6 +523,11 @@ def test_a_graph_never_shows_more_pictures_than_it_may(wide):
     (["--example-pictures", "2", "--rules-by-example", "1", "--surest-mistakes"], "--surest-mistakes needs"),
     (["--example-pictures", "2", "--rules-by-example", "4", "--clusters", "2", "--surest-mistakes"],
      "--surest-mistakes needs"),
+    (["--sure-by", "thinking"], "--sure-by thinking needs --surest-mistakes"),
+    (["--example-pictures", "2", "--rules-by-example", "2", "--surest-mistakes", "--sure-by", "thinking"],
+     "one judge that thinks on a card of our own"),
+    ([*BY_THOUGHT, "--models", "local/qwen4-35b-a3b"], "one judge that thinks on a card of our own"),
+    ([*BY_THOUGHT, "--models", f"{QWEN},local/inkling-2-mini"], "one judge that thinks on a card of our own"),
     (["--max-pictures", "10"], "--max-pictures needs --example-pictures"),
     (["--example-pictures", "2", "--max-pictures", "-1"], "--max-pictures needs --example-pictures")])
 def test_choices_about_pictures_need_pictures(capsys, options, needs):

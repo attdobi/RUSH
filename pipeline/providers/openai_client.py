@@ -71,6 +71,40 @@ def only_json(text: str) -> str:
     return text[text.find("{"):text.rfind("}") + 1]
 
 
+def reasoning_tokens(response: Any) -> int | None:
+    """``usage.completion_tokens_details.reasoning_tokens`` (part of the output
+    total), or None when the API does not report it."""
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    if usage is None:
+        return None
+    details = getattr(usage, "completion_tokens_details", None)
+    if details is None and isinstance(usage, dict):
+        details = usage.get("completion_tokens_details")
+    if details is None:
+        return None
+    value = getattr(details, "reasoning_tokens", None)
+    if value is None and isinstance(details, dict):
+        value = details.get("reasoning_tokens")
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def finish_reason(response: Any) -> str | None:
+    """``length`` if the reply was cut off because it was as long as it may be, thinking included."""
+    try:
+        reason = response.choices[0].finish_reason
+    except (AttributeError, IndexError, TypeError):
+        try:
+            reason = response["choices"][0].get("finish_reason")
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return None
+    return None if reason is None else str(reason)
+
+
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
@@ -99,6 +133,15 @@ class OpenAIClientConfig(ClientConfig):
     response_format: dict[str, Any] | None = field(
         default_factory=lambda: {"type": "json_object"}
     )
+
+    @property
+    def limit_name(self) -> str:
+        """What a request calls ``max_completion_tokens``.
+
+        OpenAI's reasoning models take only this newer name. LM Studio lists only the older one:
+        https://lmstudio.ai/docs/developer/openai-compat/chat-completions
+        """
+        return "max_completion_tokens" if self.base_url is None else "max_tokens"
 
 
 class OpenAIClient(LabelClient):
@@ -242,7 +285,7 @@ class OpenAIClient(LabelClient):
         params: dict[str, Any] = {
             "model": self.config.model_name,
             "messages": messages,
-            "max_completion_tokens": self.config.max_completion_tokens,
+            self.config.limit_name: self.config.max_completion_tokens,
         }
         if self.config.response_format is not None:
             params["response_format"] = self.config.response_format
@@ -505,9 +548,10 @@ class OpenAIClient(LabelClient):
         # 24 Luna batches of 10 spent all 2,000 tokens on reasoning and
         # returned nothing. Scale the ceiling with the batch; only tokens
         # actually generated are billed.
-        cap = api_params.get("max_completion_tokens")
+        limit = self.config.limit_name
+        cap = api_params.get(limit)
         if isinstance(cap, int) and cap > 0:
-            api_params["max_completion_tokens"] = min(cap * len(requests), BATCH_OUTPUT_CEILING)
+            api_params[limit] = min(cap * len(requests), BATCH_OUTPUT_CEILING)
 
         attempts_holder = {"n": 0}
 
@@ -547,6 +591,8 @@ class OpenAIClient(LabelClient):
         if compact and self.config.base_url is not None:
             text = only_json(text)
         raw_payload = self._serialize_response(response, api_params)
+        if finish_reason(response) == "length":
+            raw_payload["batch_parse_failure"] = "max_tokens"
         input_tokens, output_tokens = self._extract_usage_tokens(response)
         cached_tokens = self._extract_cached_tokens(response)
         written_tokens = self._extract_cached_tokens(response, "cache_write_tokens")
@@ -560,7 +606,7 @@ class OpenAIClient(LabelClient):
         return batch_results(requests, prepared_images, ontology, items, raw_payload,
                              elapsed=elapsed, attempts=attempts_holder["n"],
                              inputs=input_tokens, outputs=output_tokens, cached=cached_tokens,
-                             written=written_tokens)
+                             written=written_tokens, thought=reasoning_tokens(response))
 
     # ------------------------------------------------------------------
     # Response helpers

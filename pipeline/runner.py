@@ -52,7 +52,7 @@ from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.batch_results import ask_again
 from .providers.pricing import compute_call_cost, PRICING_VERSION
-from .providers.registry import local_at_once
+from .providers.registry import limit_on_record, local_at_once
 from .providers.ontology import get_ontology
 from .scoring.cost_ledger import (
     build_cost_row,
@@ -92,7 +92,8 @@ IMAGE_PREP_HELPER = "pipeline.labeling.image_prep"
 DEFAULT_PROMPT_VERSION = "v0.1"
 
 # What a run must have in common with an earlier one to take its answers over.
-ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run")
+ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run",
+               "max_tokens")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -257,6 +258,8 @@ class DeterministicFakeClient(LabelClient):
             prepared_image_height=IMAGE_PREP_LONGEST_EDGE_PX,
             prepared_image_mime_type="image/jpeg",
             prepared_image_byte_size=int(digest[8:14], 16) % 200_000 + 10_000,
+            # A model on a card of our own says how long it thought.
+            reasoning_tokens=int(digest[14:16], 16) if self.model_id.startswith("local/") else None,
             is_boundary_between=boundary_pair,
             policy_citations=[l2_label] if l2_label else [],
             policy_quotes=(
@@ -411,6 +414,8 @@ def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_
         output["input_tokens"] = int(response.input_tokens)
     if response.output_tokens is not None:
         output["output_tokens"] = int(response.output_tokens)
+    if response.reasoning_tokens is not None:
+        output["reasoning_tokens"] = int(response.reasoning_tokens)
     if response.cached_input_tokens is not None:
         output["cached_input_tokens"] = int(response.cached_input_tokens)
     if response.cache_creation_input_tokens is not None:
@@ -478,6 +483,8 @@ def _build_label_vote(
         vote["input_tokens"] = int(response.input_tokens)
     if response.output_tokens is not None:
         vote["output_tokens"] = int(response.output_tokens)
+    if response.reasoning_tokens is not None:
+        vote["reasoning_tokens"] = int(response.reasoning_tokens)
     if response.cached_input_tokens is not None:
         vote["cached_input_tokens"] = int(response.cached_input_tokens)
     if response.cache_creation_input_tokens is not None:
@@ -635,6 +642,7 @@ def _initial_manifest(
             "errored_calls": 0,
         },
         "dry_run": dry_run,
+        **limit_on_record(m.model_id for m in models),
     }
     if split is not None:
         manifest["split"] = split
@@ -1051,7 +1059,7 @@ def run_labeling(
     if stored_answers := list(stored_answers):
         if batch_size != 1 or overrides or prompt_version not in kg_label.VERSIONS:
             raise ValueError("stored answers need one image per request and a brief judge prompt")
-        stored = StoredAnswers(stored_answers, like={key: manifest[key] for key in ASKED_ALIKE},
+        stored = StoredAnswers(stored_answers, like={key: manifest.get(key) for key in ASKED_ALIKE},
                                labels=task_for_area(run_area).classes)
         manifest["stored_answers"] = {"runs": stored.runs, "used": 0}
     if half_price is not None:

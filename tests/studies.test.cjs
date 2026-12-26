@@ -451,6 +451,10 @@ test('a graph with pictures stands beside as many that were chosen more simply',
   // A graph that beats both has nothing to answer for, and one without pictures has no such part.
   assert.doesNotMatch(await shown({ against_surest_pictures: { graph: v(4600, 4710, 'better') }, against_random_pictures: { graph: v(4600, 4710, 'better') } }), /did not surely beat/);
   assert.doesNotMatch(await shown({}), /chosen more simply/);
+  // How sure it was can also be read off its thinking.
+  const said = (by) => shown({ policies: [{ name: 'graph', sure_by: by }], against_surest_pictures: { graph: v(4600, 4710, 'better') } });
+  assert.match(await said('thinking'), /once the images it got wrong while it was most sure, which here means after the shortest thought, and /);
+  assert.match(await said('confidence'), /once the images it got wrong while it was most sure, and /);
 });
 
 test('a model on a computer of our own is not called an API', async () => {

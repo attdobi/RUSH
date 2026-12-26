@@ -13,7 +13,7 @@ from pipeline.experiment import judge_pass
 from pipeline.experiment import start_flag
 from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.manifest import load_policy_markdown
-from pipeline.providers import kg_label
+from pipeline.providers import kg_label, registry
 from pipeline.experiment.split_plan import plan_fingerprint, plan_summary
 from pipeline.experiment.verdict import rate_range
 from pipeline.scoring.tasks import FLAG_BINARY, MNIST_MULTICLASS
@@ -24,6 +24,7 @@ from scripts import run_final_reading as cli
 from scripts.run_tree_experiment import simple_binary_tree, simple_mnist_tree
 
 LUNA, GEMINI, HAIKU = cli.PANEL
+QWEN = "local/qwen4-35b-a3b-low"
 AREA = start_flag.AREA
 N = 100
 TREE_RUN = "texp-20261222T000000-aaaaaa"
@@ -249,7 +250,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
     script = {"dropped": 0, "dropped_for_good": 0, "refused": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
-              "exits": [], "once": [], "teaches_nothing": None}
+              "exits": [], "once": [], "teaches_nothing": None, "cut_off": 0}
     monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
     def arg(argv, name):
@@ -276,6 +277,11 @@ def world(tmp_path, monkeypatch):
             if script["dropped"] and len(wanted) == N:
                 rows = rows[script["dropped"]:]
             rows = [r for r in rows if r["image_id"] not in ids["final"][:script["dropped_for_good"]]]
+            cut = [r for r in rows if r["image_id"] in ids["final"][:script["cut_off"]]]
+            rows = [r for r in rows if r not in cut]
+            (folder / "errors.jsonl").write_text("".join(json.dumps(dict(
+                image_id=r["image_id"], model_id=r["model_id"], record=dict(batch_parse_failure="max_tokens"))) + "\n"
+                for r in cut))
             (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
                 per_model={m: dict(physical_requests=4, total_cost_usd=.1) for m in models}))))
@@ -328,7 +334,7 @@ def world(tmp_path, monkeypatch):
         return code, json.loads(found[-1].read_text()) if found else None
 
     growth()
-    return dict(go=go, growth=growth, calls=calls, script=script, root=tmp_path)
+    return dict(go=go, growth=growth, calls=calls, script=script, root=tmp_path, tune=tune)
 
 
 def test_five_readers_three_policies_one_verdict(world):
@@ -416,6 +422,33 @@ def test_the_graph_stands_beside_as_many_pictures_chosen_without_growth(world):
     assert set(state["verdicts"]) == set(final.MAIN)
 
 
+def test_the_surest_pictures_are_chosen_as_they_were_while_the_graph_grew(world, capsys):
+    """By how short the thought was, if the graph's own pictures of that kind were found that way."""
+    _show(world, "flag", "flag")
+    votes = [json.loads(line) for line in world["tune"].read_text().splitlines()]
+    alone = ("--judges", QWEN, "--primary", QWEN, "--apis", "", "--max-cost-usd", "9", "--picture-controls", "1")
+
+    def surest(name, **more):
+        """More confident of the later images, and with a longer thought for them."""
+        world["tune"].write_text("".join(json.dumps({
+            **v, "model_id": QWEN, "labeler_id": QWEN, "confidence": .5 + n / 1000,
+            **{key: value + n for key, value in more.items()}}) + "\n" for n, v in enumerate(votes)))
+        code, state = world["go"](*alone, "--out-dir", str(world["root"] / name), tree_run=None)
+        if code == 0:
+            state = json.loads(next((world["root"] / name).glob("*/final.json")).read_text())
+            return state["policies"][0].get("sure_by"), [
+                one["image_id"] for one in state["picture_sets"][final.SUREST][0]]
+        return code, capsys.readouterr().err
+
+    assert surest("a", reasoning_tokens=20) == (None, ["fit99", "fit97"])
+    world["growth"](surest_mistakes=True, sure_by="confidence")
+    assert surest("b", reasoning_tokens=20) == ("confidence", ["fit99", "fit97"])
+    world["growth"](surest_mistakes=True, sure_by="thinking")
+    assert surest("c", reasoning_tokens=20) == ("thinking", ["fit01", "fit03"])
+    code, said = surest("d")
+    assert code == 2 and f"the answers of {QWEN} do not say how long it thought" in said
+
+
 def test_more_sets_of_pictures_can_join_a_finished_reading(world):
     _show(world, "flag", "flag")
     paid = ("--max-cost-usd", "9", "--picture-controls")
@@ -468,18 +501,39 @@ def test_a_decisions_model_can_be_the_reader_that_learned(world, capsys):
 
 def test_a_chat_model_on_a_card_of_our_own_reads_every_image_alone_and_for_free(world):
     _show(world, "flag")
-    ours = "local/qwen4-35b-a3b-low"
-    _, state = world["go"]("--judges", f"{LUNA},{ours}", "--primary", LUNA, "--max-cost-usd", "5", "--apis", "",
+    _, state = world["go"]("--judges", f"{LUNA},{QWEN}", "--primary", LUNA, "--max-cost-usd", "5", "--apis", "",
                            tuned=False, tree_run=None)
     # Beside a judge that takes ten at once, each is counted by its own requests.
     assert {reader: rows["graph against simple question"]["requests"]
-            for reader, rows in state["comparisons"].items()} == {LUNA: N // 10, ours: N}
+            for reader, rows in state["comparisons"].items()} == {LUNA: N // 10, QWEN: N}
     # Its first pass needs no money in hand. A hosted judge's does.
-    for judge, passes in ((LUNA, 0), (ours, 1)):
+    for judge, passes in ((LUNA, 0), (QWEN, 1)):
         before = len(world["calls"])
         world["go"]("--judges", judge, "--primary", judge, "--max-cost-usd", "0.04", "--apis", "", "--out-dir",
                     str(world["root"] / f"poor-{passes}"), tuned=False, tree_run=None)
         assert len(world["calls"]) - before == passes
+
+
+def test_an_answer_that_was_cut_off_on_our_own_card_is_wrong_and_asked_only_once(world, monkeypatch):
+    alone = ("--judges", QWEN, "--primary", QWEN, "--apis", "", "--max-cost-usd", "5")
+    monkeypatch.setenv(registry.LOCAL_MAX_TOKENS_VAR, "1500")
+    # Of four images a hosted judge would be asked again, and then the reading would end.
+    world["script"].update(cut_off=10, canceled_at=2)
+    _, stopped = world["go"](*alone, tuned=False, tree_run=None)
+    assert (stopped["status"], stopped["max_tokens"], len(world["calls"])) == ("stopped", 1500, 2)
+    # What has been read is taken over, with its cut answers, if the limit is still the same.
+    monkeypatch.setenv(registry.LOCAL_MAX_TOKENS_VAR, "3000")
+    assert _go_on(world, stopped["reading_id"], *alone, tuned=False, tree_run=None) == (2, None, [])
+    monkeypatch.setenv(registry.LOCAL_MAX_TOKENS_VAR, "1500")
+    code, state, calls = _go_on(world, stopped["reading_id"], *alone, tuned=False, tree_run=None)
+    assert code == 0 and state["status"] == "completed" and len(calls) == 2
+    assert {r["policy"]: (r["missing"], r["right"]) for r in state["results"]} == {
+        **dict.fromkeys((final.SIMPLE, final.SIMPLE_AGAIN, final.TWICE), (10, 45)), final.GRAPH: (10, 90)}
+    # A hosted judge keeps its own limit, so the record names none.
+    world["script"]["cut_off"] = 0
+    world["go"]("--judges", LUNA, "--max-cost-usd", "5", "--apis", "", "--out-dir", str(world["root"] / "hosted"),
+                tuned=False, tree_run=None)
+    assert "max_tokens" not in json.loads(next((world["root"] / "hosted").glob("*/final.json")).read_text())
 
 
 def test_a_completed_reading_keeps_every_answer(world):

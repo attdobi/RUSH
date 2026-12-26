@@ -17,6 +17,7 @@ so it doubles as the persistence key and the registry key.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -61,6 +62,25 @@ def local_at_once() -> int:
     """
     raw = os.environ.get(LOCAL_AT_ONCE_VAR, "").strip()
     return max(1, int(raw)) if raw.isdecimal() else 1
+
+
+LOCAL_MAX_TOKENS_VAR: Final[str] = "RUSH_LOCAL_MAX_TOKENS"
+
+
+def local_max_tokens(usual: int) -> int:
+    """The most tokens of one answer from a model on a card of our own, its thinking included.
+
+    ``usual`` is the limit in the registry. ``RUSH_LOCAL_MAX_TOKENS`` replaces it, and a study
+    sets that with its ``max_tokens``.
+    """
+    raw = os.environ.get(LOCAL_MAX_TOKENS_VAR, "").strip()
+    return int(raw) if raw.isdecimal() and int(raw) else usual
+
+
+def limit_on_record(models: Iterable[str]) -> dict[str, int]:
+    """What the record of a run says about that limit. Nothing if nobody set it, or if it holds for none of these."""
+    limit = local_max_tokens(0)
+    return {"max_tokens": limit} if limit and any(model.startswith("local/") for model in models) else {}
 
 
 def on_our_own_card(model_id: str) -> bool:
@@ -497,12 +517,14 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
     ),
     # The same model with a little thinking, the owner's choice for labels (26 December 2026).
     # An id of its own lets a study name it, and its records say which one answered.
+    # A digit takes it about 200 tokens. A thought that never ends would hold one of four places
+    # on two RTX 3090s for about five minutes with 6,000 tokens, and for a minute and a half with these.
     "local/qwen4-35b-a3b-low": ModelSpec(
         model_id="local/qwen4-35b-a3b-low",
         provider="local",
         provider_model_name="qwen/qwen4-35b-a3b",
         phase=2,
-        params={"reasoning_effort": "low", "max_completion_tokens": 6000},
+        params={"reasoning_effort": "low", "max_completion_tokens": 2048},
     ),
     # Thinking Machines Lab, open weights, 2026-11-20: 26.4B MoE (3.4B active,
     # looped middle layers), image input. Q4_K_M is about 17.5 GB plus a
@@ -786,7 +808,7 @@ def build_client(
         config = OpenAIClientConfig(
             model_name=spec.provider_model_name,
             reasoning_effort=configured_reasoning_effort,
-            max_completion_tokens=max_completion_tokens,
+            max_completion_tokens=local_max_tokens(max_completion_tokens),
             base_url=local_base_url(),
             request_timeout_s=local_request_timeout_s(),
             # Never the hosted OpenAI key (the config default): see auth.py.

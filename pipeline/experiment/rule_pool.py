@@ -19,7 +19,8 @@ nothing: either the two labels of one kind of mistake (``by_example``), or mista
 A graph can also grow from these alone, with ``--writers 0``. Some images come in pairs, such as a
 photo and the AI picture made after it. A mistake is then shown next to the other one of its pair.
 With ``--surest-mistakes`` one of the sets is the simplest one there is: for each label, the mistakes
-that the judge was surest of (``the_surest``). ``--max-pictures`` limits what a whole graph shows, because
+that the judge was surest of (``the_surest``), as the judge says itself or as its thinking was short
+(``--sure-by``, ``sureness``). ``--max-pictures`` limits what a whole graph shows, because
 every picture is paid for with each request, and a small model takes only a few (``that_fit``).
 
 A judge may see enough and still draw the line between two labels in the wrong place. Then its mistakes
@@ -39,6 +40,7 @@ from itertools import islice
 from math import ceil
 from typing import Any
 
+from pipeline.experiment import UNDECIDED
 from pipeline.experiment.rule_clusters import Cluster
 from pipeline.experiment.rule_writer import SEVERAL
 from pipeline.providers.kg_label import BY_EXAMPLE
@@ -50,6 +52,8 @@ TRIAL_PART = 3
 KINDS_IN_A_SET = 6
 # How sure a judge has to be, in percent. A rule by count names one of these.
 SURE = (60, 70, 80, 90)
+# What tells how sure a judge was: what it says itself, or how short it thought.
+CONFIDENCE, THINKING = "confidence", "thinking"
 HOW_TO_IMPROVE = (
     "An earlier writer wrote this rule. It is not part of the policy. It set the misaligned_samples right, "
     "but it also turned the right answers listed under turned_wrong wrong. Compare the two groups and find "
@@ -171,13 +175,22 @@ def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) 
                 examples=tuple(shown), by_example=True)
 
 
+def sureness(vote: Mapping[str, Any], by: str = CONFIDENCE) -> float | None:
+    """How sure the judge was of this answer. By ``THINKING`` that is 1 without a thought, and less for a long one."""
+    if by == CONFIDENCE:
+        return vote.get("confidence")
+    if vote.get("reasoning_tokens") is None:
+        raise ValueError(f"the answers of {vote['model_id']} do not say how long it thought")
+    return 1 / (1 + vote["reasoning_tokens"])
+
+
 def surest_mistakes(said: Mapping[str, tuple[str, float | None]], truth: Mapping[str, str], n: int
                     ) -> tuple[tuple[str, str], ...]:
     """The images that a judge got wrong while it was surest, each with its true label.
 
     One for every label, then a second one for every label, and so on, up to ``n`` in all. A label
     without another mistake is passed over. ``said`` holds the judge's label for each image and how sure
-    it was.
+    it was (``sureness``).
 
     This is the simplest way to choose labeled pictures, called "Confidence" in the test of 26 December
     2026 (``HANDOFF.md``). A graph has to do better with as many pictures.
@@ -194,7 +207,7 @@ def the_surest(said: Mapping[str, tuple[str, float | None]], truth: Mapping[str,
                of_each: int) -> Rule:
     """A rule without a writer that shows ``surest_mistakes``, as many as ``a_set`` shows."""
     shown = surest_mistakes(said, truth, of_each * KINDS_IN_A_SET)
-    doc = {"summary": "Shows labeled images that were misread with the most confidence",
+    doc = {"summary": "Shows labeled images that were misread while the judge was surest",
            "title": "Misread: the surest mistakes", "rule": BY_EXAMPLE, "favors": SEVERAL}
     wrong = [i for _, i in shown]
     return Rule(doc, Kind(SEVERAL, SEVERAL, SEVERAL, tuple(wrong)), step, n, {"wrong_ids": wrong, "right_ids": []},
@@ -283,7 +296,7 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     """How many lasting mistakes the rule set right, and how many safe answers it turned to its label.
 
     ``both_ways`` also counts the answers that it turned away from its label, right ones and wrong ones,
-    as the training check does.
+    as the training check does. An answer that was cut off (``UNDECIDED``) counts against every rule.
 
     ``before`` holds every reading without the rule, for all images that writers look at. An image
     that was right only sometimes says nothing about the rule, and neither does one of its own
@@ -294,7 +307,8 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     own = {i for _, i in rule.examples}
     fixed, broke = [], []
     for i, label in after.items():
-        if i in own or rule.label not in (None, label) and not (both_ways and before[0].get(i) == rule.label):
+        if i in own or rule.label not in (None, label) and label != UNDECIDED and not (
+                both_ways and before[0].get(i) == rule.label):
             continue
         if label == truth[i]:
             if all(answers.get(i) != truth[i] for answers in before):

@@ -87,10 +87,11 @@ from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
 from pipeline.providers import anthropic_files, decisions, kg_label  # noqa: E402
-from pipeline.providers.registry import on_our_own_card  # noqa: E402
+from pipeline.providers.registry import limit_on_record, on_our_own_card  # noqa: E402
 from pipeline.runner import reads_alone  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
+from pipeline.stored_answers import cut_off  # noqa: E402
 from pipeline.tree import first_answer  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     BY_BRANCH, QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
@@ -149,6 +150,8 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
                "fingerprint": hashlib.sha256("\n".join([*graph.rules, *shown]).encode()).hexdigest()}
         if shown:
             out["example_pictures"] = len(shown)
+        if by := state.get("sure_by"):
+            out["sure_by"] = by
     if state["status"] != "completed":
         # What it had kept by then stands. The record says that growth ended early.
         out["stopped_in_step"] = len(state["cycles"]) - 1
@@ -245,7 +248,7 @@ class Reading:
             "primary_reader": args.primary, "primary_readings": args.readings,
             "best_start": args.best_start, "per_request": args.per_request,
             **({"second_reader": self.second} if self.second else {}),
-            **anthropic_files.on_record(), **kg_label.order_on_record(),
+            **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(self.judges),
             "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
@@ -275,7 +278,8 @@ class Reading:
     def _picture_sets(self) -> dict[str, list[tuple[tuple[str, str], ...]]]:
         """As many labeled training pictures as the graph shows, chosen without growing anything.
 
-        The surest mistakes come from the primary reader's answers to the simple question.
+        The surest mistakes come from the primary reader's answers to the simple question. How sure it was
+        is measured as it was while the graph grew.
         """
         graph = next((p for p in self.policies if p["name"] == final.GRAPH and "example_pictures" in p), None)
         if graph is None or self.args.primary not in self.judges or not self.args.tune_votes:
@@ -283,7 +287,8 @@ class Reading:
                              "among the judges, and its --tune-votes")
         shown = kg_label.example_pictures(load_policy_markdown(graph["path"]))
         truth = exp.load_truth_labels(self.args.manifest, task=self.task, restrict_ids=self.plan["fit_ids"])
-        said = {str(vote["image_id"]): (vote["label"], vote.get("confidence"))
+        by = graph.get("sure_by", rule_pool.CONFIDENCE)
+        said = {str(vote["image_id"]): (vote["label"], rule_pool.sureness(vote, by))
                 for vote in read_votes(self.args.tune_votes, live=self.live)
                 if _common.labeler_id_for(vote) == self.args.primary and vote.get("label") in self.task.classes}
         if set(said) - set(truth):
@@ -392,7 +397,8 @@ class Reading:
         def asked(state: dict) -> list:
             return [state.get(key) for key in ("area", "live", "split_fingerprint", "manifest_sha256",
                                                "primary_reader")] + [
-                state.get("per_request", judge_pass.PER_REQUEST), state.get("one_image_order")]
+                state.get("per_request", judge_pass.PER_REQUEST), state.get("one_image_order"),
+                state.get("max_tokens")]
 
         def policies(state: dict) -> dict[str, tuple[str, str]]:
             return {p["name"]: (p["record"], p["fingerprint"]) for p in state["policies"]}
@@ -401,14 +407,15 @@ class Reading:
         if whole != (old["status"] == "completed") or asked(old) != asked(self.state) or not (whole or (
                 theirs == mine and old.get("picture_sets") == self.state.get("picture_sets"))):
             raise ValueError(f"{old['reading_id']} is not a {'completed' if whole else 'stopped'} reading of "
-                             f"these {'images' if whole else 'policies on these images'}")
+                             f"these {'images' if whole else 'policies on these images'}, asked the same way")
         both = {final.SIMPLE, final.SIMPLE_AGAIN, *(name for name in mine if theirs.get(name) == mine[name])}
         for run in old["runs"]:
             if run.get("broke_off") or (whole and run["policy"] not in both):
                 continue
             answers = self._answers_of(run["kind"], run["ids"])
+            cut = cut_off(*(ROOT / "data" / "runs" / key for key in run["ids"]))
             for reader in run["readers"]:
-                left_out = [i for i in self.ids if i not in answers.get(reader, {})]
+                left_out = [i for i in self.ids if i not in answers.get(reader, {}) and (reader, i) not in cut]
                 parts = self.finished[run["policy"], reader]
                 # A stopped reading may itself have taken these over.
                 if not judge_pass.too_many({reader: left_out}, self.ids) and all(

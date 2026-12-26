@@ -16,7 +16,7 @@ from pipeline.experiment import daily_limit, judge_pass, spend as spend_module
 from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
-from pipeline.providers import kg_label
+from pipeline.providers import kg_label, registry
 from pipeline.web.study import PANEL
 from scripts import run_study
 
@@ -977,13 +977,30 @@ def test_every_worker_of_a_study_hears_of_its_order(runner, monkeypatch, capfd):
         assert job.state.get("one_image_order", "") == order
 
 
-def test_a_card_of_our_own_gets_as_many_requests_at_once_as_the_study_says(runner, monkeypatch, capfd):
-    monkeypatch.setenv("RUSH_LOCAL_AT_ONCE", "2")
-    told = [run_study.sys.executable, "-c", "import os; print(os.environ['RUSH_LOCAL_AT_ONCE'])"]
+def test_a_card_of_our_own_does_what_the_study_says(runner, monkeypatch, capfd):
+    """How many requests it reads at once, and how long its answers may be."""
+    monkeypatch.setenv(registry.LOCAL_AT_ONCE_VAR, "2")
+    monkeypatch.setenv(registry.LOCAL_MAX_TOKENS_VAR, "900")
+    told = [run_study.sys.executable, "-c", "import os; print(os.environ[{!r}], os.environ[{!r}])".format(
+        registry.LOCAL_AT_ONCE_VAR, registry.LOCAL_MAX_TOKENS_VAR)]
     # A study that does not say leaves it to the computer it runs on.
-    for study, slots in ((runner.study, "2"), ({**runner.study, "at_once": 4}, "4")):
-        assert run_study.Runner(study, plans=runner.plans, live=False)._call(told) == 0
-        assert capfd.readouterr().out.strip() == slots
+    for more, heard in (({}, "2 900"), ({"at_once": 4}, "4 900"), ({"max_tokens": 1500}, "2 1500")):
+        job = run_study.Runner({**runner.study, **more}, plans=runner.plans, live=False)
+        assert job._call(told) == 0 and capfd.readouterr().out.strip() == heard
+        assert job.state.get("max_tokens") == more.get("max_tokens")
+
+
+def test_a_stopped_study_goes_on_with_the_limit_it_began_with(runner):
+    """Its answers so far were cut off there."""
+    job = _stand_in(run_study.Runner({**runner.study, "max_tokens": 1500}, plans=runner.plans, live=True),
+                    run_study.ROOT)
+    job.codes[1] = 1
+    assert job.run() == 1 and _record(job)["status"] == "stopped"
+    job.study["max_tokens"] = 3000
+    with pytest.raises(ValueError, match="max_tokens. has changed"):
+        _again(job)
+    job.study["max_tokens"] = 1500
+    assert _again(job).run() == 0
 
 
 def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
