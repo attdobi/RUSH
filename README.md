@@ -129,7 +129,7 @@ On December 24, 2026, GPT-6 Luna read 8,500 official MNIST test digits that no R
 - **This is one test, on digits only.** Before real use, check samples of what Luna keeps and of what goes to Gemini.
 - **Don't compare these numbers with the digit tests above:** the digits are others, and Luna and Gemini each got ten labeled example pictures with the question. That makes Gemini about ten times as expensive as with the simple question alone.
 
-**[When is a second opinion worth paying for?](https://drive.google.com/file/d/1ebCxdFWinXLLIIm_HTe-0pTGIc9uXZ-f/view)** The full results in three pages (PDF) · [All numbers, and how it was done](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)
+**[When is a second opinion worth paying for?](https://drive.google.com/file/d/1ebCxdFWinXLLIIm_HTe-0pTGIc9uXZ-f/view)** The full results in three pages (PDF) · [See it on the site](https://rush.attiladobi.com/?demo=mnist#escalation) · [All numbers, and how it was done](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026)
 
 ## Which models are tested
 
