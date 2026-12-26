@@ -43,7 +43,7 @@ from pipeline.io_paths import (  # noqa: E402  (after sys.path edit)
 )
 from pipeline.manifest import HOLDOUT_SPLITS, load_records, select_samples  # noqa: E402
 from pipeline.policy_render import parse_compressed_models  # noqa: E402
-from pipeline.providers import kg_label  # noqa: E402
+from pipeline.providers import decisions, kg_label  # noqa: E402
 from pipeline.providers._config import resolve_temperature  # noqa: E402
 from pipeline.runner import parse_batch_size_for  # noqa: E402
 from pipeline.runner import (  # noqa: E402
@@ -441,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n")
         return 0
 
-    if args.prompt_version == kg_label.BRIEF:
+    if args.prompt_version == kg_label.BRIEF and decisions.gives_reasons(requested_ids):
         try:
             kg_label.encoding()
         except RuntimeError as exc:

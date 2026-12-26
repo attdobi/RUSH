@@ -259,6 +259,19 @@ test('a step that stopped shows how far each judge got and every answer it paid 
   assert.match(host.innerHTML, /data%2Fagreed\.jpg/);
 });
 
+test('a Decisions model shows how likely each answer is where other judges give a reason', async () => {
+  const jev = 'decisions/local/jev', luna = 'openai/gpt-6-luna-low';
+  const steps = [{ title: 'Digits', area: 'MNIST_Digits', status: 'stopped', cost_usd: 0, records: [{ kind: 'graph', id: 'exp-1' }] }];
+  const { host, click } = await page({ running: false, studies: [], records: [{ ...record, steps }] }, { readings: {
+    '/api/studies/readings/exp-1': { judges: [jev, luna], answers: [{ image_id: 'one', truth: '3', repo_rel_path: 'data/one.png', judges: {
+      [jev]: { label: '8', confidence: 0.62, justification: '', probabilities: { 3: 0.31, 5: 0.064, 7: 0.006, 8: 0.62 } },
+      [luna]: { label: '3', confidence: 0.9, justification: 'Two open curves.' } } }] } }, demo: 'mnist' });
+  await click('[data-reading]', { reading: 'exp-1', studyId: 'study-1', stopped: '' });
+  // Under one in a hundred is left out.
+  assert.match(host.innerHTML, /jev · own computer: <b>8<\/b> <i>8 62%, 3 31%, 5 6%<\/i>/);
+  assert.match(host.innerHTML, /gpt-6-luna-low: <b>3<\/b> <i>Two open curves\.<\/i>/);
+});
+
 test('ties and unanswered images stay visible beside the count of right answers', async () => {
   const [first] = record.results;
   const { host } = await page({ running: false, studies: [], records: [{ ...record, results: [
@@ -419,6 +432,32 @@ test('a gain that a control may explain says so', async () => {
   const open = await shown('better, not proven', 'no answer', 'no answer', 'better, not proven');
   assert.match(open, /ui-chip--cool">Better, not proven<.*A tuned cutoff gets this far too, so the gain is no sign of learning\./s);
   assert.doesNotMatch(await shown('better, not proven', 'no answer', 'no answer', 'no answer'), /no sign of learning/);
+});
+
+test('a graph with pictures stands beside as many that were chosen more simply', async () => {
+  const learner = 'decisions/gpt-6-luna', surest = 'as many pictures: its surest mistakes';
+  const v = (before, after, verdict, more) => ({ n: 5000, right_before: before, right_after: after, fixed: 90, broken: 60, p_adjusted: 0.02, verdict, ...more });
+  const range = { accuracy: { change: 0.02914, low: 0.022, high: 0.037 } }, set = (...labels) => labels.map((label) => ({ label, src: `data/${label}.png` }));
+  const shown = async (final, area = 'MNIST_Digits') => (await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ title: 'Final reading', kind: 'final', area, status: 'completed', records: [], final: {
+    primary_reader: learner, verdicts: { 'graph against simple question': v(4565, 4710, 'better', range) }, ...final } }] }] }, { demo: 'mnist' })).host.innerHTML;
+  const html = await shown({ against_surest_pictures: { graph: v(4725, 4710, 'no answer') }, against_random_pictures: { graph: v(4677, 4710, 'better'), [surest]: v(4677, 4725, 'better') },
+    picture_sets: { [surest]: [set('8', '2')], 'as many pictures: drawn by chance': [set('2', '8'), set('2', '8')] } });
+  // Digits have no false alarms, so the share of right answers comes with its range.
+  assert.match(html, /4,565 → 4,710 of 5,000 right\..*Right answers \+2\.9 points \(95% interval \+2\.2 to \+3\.7\), p = 0\.020\./s);
+  assert.match(html, /It did not surely beat as many pictures of its surest mistakes, so that may explain the gain\./);
+  assert.match(html, /<h4>Against as many labeled pictures, chosen more simply<\/h4>\s*<p>The graph shows 2 labeled training images\. gpt-6-luna · Decisions API also saw as many without any rule: once the images it got wrong while it was most sure, and 2 sets drawn by chance\./);
+  assert.match(html, /The graph, against pictures of its surest mistakes<\/b><span class="ui-chip">No clear answer<.*4,725 → 4,710.*The graph, against pictures drawn by chance<.*4,677 → 4,710.*Its surest mistakes, against pictures drawn by chance<.*4,677 → 4,725/s);
+  assert.match(html, /The pictures it saw instead<\/summary>.*<figcaption>Its surest mistakes, each with its right answer<.*data%2F8\.png.*data%2F2\.png.*<figcaption>Drawn by chance, set 1, .*<figcaption>Drawn by chance, set 2, /s);
+  // A graph that beats both has nothing to answer for, and one without pictures has no such part.
+  assert.doesNotMatch(await shown({ against_surest_pictures: { graph: v(4600, 4710, 'better') }, against_random_pictures: { graph: v(4600, 4710, 'better') } }), /did not surely beat/);
+  assert.doesNotMatch(await shown({}), /chosen more simply/);
+});
+
+test('a model on a computer of our own is not called an API', async () => {
+  const result = { ...record.results[2], reader: 'decisions/local/jev-2b' };
+  const { host } = await page({ running: false, studies: [], records: [{ ...record, results: [result] }] });
+  assert.match(host.innerHTML, /jev-2b · own computer/);
+  assert.doesNotMatch(host.innerHTML, /Decisions API/);
 });
 
 test('each further reading by the judges has its own link', async () => {

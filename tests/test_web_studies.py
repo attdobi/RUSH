@@ -418,7 +418,9 @@ def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path)
     (judged / "run_manifest.json").write_text(json.dumps({"batch_size": 1}))
     _record(tmp_path, 1, steps=[
         dict(title="Read", kind="judges", area="MNIST_Digits", status="completed", records=[{"kind": "judges", "id": judged.name}]),
-        dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": run.name}], growth={"steps": 2, "kept": 1})])
+        dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": run.name}], growth={"steps": 2, "kept": 1}),
+        dict(title="Final", kind="final", area="MNIST_Digits", status="completed", records=[{"kind": "final", "id": "final-1"}],
+             final={"picture_sets": {"drawn by chance": [pictures[:1], pictures[2:]]}})])
     _record(tmp_path, 2, steps=[dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[{"kind": "graph", "id": tens.name}])])
     _record(tmp_path, 3)
     without, ten, record = _request(web_server, "GET", "/api/studies")[1]["records"]
@@ -426,6 +428,8 @@ def test_a_learned_rule_brings_its_example_pictures(web_server, plans, tmp_path)
     shown = [{"label": "8", "src": "data/images/mnist-classification/study-training/trn2k_0001.png"}, {"label": "9", "src": None},
              {"label": "3", "src": "data/train_00003.png"}, {"label": "1", "src": None}]
     assert record["steps"][1]["growth"]["learned"] == [{"k": 2, "title": "8 or 9", "text": rule["rule"], "examples": shown}]
+    # So do the pictures that stood beside the graph's in a final test.
+    assert record["steps"][2]["final"]["picture_sets"] == {"drawn by chance": [shown[:1], shown[2:]]}
     pool = _request(web_server, "GET", f"/api/experiments/{run.name}")[1]["pool"]
     assert pool[0]["examples"] == shown and "examples" not in pool[1]
 
@@ -512,10 +516,13 @@ def test_the_judges_training_answers_and_a_completed_final_reading_are_listed(we
     run = tmp_path / "data/runs" / judged
     run.mkdir(parents=True)
     (run / "run_manifest.json").write_text(json.dumps(dict(status="completed", models=[dict(model_id="x/one")])))
-    (run / "label_votes.jsonl").write_text(json.dumps(dict(
-        image_id="a", model_id="x/one", labeler_id="x/one", label="no_flag", confidence=.9, justification="A 3.")) + "\n")
+    vote = dict(image_id="a", label="no_flag", confidence=.9)
+    (run / "label_votes.jsonl").write_text("".join(json.dumps({**vote, "model_id": judge, "labeler_id": judge, **gave}) + "\n" for judge, gave in (
+        ("x/one", dict(justification="A 3.")), ("decisions/local/two", dict(justification="", probabilities=dict(flag=.1, no_flag=.9))))))
     body = _request(web_server, "GET", path + judged)[1]
     assert [(a["image_id"], a["truth"], a["judges"]["x/one"]["label"]) for a in body["answers"]] == [("a", "flag", "no_flag")]
+    said = body["answers"][0]["judges"]     # A Decisions model gives probabilities in place of a reason.
+    assert "probabilities" not in said["x/one"] and said["decisions/local/two"]["probabilities"] == dict(flag=.1, no_flag=.9)
     # The final images stay unlisted until every reader has read them.
     folder = tmp_path / "data/final-readings" / final
     folder.mkdir(parents=True)

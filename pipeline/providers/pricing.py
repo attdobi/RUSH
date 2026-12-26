@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from pipeline.providers.decisions import is_decision_model, spec_of
 from pipeline.providers.registry import MODEL_REGISTRY
 
 # Rate snapshots are pinned when a process starts. Never rewrite saved ledgers.
@@ -118,7 +119,13 @@ def price_for(
     cached_input_tokens: int | None = None,
     cache_creation_input_tokens: int | None = None,
 ) -> dict[str, float] | None:
-    """Return the rate for a whole request. Omit usage for the short rate."""
+    """Return the rate for a whole request. Omit usage for the short rate.
+
+    A Decisions model charges for its input alone. Its client knows what cached input costs
+    (``decisions.DecisionsClient.cost_for``) and puts the exact cost on each answer.
+    """
+    if is_decision_model(model_id):
+        return _rate(spec_of(model_id)["input_per_mtok"], 0.0)
     tier = LONG_RATES.get(model_id)
     if tier is not None:
         count = max(0, int(input_tokens or 0))

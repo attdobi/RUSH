@@ -49,6 +49,8 @@ SYSTEM = (
     "metadata, file format, dimensions, batch composition, markup and model names. No file or "
     "header."
 )
+# Left out when no judge gives a reason, as the Decisions models do not.
+CHECK_REASONS = "Check each short justification against the image. "
 REPAIR = (
     "Return only one JSON object with summary, title, rule and favors. Use one of the labels or "
     "several for favors. Provide one short visual rule and a counterexample, without metadata, "
@@ -61,12 +63,12 @@ class RuleWriter:
 
     repair = REPAIR
 
-    def __init__(self, area: str):
+    def __init__(self, area: str, *, reasons: bool = True):
         self.area = area
         self.prefix, root = ROOTS[area]
         self.start_nodes = {f"{self.prefix}.root.md": root}
         self.task = task_for_area(area)
-        self.system = SYSTEM.format(task=task_of(area))
+        self.system = (SYSTEM if reasons else SYSTEM.replace(CHECK_REASONS, "")).format(task=task_of(area))
 
     def _polarity(self, favors: str) -> str:
         """The node's place in a yes/no question. A rule about one of many labels has none."""

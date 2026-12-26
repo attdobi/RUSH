@@ -207,6 +207,12 @@
     "justification_too_long": {
       "type": "boolean"
     },
+    "probabilities": {
+      "type": "object",
+      "minProperties": 2,
+      "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1},
+      "description": "What a Decisions model gave for every label. Such a model gives no reason, so its justification is empty, and confidence is the probability of the chosen label."
+    },
     "taken_from": {
       "type": "string",
       "description": "The earlier run in which the judge gave this answer. No new call was made for it (pipeline/stored_answers.py)."

@@ -43,6 +43,17 @@ def test_only_the_simple_question_counts(tmp_path):
         jv.read_votes([good, save(tmp_path / "again", [vote("a")])], live=True)
 
 
+def test_a_rehearsal_is_known_by_its_run_when_the_judge_gives_no_reasons(tmp_path):
+    path = save(tmp_path / "run", [vote("a", justification="")])
+    for rehearsed in (False, True):
+        (path.parent / "run_manifest.json").write_text(json.dumps({"dry_run": rehearsed}))
+        assert len(jv.read_votes([path], live=False)) == 1
+        if not rehearsed:
+            assert len(jv.read_votes([path], live=True)) == 1
+    with pytest.raises(ValueError, match="is a rehearsal"):
+        jv.read_votes([path], live=True)
+
+
 def test_evidence_is_complete_and_from_training_only():
     rows = [vote("a"), vote("a", HAIKU, "not_gen_ai"), vote("b")]
     out = jv.drafter_evidence(rows, ["a", "b"])

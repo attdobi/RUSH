@@ -19,7 +19,7 @@ Written 2026-12-19 by a Claude cloud thread ("Add decision tree growth") for the
 - Checked offline with the chosen ids (`openai/gpt-6-luna-low`, `google/gemini-3.1-flash-lite` or `3.5`, `local/qwen3.8-27b`, drafter `openai/gpt-6.3-astra-medium`): `--estimate`, a simulated tree run, a graph dry run on the same plan and the comparison report. The rehearsal output was deleted.
 
 - Added later on 19 December: `local/inkling-2-mini` as a selectable local judge (Attila: "add these as additional options for the user to select"). The local speed test is in [the runbook](../runbook-tree-vs-graph.md), section 1. Fixes from it: local calls get a 600 second limit and no retry after a timeout (`pipeline/providers/registry.py`, `openai_client.py`), and two local models run side by side at `--concurrency 1` (`pipeline/runner.py`). `python -m pytest -q tests` gives 902 passed, 3 skipped.
-- Not fixed, found in that test: run folders do not store reasoning tokens or the server's error text; no temperature is sent to local models although the manifest records 0.1, and Qwen3.8 labeled one image both ways in two runs; Inkling's reasoning cannot be switched off.
+- Not fixed, found in that test: run folders do not store reasoning tokens or the server's error text; no temperature is sent to local models although the manifest records 0.1 (it is since 26 December), and Qwen3.8 labeled one image both ways in two runs; Inkling's reasoning cannot be switched off.
 
 ## Update, 20 December 2026 (same thread and branch)
 

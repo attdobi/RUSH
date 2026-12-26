@@ -32,6 +32,11 @@ tree asks something. The graph has to beat the first and the tree the second.
 Two more controls cost nothing and are always there: a lower cutoff for the
 simple question (``--tune-votes``), and one yes in its two readings.
 
+A graph may show labeled pictures. Those help a judge even when nobody grew a graph
+to choose them. With ``--picture-controls N`` the primary reader also sees as many
+pictures as the graph has, without a rule: its own surest mistakes on the training
+images, and N sets drawn by chance with the graph's labels. The graph has to beat both.
+
 An arm that kept no rule is not read. Images a judge left unanswered are asked
 once more, and count as wrong after that. The record,
 ``data/final-readings/<id>/final.json``, is rewritten after every reading, so a
@@ -75,13 +80,16 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
-from pipeline.experiment import grown_graph, judge_pass, rule_writer, start_flag  # noqa: E402
+from pipeline.experiment import grown_graph, judge_pass, rule_pool, rule_writer, start_flag  # noqa: E402
 from pipeline.experiment.spend import Spend, direct_model, direct_runs, direct_spend, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers import anthropic_files, kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, decisions, kg_label  # noqa: E402
+from pipeline.providers.registry import on_our_own_card  # noqa: E402
+from pipeline.runner import reads_alone  # noqa: E402
+from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree import first_answer  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
@@ -190,6 +198,10 @@ class Reading:
         if args.half_price and not (any(claude) and (args.side_by_side or all(claude))):
             raise ValueError("only Claude answers in batches. Beside other judges --half-price needs --side-by-side")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
+        ours = [m for m in (*self.judges, *self.apis) if m.startswith(decisions.LOCAL_PREFIX)]
+        if set(ours) & set(self.apis) or (ours and any(p["kind"] == "tree" for p in self.policies)):
+            raise ValueError(f"{', '.join(ours)}: a Decisions model on a server of our own reads as one of the "
+                             "--judges, and only graphs so far")
         seconds = sorted({p["second_reader"] for p in self.policies if "second_reader" in p})
         if len(seconds) > 1 or set(seconds) & set(self.judges):
             raise ValueError("all trees need the same second reader, and it is none of the judges")
@@ -197,10 +209,12 @@ class Reading:
         self.second_votes: list[Path] = []
         if args.best_start is not None and args.best_start not in {*self.judges, *seconds} - {args.primary}:
             raise ValueError("--best-start names one of the other judges")
-        # A Decisions model always reads one image at a time.
+        # A model on a card of our own reads one image at a time whatever --per-request says, and so does Google's
+        # Decisions model.
         final_images = set(self.ids)
-        self.requests = dict.fromkeys([*self.judges, *seconds], judge_pass.requests(
-            [r for r in records if r.sample_id in final_images], args.per_request))
+        self.requests = dict.fromkeys(
+            [m for m in (*self.judges, *seconds) if not reads_alone(m)],
+            judge_pass.requests([r for r in records if r.sample_id in final_images], args.per_request))
         graph = next((p["record"] for p in self.policies if p["name"] == final.GRAPH), None)
         for policy in self.policies:
             if policy.get("start_policy", graph) != graph:
@@ -208,6 +222,8 @@ class Reading:
                                  "so that has to be the graph of this reading")
         self.asks_after = self._labels_with_questions()
         self.scores = self._tuning_scores()
+        self.picture_sets = self._picture_sets() if args.picture_controls else {}
+        self.files = {r.sample_id: r.repo_rel_path for r in records} if self.picture_sets else {}
         self.readings: list[tuple[str, str, dict[str, str]]] = []
         self.children: list[subprocess.Popen] = []
         self.stopping = False
@@ -236,6 +252,9 @@ class Reading:
             "policies": [{k: v for k, v in p.items() if k != "path"} for p in self.policies],
             # Policies written by hand for this reading, with their words.
             "written": {}, "cutoff": None, "runs": [],
+            # Labeled training pictures that stand beside the graph's, every set of them.
+            **({"picture_sets": {name: [[{"label": label, "image_id": i} for label, i in one] for one in sets]
+                                 for name, sets in self.picture_sets.items()}} if self.picture_sets else {}),
         }
         self.finished: dict[tuple[str, str], deque[dict]] = defaultdict(deque)
         for earlier, note in ((args.go_on_from, "went_on_from"), (args.answers_from, "answers_from")):
@@ -252,6 +271,30 @@ class Reading:
         if not scores or set(scores) - set(self.plan["fit_ids"]):
             raise ValueError("the cutoff may only be tuned on this plan's training images")
         return scores
+
+    def _picture_sets(self) -> dict[str, list[tuple[tuple[str, str], ...]]]:
+        """As many labeled training pictures as the graph shows, chosen without growing anything.
+
+        The surest mistakes come from the primary reader's answers to the simple question.
+        """
+        graph = next((p for p in self.policies if p["name"] == final.GRAPH and "example_pictures" in p), None)
+        if graph is None or self.args.primary not in self.judges or not self.args.tune_votes:
+            raise ValueError("--picture-controls needs a graph that shows labeled pictures, the primary reader "
+                             "among the judges, and its --tune-votes")
+        shown = kg_label.example_pictures(load_policy_markdown(graph["path"]))
+        truth = exp.load_truth_labels(self.args.manifest, task=self.task, restrict_ids=self.plan["fit_ids"])
+        said = {str(vote["image_id"]): (vote["label"], vote.get("confidence"))
+                for vote in read_votes(self.args.tune_votes, live=self.live)
+                if _common.labeler_id_for(vote) == self.args.primary and vote.get("label") in self.task.classes}
+        if set(said) - set(truth):
+            raise ValueError("the pictures may only come from this plan's training images")
+        surest = rule_pool.surest_mistakes(said, truth, len(shown))
+        if len(surest) < len(shown):
+            raise ValueError(f"the graph shows {len(shown)} pictures, but the primary reader's --tune-votes hold "
+                             f"only {len(surest)} mistakes")
+        return {final.SUREST: [surest], final.BY_CHANCE: [
+            rule_pool.drawn_like(shown, truth, seed=f"{self.plan['fingerprint']}:{n}")
+            for n in range(self.args.picture_controls)]}
 
     def _labels_with_questions(self) -> list[str]:
         """The digits after which the grown tree asks something, if it starts from the simple question."""
@@ -355,8 +398,8 @@ class Reading:
             return {p["name"]: (p["record"], p["fingerprint"]) for p in state["policies"]}
 
         theirs, mine = policies(old), policies(self.state)
-        if whole != (old["status"] == "completed") or asked(old) != asked(self.state) or not (
-                whole or theirs == mine):
+        if whole != (old["status"] == "completed") or asked(old) != asked(self.state) or not (whole or (
+                theirs == mine and old.get("picture_sets") == self.state.get("picture_sets"))):
             raise ValueError(f"{old['reading_id']} is not a {'completed' if whole else 'stopped'} reading of "
                              f"these {'images' if whole else 'policies on these images'}")
         both = {final.SIMPLE, final.SIMPLE_AGAIN, *(name for name in mine if theirs.get(name) == mine[name])}
@@ -388,8 +431,9 @@ class Reading:
 
     def _in_batches(self, policy: str, readers: list[str]) -> bool:
         """Whether these readers answer at half price. Labeled pictures cost less at the usual price, from the cache."""
-        return self.args.half_price and all(reader.startswith("anthropic/") for reader in readers) and not any(
-            p["name"] == policy and "example_pictures" in p for p in self.policies)
+        return self.args.half_price and all(reader.startswith("anthropic/") for reader in readers) and not (
+            policy in self.picture_sets or any(
+                p["name"] == policy and "example_pictures" in p for p in self.policies))
 
     def judges_read(self, policy: str, readers: list[str], version: str,
                     folder: Path | None = None, *, once: bool = False) -> list[Path]:
@@ -402,7 +446,7 @@ class Reading:
                        folder: Path | None = None, *, once: bool = False) -> list[Path]:
         if ids := self._taken_over(policy, "judges", readers):
             return judge_pass.vote_files(ROOT, ids)
-        guess = FIRST_PASS_USD * len(self.ids) / 1000
+        guess = 0.0 if all(map(on_our_own_card, readers)) else FIRST_PASS_USD * len(self.ids) / 1000
         self._left(need=len(readers) * (guess if self.judge_usd is None else self.judge_usd))
         got = judge_pass.JudgePass()
         with self._counting(lambda: got.spend):
@@ -422,7 +466,8 @@ class Reading:
     def _note_requests(self, policy: dict, readers: list[str], ids: list[str]) -> None:
         """The images that the primary reader last saw together, if the tree sends requests of its own."""
         primary = self.args.primary
-        if policy["question_shape"] in BY_BRANCH and primary in readers and policy["name"] not in self.own_requests:
+        if (policy["question_shape"] in BY_BRANCH and primary in readers and primary in self.requests
+                and policy["name"] not in self.own_requests):
             rows = (json.loads(line) for key in ids for line in (
                 tree_experiments_root(ROOT) / key / "answers.jsonl").read_text(encoding="utf-8").splitlines())
             self.own_requests[policy["name"]] = final.tree_requests(
@@ -507,8 +552,24 @@ class Reading:
         return {"name": final.ASKED_AGAIN, "kind": "tree", "path": path,
                 **{key: grown[key] for key in same if key in grown}}
 
+    def _pictures_alone(self) -> list[dict]:
+        """Every set of ``picture_sets`` in the form of a rule that a graph has learned by example."""
+        base, out = _version_dir(ROOT, "v0.0", self.area), []
+        for name, sets in self.picture_sets.items():
+            for shown in sets:
+                version = f"pictures-{len(out)}"
+                files, removed, _ = rule_writer.RuleWriter(self.area).place(
+                    {"summary": "Labeled pictures without a rule, for the final reading.", "title": "Labeled pictures",
+                     "rule": kg_label.BY_EXAMPLE, "favors": rule_writer.SEVERAL},
+                    base_dir=base, examples=[(label, self.files[i]) for label, i in shown])
+                folder = exp.materialize_candidate(base_dir=base, out_dir=self.folder / version,
+                                                   files=files, removed=removed)
+                out.append({"name": name, "kind": "graph", "version": version, "folder": folder,
+                            "example_pictures": len(shown)})
+        return out
+
     def _written(self, grown: list[dict]) -> list[dict]:
-        out = []
+        out = self._pictures_alone()
         if self.args.true_rule:
             out.append(self._rule(final.TRUE_RULE, "true-rule",
                                   start_flag.TRUE_RULES[self.args.true_rule]))
@@ -577,7 +638,8 @@ class Reading:
             grew={p["name"]: p["learned"] > 0 for p in self.policies}, requests=self.requests,
             # The hidden-rule test asks only whether anything was learned.
             max_loss=1.0 if self.area == FLAG_POLICY_AREA else MAX_LOSS,
-            best_start=self.args.best_start, own_requests=self.own_requests, asks_after=self.asks_after))
+            best_start=self.args.best_start, own_requests=self.own_requests, asks_after=self.asks_after,
+            draws=self.args.picture_controls or 1))
         self.state["cost_usd_total"] = round(self.spend.split_usd, 6)
         self.state["spend"] = self.spend.block()
         self._save("final.json", json.dumps(self.state, indent=1))
@@ -657,7 +719,8 @@ class Reading:
         self.apis_read(final.SIMPLE, None, apis)
         for policy in grown:
             if policy["kind"] == "graph":
-                # Their requests hold one image, so there is no place for example pictures.
+                # Asked this way, a request has no place for example pictures. As one of the judges
+                # a Decisions model sees those, too.
                 if "example_pictures" not in policy:
                     self.apis_read(policy["name"], policy["path"], apis)
             elif not {"start_policy", "second_reader"} & policy.keys():
@@ -667,11 +730,11 @@ class Reading:
         # The graphs come first, because a tree may start from their answers.
         grown = sorted((p for p in self.policies if p["learned"]), key=lambda p: p["kind"] != "graph")
         written = self._written(grown) if self.judges else []
-        for policy in grown if self.live else ():
+        for policy in (*grown, *written) if self.live else ():
             if "example_pictures" in policy:
-                # Growth has uploaded them. That may be days ago, and an upload lasts two.
+                # Growth has uploaded the graph's. That may be days ago, and an upload lasts two.
                 upload_photos.examples((ROOT / name for _, name in kg_label.example_pictures(
-                    load_policy_markdown(policy["path"]))), self.area)
+                    load_policy_markdown(policy.get("folder") or policy["path"]))), self.area)
         if self.second:
             self.second_votes = self.judges_read(final.SIMPLE, [self.second], "v0.0", once=True)
 
@@ -713,13 +776,18 @@ class Reading:
 
 
 def already_read(folder: Path, reading: Reading) -> str | None:
-    """The images are final only once. A finished reading of the same policies stands."""
+    """The images are final only once. A finished reading of the same policies stands.
+
+    Other labeled pictures may join it later, if they come with ``--answers-from`` that reading.
+    """
     records = sorted(p["record"] for p in reading.policies)
     for path in sorted(folder.glob("final-*/final.json")):
         old = _read(path)
         if (old["live"] and old["status"] == "completed"
                 and old["split_fingerprint"] == reading.plan["fingerprint"]
-                and sorted(p["record"] for p in old["policies"]) == records):
+                and sorted(p["record"] for p in old["policies"]) == records
+                and (old.get("picture_sets") == reading.state.get("picture_sets")
+                     or reading.args.answers_from != old["reading_id"])):
             return old["reading_id"]
     return None
 
@@ -735,7 +803,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "Any other name is a secondary result. Repeatable.")
     ap.add_argument("--tune-votes", action="append", default=[], type=Path,
                     help="The primary reader's votes on the training images under the simple "
-                         "question, for the cutoff control. Repeatable.")
+                         "question, for the cutoff control and for --picture-controls. Repeatable.")
     ap.add_argument("--primary", default=LUNA,
                     help="The one reader whose verdict counts. If it does not read, nobody gets a verdict.")
     ap.add_argument("--readings", type=int, default=1, metavar="N",
@@ -747,6 +815,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--controls", action="store_true",
                     help="Yes/no tasks: the primary reader also reads a neutral rule and a tree that "
                          "only repeats the simple question. A grown policy should beat its own.")
+    ap.add_argument("--picture-controls", type=int, default=0, metavar="N",
+                    help="The primary reader also sees as many labeled training pictures as the graph shows, "
+                         "without a rule: its surest mistakes in --tune-votes, and N sets drawn by chance. "
+                         "One set can be lucky, so take several.")
     ap.add_argument("--best-start", metavar="JUDGE", default=None,
                     help="The judge that did best on the simple question alone on the validation "
                          "images. The graph and the tree are also compared with its simple question. It is "
@@ -777,8 +849,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--live", action="store_true")
     ap.add_argument("--allow-spend", action="store_true")
     args = ap.parse_args(argv)
-    if args.readings < 1:
-        ap.error("--readings must be 1 or more")
+    if args.readings < 1 or args.picture_controls < 0:
+        ap.error("--readings must be 1 or more, and --picture-controls not below 0")
     return args
 
 

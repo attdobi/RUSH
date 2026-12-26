@@ -90,6 +90,8 @@ def _vote_block(vote: dict[str, Any]) -> dict[str, Any]:
         "output_tokens": vote.get("output_tokens"),
         "cost_usd": vote.get("cost_usd"),
     }
+    if vote.get("probabilities"):  # Only a Decisions model gives them.
+        block["probabilities"] = dict(vote["probabilities"])
     block.update(_common.extract_prep_metadata(vote))
     return block
 

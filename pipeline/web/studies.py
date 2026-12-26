@@ -356,6 +356,9 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
             # One that stopped counts once the model that learns has read everything as often as agreed.
             if step.get("final") and step["status"] != "completed":
                 step["final"]["readings_due"] = due
+            if sets := (step.get("final") or {}).get("picture_sets"):
+                step["final"]["picture_sets"] = {name: [study_images.with_sources(repo_root, step.get("area"), one) for one in found]
+                                                 for name, found in sets.items()}
         if about and step["kind"] in (*_RUN_FOLDERS, "final"):
             step["remarks"] = about
 
@@ -439,6 +442,8 @@ def _judges(repo_root: Path, token: str, step: dict[str, Any]) -> dict[str, Any]
                                          "repo_rel_path": paths.get(image), "judges": {}})
         row["judges"][labeler_id_for(vote)] = {
             key: vote.get(key) for key in ("label", "confidence", "justification")}
+        if vote.get("probabilities"):  # What a Decisions model gives in place of a reason.
+            row["judges"][labeler_id_for(vote)]["probabilities"] = vote["probabilities"]
     return {**{key: run.get(key) for key in ("status", "started_at", "finished_at")},
             "area": step["area"], "run_id": token,
             "judges": [model["model_id"] for model in run["models"]],

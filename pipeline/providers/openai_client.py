@@ -22,6 +22,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +32,7 @@ from pipeline.labeling.image_prep import (
     prepare_image_for_labeling,
 )
 from pipeline.providers import auth, connections
+from pipeline.providers._config import resolve_temperature
 from pipeline.providers._prompts import (
     LABELING_SYSTEM_PROMPT,
     LABELING_USER_INSTRUCTIONS,
@@ -55,9 +57,19 @@ from pipeline.providers.base import (
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
 from pipeline.providers.pricing import compute_call_cost
-from pipeline.providers.retries import retry_call
+from pipeline.providers.retries import OwnServer, retry_call
 
 logger = logging.getLogger(__name__)
+
+
+def only_json(text: str) -> str:
+    """The JSON object in the reply of a server that cannot be asked for JSON alone, as LM Studio.
+
+    Its models may put it in a code block, write a line before it or send their thoughts along.
+    """
+    text = text.rpartition("</think>")[2]
+    return text[text.find("{"):text.rfind("}") + 1]
+
 
 DEFAULT_SYSTEM_PROMPT = LABELING_SYSTEM_PROMPT
 DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
@@ -110,6 +122,7 @@ class OpenAIClient(LabelClient):
         self._client = client
         # Built once even when worker threads make their first calls together.
         self._client_lock = threading.Lock()
+        self._server = OwnServer()    # For a ``base_url``. Hosted calls do not go through it.
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -125,6 +138,7 @@ class OpenAIClient(LabelClient):
 
     def _build_client(self) -> Any:
         try:
+            import httpx
             from openai import DefaultHttpxClient, OpenAI  # type: ignore[import-not-found]
         except ImportError as exc:  # pragma: no cover - env-dependent
             raise ProviderError("openai SDK not installed") from exc
@@ -144,7 +158,7 @@ class OpenAIClient(LabelClient):
             self._client = OpenAI(
                 api_key=api_key,
                 base_url=self.config.base_url,
-                timeout=self.config.request_timeout_s,
+                timeout=httpx.Timeout(self.config.request_timeout_s, connect=OwnServer.CONNECT_S),
                 # RUSH's own retry policy decides; the SDK's two silent
                 # retries would triple a slow local call.
                 max_retries=0,
@@ -238,6 +252,10 @@ class OpenAIClient(LabelClient):
             # Via extra_body so older SDK versions without the typed kwarg
             # still forward it; the API ignores it where unsupported.
             params["extra_body"] = {"prompt_cache_key": prompt_cache_key}
+        # A server of our own is sent the temperature that the run's record names.
+        # Without it a setting on that server would decide, and nobody would see it.
+        if self.config.base_url is not None and (warm := resolve_temperature(self.config.model_name)) is not None:
+            params["temperature"] = warm
         # GPT-5.5 reasoning models do not accept custom temperature; never
         # forward it for OpenAI while preserving reasoning behavior.
         for k, v in self.config.extra_params.items():
@@ -278,6 +296,11 @@ class OpenAIClient(LabelClient):
         if isinstance(status, int) and status == 429:
             return True
         return False
+
+    def _send(self, call: Callable[[], Any], label: str) -> Any:
+        """One request, repeated as long as that can help."""
+        how = dict(is_retryable=self._is_retryable, extract_retry_after=self._retry_after, label=label)
+        return retry_call(call, **how) if self.config.base_url is None else self._server.call(call, **how)
 
     @staticmethod
     def _retry_after(exc: BaseException) -> float | None:
@@ -330,12 +353,7 @@ class OpenAIClient(LabelClient):
 
         start = time.monotonic()
         try:
-            response = retry_call(
-                _do_call,
-                is_retryable=self._is_retryable,
-                extract_retry_after=self._retry_after,
-                label="openai.chat.completions",
-            )
+            response = self._send(_do_call, "openai.chat.completions")
         except BaseException as exc:  # noqa: BLE001
             elapsed = int((time.monotonic() - start) * 1000)
             return abstain_response(
@@ -343,7 +361,7 @@ class OpenAIClient(LabelClient):
                 model_id=request.model_id,
                 error=provider_error_text(exc),
                 latency_ms=elapsed,
-                attempts=attempts_holder["n"],
+                attempts=max(1, attempts_holder["n"]),
                 prepared=prepared,
                 raw_payload={
                     "request_model": api_params.get("model"),
@@ -500,12 +518,7 @@ class OpenAIClient(LabelClient):
 
         start = time.monotonic()
         try:
-            response = retry_call(
-                _do_call,
-                is_retryable=self._is_retryable,
-                extract_retry_after=self._retry_after,
-                label="openai.chat.completions.batch",
-            )
+            response = self._send(_do_call, "openai.chat.completions.batch")
         except BaseException as exc:  # noqa: BLE001
             elapsed = int((time.monotonic() - start) * 1000)
             return [
@@ -514,7 +527,7 @@ class OpenAIClient(LabelClient):
                     model_id=request.model_id,
                     error=provider_error_text(exc),
                     latency_ms=elapsed,
-                    attempts=attempts_holder["n"],
+                    attempts=max(1, attempts_holder["n"]),
                     prepared=prepared,
                     raw_payload={
                         "request_model": api_params.get("model"),
@@ -531,6 +544,8 @@ class OpenAIClient(LabelClient):
         elapsed = int((time.monotonic() - start) * 1000)
         complete = not compact or kg_label.finished(response, "choices")
         text = self._extract_text(response) if complete else ""
+        if compact and self.config.base_url is not None:
+            text = only_json(text)
         raw_payload = self._serialize_response(response, api_params)
         input_tokens, output_tokens = self._extract_usage_tokens(response)
         cached_tokens = self._extract_cached_tokens(response)

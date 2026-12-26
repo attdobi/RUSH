@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from pipeline.providers.base import is_out_of_credit
 
@@ -165,9 +165,53 @@ def retry_call(
     raise last_exc
 
 
+class OwnServer:
+    """Requests to one server of our own. It can be starting, busy or switched off.
+
+    One that is starting or busy is asked again for about half a minute. A run must not wait that long at
+    every image, so once a whole round of attempts has failed, each request gets one try. If no machine took the
+    request at all, the next ones fail at once for a while. The first answer ends all that.
+    """
+
+    # A machine that is switched off does not answer at all.
+    CONNECT_S = 10.0
+    AWAY_S = 30.0
+
+    def __init__(self) -> None:
+        self._failed = False
+        self._away: tuple[float, BaseException] | None = None
+
+    def call(self, send: Callable[[], T], *, is_retryable: Callable[[BaseException], bool], **how: Any) -> T:
+        """``send``, with the settings of :func:`retry_call`."""
+        away = self._away
+        if away and time.monotonic() < away[0]:
+            # Without its earlier traceback, which would keep the images of that request in memory.
+            raise away[1].with_traceback(None)
+        try:
+            reply = retry_call(send, is_retryable=is_retryable, **how,
+                               policy=RetryPolicy(max_attempts=1) if self._failed else DEFAULT_POLICY)
+        except Exception as exc:
+            gone = _took_no_connection(exc)
+            self._failed = gone or is_retryable(exc)
+            self._away = (time.monotonic() + self.AWAY_S, exc) if gone else None
+            raise
+        self._failed, self._away = False, None
+        return reply
+
+
+def _took_no_connection(exc: BaseException) -> bool:
+    """Whether nobody answered. A timeout after the connection stood means a slow model."""
+    import httpx
+    from openai import APIConnectionError, APITimeoutError
+
+    return isinstance(exc, APIConnectionError) and (
+        not isinstance(exc, APITimeoutError) or isinstance(exc.__cause__, httpx.ConnectTimeout))
+
+
 __all__ = [
     "RetryPolicy",
     "DEFAULT_POLICY",
+    "OwnServer",
     "retry_call",
     "wait_for_credit",
     "_coerce_retry_after",

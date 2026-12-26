@@ -93,7 +93,7 @@
   // pipeline/providers/registry.py; tests/test_local_reasoning_levels.py
   // keeps the two in step. Thinking is off by default;
   // Inkling cannot switch it fully off, so it starts at its low end.
-  const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
+  const LOCAL_REASONING_LEVELS = /* local-reasoning-levels:start */ {"local/inkling-2-mini": {"default": "low", "choices": ["none", "minimal", "low", "medium", "high"]}, "local/qwen3.6-27b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}, "local/qwen4-35b-a3b-low": {"default": "low", "choices": ["none", "low", "medium", "high"]}} /* local-reasoning-levels:end */;
   const LOCAL_REASONING_FALLBACK = { default: 'none', choices: ['none', 'low', 'medium', 'high'] };
   const LOCAL_REASONING_LABELS = { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
   const localReasoningOverrides = readLocalReasoningOverrides();
@@ -145,6 +145,7 @@
     "local/qwen3.6-35b-a3b": {"input": 0.0, "output": 0.0},
     "local/qwen3.8-27b": {"input": 0.0, "output": 0.0},
     "local/qwen4-35b-a3b": {"input": 0.0, "output": 0.0},
+    "local/qwen4-35b-a3b-low": {"input": 0.0, "output": 0.0},
     "openai/gpt-5.4-mini": {"input": 0.75, "output": 4.5},
     "openai/gpt-5.4-mini-high": {"input": 0.75, "output": 4.5},
     "openai/gpt-5.4-mini-low": {"input": 0.75, "output": 4.5},

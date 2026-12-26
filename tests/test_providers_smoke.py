@@ -1125,7 +1125,8 @@ class TestRegistry:
         local = build_client("local/inkling-2-mini")
         assert local.config.request_timeout_s == _registry.DEFAULT_LOCAL_TIMEOUT_S == 600.0
         local._ensure_client()
-        assert seen[-1]["timeout"] == 600.0 and seen[-1]["max_retries"] == 0
+        # A machine that is switched off is found out within seconds.
+        assert seen[-1]["timeout"] == httpx.Timeout(600.0, connect=10.0) and seen[-1]["max_retries"] == 0
 
         monkeypatch.setenv("RUSH_LOCAL_TIMEOUT_S", "900")
         assert build_client("local/qwen3.8-27b").config.request_timeout_s == 900.0

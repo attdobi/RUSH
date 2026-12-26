@@ -977,6 +977,15 @@ def test_every_worker_of_a_study_hears_of_its_order(runner, monkeypatch, capfd):
         assert job.state.get("one_image_order", "") == order
 
 
+def test_a_card_of_our_own_gets_as_many_requests_at_once_as_the_study_says(runner, monkeypatch, capfd):
+    monkeypatch.setenv("RUSH_LOCAL_AT_ONCE", "2")
+    told = [run_study.sys.executable, "-c", "import os; print(os.environ['RUSH_LOCAL_AT_ONCE'])"]
+    # A study that does not say leaves it to the computer it runs on.
+    for study, slots in ((runner.study, "2"), ({**runner.study, "at_once": 4}, "4")):
+        assert run_study.Runner(study, plans=runner.plans, live=False)._call(told) == 0
+        assert capfd.readouterr().out.strip() == slots
+
+
 def test_a_canceled_reading_counts_what_it_cost(runner, monkeypatch):
     runner.study["steps"] = [dict(kind="judges", area=AREA, plan="p.json", title="a", models=PANEL[:1])]
     job = run_study.Runner(runner.study, plans=runner.plans, live=True)
