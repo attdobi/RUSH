@@ -2,7 +2,8 @@
 // server arrives first. A side test (a dearer model labels) is newer here and answers sooner. The page
 // used to open on it.
 // The stored answers of one run can be over 10 MB. Every page used to ask for two such files, now only Summary
-// asks for the one that it shows, when it is opened.
+// asks for the one that it shows, when it is opened. Its table then stays as it is, with its photos and the rows
+// that a reader has opened, when the list of runs comes in again.
 // Run against a local server. The runs and studies are made up here, and every request other than a GET
 // to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/first-run-opened.cjs
@@ -27,6 +28,7 @@ const studies = { running: null, day: { spent_usd: 0, limit_usd: 60, reserved_us
 const run = (id, number) => ({ experiment_id: id, area: AREA, run_number: number, status: 'completed', base_version: 'v0.0', batch_n: 40, k_max: 5,
   cycles_done: 5, accepted: 1, started_at: '2026-12-23T06:06:58Z', cost_usd_total: 1, cycles: [] });
 const runs = [run(SIDE, 2), run(AGREED, 1)];
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 (async () => {
   const browser = await playwright.chromium.launch();
@@ -60,7 +62,7 @@ const runs = [run(SIDE, 2), run(AGREED, 1)];
     // The last iteration was stopped, so it names no image, but it still names the pass it had read.
     const read = { ...run(AGREED, 1), cycles: [{ k: 0, status: 'baseline', test_run_id: 'start' },
       { k: 1, status: 'stopped', train_run_id: 'pass', train_ids: ['a'] }] };
-    const answers = { records: [{ image_id: 'a', sme_truth: 'gen_ai', misalignment_type: 'all_agree', severity: 'low',
+    const answers = { records: [{ image_id: 'a', repo_rel_path: 'data/images/genai-classification/study-1000/a.png', sme_truth: 'gen_ai', misalignment_type: 'all_agree', severity: 'low',
       votes: [{ labeler_id: 'j', model_id: 'anthropic/claude-haiku-5-5-low', label: 'gen_ai', confidence: 0.9 }] }] };
     for (const [view, picked] of [['about', ''], ['lab', `&run=${AGREED}`], ['loop', ''], ['findings', ''], ['summary', '']]) {
       const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
@@ -74,6 +76,7 @@ const runs = [run(SIDE, 2), run(AGREED, 1)];
         if (url.pathname === `/api/experiments/${AGREED}`) return json(read);
         const file = url.pathname.match(/^\/data\/runs\/([^/]+)\/scoring\/misalignment\.json$/)?.[1];
         if (file) { asked.push(file); return json(answers); }
+        if (url.pathname.endsWith('/study-1000/a.png')) return route.fulfill({ contentType: 'image/png', headers: { 'Cache-Control': 'no-store' }, body: PIXEL });
         return route.continue();
       });
       await page.goto(`${origin}/web/?demo=genai${picked}#${view}`, { waitUntil: 'load' });
@@ -82,6 +85,13 @@ const runs = [run(SIDE, 2), run(AGREED, 1)];
       assert.deepEqual(asked, view === 'summary' ? ['start'] : [], `#${view} asked for the answers of ${asked}`);
       await page.evaluate(() => { location.hash = '#summary'; });
       await page.locator('#summaryTable tbody tr').first().waitFor({ timeout: 15000 });
+      const details = page.locator('.experiment-detail-toggle[data-image]'), photo = page.locator('.result-thumb img');
+      await photo.evaluate((img) => { img.first = true; });
+      await details.click();
+      await page.evaluate(() => window.rushApiLoadCatalog());
+      await page.waitForTimeout(500);
+      assert.equal(await details.getAttribute('aria-expanded'), 'true', 'the row that was opened closed again');
+      assert.ok(await photo.evaluate((img) => img.first && img.naturalWidth), 'the photo was drawn again');
       assert.deepEqual(asked, ['start'], `Summary, opened from #${view}, asked for ${asked}`);
       await page.locator('#summaryRefresh').click();
       await page.waitForTimeout(500);

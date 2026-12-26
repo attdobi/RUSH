@@ -199,6 +199,9 @@
 
   async function loadRecords() {
     const runId = $('#summaryEvalSelect')?.value || '';
+    // The list of runs comes in several times while a page loads. Answers that are on show stay as they are, with
+    // their pictures and the rows that a reader has opened.
+    if (runId && state.asked?.runId === runId && state.recordsRunId === runId) { renderCycleCard(); return; }
     const token = ++state.loadToken;
     state.expanded.clear();
     state.limit = PAGE;
@@ -211,7 +214,6 @@
     setStatus('Loading responses…');
     const tableHost = $('#summaryTable');
     if (tableHost) tableHost.innerHTML = skeleton('Loading responses');
-    // When the list of models comes in, all of this is drawn again. That needs no second request.
     if (state.asked?.runId !== runId) state.asked = { runId, answers: answersOf(runId) };
     const records = await state.asked.answers;
     if (token !== state.loadToken) return;
@@ -489,6 +491,14 @@
     </div>`;
   }
 
+  // The pictures move into the new table. A photo may not be kept, so a new one could be loaded again.
+  function draw(host, html) {
+    const pictures = () => [...host.querySelectorAll('.result-thumb img')];
+    const had = new Map(pictures().map((img) => [img.getAttribute('src'), img]));
+    host.innerHTML = html;
+    pictures().forEach((img) => img.replaceWith(had.get(img.getAttribute('src')) || img));
+  }
+
   function renderTable() {
     const host = $('#summaryTable');
     if (!host) return;
@@ -565,7 +575,7 @@
       return row + detail;
     }).join('');
     state.opened = null;
-    host.innerHTML = `${overview}
+    draw(host, `${overview}
       <div class="summary-table-wrap"><table class="summary-table" aria-label="Judge responses by image">
         <thead><tr>
           <th scope="col">Image</th><th scope="col">Right answer</th><th scope="col" title="What most judges answered">Majority</th>
@@ -573,7 +583,7 @@
           <th scope="col" title="How many judges were wrong">Agreement</th><th scope="col"><span class="results-vh">Details</span></th>
         </tr></thead>
         <tbody>${body}</tbody>
-      </table></div>${ranked.length > state.limit ? `<button type="button" class="ui-btn summary-more" data-summary-more>Show ${Math.min(PAGE, ranked.length - state.limit)} more of ${ranked.length - state.limit}</button>` : ''}`;
+      </table></div>${ranked.length > state.limit ? `<button type="button" class="ui-btn summary-more" data-summary-more>Show ${Math.min(PAGE, ranked.length - state.limit)} more of ${ranked.length - state.limit}</button>` : ''}`);
     host.querySelector('[data-summary-more]')?.addEventListener('click', () => {
       const next = state.limit;
       state.limit += PAGE;
