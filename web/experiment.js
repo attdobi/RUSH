@@ -2863,6 +2863,7 @@
     const runId = cycle.train_run_id;
     // The pass of a large study is too much to load for a few images. A tap asks for one (change-images.js).
     if (cycle.anchors?.length && cycle.anchors.every((a) => a.repo_rel_path && a.votes?.length)) return ofIteration(cycle, cycle.anchors);
+    if (!cycle.anchors?.length && !cycle.anchor_ids?.length) return []; // It names no image to look up there.
     const records = await loadMisalignmentRecords(runId);
     const fullByImage = new Map(records.map((r) => [String(r.image_id), r]));
     const fromRecord = (r) => ({

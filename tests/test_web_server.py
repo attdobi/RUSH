@@ -137,6 +137,9 @@ def test_long_text_goes_out_packed_to_those_who_can_read_it(web_server, tmp_path
         run = tmp_path / f"data/studies/study-20261223T0000{n:02d}-abcdef/study.json"
         run.parent.mkdir(parents=True)
         run.write_text(json.dumps({"live": True, "study": "digits", "status": "completed", "steps": []}), encoding="utf-8")
+    answers = tmp_path / "data/runs/r1/scoring/misalignment.json"
+    answers.parent.mkdir(parents=True)
+    answers.write_text(json.dumps([{"image": str(tmp_path / "a.png")}] * 500), encoding="utf-8")
 
     def ask(path: str, method: str = "GET", **headers: str):
         conn = http.client.HTTPConnection(*web_server.server_address, timeout=5)
@@ -146,9 +149,10 @@ def test_long_text_goes_out_packed_to_those_who_can_read_it(web_server, tmp_path
         conn.close()
         return response, body
 
-    for path in ("/api/studies", "/web/", "/web/lab.js"):
+    for path in ("/api/studies", "/web/", "/web/lab.js", "/data/runs/r1/scoring/misalignment.json"):
         plain, whole = ask(path)
         assert plain.status == 200 and plain.getheader("Content-Encoding") is None
+        assert str(tmp_path).encode() not in whole  # Also packed, no folder of this host goes out.
         assert ask(path, Accept_Encoding="gzip;q=0")[0].getheader("Content-Encoding") is None
         packed, body = ask(path, Accept_Encoding="br, gzip")
         assert (packed.status, packed.getheader("Content-Encoding"), packed.getheader("Vary")) == (200, "gzip", "Accept-Encoding")

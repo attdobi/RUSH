@@ -14,6 +14,7 @@
     limit: PAGE,
     list: [],          // experiment summaries for the active area
     exp: null,         // selected experiment detail
+    asked: null,       // the child run asked for last, with its answers on their way
     records: null,     // misalignment records of the selected child run
     recordsRunId: null,
     expanded: new Set(),
@@ -186,6 +187,16 @@
 
   // ---- records --------------------------------------------------------------
 
+  // All answers of one run, over 10 MB for 10,000 digits. Null when they cannot be had.
+  async function answersOf(runId) {
+    try {
+      // scoring/ carries the FULL audit trail (web/ exports truncate).
+      const url = `/data/runs/${encodeURIComponent(runId)}/scoring/misalignment.json`;
+      const response = await fetch(window.cacheBust ? window.cacheBust(url) : url);
+      return response.ok ? (await response.json())?.records || [] : null;
+    } catch (err) { return null; }
+  }
+
   async function loadRecords() {
     const runId = $('#summaryEvalSelect')?.value || '';
     const token = ++state.loadToken;
@@ -200,13 +211,9 @@
     setStatus('Loading responses…');
     const tableHost = $('#summaryTable');
     if (tableHost) tableHost.innerHTML = skeleton('Loading responses');
-    let records = null;
-    try {
-      // scoring/ carries the FULL audit trail (web/ exports truncate).
-      const url = `/data/runs/${encodeURIComponent(runId)}/scoring/misalignment.json`;
-      const response = await fetch(window.cacheBust ? window.cacheBust(url) : url);
-      if (response.ok) records = (await response.json())?.records || [];
-    } catch (err) { /* handled below */ }
+    // When the list of models comes in, all of this is drawn again. That needs no second request.
+    if (state.asked?.runId !== runId) state.asked = { runId, answers: answersOf(runId) };
+    const records = await state.asked.answers;
     if (token !== state.loadToken) return;
     state.records = records;
     state.recordsRunId = runId;
@@ -606,13 +613,14 @@
     $('#summaryCycleSelect')?.addEventListener('change', () => { populateEvalSelect(); loadRecords(); });
     $('#summaryEvalSelect')?.addEventListener('change', () => loadRecords());
     $('#summaryOnlyMisaligned')?.addEventListener('change', () => { state.limit = PAGE; renderTable(); });
-    $('#summaryRefresh')?.addEventListener('click', () => loadRuns());
-    window.addEventListener('rush-api-catalog', () => loadRuns());
-    // Lazy-load the first time the view is opened (cheap no-op afterwards).
+    $('#summaryRefresh')?.addEventListener('click', () => { state.asked = null; loadRuns(); });
+    // Loads the first time the view is opened, never before: the answers of one run can be over 10 MB.
+    const open = () => document.body.classList.contains('view-summary');
+    window.addEventListener('rush-api-catalog', () => { if (open() || state.list.length) loadRuns(); });
     window.addEventListener('rush-view-changed', (event) => {
       if (event.detail?.view === 'summary' && !state.list.length) loadRuns();
     });
-    if (document.body.classList.contains('view-summary')) loadRuns();
+    if (open()) loadRuns();
   }
 
   if (typeof window.rushApiOnReady === 'function') {
