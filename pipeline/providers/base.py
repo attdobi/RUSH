@@ -214,6 +214,8 @@ class LabelResponse:
     # When one provider request covers many images this selects the billing
     # tier. The item-level input_tokens field is only its allocated share.
     request_input_tokens: int | None = None
+    # What a Decisions model gives for every label, in place of a reason.
+    probabilities: dict[str, float] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serializable shape for downstream persistence."""

@@ -146,6 +146,39 @@ def test_the_program_counts_how_sure_a_judge_should_be():
     assert [r.name for r in rule_pool.by_count([missed], answers, 3, truth, known={rules[0].doc["rule"]})] == ["k3-c1"]
 
 
+def test_the_simplest_set_shows_the_surest_mistakes_of_every_label_in_turn():
+    truth = dict(a="8", b="8", c="8", d="9", e="9", f="4", g="4")
+    said = dict(a=("9", .6), b=("9", .9), c=("3", .7), d=("4", None), e=("7", .5), f=("4", .99), g=("9", .2))
+    # One for each label first, the surest in front. A right answer is never shown, however sure it was.
+    in_turn = (("8", "b"), ("9", "e"), ("4", "g"), ("8", "c"), ("9", "d"), ("8", "a"))
+    assert rule_pool.surest_mistakes(said, truth, 10) == in_turn
+    assert rule_pool.surest_mistakes(said, truth, 3) == in_turn[:3]
+    rule = rule_pool.the_surest(said, truth, 2, 4, 1)
+    assert (rule.name, rule.doc["rule"], rule.examples) == ("k2-e4", BY_EXAMPLE, in_turn)
+    assert rule.sheet == {"wrong_ids": [i for _, i in in_turn], "right_ids": []}
+
+
+def test_pictures_drawn_by_chance_have_the_labels_of_the_ones_they_stand_for():
+    truth = {f"{label}{n}": label for label in "489" for n in range(30)}
+    shown = (("8", "80"), ("9", "91"), ("8", "82"), ("4", "43"))
+    sets = [rule_pool.drawn_like(shown, truth, seed=str(n)) for n in range(5)]
+    for drawn in sets:
+        assert [label for label, _ in drawn] == ["8", "9", "8", "4"] == [truth[i] for _, i in drawn]
+        assert len(set(drawn)) == 4
+    assert len(set(sets)) == 5 and rule_pool.drawn_like(shown, truth, seed="0") == sets[0]
+    with pytest.raises(ValueError):     # There are not as many of them.
+        rule_pool.drawn_like(shown, {"80": "8", "91": "9", "43": "4"}, seed="0")
+
+
+def test_a_rule_gives_up_the_pictures_that_have_no_room():
+    def rules():
+        return [_rule(1), _rule(2, examples=(("8", "a"), ("9", "b"))),
+                _rule(3, examples=(("8", "c"), ("9", "d"), ("4", "e")), by_example=True)]
+
+    for room, left in ((5, {1: 0, 2: 2, 3: 3}), (1, {1: 0, 2: 1, 3: 1}), (0, {1: 0, 2: 0})):
+        assert {r.writer: len(r.examples) for r in rule_pool.that_fit(rules(), room)} == left
+
+
 # ---- a run --------------------------------------------------------------------------------------
 
 WIDE = DEEPER[:DEEPER.index("--first-batch-n")]
@@ -369,6 +402,51 @@ def test_after_a_kept_rule_new_examples_are_drawn_from_the_mistakes_that_are_lef
     first, second = ({e["image_id"] for n in (1, 2) for e in rows[f"k{k}-e{n}"]["examples"] if e["label"] == "flag"}
                      for k in (1, 2))
     assert first <= wide["one"] | wide["two"] and second <= wide["one"]
+
+
+def test_one_set_can_show_the_mistakes_that_the_judge_was_surest_of(wide, monkeypatch):
+    # Nothing is kept here, so a second round finds the same mistakes.
+    monkeypatch.setattr(rule_pool, "worth_a_check", lambda *_, **__: [])
+    truth = wide["truth"]
+    wide["sure"].update({i: .5 + n / 1000 for n, i in enumerate(sorted(truth, key=lambda i: i[::-1]))})
+    state, steps, _ = wide["go"]("Nothing", options=[
+        "--example-pictures", "2", "--rules-by-example", "2", "--surest-mistakes", "--k-max", "2"])
+    assert state["surest_mistakes"] and "max_pictures" not in state
+    sets = {row["rule_id"]: row for row in state["pool"] if row.get("by_example")}
+    # It takes the place of the last set, once. Showing it again would teach nothing new.
+    assert [row["title"] == "Misread: the surest mistakes" for row in sets.values()] == [False, True, False, False]
+    look = question_pool.half_to_look_at(steps[0]["train_ids"])
+    missed = sorted((i for i in look if truth[i] == "flag"), key=wide["sure"].get, reverse=True)
+    assert [e["image_id"] for e in sets["k1-e2"]["examples"]] == missed[:12]
+
+
+def test_a_graph_never_shows_more_pictures_than_it_may(wide):
+    state, steps, told = wide["go"]("Half one", "Nothing", "Nothing 2", options=[
+        "--example-pictures", "2", "--rules-by-example", "2", "--max-pictures", "5", "--k-max", "2",
+        "--trial-part", "6"])
+    assert state["max_pictures"] == 5 and [c["status"] for c in steps] == ["accepted", "accepted"]
+    pool = {row["rule_id"]: row for row in state["pool"]}
+    # The set would show twelve.
+    assert [len(pool[name]["examples"]) for name in ("k1-e1", "k1-e2")] == [4, 5]
+    shown = [len(example_pictures(load_policy_markdown(wide["out"].parents[1] / f"policy-graph/{AREA}/{version}")))
+             for version in (c["new_version"] for c in steps)]
+    assert shown[0] in (4, 5) and shown[1] == 5
+    # In the second step a rule brings only the pictures that still fit.
+    later = [row for row in pool.values() if row["trial"] and row["trial"]["step"] == 2]
+    assert later and {len(row["examples"]) for row in later} == {5 - shown[0]}
+    assert "together with 4 labeled pictures from your examples" in told[0]["gate_context"]["training_check"]
+
+
+@pytest.mark.parametrize("options, needs", [
+    (["--example-pictures", "2", "--rules-by-example", "1", "--surest-mistakes"], "--surest-mistakes needs"),
+    (["--example-pictures", "2", "--rules-by-example", "4", "--clusters", "2", "--surest-mistakes"],
+     "--surest-mistakes needs"),
+    (["--max-pictures", "10"], "--max-pictures needs --example-pictures"),
+    (["--example-pictures", "2", "--max-pictures", "-1"], "--max-pictures needs --example-pictures")])
+def test_choices_about_pictures_need_pictures(capsys, options, needs):
+    code = graph_cli.main(["--area", AREA, "--models", "openai/gpt-6-luna-low", "--seed", "42",
+                           "--policy-version", "v0.0", "--screen-scope", "seen", *WIDE, "--writers", "3", *options])
+    assert code == 2 and needs in capsys.readouterr().err
 
 
 def test_a_mistake_is_shown_next_to_the_other_one_of_its_pair():

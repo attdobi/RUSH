@@ -42,6 +42,8 @@ Then the study says so under ``fewer_labelers``, and its record repeats it.
 It holds for the simple question and for a graph, from the first reading to the final one.
 With one image per request, ``order`` says how its parts follow each other, if not image,
 question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study as well.
+``at_once`` is how many requests each judge has open at a time. A model on a card of our own gets
+one at a time without it, because its server may have no more room.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -84,7 +86,7 @@ from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
-from pipeline.providers import anthropic_files, kg_label  # noqa: E402
+from pipeline.providers import anthropic_files, kg_label, registry  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
@@ -103,7 +105,8 @@ DIRECT_UNANSWERED = 6
 # What a study repeats from its final reading. The rest is in the reading's own record.
 FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts", "cutoff",
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
-                "against_control", "controls_against_simple")
+                "against_control", "controls_against_simple",
+                "against_surest_pictures", "against_random_pictures", "picture_sets")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
@@ -575,7 +578,7 @@ class Runner:
             raise StudyStopped(self._early())
         child = subprocess.Popen(argv, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, bufsize=1, env={**os.environ, **self._photos(), **self._examples(),
-                                                            **self._order()})
+                                                            **self._order(), **self._own_card()})
         self.children.add(child)
         if self.stopping or self.at_limit:
             self._end_children()
@@ -599,6 +602,10 @@ class Runner:
     def _order(self) -> dict[str, str]:
         """How requests with one image are laid out. A study that does not say has the usual order."""
         return {kg_label.ORDER_VAR: self.study.get("order", "")}
+
+    def _own_card(self) -> dict[str, str]:
+        """How many requests a model on a card of our own reads side by side: ``at_once``, if the study has it."""
+        return {registry.LOCAL_AT_ONCE_VAR: str(self.study["at_once"])} if "at_once" in self.study else {}
 
     def _upload(self, step: dict) -> None:
         """The photos of this step, without those that are there already."""

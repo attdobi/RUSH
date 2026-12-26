@@ -41,6 +41,16 @@ test('each labeled digit is one node, tied to its step, its right answer and wha
   assert.equal(model.links.filter((link) => link.kind === 'shows' && link.targetId === 'digit:d10').length, 2);
 });
 
+test('a set of the surest mistakes is no rule in words', () => {
+  // The title that pipeline/experiment/rule_pool.py gives it.
+  const web = load(), sure = rule(1, 'Misread: the surest mistakes', Array.from({ length: 12 }, (_, i) => digit(50 + i, String(i % 10), '3')));
+  const woven = web.weave({ area: 'MNIST_Digits', version: 'v2.0', nodes: [root, sure] }, ['v2.0']);
+  assert.ok(woven);
+  const model = { web: woven, nodes: [{ ...root }, { ...sure }], links: [] };
+  web.extend(model, woven, ROOT, () => {});
+  assert.deepEqual(model.nodes.filter((node) => node.kind === 'change').map((node) => [node.inWords, node.digits.length]), [[false, 12]]);
+});
+
 test('only a digit graph with enough labeled digits is drawn this way', () => {
   const web = load();
   assert.equal(build(web, 1), null, 'one rule with two digits, and no later step is known');

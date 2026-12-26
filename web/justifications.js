@@ -80,6 +80,9 @@
   const word = (label) => window.rushStudyFormat?.label(String(label)) || String(label);
   const fact = (term, value) => `<div><dt>${esc(term)}</dt><dd>${value}</dd></div>`;
   const hasValue = value => value !== null && value !== undefined && value !== '';
+  const reasonHtml = (vote) => (vote.justification ? `<p class="justifications-text">${esc(vote.justification)}</p>`
+    : vote.probabilities ? `<p class="justifications-text">This model gives no reason, only how likely each answer is: ${esc(window.rushStudyFormat.chances(vote.probabilities))}.</p>`
+      : '<p class="justifications-muted">No justification text available for this vote.</p>');
 
   // `was`: the same judge's answer before a change that was tried on this image.
   function renderVote(vote, truth, was, citedRule) {
@@ -112,11 +115,9 @@
         <span class="ui-chip${tone === 'plain' ? '' : ` ui-chip--${tone}`}"><span class="justifications-vote-kicker">said</span> <strong>${esc(word(label))}</strong></span>
       </header>
       <dl class="result-facts">${facts}</dl>
-      ${vote.justification
-        ? `<p class="justifications-text">${esc(vote.justification)}</p>`
-        : '<p class="justifications-muted">No justification text available for this vote.</p>'}
+      ${reasonHtml(vote)}
       ${was ? `<details class="justifications-before"><summary>${was.label === vote.label ? 'It said the same before the change' : `Before the change it said <strong>${esc(hasValue(was.label) ? word(was.label) : 'nothing')}</strong>`}</summary>
-        <p class="justifications-text">${esc(was.justification || 'No justification text available for this vote.')}</p></details>` : ''}
+        ${reasonHtml(was)}</details>` : ''}
       ${citations.length ? `<div class="justifications-cited"><span class="ui-kicker">Cited rules</span><div class="justifications-citations">${citations.map(id => `<button type="button" class="justifications-citation" data-policy-node-id="${attr(id)}">${esc(id)}</button>`).join('')}</div></div>` : ''}
       ${quotes.map(quote => `<blockquote class="justifications-quote">${esc(quote)}</blockquote>`).join('')}
     </article>`;

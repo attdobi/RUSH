@@ -44,4 +44,5 @@ class StoredAnswers:
             image_id=image_id, model_id=model_id, label=vote["label"], l2_label="",
             justification=vote.get("justification", ""), confidence=vote.get("confidence"),
             difficulty=None, is_boundary=None, raw_provider_payload={}, error=None, latency_ms=0, attempts=1,
-            cost_usd=0.0, **{name: vote[name] for name in _PREPARED if name in vote}), vote["run_id"]
+            cost_usd=0.0, probabilities=vote.get("probabilities"),
+            **{name: vote[name] for name in _PREPARED if name in vote}), vote["run_id"]

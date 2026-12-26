@@ -249,7 +249,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.signal, "signal", lambda *_: None)
     calls = []
     script = {"dropped": 0, "dropped_for_good": 0, "refused": 0, "canceled_at": None, "ending": cli.Stopped("canceled"),
-              "exits": [], "once": []}
+              "exits": [], "once": [], "teaches_nothing": None}
     monkeypatch.setattr(judge_pass, "wait", lambda *_, **__: None)
 
     def arg(argv, name):
@@ -266,8 +266,10 @@ def world(tmp_path, monkeypatch):
             folder = tmp_path / "data/runs" / arg(argv, "--run-id")
             folder.mkdir(parents=True)
             wanted = arg(argv, "--sample-ids").split(",")
+            name = arg(argv, "--policy-graph-version-label") or arg(argv, "--policy-version")
+            knows = name != "v0.0" and not (script["teaches_nothing"] and script["teaches_nothing"] in name)
             rows = [dict(image_id=i, model_id=m, labeler_id=m, confidence=.8, justification="a cue",
-                         label=answer(i, arg(argv, "--policy-version") != "v0.0"),
+                         label=answer(i, knows),
                          prompt_version="kg-brief-v1",
                          policy_graph_version=f"{AREA}.{arg(argv, '--policy-version')}")
                     for m in models for i in wanted]
@@ -319,7 +321,7 @@ def world(tmp_path, monkeypatch):
 
     def go(*extra, live=True, plan="final", tree_run=TREE_RUN, tuned=True):
         argv = ["--area", AREA, "--split-plan", str(tmp_path / f"{plan}.json"), "--manifest", str(manifest),
-                "--policy", "graph=exp-20261222T000000-aaaaaa", "--policy", f"tree={tree_run}",
+                "--policy", "graph=exp-20261222T000000-aaaaaa", *(["--policy", f"tree={tree_run}"] if tree_run else []),
                 *(["--tune-votes", str(tune)] if tuned else []), "--out-dir", str(tmp_path / "out"), *extra]
         code = cli.main(argv + (["--live", "--allow-spend"] if live else []))
         found = sorted((tmp_path / "out").glob("*/final.json"))
@@ -374,6 +376,110 @@ def test_only_the_judges_read_a_graph_that_comes_with_example_pictures(world):
     before, after = (one["policies"][0] for one in (plain, state))
     assert "example_pictures" not in before and after["example_pictures"] == 1
     assert before["fingerprint"] != after["fingerprint"]
+
+
+def _show(world, *labels):
+    """The graph now shows a labeled training picture for each of these labels."""
+    (rule,) = (world["root"] / "policy-graph" / AREA / "v1.1").glob("*learned*")
+    rule.write_text(kg_label.with_examples(rule.read_text(), [
+        (label, f"fit{2 * n + (label == 'flag'):02d}.png") for n, label in enumerate(labels, 20)]))
+
+
+def test_the_graph_stands_beside_as_many_pictures_chosen_without_growth(world):
+    _show(world, "flag", "no_flag", "flag")
+    world["script"]["teaches_nothing"] = ".pictures-"
+    code, state = world["go"]("--max-cost-usd", "9", "--picture-controls", "2", "--readings", "2")
+    assert code == 0 and state["status"] == "completed"
+    sets = {name: [[(one["label"], one["image_id"]) for one in shown] for shown in sets]
+            for name, sets in state["picture_sets"].items()}
+    # Luna was equally sure of all its mistakes on the training images, so the first ones count.
+    assert sets[final.SUREST] == [[("flag", "fit01"), ("flag", "fit03"), ("flag", "fit05")]]
+    first, second = sets[final.BY_CHANCE]
+    assert first != second and [[label for label, _ in shown] for shown in (first, second)] == [
+        ["flag", "no_flag", "flag"]] * 2
+    # Only the primary reader sees them, every set once in each round.
+    rows = {(r["policy"], r["reader"]): r["readings"] for r in state["results"] if r["policy"] in sets}
+    assert rows == {(final.SUREST, LUNA): 2, (final.BY_CHANCE, LUNA): 4}
+    # They come the way a graph shows its pictures, with no word about them.
+    folder = world["root"] / "out" / state["reading_id"]
+    for n, shown in enumerate((*sets[final.SUREST], first, second)):
+        policy = load_policy_markdown(folder / f"pictures-{n}")
+        assert kg_label.learned_rules(policy, AREA) == [kg_label.BY_EXAMPLE]
+        assert kg_label.example_pictures(policy) == tuple((label, f"{i}.png") for label, i in shown)
+    # The graph is the better choice here, and the surest mistakes are no better than chance.
+    found = {name: {arm: (row["verdict"], row["readings"], row["accuracy"]["change"])
+                    for arm, row in state[name].items()}
+             for name in ("against_surest_pictures", "against_random_pictures")}
+    assert found == {"against_surest_pictures": {"graph": ("better", 2, .5)},
+                     "against_random_pictures": {"graph": ("better", 4, .5), final.SUREST: ("no answer", 4, 0)}}
+    # The study keeps the three verdicts it always had.
+    assert set(state["verdicts"]) == set(final.MAIN)
+
+
+def test_more_sets_of_pictures_can_join_a_finished_reading(world):
+    _show(world, "flag", "flag")
+    paid = ("--max-cost-usd", "9", "--picture-controls")
+    _, first = world["go"](*paid, "1", "--reading-id", "final-1")
+    before = len(world["calls"])
+    # The same reading again, or one with more sets that pays for everything once more, is refused.
+    for again in (("1",), ("3",), ("1", "--answers-from", "final-1")):
+        assert world["go"](*paid, *again, "--reading-id", "final-2")[0] == 2
+    assert len(world["calls"]) == before
+    code, state = world["go"](*paid, "3", "--reading-id", "final-2", "--answers-from", "final-1")
+    assert code == 0 and state["picture_sets"][final.BY_CHANCE][:1] == first["picture_sets"][final.BY_CHANCE]
+    # Only the primary reader is asked again, and only for the pictures.
+    asked = [dict(zip(argv, argv[1:])) for argv in world["calls"][before:]]
+    assert [(one["--models"], one["--policy-graph-version-label"]) for one in asked] == [
+        (LUNA, f"{AREA}.pictures-{n}") for n in range(4)]
+    assert state["against_random_pictures"]["graph"]["readings"] == 3
+
+
+@pytest.mark.parametrize("shown, settings", [
+    (["flag"] * 2, dict(tuned=False)), ([], {}), (["flag"] * (N // 2 + 1), {})])
+def test_other_pictures_need_a_graph_with_pictures_and_enough_mistakes(world, capsys, shown, settings):
+    if shown:
+        _show(world, *shown)
+    assert world["go"]("--max-cost-usd", "9", "--picture-controls", "2", **settings)[0] == 2
+    said = capsys.readouterr().err
+    assert ("hold only 50 mistakes" if len(shown) > 2 else "needs a graph that shows labeled pictures") in said
+    assert not world["calls"]
+
+
+def test_a_decisions_model_can_be_the_reader_that_learned(world, capsys):
+    ours = "decisions/local/jev-2b"
+    alone = ("--judges", ours, "--primary", ours, "--per-request", "1", "--max-cost-usd", "5")
+    # A tree would only fail at its turn, after the graph has been read.
+    assert world["go"](*alone, "--apis", "", tuned=False)[0] == 2
+    assert world["go"]("--apis", ours, "--max-cost-usd", "5", tree_run=None)[0] == 2
+    assert capsys.readouterr().err.count("reads as one of the --judges, and only graphs so far") == 2
+    _show(world, "flag")
+    code, state = world["go"](*alone, "--apis", "", tuned=False, tree_run=None)
+    assert code == 0 and {(r["policy"], r["reader"]) for r in state["results"]} == {
+        (policy, ours) for policy in (final.SIMPLE, final.SIMPLE_AGAIN, final.TWICE, "graph")}
+    assert state["verdicts"]["graph against simple question"]["verdict"] == "better"
+    # It reads one image at a time. OpenAI's service takes several, and then chance counts requests.
+    luna = "decisions/gpt-6-luna"
+    world["go"]("--judges", f"{luna},{ours}", "--primary", luna, "--per-request", "25", "--max-cost-usd", "5",
+                "--apis", "", "--out-dir", str(world["root"] / "other"), tuned=False, tree_run=None)
+    state = json.loads(next((world["root"] / "other").glob("*/final.json")).read_text())
+    assert {reader: rows["graph against simple question"]["requests"]
+            for reader, rows in state["comparisons"].items()} == {luna: N // 25, ours: N}
+
+
+def test_a_chat_model_on_a_card_of_our_own_reads_every_image_alone_and_for_free(world):
+    _show(world, "flag")
+    ours = "local/qwen4-35b-a3b-low"
+    _, state = world["go"]("--judges", f"{LUNA},{ours}", "--primary", LUNA, "--max-cost-usd", "5", "--apis", "",
+                           tuned=False, tree_run=None)
+    # Beside a judge that takes ten at once, each is counted by its own requests.
+    assert {reader: rows["graph against simple question"]["requests"]
+            for reader, rows in state["comparisons"].items()} == {LUNA: N // 10, ours: N}
+    # Its first pass needs no money in hand. A hosted judge's does.
+    for judge, passes in ((LUNA, 0), (ours, 1)):
+        before = len(world["calls"])
+        world["go"]("--judges", judge, "--primary", judge, "--max-cost-usd", "0.04", "--apis", "", "--out-dir",
+                    str(world["root"] / f"poor-{passes}"), tuned=False, tree_run=None)
+        assert len(world["calls"]) - before == passes
 
 
 def test_a_completed_reading_keeps_every_answer(world):

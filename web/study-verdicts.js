@@ -22,6 +22,10 @@
   const TUNED = 'simple question, tuned cutoff', NEUTRAL = 'simple question with a neutral rule', TWICE = 'simple question asked twice, one yes is enough';
   const CONTROLS = { [TUNED]: 'a tuned cutoff', [TWICE]: 'asking twice and counting either yes', [NEUTRAL]: 'a neutral rule', 'simple question, asked again where the tree asks': 'asking the question again' };
   const SIMPLE = ' against simple question';
+  // Labeled pictures help a judge even when nobody grew a graph to choose them. So a graph that shows some
+  // also stands beside as many that were chosen more simply.
+  const PICTURES = { against_surest_pictures: 'as many pictures of its surest mistakes', against_random_pictures: 'as many pictures drawn by chance' };
+  const SUREST = 'as many pictures: its surest mistakes';
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
@@ -77,7 +81,7 @@
   }
   const isTable = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   const bothOf = (first, later) => Object.fromEntries(Object.entries({ ...first, ...later }).map(([key, value]) => [key,
-    ['verdicts', 'comparisons', 'controls_against_simple', 'against_control', 'against_tuned_cutoff', 'against_asked_twice', 'against_best_start'].includes(key) && isTable(value) && isTable(first[key]) ? { ...value, ...first[key] } : value ?? first[key]]));
+    ['verdicts', 'comparisons', 'controls_against_simple', 'against_control', 'against_tuned_cutoff', 'against_asked_twice', 'against_best_start', ...Object.keys(PICTURES)].includes(key) && isTable(value) && isTable(first[key]) ? { ...value, ...first[key] } : value ?? first[key]]));
   // A study can read a second set of final images, such as photos of other generators. The first
   // final test gives the verdict. Those after it stand beside it and change nothing.
   const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
@@ -133,12 +137,12 @@
   // The controls that may explain a gain: one that a winner did not beat, or one that got better as well
   // and that a gain which is not proven does not go beyond.
   function doubts({ final }, arm) {
-    const { verdict } = final.verdicts?.[arm + SIMPLE] || {};
-    return Object.keys(CONTROLS).filter((control) => {
-      const rival = rivals(final, control)[arm];
-      return rival && (verdict === 'better' ? rival.verdict !== 'better'
-        : verdict === 'better, not proven' && !rival.verdict.startsWith('better') && final.controls_against_simple?.[control]?.verdict?.startsWith('better'));
-    }).map((control) => CONTROLS[control]);
+    const { verdict, right_before: simple } = final.verdicts?.[arm + SIMPLE] || {};
+    const explains = (rival, gained) => rival && (verdict === 'better' ? rival.verdict !== 'better'
+      : verdict === 'better, not proven' && !rival.verdict.startsWith('better') && gained);
+    return [
+      ...Object.keys(CONTROLS).filter((control) => explains(rivals(final, control)[arm], final.controls_against_simple?.[control]?.verdict?.startsWith('better'))).map((control) => CONTROLS[control]),
+      ...Object.keys(PICTURES).filter((key) => explains(final[key]?.[arm], final[key]?.[arm]?.right_before > simple)).map((key) => PICTURES[key])];
   }
 
   // "graph against simple question" → "Graph against the simple question"
@@ -154,7 +158,9 @@
   // What moved and how sure that is.
   function factsHtml(v) {
     const p = v.p_adjusted ?? v.p;
-    const numbers = [v.recall && change('Recall', v.recall), v.fpr && change('FPR', v.fpr), Number.isFinite(p) && chance(p)].filter(Boolean).join(', ');
+    // Digits have no false alarms to weigh. There the share of right answers says it all.
+    const rates = v.recall ? [change('Recall', v.recall), v.fpr && change('FPR', v.fpr)] : [v.accuracy && change('Right answers', v.accuracy)];
+    const numbers = [...rates, Number.isFinite(p) && chance(p)].filter(Boolean).join(', ');
     const facts = [v.why && esc(capital(v.why)), numbers].filter(Boolean);
     return facts.length ? `<small>${facts.join('. ')}.</small>` : '';
   }
@@ -179,6 +185,20 @@
         own && own < readings ? ` It read them ${own === 1 ? 'once' : `${count(own)} times`}, which stands beside ${count(readings)} readings of the graph and the tree.` : readings > 1 ? ` It read them ${count(readings)} times, so as many readings of the graph and the tree count here.` : ''}</p>
       <ul>${rows.map(([arm, v]) => `<li><b>The ${esc(armName(step, arm))}, read by ${esc(readerName(learner))}</b>${chip(v.verdict)}
         <p>${count(v.right_after)} right, against ${count(v.right_before)}.</p>${factsHtml(v)}</li>`).join('')}</ul>`;
+  }
+  // As many labeled pictures as the graph shows, without a graph, and which ones they were.
+  function samePictures(step) {
+    const { against_surest_pictures: surest, against_random_pictures: random, picture_sets: sets, primary_reader: learner } = step.final;
+    const rows = [['The graph, against pictures of its surest mistakes', surest?.graph], ['The graph, against pictures drawn by chance', random?.graph],
+      ['Its surest mistakes, against pictures drawn by chance', random?.[SUREST]]].filter(([, v]) => v && heard(step, v));
+    if (!rows.length) return '';
+    const own = sets?.[SUREST]?.[0] || [], drawn = Object.entries(sets || {}).flatMap(([name, found]) => (name === SUREST ? [] : found));
+    const shown = [['Its surest mistakes', own], ...drawn.map((one, at) => [`Drawn by chance, set ${at + 1}`, one])].filter(([, one]) => one.length);
+    return `<h4>Against as many labeled pictures, chosen more simply</h4>
+      <p>The graph shows ${own.length ? count(own.length) : 'some'} labeled training images. ${esc(readerName(learner))} also saw as many without any rule: once the images it got wrong while it was most sure, and ${
+        drawn.length > 1 ? `${count(drawn.length)} sets` : 'one set'} drawn by chance. A graph is worth growing only if it beats both.</p>
+      <ul>${rows.map(([title, v]) => rowHtml(title, v)).join('')}</ul>${
+        shown.length ? fold('pictures', step, 'The pictures it saw instead', shown.map(([title, one]) => picturesHtml(one, `${title}, each with its right answer`)).join('')) : ''}`;
   }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
@@ -272,7 +292,7 @@
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${bestStart(step)}
+      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${samePictures(step)}${bestStart(step)}
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step, results)}</div>`;
   }
 

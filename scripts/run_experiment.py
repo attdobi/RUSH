@@ -56,10 +56,11 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from statistics import fmean
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,8 +94,8 @@ from pipeline.policy_diff import (  # noqa: E402
     propose_diff,
     reject_proposal,
 )
-from pipeline.providers import anthropic_files, kg_label, retries  # noqa: E402
-from pipeline.runner import DEFAULT_PROMPT_VERSION  # noqa: E402
+from pipeline.providers import anthropic_files, decisions, kg_label, retries  # noqa: E402
+from pipeline.runner import DEFAULT_PROMPT_VERSION, reads_alone  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
@@ -641,6 +642,17 @@ def _partners(records: Iterable[SampleRecord], ids: Iterable[str]) -> dict[str, 
     return other
 
 
+def _explained(vote: dict, prompt: str, classes: Collection[str]) -> bool:
+    """Whether a vote says how sure its judge was, and why. Decisions models give all probabilities instead."""
+    if prompt == kg_label.LABEL_ONLY:
+        return True
+    score = vote.get("confidence")
+    if decisions.is_decision_model(vote["model_id"]):
+        scores = vote.get("probabilities") or {}
+        return scores.keys() == set(classes) and scores[vote["label"]] == score
+    return type(score) in (float, int) and 0 <= score <= 1 and bool((vote.get("justification") or "").strip())
+
+
 def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None:
     """Reject incomplete or mismatched judge batches before they change a rule.
 
@@ -654,13 +666,10 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask) -> None
     prompt = request.get("judge_prompt", kg_label.BRIEF)
     try:
         for vote in exp.load_votes(_run_dir(run_id)):
-            score = vote.get("confidence")
-            explained = prompt == kg_label.LABEL_ONLY or (
-                type(score) in (float, int) and 0 <= score <= 1 and (vote.get("justification") or "").strip())
             if (vote.get("run_id") != run_id or vote.get("prompt_version") != prompt
                     or vote.get("policy_graph_version") != version or vote.get("label_cache")
                     or vote.get("labeler_id") != vote.get("model_id") or vote.get("label") not in task.classes
-                    or not explained):
+                    or not _explained(vote, prompt, task.classes)):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
         unanswered = Counter(model for model, _ in pairs)
@@ -726,6 +735,18 @@ def _reread_start(
     return {"n": len(truth), "readings": readings}
 
 
+def _chat_model(model: str, *providers: str) -> bool:
+    """Whether the registry has this model from one of these providers."""
+    from pipeline.providers.registry import MODEL_REGISTRY
+
+    return model in MODEL_REGISTRY and MODEL_REGISTRY[model].provider in providers
+
+
+def _hosted(model: str) -> bool:
+    """Whether this is a chat model that is asked over the internet."""
+    return _chat_model(model, "anthropic", "gemini", "openai")
+
+
 def _start_defaults(args: argparse.Namespace) -> None:
     """Resolve an omitted version independently of the newest saved map.
 
@@ -768,7 +789,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--area", choices=(MNIST_POLICY_AREA, DEFAULT_POLICY_AREA, FLAG_POLICY_AREA),
                     default=MNIST_POLICY_AREA)
     ap.add_argument("--models", required=True,
-                    help="Judge panel, comma-separated registry ids (2-5 recommended).")
+                    help="Judge panel, comma-separated registry ids (2-5 recommended). A Decisions model can "
+                         "learn as well: decisions/gpt-6-luna, decisions/gemini-decision-2, or "
+                         "decisions/local/<name> on a server of your own. The last two read one image per "
+                         "request, so they need --batch-size 1.")
     ap.add_argument("--judge-prompt", choices=(DEFAULT_PROMPT_VERSION, *kg_label.VERSIONS),
                     help="Use kg-brief-v1 for the simple start. v0.1 keeps evidence and citations. "
                          "kg-label-v1 asks for labels alone. kg-brief-v1 adds self-reported "
@@ -956,6 +980,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "Half of them show both labels of one kind of mistake, the others mistakes of several "
                          "kinds. Images that come in pairs are shown as pairs if the judges read one image per "
                          "request (default %(default)s).")
+    ap.add_argument("--surest-mistakes", action=argparse.BooleanOptionalAction, default=False,
+                    help="With --rules-by-example of two or more: one of these drafts shows the mistakes that the "
+                         "judge was surest of, one for each label in turn. That is the simplest way to choose "
+                         "pictures, and a graph should do better than that alone.")
+    ap.add_argument("--max-pictures", type=int, default=0, metavar="N",
+                    help="With --example-pictures: a graph never shows more than N labeled pictures. New rules "
+                         "get the room that is left, and with --clusters they share it (default %(default)s, no "
+                         "limit).")
     ap.add_argument("--rules-by-count", action=argparse.BooleanOptionalAction, default=False,
                     help="With --writers, one judge and a yes/no question: also try rules that say how sure "
                          "the judge must be before it gives a label. The program counts on the training "
@@ -1221,9 +1253,16 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --example-pictures needs --writers or --rules-by-example and the brief judge prompt, and "
               "--rules-by-example needs --example-pictures", file=sys.stderr)
         return 2
+    if args.max_pictures < 0 or (args.max_pictures and not args.example_pictures):
+        print("[experiment] --max-pictures needs --example-pictures and must not be below 0", file=sys.stderr)
+        return 2
     if args.clusters and (args.clusters < 2 or max(args.writers, args.rules_by_example) < args.clusters):
         print("[experiment] --clusters needs at least two, and --writers or --rules-by-example with a draft for "
               "each of them", file=sys.stderr)
+        return 2
+    if args.surest_mistakes and (args.rules_by_example < 2 or args.clusters):
+        print("[experiment] --surest-mistakes needs --rules-by-example of two or more, and no --clusters: these "
+              "mistakes are of several kinds", file=sys.stderr)
         return 2
     if args.rules_by_count and not (pooled and task_for_area(args.area).positive_class
                                     and len(args.models.split(",")) == 1):
@@ -1255,15 +1294,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     label_only = args.judge_prompt == kg_label.VERSION
     brief_evidence = args.judge_prompt == kg_label.BRIEF
+    deciding = [m for m in models if decisions.is_decision_model(m)]
+    if deciding and not brief_evidence:
+        print("[experiment] Decisions models answer the simple question. Use --judge-prompt kg-brief-v1.",
+              file=sys.stderr)
+        return 2
+    if args.short_trials and not decisions.gives_reasons(models):
+        print("[experiment] --short-trials leaves out the judges' reasons, and these judges give none",
+              file=sys.stderr)
+        return 2
     if args.judge_prompt in kg_label.VERSIONS:
-        from pipeline.providers.registry import MODEL_REGISTRY
-
         digit_start = area in DIGIT_IMAGE_AREAS and brief_evidence and args.policy_version == "v0.0"
-        if (area != "Generative_AI" and not digit_start) or any(
-            m not in MODEL_REGISTRY or MODEL_REGISTRY[m].provider not in {"openai", "anthropic", "gemini"}
-            for m in models
-        ):
-            print(f"[experiment] {args.judge_prompt} requires hosted GenAI judges or digits at v0.0 with brief output", file=sys.stderr)
+        # The brief prompt suits a chat model on a card of our own too. The older one was only checked with hosted ones.
+        ours = [m for m in models if brief_evidence and _chat_model(m, "local")]
+        if (area != "Generative_AI" and not digit_start) or not all(
+                m in deciding or m in ours or _hosted(m) for m in models):
+            print(f"[experiment] {args.judge_prompt} is for AI photos, or for digits at v0.0 with brief output, "
+                  "and for judges of the registry (a local one needs kg-brief-v1)", file=sys.stderr)
             return 2
         if args.strategy == "impurity_focus" or (label_only and args.strategy == "top_gradient"):
             print(f"[experiment] {args.judge_prompt} lacks evidence for {args.strategy}. "
@@ -1273,7 +1320,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[experiment] {args.judge_prompt} requires fresh votes. Remove --label-cache.",
                   file=sys.stderr)
             return 2
-        if live and brief_evidence:
+        if live and brief_evidence and decisions.gives_reasons(models):
             try:
                 kg_label.encoding()
             except (ImportError, OSError, RuntimeError, ValueError):
@@ -1315,13 +1362,16 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --batch-size-for names judges outside --models: "
               + ", ".join(unknown_batch), file=sys.stderr)
         return 2
+    one_by_one = [m for m in models
+                  if brief_evidence and reads_alone(m) and batch_size_for.get(m, args.batch_size) != 1]
+    if one_by_one:
+        print("[experiment] these judges read one image per request, so they need --batch-size 1: "
+              + ", ".join(one_by_one), file=sys.stderr)
+        return 2
     if args.gate_reask_original_groups:
-        from pipeline.providers.registry import MODEL_REGISTRY
-
         if (args.gate_objective != "recall_fpr" or args.test_mode != "fixed" or not args.gate_reask
                 or len(set(models)) != len(models)
-                or any(m not in MODEL_REGISTRY
-                       or MODEL_REGISTRY[m].provider not in {"anthropic", "gemini", "openai"}
+                or any(not (m in deciding or _hosted(m))
                        or batch_size_for.get(m, args.batch_size) != 10 for m in models)):
             print("[experiment] --gate-reask-original-groups requires fixed recall_fpr, positive "
                   "--gate-reask and distinct hosted judges at 10 images per request", file=sys.stderr)
@@ -1374,7 +1424,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cold_start = base_version == "v0.0"
-    writer = rule_writer.RuleWriter(area)
+    writer = rule_writer.RuleWriter(area, reasons=decisions.gives_reasons(models))
     if cold_start:
         if live and args.split_plan is None:
             print("[experiment] live v0.0 growth requires a frozen --split-plan", file=sys.stderr)
@@ -1562,6 +1612,8 @@ def main(argv: list[str] | None = None) -> int:
         "writers": args.writers, "pool_min_net": args.pool_min_net if pooled else None,
         "example_pictures": args.example_pictures, "rules_by_example": args.rules_by_example,
         "rules_by_count": args.rules_by_count, "idle_rounds": args.idle_rounds if pooled else None,
+        **({"surest_mistakes": True} if args.surest_mistakes else {}),
+        **({"max_pictures": args.max_pictures} if args.max_pictures else {}),
         "short_trials": args.short_trials, "trial_part": args.trial_part if pooled else None,
         **({"clusters": args.clusters} if args.clusters else {}),
         "start_readings": args.start_readings,
@@ -1766,8 +1818,9 @@ def main(argv: list[str] | None = None) -> int:
     # the scored records of the first reading, and the votes of each further one.
     seen_records: dict[str, dict[str, Any]] = {}
     seen_again: list[dict[str, list[dict[str, Any]]]] = [{} for _ in range(readings - 1)]
-    gate_requests = (None if not args.sum_readings else [[i] for i in test_ids] if args.batch_size == 1
-                     else original_gate_groups(records, test_ids, test_ids))
+    # The answers to images that share a request can change together.
+    gate_requests = (None if not args.sum_readings else original_gate_groups(records, test_ids, test_ids)
+                     if args.batch_size == 10 else judge_pass.requests_of(test_ids, args.batch_size))
     standing: dict[str, Any] | None = None
     # Did a rule pass on the validation reading that the next gate would compare with? Then it is a lucky one.
     picked = False
@@ -1961,7 +2014,8 @@ def main(argv: list[str] | None = None) -> int:
         check_ids: list[str] = []
         if pooled:
             partner = _partners(records, fixed_batches[0]) if args.batch_size == 1 else {}
-            look = question_pool.half_to_look_at(fixed_batches[0], partner)
+            look = question_pool.half_to_look_at(
+                fixed_batches[0], partner, args.batch_size if args.batch_size > 1 else judge_pass.PER_REQUEST)
             look_ids, check_ids = sorted(look), sorted(set(fixed_batches[0]) - look)
             look_truth = exp.load_truth_labels(manifest, task=task, restrict_ids=look_ids)
             files_to_look_at = {r.sample_id: r.repo_rel_path for r in records if r.sample_id in look}
@@ -2218,9 +2272,9 @@ def main(argv: list[str] | None = None) -> int:
                     **starting_rates,
                 }
                 if pooled:
+                    with_it = min(2 * args.example_pictures, room)
                     gate_context["training_check"] = rule_pool.HOW_RULES_ARE_CHOSEN + (
-                        rule_pool.SHOWN_WITH_A_RULE.format(n=2 * args.example_pictures)
-                        if args.example_pictures else "")
+                        rule_pool.SHOWN_WITH_A_RULE.format(n=with_it) if with_it else "")
                 elif args.screen_alpha < 1:
                     gate_context["training_check"] = (
                         "Before validation, the policy with your rule is read on every training "
@@ -2253,7 +2307,11 @@ def main(argv: list[str] | None = None) -> int:
                                                        train_ids=draft_ids),
                 }
 
-            bundle = kg_label.name_examples_by_label(load_policy_markdown(draft_base))
+            policy = load_policy_markdown(draft_base)
+            # So many more labeled pictures may join. Rules that are kept in the same step share the room.
+            room = (max(0, args.max_pictures - len(kg_label.example_pictures(policy))) // (args.clusters or 1)
+                    if args.max_pictures else sys.maxsize)
+            bundle = kg_label.name_examples_by_label(policy)
             body_edits = "\nnode_type:" in bundle
             drafter_provider = ("anthropic" if args.drafter_model.startswith("anthropic/")
                                 else "openai")
@@ -2516,11 +2574,19 @@ def main(argv: list[str] | None = None) -> int:
                         kinds, of_one_kind, examples_had, each=clusters), start=1)]
                 found += [rule_pool.a_set(kinds, k, n, args.example_pictures, seed=f"{seed}:example:{k}:{n}")
                           for n in range(of_one_kind + 1, args.rules_by_example + 1)]
+                if args.surest_mistakes:
+                    sure = {i: [v["confidence"] for v in seen_votes[i] if v.get("label") == answers[0][i]
+                                and v.get("confidence") is not None] for i in lasting}
+                    surest = rule_pool.the_surest({i: (answers[0][i], fmean(sure[i] or [0.0])) for i in lasting},
+                                                  look_truth, k, args.rules_by_example, args.example_pictures)
+                    if not any(rule.examples == surest.examples[:room] for rule in rules):
+                        found[-1] = surest    # It takes the place of the last set, so a round costs the same.
                 if args.rules_by_count:
                     found += rule_pool.by_count(
                         every_kind, {i: (v["label"], v.get("confidence")) for i in look_ids
                                 for v in seen_votes.get(i, []) if v.get("label") in task.classes},
                         k, look_truth, known={r.doc["rule"] for r in rules if r.under == state["current_version"]})
+                found = rule_pool.that_fit(found, room)
                 cycle["pool"]["n_rules"] = len(found)
                 return found
 
@@ -2551,8 +2617,8 @@ def main(argv: list[str] | None = None) -> int:
                     if alone:
                         to_check, alone = [alone], None
                     else:
-                        trial_cost = _try_out(rule_pool.to_read_again(
-                            rules, under=version, most=args.writers or args.rules_by_example))
+                        trial_cost = _try_out(rule_pool.that_fit(rule_pool.to_read_again(
+                            rules, under=version, most=args.writers or args.rules_by_example), room))
                         to_check = _to_check()
                         # One rule is enough for a step. With clusters, new ones are written while there is room.
                         if len(to_check) < (args.clusters or 1) and idle_rounds < args.idle_rounds:

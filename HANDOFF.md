@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code: [growth with decision models and with models on our own cards](#growth-with-other-models). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1430,7 +1430,7 @@ All of it comes from Luna's answers to 800 training digits and 200 pairs of trai
 
 **Used up.** The 5,000 digits and the 5,000 photos. Never tune on them, and call a later reading of them a repeat on known images. [What is left](#unread-images).
 
-**Left.** (1) The growth loop now takes a decision model as the learner. It is built on this branch, tested without calling a model, and comes in a pull request of its own. (2) The same comparison with an open model on the 3090s, by the Codex session and the thread "Set up local judges on 3090s". (3) A photo set whose shape gives nothing away: [the plan](docs/COORDINATION.md#the-next-photo-set).
+**Left.** (1) A graph that grows from a decision model's own mistakes. [The code for it](#growth-with-other-models) is built and has called no model yet. (2) The same comparison with an open model on the 3090s, by the Codex session and the thread "Set up local judges on 3090s". (3) A photo set whose shape gives nothing away: [the plan](docs/COORDINATION.md#the-next-photo-set).
 
 ### 26 December 2026 · Qwen 4 on two RTX 3090s: setup and first speeds
 
@@ -1472,3 +1472,44 @@ Both choices look for the mistakes that Qwen 4 was surest of. The test takes the
 **Who does what.** The Codex session runs the model, and nobody else uses the cards meanwhile. This thread checks the result and writes it up here. The thread "Plan knowledge graph growth for Decisions API" has the growth code.
 
 **Left.** (1) The result of this test. (2) The owner's decision whether a longer run is worth it. (3) The same comparison with two small open decision models, Jev-Style 2B and Valen 1.5 9B. The program is written and rehearsed with a stand-in for the model. It waits for access to that computer and for about 23 GB of downloads, which the owner has not approved yet.
+
+### 26 December 2026 · Growth code for decision models and for models on our own cards
+
+<a id="growth-with-other-models"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `79a68322`. The last test left one question open: does a graph that grows from a model's own mistakes beat [the simple choice](#example-pictures-against-a-simpler-choice)? This is the code to find out. **It has called no model and cost nothing, and no real model has used it yet.** No record, score or verdict changes.
+
+**What is new:**
+
+- **Other models can be the one that learns.** Until now only chat models of the three providers could. Now it can also be a Decisions API (`decisions/gpt-6-luna`, `decisions/gemini-decision-2`), an open decision model on a server of our own (`decisions/local/<name>`) or a chat model there, such as Qwen 4 with low reasoning (`local/qwen4-35b-a3b-low`). The reference explains [decision models](docs/TECHNICAL-REFERENCE.md#decision-judges), with a study to copy, and [chat models on our own cards](docs/TECHNICAL-REFERENCE.md#own-card).
+- **The simple choice is one of the drafts** with `--surest-mistakes`. The graph can start from it and has to improve on it.
+- **The number of pictures stays fixed** with `--max-pictures 12`, however many rules the graph keeps. So more rules are not mixed up with more pictures.
+- **The final reading compares like with like.** With `--picture-controls 8` the same model also reads the final images with as many other pictures: once with its surest mistakes, and with eight sets drawn by chance. The study's page shows these results and the pictures.
+- **Chance is counted by the request during growth as well,** whatever its size. The code used to know requests of one and of ten images only.
+
+**The loop would have stopped the last test's graph at the right place.** [A test](tests/test_stored_growth.py) puts the counts of its four versions through the loop's own checks:
+
+| Step | Answers set right | Answers broken | The loop |
+| --- | ---: | ---: | --- |
+| Question alone, then graph 1 | 49 | 14 | keeps it |
+| Graph 1, then graph 2 with two more pictures | 17 | 8 | keeps it, narrowly |
+| Graph 2, then graph 3 with a written rule | 12 | 13 | refuses |
+| Graph 3, then graph 4 with an exception | 7 | 41 | refuses |
+| Simple choice, then graph 1 | 13 | 19 | refuses |
+
+The exception costs 2.6 points of recall, and the limit is 3. So only the comparison of changed answers stops it. Every version for photos is refused for its false alarms.
+
+**Two older faults with models on our own server, repaired:**
+
+- **No temperature was sent,** though the records name 0.1. A setting on the server decided. Now it gets the 0.1.
+- **A server that was off held up every image for half a minute.** Now only the first requests wait. The others fail at once, and the reading starts again after a pause.
+
+**How it was tested.** The Python suite ran once: 3,118 tests passed, 5 were skipped, and 3 failed because of a slip in the tests' own stand-in judge. After the repair those 3 pass, and 67 related ones with them. All 333 page tests pass. Two whole studies ran against a stand-in server from the first reading to the page on the site, one with a decision model and one under Qwen 4's name.
+
+**What a run would take on the 3090s.** The second of these studies was tiny: 300 training digits, 200 for validation and 400 fresh ones. It asked for 7,966 answers. At [the speeds measured there](#qwen-4-on-two-3090s) that is about six hours, or twelve GPU hours, because both cards count. The owner's limit for a first look is 2 to 3. The final reading with its eight random sets has 60% of the answers, so a first run needs fewer sets and the owner's word.
+
+**Limits.** An open decision model cannot read a tree yet. `--surest-mistakes` does not go together with `--clusters`. LM Studio takes at most eight pictures in a request to a decision model. A graph gets one final reading on the same images, so every model that should read it belongs in that one.
+
+**Left.**
+
+1. The result of the running test with Qwen 4. If example pictures do not help it, no graph of pictures will.
+2. Then a small first run on digits, if the owner agrees. It needs a split of fresh digits. The QMNIST digits have none for a study yet.
+3. How sure a model is. The growth code takes the confidence that Qwen 4 states. The running test takes the length of its thinking. If that proves to be the better measure, `the_surest` in `rule_pool.py` has to use it. Each vote already holds its number of tokens.
