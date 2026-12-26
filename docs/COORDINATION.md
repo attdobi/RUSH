@@ -1,6 +1,6 @@
 # RUSH research coordination
 
-**Updated 25 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
+**Updated 26 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
 
 The goal is to get the most accurate decisions per dollar at a tested quality threshold. We measure recall, false alarms and coverage before comparing cost.
 
@@ -9,11 +9,53 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 ## Current work
 
-| Owner | Status | Next action |
-| --- | --- | --- |
-| Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
-| Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
-| Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
+| Work | Owner | Status | Next action |
+| --- | --- | --- | --- |
+| **Knowledge graph test** | Codex session | Running since 26 December with GPT-6 Luna Decisions. Approved by the study owner, at most $5 | Choose one version on development images, then read the final images once. |
+| Knowledge graph test | Claude session | Plan and code reviewed before the final reading | Check the result from the stored answers. No paid run. See [the next steps](#knowledge-graph-the-next-steps) below. |
+| Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
+| Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
+| Escalation on photos | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
+
+## Knowledge graph: the next steps
+
+The study owner put the knowledge graph first on 26 December. The decision tree is its comparison. **Only step 1 is approved.**
+
+### 1. Now: does a growing graph help a Decisions API?
+
+GPT-6 Luna reads the same images with the plain question, with four versions of a graph and with random labeled examples. On digits the versions are:
+
+| Version | What it holds |
+| --- | --- |
+| 1 | Ten labeled examples, one for the most frequent confusion of each digit |
+| 2 | Two more: another example of the strongest confusion, and a counterexample |
+| 3 | The same twelve and a rule |
+| 4 | The same twelve, the rule and an exception to it |
+
+- **Fair comparison.** All arms get the same question and the same requests. Each version has a random control with as many examples, and is also compared with the version before it.
+- **Images.** The version is chosen on 1,300 digits and 600 photos that were read before. The final digits are 5,000 from [QMNIST](https://github.com/facebookresearch/qmnist) that no model here has read, because [MNIST has too few left](../HANDOFF.md#unread-images). 5,000 older photos are set aside as well. They go out whole, not cropped.
+- **What it can show.** On 1,300 digits two versions have to differ by about 10 mistakes per 1,000 before chance is ruled out, on 5,000 by about 5. The graph's choice of examples has shown its worth only if it clearly beats random ones too. [Any labeled digits help](../EXPERIMENTS.md#the-fourth-round-digits--23-december-2026), that is known.
+- **Two choices for the study owner, before the final reading.** Only the chosen version is read at the end so far. Reading all four versions and four random sets would show what each step of the growth adds, for about $1 more. And if no version passes on the development photos, the final photos could stay unread for step 2.
+
+### 2. Next: a graph that really grows, on the two RTX 3090s
+
+- **First the same test with open decision models:** the same images, graph versions and random examples. That shows whether the result holds for them too.
+- **Then one of them grows its own graph** with [`--clusters 8`](TECHNICAL-REFERENCE.md#clusters), which keeps up to eight rules in one step, each for another kind of mistake. The setting is built, and no run has used it. It needs about 1.8 times as many answers per step, and on our own cards answers cost only electricity.
+- **Digits first.** Haiku's mistakes on them fell into [14 or 15 clusters, those on the older photos into 3 to 5](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026).
+- **Code that is missing.** Growth works with chat models only ([`build_client`](../pipeline/providers/registry.py) knows no `decisions/` model). A decision model has to be able to learn, whether it runs on our cards or at OpenAI or Google. Writing and testing this costs nothing.
+- About 45,000 more QMNIST digits are unread, enough for the final readings.
+
+### 3. Later: each image gets only its part of the graph
+
+Until now the whole graph goes along with every image. So [every new rule makes all answers dearer and can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), which limits how large a graph can get. The links could change that. The first answer, for example a 6, selects the confusions linked to it, and only their examples go along when the question is asked again.
+
+The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read. The test needs two controls: as many random examples, and the plain question asked twice.
+
+### 4. The tree as the comparison
+
+The same rules, once as a graph with all questions in one request, and once as a fixed path ([H8, test E6](DESIGN-priors-and-fundamental-rules.md#experiments)). A few dollars. It can wait, because on digits [a tree helped neither Decisions API](../EXPERIMENTS.md#the-decisions-apis-on-the-grown-tree).
+
+## Escalation on photos
 
 The [Decisions comparison](../HANDOFF.md#decisions-models-on-400-photos) is the baseline. The next question is whether a different pair catches more mistakes at a lower cost while meeting the same quality limits.
 
