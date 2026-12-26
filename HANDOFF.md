@@ -1431,3 +1431,44 @@ All of it comes from Luna's answers to 800 training digits and 200 pairs of trai
 **Used up.** The 5,000 digits and the 5,000 photos. Never tune on them, and call a later reading of them a repeat on known images. [What is left](#unread-images).
 
 **Left.** (1) The growth loop now takes a decision model as the learner. It is built on this branch, tested without calling a model, and comes in a pull request of its own. (2) The same comparison with an open model on the 3090s, by the Codex session and the thread "Set up local judges on 3090s". (3) A photo set whose shape gives nothing away: [the plan](docs/COORDINATION.md#the-next-photo-set).
+
+### 26 December 2026 · Qwen 4 on two RTX 3090s: setup and first speeds
+
+<a id="qwen-4-on-two-3090s"></a>Thread "Set up local judges on 3090s", branch `claude/qwen4-on-3090s`, from `main` at `0a19c1e9`. The study owner set up Qwen 4 35B on a workstation with two RTX 3090s, and the Codex session tests it there. This thread reviewed the plan and the code and counted the speeds from the stored answers. It has called no model and paid nothing. Only this file and [the coordination page](docs/COORDINATION.md#2-next-a-graph-that-really-grows-on-the-two-rtx-3090s) changed.
+
+**The test is still running, so every number here is preliminary.** What it finds out follows in this log when it has ended.
+
+**The setup.**
+
+- **Model:** Qwen 4 35B A3B with 4-bit weights (Q4_K_M) in LM Studio, spread over both cards. By LM Studio's estimate it takes about 23 of their 48 GB.
+- **Requests:** four at once, one image to judge in each. Example pictures with their labels come first in the same request. Digits go out at 280 x 280.
+- **Settings:** low reasoning, which is the owner's choice, temperature 0, at most 1,024 tokens per answer and 32,768 tokens of context.
+
+**The speeds,** with low reasoning:
+
+| Task | Images | Requests at once | Seconds per image | Tokens per second | Time to first token |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Digit, question alone | 400 | 4 | 2.0 | 98 | 0.5 s |
+| Digit with 12 examples | 60 | 4 | 3.0 | 80 | 1.9 s |
+| Photo, question alone | 8 | 4 | 1.3 | 86 | 1.2 s |
+| Photo with 12 examples | 8 | 4 | 3.8 | 40 | 6.1 s |
+| Describing one photo | 5 | 1 | 2.9 | 107 | 0.3 s |
+
+- **Seconds per image** is the time of a whole block of images, divided by their number. A single request takes longer when four run side by side, about 5 seconds for a digit and 8 to 9 with examples.
+- **Tokens per second** counts all requests together, the thinking included. A digit takes 194 tokens on average.
+- **Time to first token** is the middle value. It holds the work on the pictures, so it grows with the examples.
+- The rows with 8 or fewer images are rough.
+
+**The test.**
+
+1. Qwen 4 has read 400 training digits with the question alone.
+2. From its mistakes come 12 examples by the graph and 12 by [the simple choice](#example-pictures-against-a-simpler-choice). Twelve random ones are the control.
+3. The question alone and the three sets read the same practice digits, up to 300. Judges have read these before, so this can guide the next step but prove nothing. Photos wait.
+
+Both choices look for the mistakes that Qwen 4 was surest of. The test takes the length of its thinking as the measure, and a short one counts as sure. That is a stand-in, and the result will say how well it works.
+
+**The owner's limit:** 2 to 3 GPU hours before anybody commits to a run of 12 hours or more. Both cards count, so this test has about 90 minutes.
+
+**Who does what.** The Codex session runs the model, and nobody else uses the cards meanwhile. This thread checks the result and writes it up here. The thread "Plan knowledge graph growth for Decisions API" has the growth code.
+
+**Left.** (1) The result of this test. (2) The owner's decision whether a longer run is worth it. (3) The same comparison with two small open decision models, Jev-Style 2B and Valen 1.5 9B. The program is written and rehearsed with a stand-in for the model. It waits for access to that computer and for about 23 GB of downloads, which the owner has not approved yet.
