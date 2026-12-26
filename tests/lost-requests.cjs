@@ -53,14 +53,29 @@ const origin = new URL(process.env.RUSH_BASE_URL || 'http://127.0.0.1:8876').ori
     assert.equal(patched.words, whole.words, address);
     console.log(`${address}: the same page after ${patched.repeated} lost requests, with ${patched.pictures} pictures and ${patched.drawn} in a drawing`);
   }
-  // A script that never comes: the page loads four times in all and then stays as it is.
-  const page = await browser.newPage();
-  let opened = 0;
-  page.on('domcontentloaded', () => { opened += 1; });
-  await page.route('**/graph-or-tree.js*', (route) => route.fulfill({ status: 502, body: '' }));
-  await page.goto(origin + '/?demo=mnist', { waitUntil: 'load' });
-  await page.waitForTimeout(25000);
-  assert.equal(opened, 4);
-  console.log('Without one of its scripts the page loads four times and then stays');
+  // How often the page loads when a script never comes.
+  const tab = async () => {
+    const page = await browser.newPage();
+    let loads = 0;
+    page.on('domcontentloaded', () => { loads += 1; });
+    return { page, open: async (address, wait) => { await page.goto(origin + address, { waitUntil: 'load' }); await page.waitForTimeout(wait); return loads; } };
+  };
+  // A script of somebody else, such as the statistics that the network in front of the server adds. Many visitors block it.
+  const blocker = await tab();
+  let refused = 0;
+  await blocker.page.route('https://statistics.example/**', (route) => { refused += 1; return route.abort(); });
+  await blocker.page.route((url) => url.origin === origin && url.pathname === '/', async (route) => {
+    const answer = await route.fetch(), body = await answer.text();
+    return route.fulfill({ response: answer, body: body.replace('</body>', '<script defer src="https://statistics.example/beacon.js?v=1"></script></body>') });
+  });
+  assert.equal(await blocker.open('/?demo=mnist', 3000), 1);
+  assert.equal(refused, 1);
+  console.log('Without the script of somebody else the page loads once');
+  // One of its own: it loads four times in all and then stays as it is. The tab stops trying, so its next page loads once.
+  const loser = await tab();
+  await loser.page.route('**/graph-or-tree.js*', (route) => route.fulfill({ status: 502, body: '' }));
+  assert.equal(await loser.open('/?demo=mnist', 25000), 4);
+  assert.equal(await loser.open('/?demo=genai', 3000), 5);
+  console.log('Without one of its own scripts it loads four times and then stays, and the next page of that tab loads once');
   await browser.close();
 })().catch((error) => { console.error(error); process.exit(1); });

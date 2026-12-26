@@ -9,18 +9,21 @@
   <title>RUSH · AI judge optimization</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml" />
   <!-- The page needs every one of its scripts and styles. When some get lost on their way, it loads again after a
-       moment, up to three times. What did arrive comes from the browser's own copy then. -->
+       moment, up to three times. What did arrive comes from the browser's own copy then. Only the page's own files
+       count, their address names the build: the network in front of the server adds a script for its statistics, and
+       many visitors block it. -->
   <script>
     (() => {
-      const TURN = 'rush-page-turn';
+      const TURN = 'rush-page-turn', OWN = 'script[src*="?v="], link[rel=stylesheet][href*="?v="]';
       let lost = false;
-      const note = ({ target }) => { lost ||= target.matches?.('script, link[rel=stylesheet]'); };
+      const note = ({ target }) => { lost ||= target.matches?.(OWN) && (target.src || target.href).startsWith(location.origin); };
       addEventListener('error', note, true);
       addEventListener('load', () => {
         removeEventListener('error', note, true);
         try {
+          if (!lost) return sessionStorage.removeItem(TURN);
           const turn = Number(sessionStorage.getItem(TURN));
-          if (!lost || turn === 3) return sessionStorage.removeItem(TURN);
+          if (turn === 3) return; // A file that never comes. This tab stops trying until a page comes in whole.
           sessionStorage.setItem(TURN, turn + 1);
           setTimeout(() => location.reload(), 500 * 3 ** turn * (1 + Math.random()));
         } catch {} // Storage may be blocked in private windows. Nothing would count the turns then.
