@@ -164,8 +164,9 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
                 delattr(self, "_cache_control_override")
 
     def send_head(self):  # noqa: ANN201 - inherited API
-        """The parts of the page go out packed. A run's stored files can name folders of this host, so
-        those leave as every API reply does."""
+        """The parts of the page go out packed, and so do a run's stored files: the answers of 10,000 images are
+        over 10 MB, and every page with digits asks for two such files. They can name folders of this host, so
+        they leave as every API reply does."""
         path = Path(self.translate_path(self.path))
         if path.suffix in {".js", ".css", ".json"} and path.is_file() and path.is_relative_to(self.web_root.resolve()):
             return self._send_page_part(path)
@@ -177,12 +178,14 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:  # a picture
             return super().send_head()
-        return self._send_bytes(public_text(self, text).encode(), self.guess_type(str(path)))
+        raw, headers = packed(self, public_text(self, text).encode())
+        return self._send_bytes(raw, self.guess_type(str(path)), headers)
 
-    def _send_bytes(self, raw: bytes, kind: str) -> BytesIO:
+    def _send_bytes(self, raw: bytes, kind: str, headers: dict[str, str] | None = None) -> BytesIO:
         self.send_response(200)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(raw)))
+        for name, value in (headers or {"Content-Length": str(len(raw))}).items():
+            self.send_header(name, value)
         self.end_headers()
         return BytesIO(raw)
 
@@ -190,13 +193,8 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
         raw, headers = packed(self, path.read_bytes(), _gzipped_once)
         if "Content-Encoding" not in headers or "If-Modified-Since" in self.headers:
             return super().send_head()  # It knows when the visitor's copy is still good.
-        self.send_response(200)
-        self.send_header("Content-Type", self.guess_type(str(path)))
-        for name, value in headers.items():
-            self.send_header(name, value)
-        self.send_header("Last-Modified", self.date_time_string(path.stat().st_mtime))
-        self.end_headers()
-        return BytesIO(raw)
+        headers["Last-Modified"] = self.date_time_string(path.stat().st_mtime)
+        return self._send_bytes(raw, self.guess_type(str(path)), headers)
 
     def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
         if self._handle_download(method="GET"):

@@ -1,6 +1,8 @@
 // Browser check that Run and Summary open on the newest agreed experiment, whichever answer of the
 // server arrives first. A side test (a dearer model labels) is newer here and answers sooner. The page
 // used to open on it.
+// The stored answers of one run can be over 10 MB. Every page used to ask for two such files, now only Summary
+// asks for the one that it shows, when it is opened.
 // Run against a local server. The runs and studies are made up here, and every request other than a GET
 // to this server is refused.
 //   RUSH_BASE_URL=http://127.0.0.1:8876 node tests/first-run-opened.cjs
@@ -53,6 +55,40 @@ const runs = [run(SIDE, 2), run(AGREED, 1)];
         console.log(`#${view}, slow ${name}: opens on the agreed experiment (asked for ${asked.length})`);
         await page.close();
       }
+    }
+
+    // The last iteration was stopped, so it names no image, but it still names the pass it had read.
+    const read = { ...run(AGREED, 1), cycles: [{ k: 0, status: 'baseline', test_run_id: 'start' },
+      { k: 1, status: 'stopped', train_run_id: 'pass', train_ids: ['a'] }] };
+    const answers = { records: [{ image_id: 'a', sme_truth: 'gen_ai', misalignment_type: 'all_agree', severity: 'low',
+      votes: [{ labeler_id: 'j', model_id: 'anthropic/claude-haiku-5-5-low', label: 'gen_ai', confidence: 0.9 }] }] };
+    for (const [view, picked] of [['about', ''], ['lab', `&run=${AGREED}`], ['loop', ''], ['findings', ''], ['summary', '']]) {
+      const page = await (await browser.newContext({ viewport: { width: 1366, height: 900 } })).newPage();
+      const asked = [];
+      await page.route('**/*', async (route) => {
+        const request = route.request(), url = new URL(request.url());
+        if (request.method() !== 'GET' || url.origin !== origin) return route.abort();
+        const json = (body) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
+        if (url.pathname === '/api/studies') return json(studies);
+        if (url.pathname === '/api/experiments') return json({ experiments: [read] });
+        if (url.pathname === `/api/experiments/${AGREED}`) return json(read);
+        const file = url.pathname.match(/^\/data\/runs\/([^/]+)\/scoring\/misalignment\.json$/)?.[1];
+        if (file) { asked.push(file); return json(answers); }
+        return route.continue();
+      });
+      await page.goto(`${origin}/web/?demo=genai${picked}#${view}`, { waitUntil: 'load' });
+      await page.waitForFunction(() => window.rushRunContext?.state === 'ready');
+      await page.waitForTimeout(1500);
+      assert.deepEqual(asked, view === 'summary' ? ['start'] : [], `#${view} asked for the answers of ${asked}`);
+      await page.evaluate(() => { location.hash = '#summary'; });
+      await page.locator('#summaryTable tbody tr').first().waitFor({ timeout: 15000 });
+      assert.deepEqual(asked, ['start'], `Summary, opened from #${view}, asked for ${asked}`);
+      await page.locator('#summaryRefresh').click();
+      await page.waitForTimeout(500);
+      assert.deepEqual(asked, ['start', 'start'], 'Refresh does not ask again');
+      assert.equal(await page.locator('#summaryTable tbody tr').count(), 1);
+      console.log(`#${view}: large files only when Summary is open`);
+      await page.close();
     }
   } finally {
     await browser.close();
