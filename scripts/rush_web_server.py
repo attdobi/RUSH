@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from pipeline.web.run_registry import RunRegistry  # noqa: E402
 from pipeline.web.server import create_server  # noqa: E402
 from pipeline.web.studies import today  # noqa: E402
 
@@ -56,11 +57,14 @@ def main(argv: list[str] | None = None) -> int:
     loaded = _load_dotenv(args.repo_root / ".env")
     if loaded:
         print(f"[env] loaded {loaded} keys from {args.repo_root / '.env'}", flush=True)
-    server = create_server(host=args.host, port=args.port, repo_root=args.repo_root)
+    registry = RunRegistry(args.repo_root)
+    server = create_server(host=args.host, port=args.port, repo_root=args.repo_root, registry=registry)
     addr, port = server.server_address
     print(f"RUSH web server listening on http://{addr}:{port}/web/", flush=True)
-    # The first count of the day's spending reads every call log of the day, so no visitor waits for it.
+    # The first count of the day's spending reads every call log of the day, and the first list of runs every
+    # manifest, so no visitor waits for them.
     threading.Thread(target=today, args=(args.repo_root,), daemon=True).start()
+    threading.Thread(target=registry.list_runs, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

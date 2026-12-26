@@ -430,6 +430,7 @@ class RunRegistry:
         self.jobs_root = self.runs_root / "_jobs"
         self.jobs_root.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._listing = threading.Lock()
         self._processes: dict[str, subprocess.Popen] = {}
         self._tails: dict[str, deque[str]] = {}
 
@@ -1199,6 +1200,12 @@ class RunRegistry:
         return lines[-n:]
 
     def list_runs(self) -> list[dict[str, Any]]:
+        # The first list after a start reads every manifest. A page asks for it in several forms at once, so one
+        # of them reads, and the others find what it has read.
+        with self._listing:
+            return self._list_runs()
+
+    def _list_runs(self) -> list[dict[str, Any]]:
         runs: list[dict[str, Any]] = []
         if not self.runs_root.exists():
             return runs
