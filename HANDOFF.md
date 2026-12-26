@@ -1345,3 +1345,30 @@ Thread "Summarize score centering paper for RUSH", branch `claude/project-thread
 - **Trees** need none of this. Both sides of their checks share every answer except those to the new question.
 - **Tests.** 3,028 Python tests pass, ten of them new. 5 are skipped because they need files that are not in the repository. 322 page tests pass, and so do the foundation and sampler checks. The simulation's older tables come out the same, seed by seed. We also took each behavior of the repair out once, and a test failed every time.
 - **Left.** No run has used the repair. The host gets it with the next site release. Start no growth run from a version without it.
+
+### 26 December 2026 · The knowledge graph comes first: a plan, and a review of the Decisions test
+
+Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `2b77562f`. The owner asked for a plan for the next phase, and then for more weight on the knowledge graph. **No model was called and nothing was paid for.** Only this entry and [the coordination page](docs/COORDINATION.md#knowledge-graph-the-next-steps) changed.
+
+- **The plan** has four steps and is on the coordination page. Only the first is approved: the Codex session's test with GPT-6 Luna Decisions, for at most $5.
+- **That test, reviewed before its final reading.** The design and the code hold. All arms get the same question, each version of the graph has a random control with as many examples, and the images for learning, choosing and the final reading are separate.
+- **Changed after the review, before any final image was read.** The final photos go out whole: the first version cut the real ones to squares, against the owner's rule of 20 December. The claim that the graph's choice of examples helps now needs a clear lead over random ones too, not only over the plain question.
+- **Two proposals are with the owner.** Read all four versions and four random sets on the final digits, for about $1 more. Only the chosen one is read there so far, and 1,300 development digits cannot show what one step adds. And leave the final photos unread if no version passes on the development photos. Without the owner's word the test goes on as it is, and it is valid that way.
+- **How large a difference has to be.** If 25 to 40 of 1,000 digits get another answer from one version to the next, chance alone moves the difference between them by up to 9 to 11 mistakes per 1,000 on 1,300 digits, and by up to 4.5 to 5.5 on 5,000 (95% range).
+- **Where Luna Decisions goes wrong on digits.** 15,000 stored answers to the plain question, one digit per request, on three older final sets: 1,107 mistakes, 74 per 1,000. Six confusions make up almost half of them: 0 read as 6 (136 times), 8 as 6 (101), 9 as 7 (87), 3 as 2 (81), 7 as 2 (70) and 8 as 9 (58). In a random sample of 800 digits, as many as the test learns from, the most frequent confusion of a digit has only about three mistakes. A graph's examples are better chosen from more answers.
+
+<a id="unread-images"></a>**Images that no model has read,** counted from the manifests and from 10,180 stored files with answers:
+
+| Images | Unread | What to know |
+| --- | ---: | --- |
+| MNIST training digits | 7,533 of 60,000 | From 0 to 9: 702, 1,522, 743, 763, 631, **189**, 708, 1,045, 498 and 732. A balanced set can have 1,890 at most |
+| [QMNIST](https://github.com/facebookresearch/qmnist), the 50,000 test digits that MNIST left out | 50,000 | 5,000 are the final digits of the test above. After its final reading, never tune on them |
+| Older photos of Stable Diffusion 1.4 | 5,860 of 12,000 | 2,948 real, 2,912 AI. 5,000 are set aside for the test above. Every AI photo is square and only 117 of the real ones are, so the shape alone tells most of them apart |
+| Newer photos | 1,515 pairs | Reserved. They need the owner's word. GPT-6 Luna saw them once, only to sort out paintings and drawings |
+
+The official MNIST test digits are used and stay closed.
+
+- **Two ideas for the graph, checked against the code.**
+  - *`--clusters`* is built, tested without a model and has never been used. A Decisions model cannot grow a graph with it, or without it: `scripts/run_experiment.py` hands its judges to `build_client`, which knows chat models only.
+  - *The same rules read freely ([H8, test E6](docs/DESIGN-priors-and-fundamental-rules.md#experiments))* is half built. `--ask-scope tree` in `scripts/run_tree_experiment.py` already sends all questions of a tree in one request, and then follows its path. What is missing is a way to turn a graph's rules into questions and to weigh the answers.
+- **Left.** (1) Check the finished test from its stored answers. (2) Let a decision model learn in the growth loop. That is code and tests only, and both the RTX 3090s and the Decisions APIs need it for a graph that grows from their own mistakes. (3) The 3090s wait for access to that computer and for the owner's go. The review and the list of the unread MNIST digits are in the private folder of side tests next to the site.
