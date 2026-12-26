@@ -135,6 +135,23 @@ test('secondary citations show one photo per split and open the exact reading, i
   assert.equal(drawer[0].votes.length,2);
 });
 
+test('an image of the trail knows its iteration, and all answers are loaded only to look one up', async () => {
+  const js = read('experiment.js'), loaded = [], scope = {loadMisalignmentRecords:async run=>{
+    loaded.push(run);
+    return [{image_id:'t1', sme_truth:'gen_ai', votes:[{labeler_id:'judge-0', label:'gen_ai', justification:'Six fingers'}]}, {image_id:'t9', votes:[]}];
+  }};
+  runInNewContext(`${js.slice(js.indexOf('  const ofIteration'), js.indexOf('  async function fetchProposalDiffs'))}; this.fetchAnchors = fetchAnchors;`, scope);
+  const whole = anchor('t2','gen_ai','gen_ai');
+  for (const [name, cycle, ids, asks] of [
+    ['whole', {anchors:[whole]}, ['t2'], 0], ['one without its answers', {anchors:[whole, {image_id:'t1'}]}, ['t2', 't1'], 1],
+    ['only ids', {anchor_ids:['t1']}, ['t1'], 1], ['none', {anchors:[], anchor_ids:[]}, [], 0]]) {
+    loaded.length = 0;
+    const images = await scope.fetchAnchors({k:5, train_run_id:'pass', ...cycle});
+    assert.deepEqual([images.map(one=>`${one.image_id} ${one.k}`).join(), loaded.length], [ids.map(id=>`${id} 5`).join(), asks], name);
+    if (asks) assert.equal(images.at(-1).votes[0].justification, 'Six fingers');
+  }
+});
+
 test('a graph without a run of its own shows no images', async () => {
   const {images} = page({'/api/policy/images?area=A&version=v1':{run:null, rules:{}}});
   await new Promise(done=>images.rule('A','v1','x',done));

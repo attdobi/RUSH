@@ -2855,14 +2855,15 @@
 
   // The iteration of an image leads to the full record of its answers.
   const ofIteration = (cycle, images) => (images || []).map((image) => ({ ...image, k: cycle.k }));
-  async function fetchAnchors(cycle) {
+  const fetchAnchors = async (cycle) => ofIteration(cycle, await anchorsOf(cycle));
+  async function anchorsOf(cycle) {
     // New runs persist anchor blocks on the cycle; the train run's
     // misalignment artifact carries the FULL per-judge responses
     // (justification, l2_label, citations, quotes) — merge them in so the
     // evidence drawer has everything, falling back to the lean block votes.
     const runId = cycle.train_run_id;
     // The pass of a large study is too much to load for a few images. A tap asks for one (change-images.js).
-    if (cycle.anchors?.length && cycle.anchors.every((a) => a.repo_rel_path && a.votes?.length)) return ofIteration(cycle, cycle.anchors);
+    if (cycle.anchors?.length && cycle.anchors.every((a) => a.repo_rel_path && a.votes?.length)) return cycle.anchors;
     if (!cycle.anchors?.length && !cycle.anchor_ids?.length) return []; // It names no image to look up there.
     const records = await loadMisalignmentRecords(runId);
     const fullByImage = new Map(records.map((r) => [String(r.image_id), r]));
