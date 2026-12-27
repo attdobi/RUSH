@@ -108,11 +108,32 @@ For these digits December's stored answers are complete, except for three of Gem
 - [`--clusters 8`](TECHNICAL-REFERENCE.md#clusters), which keeps up to eight rules in one step, each for another kind of mistake. It is built, and no run has used it. It needs about 1.8 times as many answers. Haiku's mistakes on digits fell into [14 or 15 clusters, those on the older photos into 3 to 5](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026).
 - 45,000 QMNIST digits that nobody has read, enough for several fresh final readings. 5,000 of them are set aside for one with the models on the 3090s, on the owner's own word.
 
-### 3. Later: each image gets only its part of the graph
+### 3. Proposed: every branch grows at once
 
-Until now the whole graph goes along with every image. So [every new rule makes all answers dearer and can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), which limits how large a graph can get. The links could change that. The first answer, for example a 6, selects the confusions linked to it, and only their examples go along when the question is asked again.
+<a id="branch-growth"></a>**Both sessions propose this one method for the bigger run, for the graph and the tree alike, first with Qwen 4 and then with Jev.** It is a new method. So December's graph and tree stay history beside it, and models are compared only with this method on the same digits. **Nothing of it has run. It needs the study owner's word, first for a small test and then for the run itself.**
 
-The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read. The test needs two controls: as many random examples, and the plain question asked twice. **It is built and has not run:** the study `mnist-qwen4-look-again`, on training digits only, with both controls ([how it works](TECHNICAL-REFERENCE.md#look-again)). It waits for the owner's word.
+**What held the graph back until now**
+
+- **Reading.** The whole graph goes along with every image. So each new rule has to be read with all digits again, and it [can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). December's graph got 4 checks in 132 minutes. The tree got 109 in 105 minutes, because a question concerns one branch only. On our own cards it is worse: with 27 example pictures a digit takes more than four times as long as without any.
+- **One change at a time.** Good drafts waited for a check that never came, and most of them would have repaired the same few mistakes.
+- **The pictures helped, but not the way they were chosen.** As many labeled digits drawn by chance brought about half of the gain.
+- **The best result was never followed up.** Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read.
+
+**How it grows**
+
+1. **The first answer picks the branch.** Every digit gets the simple question once. If the answer is a 9, the digit is in branch 9. The graph and the tree start from the same stored answers.
+2. **Each branch gets a part of its own.** For the graph that is up to seven labeled pictures and a few short lines on how to tell a 9 from what is mistaken for one. For the tree it is one yes/no question. Seven, because LM Studio takes eight pictures in a request to a decision model such as Jev.
+3. **All ten branches grow at once.** No digit is in two branches, so one pass over the digits tests ten new parts. That is a level. GPT-6.3 Astra writes the lines and the questions from the mistakes in one half of the training digits. The other half picks the best of three drafts for each branch.
+4. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No branch is dropped because of its validation digits. What each branch repaired and spoiled is shown.
+5. **The next level starts from the new answers,** as in boosted trees. Growth ends when a level does not pass, or when no branch has enough mistakes left.
+
+**So the graph can become large.** It has four kinds of nodes (digits, kinds of mistakes, lines, labeled pictures) and four kinds of links (is mistaken for, speaks to, shows, looks like). A request carries only what belongs to its first answer, so it stays short however many nodes there are.
+
+**What it is compared with,** on the same digits and from the same first answers: the simple question, a second look with nothing new, as many labeled pictures drawn by chance (several draws), and the labeled digits that look most alike. The last one is no rule and works for digits only. If it wins, the graph has learned examples and not a rule.
+
+**What stays the same for every model:** the question, the size of the image, one digit per request, the digits and their halves, who writes and how many drafts, the limits, the end, the number of pictures. Only the model and its own mistakes differ.
+
+**First a small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again): does a second look behind seven pictures repair more than it spoils, and which pictures does it take? It uses training digits only, most of them hard for Haiku, calls nobody that costs money and takes about 82 minutes on the two cards. It is built and has not run.
 
 ### 4. The tree as the comparison
 
