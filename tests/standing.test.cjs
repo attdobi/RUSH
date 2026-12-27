@@ -265,6 +265,7 @@ test('a final test on images that an earlier one read says so', async () => {
   assert.match(await said({}), /read 1,000 final images that no earlier step had used, 5 times with each policy\.</);
   assert.match(await said({ read_before: true }), /read 1,000 final images, 5 times with each policy\. An earlier final test had read the same images\.</);
   assert.match(await said({ used_before: 410 }), /read 1,000 final images, 590 of them never used before, 5 times with each policy\.</);
+  assert.match(await said({ used_before: 1000 }), /read 1,000 final images, all of them known from earlier tests, 5 times with each policy\.</);
 });
 
 test('a graph that an earlier study tested on the same images counts once, and a proven gain comes before a larger one', async () => {
