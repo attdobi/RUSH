@@ -388,7 +388,7 @@
     {
       "id": "mnist-qwen4-look-again",
       "title": "Digits: what helps Qwen 4 where it is in doubt",
-      "asks": "Is a second look worth its time only where the most similar labeled digit has another label than Qwen 4’s answer? On 2,500 digits this held for 7% of them, with 94 of the 101 mistakes, but that was seen after the fact. These are 6,000 other training digits. What helps most on the second look: six labeled digits, namely hard cases of the same two labels, the most similar ones or some drawn by chance, or just naming the two labels?",
+      "asks": "Is a second look worth its time only where the most similar labeled digit has another label than Qwen 4’s answer? On 2,500 digits this held for 7% of them, with 94 of the 101 mistakes, but that was seen after the fact. These are 5,000 other training digits. What helps on the second look: the six labeled digits of the two labels that look most like it, hard cases on top of them, twelve similar ones, six drawn by chance, or just naming the two labels?",
       "learner": "local/qwen4-35b-a3b",
       "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
       "waits_for": "the owner’s word. It is a small test on training digits before a graph and a tree grow with Qwen 4",
@@ -398,19 +398,22 @@
       "max_tokens": 2048,
       "steps": [
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "first",
-         "title": "Qwen 4 reads 6,000 training digits once with the simple question", "models": ["local/qwen4-35b-a3b"]},
-        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "hard",
-         "title": "It looks again at the digits in doubt, behind hard cases of the same two labels", "models": ["local/qwen4-35b-a3b"],
-         "look_again": {"after": "first", "way": "hard", "memory": "MNIST-20000.validation.json"}},
+         "title": "Qwen 4 reads 5,000 training digits once with the simple question", "models": ["local/qwen4-35b-a3b"]},
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "nearest",
-         "title": "It looks again, behind the most similar digits of the two labels", "models": ["local/qwen4-35b-a3b"],
+         "title": "It looks again at the digits in doubt, behind the six labeled digits of the two labels that look most like each", "models": ["local/qwen4-35b-a3b"],
          "look_again": {"after": "first", "way": "nearest", "memory": "MNIST-20000.validation.json"}},
-        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "random",
-         "title": "It looks again, behind digits of the two labels drawn by chance", "models": ["local/qwen4-35b-a3b"],
-         "look_again": {"after": "first", "way": "random", "memory": "MNIST-20000.validation.json"}},
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "named",
          "title": "It looks again, without pictures, told only which two labels are in question", "models": ["local/qwen4-35b-a3b"],
-         "look_again": {"after": "first", "way": "named", "memory": "MNIST-20000.validation.json"}}
+         "look_again": {"after": "first", "way": "named", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "hard",
+         "title": "It looks again, behind the same six and up to six hard cases of the two labels", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "hard", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "more",
+         "title": "It looks again, behind twelve similar digits", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "more", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "random",
+         "title": "It looks again, behind six digits of the two labels drawn by chance", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "random", "memory": "MNIST-20000.validation.json"}}
       ]
     }
   ]

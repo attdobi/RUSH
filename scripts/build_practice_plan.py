@@ -5,7 +5,7 @@ A way of asking can be tried out on it before anything grows. All of its images 
 practice uses up no validation and no final image, and nothing it finds is a check of what was learned. The plan
 says so (``leak_checks``). Its two halves stand where training and validation images do::
 
-    python -m scripts.build_practice_plan --base-plan DIR/MNIST-20000.validation.json --images 6000 \\
+    python -m scripts.build_practice_plan --base-plan DIR/MNIST-20000.validation.json --images 5000 \\
         --leave-out used.json --name MNIST-qwen4-look-again
 
 Every label comes up equally often in both halves. The draw is fixed by the name of the plan. Nothing here calls a

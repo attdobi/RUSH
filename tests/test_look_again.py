@@ -53,7 +53,8 @@ def test_an_image_is_in_doubt_where_the_most_similar_one_has_another_label(digit
     assert look.in_doubt(alike, HALVES["a"]) == {"4|9": ["a4", "a9"]}
     # Of the 4s two are equally near, 14 away. The lower id comes first.
     assert alike["a4"].near == [("4", "m4-1"), ("4", "m4-2"), ("1", "b1"), ("4", "b4"), ("4", "m4-0"), ("4", "m4-3"), ("9", "a9")]
-    assert alike["a4"].both == [("4", "m4-1"), ("4", "m4-2"), ("4", "b4"), ("9", "a9"), ("9", "a9-lost"), ("9", "m9-0")]
+    assert alike["a4"].both == [("4", name) for name in ("m4-1", "m4-2", "b4", "m4-0", "m4-3")] + [
+        ("9", name) for name in ("a9", "a9-lost", "m9-0", "b9", "m9-1", "m9-2")]
     # All seven that look most like it are a 7. That outvotes the first answer, and one other label does not.
     assert (alike["b7"].vote, alike["a4"].vote, alike["a7"].vote) == ("7", "9", "7")
     assert look.look_alikes(FIRST, [], digits) == look.look_alikes({}, digits, digits) == {}
@@ -63,37 +64,45 @@ def test_all_ways_ask_about_the_same_images_and_only_what_goes_along_differs(dig
     for half, asked in (("a", {"a4", "a9"}), ("b", {"b1", "b4", "b7", "b9"})):
         shown = {way: _pick(digits, way, half) for way in look.WAYS}
         assert all(set(one) == asked for one in shown.values())
-        for way in ("hard", "nearest", "random"):
+        for way in ("nearest", "more", "hard", "random"):
             assert all(digits[image].sme_label == label for one in shown[way].values() for label, image in one.pictures)
             assert not any(image in _names(one) or one.lines for image, one in shown[way].items())
-        # Three of each label, and each time in the same places.
-        places = [[[label for label, _ in shown[way][image].pictures] for image in sorted(asked - {"b7"})]
-                  for way in ("hard", "nearest", "random")]
-        assert places[0] == places[1] == places[2] and all(sorted(one) == list("444999") for one in places[0])
-    assert _names(_pick(digits, "nearest")["a4"]) == ["a9", "a9-lost", "b4", "m4-1", "m4-2", "m9-0"]
-    # The other half was in doubt about one 4 and one 9. The most similar ones fill up, and the 1 belongs to neither.
-    hard = _pick(digits, "hard")
-    assert _names(hard["a4"]) == ["a9", "a9-lost", "b4", "b9", "m4-1", "m4-2"]
-    assert _names(hard["a9"]) == ["a9-lost", "b4", "b9", "m4-2", "m4-3", "m9-0"]
-    assert _names(_pick(digits, "hard", "b")["b9"]) == ["a4", "a9", "b4", "m4-3", "m9-0", "m9-1"]
-    # Of many hard cases it sees the most similar ones.
-    many = _pick(digits, "hard", learn_from=["b4", "b9", "a4", "a9"], again=["b1"])["b1"]
-    assert _names(many) == ["a4", "a9", "a9-lost", "b4", "b9", "m4-2"]
-    # Too few labeled 2s are no reason to stop.
+        # Three of each label or six, where there are as many. The labels are in the same places then.
+        for ways, each in ((("nearest", "random"), 3), (("more", "hard"), 6)):
+            one, other = ([[label for label, _ in shown[way][image].pictures] for image in sorted(asked & {"a9", "b1", "b9"})]
+                          for way in ways)
+            assert one == other and all(sorted(labels) == each * ["4"] + each * ["9"] for labels in one)
+    six = ["a9", "a9-lost", "b4", "m4-1", "m4-2", "m9-0"]
+    assert _names(_pick(digits, "nearest")["a4"]) == six
+    # It is a 4 itself, so there are only five others.
+    assert _names(_pick(digits, "more")["a4"]) == sorted([*six, "m4-0", "m4-3", "b9", "m9-1", "m9-2"])
     assert _names(_pick(digits, "nearest", "b")["b7"]) == ["a7", "m2", "m7-3", "m7-4"]
     assert _pick(digits, "random") == _pick(digits, "random") != _pick(digits, "random", seed="another")
     # Without pictures it hears only which two labels are in question, in either order.
     named = [part for seed in "stuv" for part in _pick(digits, "named", seed=seed).values()]
     assert {part.pictures for part in named} == {()}
     assert {part.lines for part in named} == {("The label is most likely 4 or 9.",), ("The label is most likely 9 or 4.",)}
-    with pytest.raises(ValueError, match="none of hard, nearest, random, named"):
+    with pytest.raises(ValueError, match="none of nearest, named, hard, more, random"):
         _pick(digits, "best")
+
+
+def test_hard_cases_come_on_top_of_the_most_similar_images(digits):
+    """The 9s that look most like the 4 in question, in this order: a9, a9-lost, m9-0, b9, m9-1, m9-2, m9-3."""
+    more = set(_names(_pick(digits, "more")["a4"]))
+    # The other half was in doubt about b4 and b9 alone, and both are among the most similar ones anyway.
+    assert set(_names(_pick(digits, "hard")["a4"])) == more
+    first = {**FIRST, "m9-3": "4", "m9-2": "4", "m9-1": "4"}
+    options = dict(alike=look.look_alikes(first, digits, digits))
+    # The three most similar 9s stay. A hard case that looks less like it takes the last place.
+    assert set(_names(_pick(digits, "hard", learn_from=["m9-3"], **options)["a4"])) == more - {"m9-2"} | {"m9-3"}
+    # Of many hard cases it sees the most similar ones. One of a third label belongs to neither side.
+    assert set(_names(_pick(digits, "hard", learn_from=["m9-3", "m9-2", "m9-1", "b9", "b1"], **options)["a4"])) == more
 
 
 def test_an_image_never_sees_a_copy_of_its_file(digits):
     for name in ("m4-1", "b4"):
         digits[name] = SampleRecord(**{**vars(digits[name]), "sha256": digits["a4"].sha256})
-    for way in ("hard", "nearest", "random"):
+    for way in ("nearest", "more", "hard", "random"):
         assert not {"a4", "m4-1", "b4"} & set(_names(_pick(digits, way)["a4"]))
 
 
@@ -210,7 +219,7 @@ def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking)
     files = [looking.folder / name for name in ("parts-random.jsonl", "look-alikes.jsonl")]
     before = [path.read_bytes() for path in files]
     plan = run_study.load_split_plan(looking.plans / "p.json")
-    looking._look_again(looking.study["steps"][3], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
+    looking._look_again(looking.study["steps"][5], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
                         plan["fingerprint"], looking.plans / "m.jsonl", {})
     assert [path.read_bytes() for path in files] == before
 

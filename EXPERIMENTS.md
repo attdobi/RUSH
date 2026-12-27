@@ -351,6 +351,7 @@ Another agent ran this test outside this repository, on the owner's word, for $1
 | It has another one: **in doubt** | 180, 7.2% | 94 |
 
 - **More labels make the doubts fewer, not worse.** With 1,000 labeled digits 14.8% are in doubt, with 5,000 it is 9.8%, with 18,750 it is 7.2%. Each time they hold 93 or 94 of the 101 mistakes.
+- **The lookup reads digits well by itself.** The label of the most similar digit, without any model, is right for 2,393 of the 2,500, nearly as many as Qwen 4 gets. So a gain over the simple question can come from the lookup alone. It does not show that a graph or a tree has learned something.
 - **A vote for free.** Where all seven most similar digits agree on another label, take theirs. That repairs 56 and spoils 12. A second question has to do better.
 - **The rule was picked after seeing these answers.** So we tried it on other stored answers, those of Claude Haiku for [10,000 training digits](#examples-chosen-for-each-digit) of 23 December, with the other 10,000 as labeled ones. In doubt are 953 digits, and they hold 615 of the 668 mistakes. A second question with labeled digits in front does as well there as with all 10,000:
 
@@ -361,8 +362,10 @@ Another agent ran this test outside this repository, on the owner's word, for $1
 | Three each of the two most common labels nearby | 416 / 7 | 17 / 27 | 9,731 | 9,741 |
 | The finished graph | 415 / 9 | 16 / 46 | 9,708 | **9,738** |
 | *No model:* the vote of the seven nearest | 324 / 27 | | 9,629 | 9,629 |
+| *No model:* the label of the nearest one | | | 9,542 | 9,542 |
 
 - **The finished graph gets better by staying silent** where there is no doubt (46 better, 16 worse, p < 0.001). For the other three the difference is chance. Each of the four beats the free vote by far.
+- **A graph helps on top of the most similar digits, not in their place.** Asked only in doubt, the finished graph alone does no better than the six nearest digits alone, which no one had to grow (76 better, 93 worse, p = 0.22). With the graph's 27 digits in front of the same six it does (90 better, 22 worse, p < 0.001).
 - **The limits.** These are training digits, and the graph's rules were checked on them while it grew. 626 of the 10,000 are also in the first part. Without those it looks the same. It has not been tried on new digits yet, nor on photos, where a distance between pixels says little.
 
 This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds on.

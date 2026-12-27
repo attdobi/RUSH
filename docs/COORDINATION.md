@@ -128,49 +128,58 @@ For these digits December's stored answers are complete, except for three of Gem
 
 **How it works**
 
-1. **Every digit gets the simple question once.** The graph then looks up the labeled digit that looks most like it. If both have the same label, the answer stands. In [the first part](../EXPERIMENTS.md#only-in-doubt) this left 7% of the digits in doubt, with 94 of the 101 mistakes. For Haiku's answers of December it was 9.5% with 615 of 668.
-2. **A digit in doubt stands between two labels,** say 2 and 7. Only then is there a second request, with the part that belongs to this pair. For the graph that is three labeled pictures of each and a few short lines on how to tell them apart. For the tree it is one yes/no question. Both start from the same first answers and the same doubts. Six pictures, because LM Studio takes eight in a request to a decision model such as Jev.
-3. **All pairs grow at once.** Each digit in doubt belongs to one pair. So one pass over them tests a new part for every pair. That is a level. GPT-6.3 Astra writes the lines and the questions from the doubts in one half of the training digits. The other half picks the best of three drafts for each pair, or none.
-4. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No pair is dropped because of its validation digits. What each pair repaired and spoiled is shown.
-5. **The next level starts from the new answers,** as in boosted trees. So the tree asks its next question where the last one left mistakes. Growth ends when a level does not pass, or when no pair has enough mistakes left.
+1. **Every digit gets the simple question once.** Then comes a lookup: which labeled digit looks most like it? If both have the same label, the answer stands. In [the first part](../EXPERIMENTS.md#only-in-doubt) this left 7% of the digits in doubt, with 94 of the 101 mistakes. For Haiku's answers of December it was 9.5% with 615 of 668.
+2. **A digit in doubt stands between two labels,** say 2 and 7. It is asked again, behind the three labeled digits of each of the two that look most like it. <a id="level-0"></a>**This is level 0, the same for the graph and the tree.** Nothing has been learned in it.
+3. **Each level adds something wherever mistakes are left.** In the graph such a place is a pair of labels. In the tree it is a branch: a pair, and the answers so far. Four things can be added, the same four in both:
+   - *Hard cases:* up to six more labeled digits, those that were in doubt there in training and look most like the one in question. In the tree the branch gets the question of level 0 again with them.
+   - *One of three texts* that GPT-6.3 Astra writes from the mistakes left in one half of the training digits. In the graph a text is a line on how to tell the two labels apart, and all lines of a pair go along together. In the tree it is a yes/no question, and its answer leads to the next branch.
+
+   The other half of the training digits picks the best of the four for each place, or none.
+4. **All places grow at once.** Each digit in doubt belongs to one of them. So one pass over the doubts tries out one addition everywhere.
+5. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No place is dropped because of its validation digits. What each one repaired and spoiled is shown.
+6. **The next level starts from the new answers,** as in boosted trees. Growth ends when a level does not pass, or when no place has enough mistakes left.
+
+**On top, not in place.** [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) show why nothing is taken away again. Its finished graph in place of the six most similar digits did no better than these alone (76 better, 93 worse of 10,000). On top of them it did (90 better, 22 worse).
 
 **So the graph can become large.** All 20,000 labeled training digits are in it, each linked to the ones it looks like. Beside them stand the ten digits, up to 45 pairs of digits that get mixed up, the hard cases of each pair and its lines. That makes four kinds of nodes (digit, pair, line, labeled picture) and four kinds of links (mistaken for, tells apart, shows, looks like). A request carries only the part of its pair, so it stays short however many nodes there are. More labels help twice: fewer digits are in doubt, and there are more cases to learn from. The labeled digits are the graph's memory. What it learns are the hard cases and the lines.
 
-<a id="level-0"></a>**A gain counts for the graph or the tree only if they have learned it.** Finding the most similar of so many labeled digits reads MNIST well by itself. In the first part this lookup got 2,393 of the 2,500 digits right without any model, and Qwen 4 got 2,399. So a second look can help because of the lookup, or because the model is asked twice. In [a study of picture examples](https://arxiv.org/abs/2404.15736), showing a model the most similar labeled ones was no better than a vote among them. So the final digits get all of these, from the same first answers and with the same doubts:
+**A gain counts for the graph or the tree only if they have learned it.** Finding the most similar of so many labeled digits reads MNIST well by itself. In the first part this lookup got 2,393 of the 2,500 digits right without any model, and Qwen 4 got 2,399. So a second look can help because of the lookup, or because the model is asked twice. In [a study of picture examples](https://arxiv.org/abs/2404.15736), showing a model the most similar labeled ones was no better than a vote among them. So the final digits get all of these, from the same first answers and with the same doubts:
 
 | What is compared | What it shows |
 | --- | --- |
 | The simple question alone | Where the model starts |
 | The lookup alone: the label of the most similar digit, without a model | How far likeness gets by itself |
 | The free vote: where the seven most similar digits all have another label than the answer, take theirs | What the lookup adds without a second request |
-| A second request that only names the two labels | What asking again adds. This is **level 0 of the tree** |
+| A second request that only names the two labels | What asking again adds |
 | A second request with six labeled digits of the two labels, drawn by chance for every digit | What any labeled pictures add |
-| A second request with the six most similar ones, without lines | What the most similar pictures add. This is **level 0 of the graph** |
-| The graph and the tree | What they have learned on top |
+| **Level 0:** a second request with the six most similar ones | Where the graph and the tree start |
+| As many similar digits as the graph shows pictures | Whether its hard cases help, or only more pictures |
+| The graph and the tree | What they have learned |
 
-Level 0 is a graph or a tree before it has grown. On the validation digits each level has to beat the best one before it, so the first has to beat level 0. The result names the gain over level 0 next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing.
+The result names the gain over level 0 next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing. The graph and the tree start from the same pictures and get the same offers. So what differs between them is the form.
 
 **What the final digits can show.** About 290 of the 4,000 will be in doubt. If the graph repairs 10% of these that level 0 gets wrong and spoils 4%, that is 0.4 points, and we would see it three times out of four. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would make it about 650 doubts. Then a smaller gain shows too: 8% against 4%, 0.3 points, four times out of five. They take about 1.5 hours more and need the owner's own word.
 
-**What stays the same for every model:** the question, the size of the image, one digit per request, the digits and their halves, the labeled digits it looks up, who writes and how many drafts, the limits, the end, the number of pictures. Only the model and its own mistakes differ.
+**What stays the same for every model:** the question, the size of the image, one digit per request, the digits and their halves, the labeled digits it looks up, level 0, who writes and how many drafts, the limits, the end. Only the model and its own mistakes differ. One thing is open for Jev: LM Studio takes eight pictures in a request to a decision model, so there is room for level 0 and hardly any for hard cases.
 
 **How many digits, how long, what it costs**
 
 | Step | Digits | Hours, both cards |
 | --- | --- | ---: |
-| **The small test,** nothing paid | 6,000 training digits, about 430 of them in doubt | 1.4 |
-| First answers for the bigger run | 12,000 more training digits, 8,200 validation digits | 3.1 |
-| [Level 0](#level-0) of the graph and of the tree | About 700 doubts in each half of training, 590 in validation | 0.7 |
-| Three levels of each | The same | 3.6 |
+| **The small test,** nothing paid | 5,000 training digits, about 360 of them in doubt | 1.3 |
+| First answers for the bigger run | 13,000 more training digits, 8,200 validation digits | 3.2 |
+| Level 0 | About 650 doubts in each half of training, 590 in validation | 0.6 |
+| Three levels of the graph and three of the tree | The same doubts, fewer at each level | 3.5 to 4.5 |
 | The final digits with the graph, the tree and everything they are compared with | [4,000](#qwen-4-final-digits), about 290 in doubt | 1.4 |
 
-So the bigger run takes about 9 hours, one night. Electricity costs about 30 cents, and the model that writes about $10. On the validation digits we expect about 330 mistakes, about 310 of them in doubt. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
+So the bigger run takes about 9 to 10 hours, one night. Electricity costs about 35 cents, and the model that writes about $10. On the validation digits we expect about 330 mistakes, about 310 of them in doubt. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
 
-**First the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), at most 3 GPU hours. It reads training digits only, 6,000 that Qwen 4 has not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt are then asked again in four ways: behind hard cases of the same two labels, behind the most similar digits, behind some drawn by chance, and without pictures, told only which two labels are in question. The lookup alone and the free vote need no request. It is built and rehearsed without a model. **Fixed before it starts:**
+**First the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), about 80 minutes and at most 3 GPU hours. It reads training digits only, 5,000 that Qwen 4 has not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt are then asked again in five ways: behind the six most similar digits (level 0), with the two labels only named, behind the same six and up to six hard cases, behind twelve similar digits, and behind six drawn by chance. The lookup alone and the free vote need no request. It is built and rehearsed without a model. **Fixed before it starts:**
 
-- The bigger run uses this method only if the best way repairs more than it spoils (two-sided, 0.05) and leaves fewer mistakes than the lookup alone and the free vote.
+- The bigger run uses this method only if level 0 repairs more than it spoils (two-sided, 0.05) and leaves fewer mistakes than the lookup alone and the free vote.
 - If only naming the two labels leaves as few mistakes as the best pictures, pictures are not what helps, and the method has to change.
-- If hard cases and the most similar digits differ by no more than chance, the graph shows the hard cases, because those are learned. Otherwise the better ones.
+- Level 0 gets twelve similar digits only if they leave fewer mistakes than six by more than chance (two-sided, 0.05). Otherwise it stays at six, which Jev can take too.
+- Hard cases are offered at every level, whatever comes out here. The twelve similar digits show whether they do better than as many other pictures.
 - If the doubts hold fewer than 80% of the mistakes on these new digits, the rule for a doubt has not held up, and it has to change first.
 
 <a id="look-again-on-photos"></a>**Photos need another lookup.** Pixels can be compared because digits are centered, of one size and have no background. Between two photos the distance of the pixels says next to nothing about the label. So two parts of the method have to change there, and neither is built:

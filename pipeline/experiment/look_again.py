@@ -5,17 +5,18 @@ name the same label, the answer stands. If not, the image is in doubt between th
 request asks about it again. So a second look goes to few images, and a request stays small, however many
 labeled images there are. What goes along with it is one of these:
 
-``hard``     three labeled images of each of the two labels, from those that were in doubt between the same two
-``nearest``  three of each, the ones that look most like it among all labeled images
-``random``   three of each, drawn by chance
+``nearest``  three labeled images of each of the two labels, the ones that look most like it
 ``named``    no pictures, only a line that names the two labels
+``hard``     the same as ``nearest``, and up to three more of each that were in doubt between the same two labels
+``more``     six of each, the ones that look most like it
+``random``   three of each, drawn by chance
 
-All four ask about the same images, so a difference between two of them comes from what goes along. Alike means
-a small distance between the pixels. That works for digits, which are centered and of one size. An image never
-sees itself, nor another copy of its file.
+All of them ask about the same images, so a difference between two of them comes from what goes along. ``hard``
+shows as many pictures as ``more``. Alike means a small distance between the pixels. That works for digits, which
+are centered and of one size. An image never sees itself, nor another copy of its file.
 
-That lookup reads digits well by itself. So a gain over the first answer alone says nothing about what a graph
-or a tree has learned. They have to do better than these four on the same images.
+That lookup reads digits well by itself. So a gain over the first answer alone says nothing about what a graph or
+a tree has learned. Of these ways only ``hard`` shows something learned: what the model finds hard.
 """
 from __future__ import annotations
 
@@ -30,9 +31,10 @@ from typing import NamedTuple
 from pipeline.manifest import SampleRecord
 from pipeline.scoring import _common
 
-WAYS = ("hard", "nearest", "random", "named")
+WAYS = ("nearest", "named", "hard", "more", "random")
 # Pictures of each of the two labels. LM Studio takes eight pictures in a request to a decision model.
 EACH = 3
+TWICE = ("hard", "more")        # These show twice as many.
 # So many of the images that look most like one can outvote its first answer.
 VOTERS = 7
 Labeled = tuple[str, str]       # Label and image id.
@@ -107,14 +109,14 @@ def _ranked(images: Iterable[str], memory: Iterable[str], records: Records) -> I
             yield image, others(image, far)
 
 
-def _of_each(ranked: Iterable[Labeled], labels: Iterable[str]) -> list[Labeled]:
+def _of_each(ranked: Iterable[Labeled], labels: Iterable[str], each: int) -> list[Labeled]:
     """The first ones of each label, label by label."""
     found: dict[str, list[Labeled]] = {label: [] for label in labels}
     for one in ranked:
         some = found.get(one[0])
-        if some is not None and len(some) < EACH:
+        if some is not None and len(some) < each:
             some.append(one)
-            if all(len(some) == EACH for some in found.values()):
+            if all(len(some) == each for some in found.values()):
                 break
     return [one for some in found.values() for one in some]
 
@@ -126,7 +128,7 @@ def look_alikes(first: Mapping[str, str], memory: Iterable[str], records: Record
         near = list(itertools.islice(ranked, VOTERS))
         said, label = first[image], near[0][0]
         found[image] = Alike(said, near, [] if said == label else _of_each(
-            itertools.chain(near, ranked), sorted((said, label))))
+            itertools.chain(near, ranked), sorted((said, label)), 2 * EACH))
     return found
 
 
@@ -143,8 +145,8 @@ def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Itera
          memory: Iterable[str], seed: str) -> dict[str, Part]:
     """What goes along with each image in doubt among ``again``.
 
-    ``hard`` takes its pictures from the doubts among ``learn_from``, the most similar ones first. Where a label
-    has too few there, the most similar ones of all fill up. ``random`` draws from ``memory``, anew for each image.
+    ``hard`` takes its hard cases from the doubts among ``learn_from``, the most similar ones first. Where a label
+    has too few there, further similar ones fill up. ``random`` draws from ``memory``, anew for each image.
     """
     if way not in WAYS:
         raise ValueError(f"{way!r} is none of {', '.join(WAYS)}")
@@ -155,18 +157,21 @@ def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Itera
         labels = pair.split("|")
         learned = dict(_ranked(images, cases.get(pair, ()), records)) if way == "hard" else {}
         for image in images:
-            # The order is drawn for each image, the same in all ways, so that neither label is always the last.
-            draw = random.Random(f"{seed}:{image}")
-            order, pictures = draw.sample(range(2 * EACH), 2 * EACH), []
+            draw, each = random.Random(f"{seed}:{image}"), EACH * (1 + (way in TWICE))
             if way == "named":
                 shown[image] = Part(lines=(f"The label is most likely {' or '.join(draw.sample(labels, 2))}.",))
                 continue
+            # The order is drawn for each image, so that neither label is always the last. Ways with as many
+            # pictures have the labels in the same places.
+            order, pictures = draw.sample(range(2 * each), 2 * each), []
             if way == "random":
                 for label in labels:
                     others = [i for i in by_label[label] if records[i].sha256 != records[image].sha256]
-                    pictures += [(label, i) for i in draw.sample(others, min(EACH, len(others)))]
+                    pictures += [(label, i) for i in draw.sample(others, min(each, len(others)))]
             else:
-                pictures = _of_each(dict.fromkeys(itertools.chain(learned.get(image, ()), alike[image].both)), labels)
+                similar = alike[image].both
+                pictures = _of_each(dict.fromkeys(itertools.chain(
+                    _of_each(similar, labels, EACH), learned.get(image, ()), similar)), labels, each)
             shown[image] = Part([pictures[place] for place in order if place < len(pictures)])
     return shown
 
