@@ -6,14 +6,17 @@ from types import SimpleNamespace
 import httpx
 import openai
 import pytest
+from PIL import Image
 
 from pipeline import runner
 from pipeline.experiment import judge_pass
 from pipeline.providers import kg_label, retries
+from pipeline.providers.ontology import get_ontology
 from pipeline.providers.openai_client import only_json
-from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, limit_on_record
+from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, limit_on_record, list_models
 from pipeline.providers.retries import OwnServer
 from pipeline.stored_answers import cut_off
+from pipeline.tree import answers
 from scripts import run_bulk_labeling
 from scripts import run_experiment as graph_cli
 from tests.test_decisions_learner import _asked, _run
@@ -203,9 +206,12 @@ def judge(tmp_path, monkeypatch):
             choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason="stop")],
             usage=SimpleNamespace(prompt_tokens=700, completion_tokens=90, prompt_tokens_details=None))
         service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: answer)))
-        requests = [replace(r, area=area, prompt_version=version) for r in _asked(tmp_path, model, images)]
         if area == "Tree_Question":
-            requests = [replace(r, policy_markdown="Is the top of the digit closed?") for r in requests]
+            requests = [replace(r, area=area, policy_markdown="Is the top of the digit closed?")
+                        for r in _asked(tmp_path, model, images)]
+        else:
+            requests = _asked(tmp_path, model, images, get_ontology(area))
+        requests = [replace(r, prompt_version=version) for r in requests]
         return build_client(model, client=service).batch_label(requests)
 
     return ask
@@ -223,6 +229,33 @@ def test_an_answer_about_one_image_counts_when_only_its_form_is_wrong(judge, rep
     assert vote.raw_provider_payload["put_in_order"] and vote.raw_provider_payload["own_reply"] == reply
     # Nobody has to guess here what a hosted model means: its provider can hold it to the form.
     assert judge(LUNA, reply)[0].error
+
+
+@pytest.mark.parametrize("model", [m.model_id for m in list_models() if m.provider == "local"])
+@pytest.mark.parametrize("area, label", [
+    ("MNIST_Digits", "5"), ("Generative_AI", "not_gen_ai"), ("Flagged_Digits", "no_flag"), ("Tree_Question", "yes")])
+def test_every_chat_model_on_our_own_cards_is_read_this_way_with_every_question(judge, model, area, label):
+    (vote,) = judge(model, f'[{{"label": "{label}", {CUE}}}]', area=area)
+    assert (vote.label, vote.confidence, vote.error) == (label, .9, None)
+
+
+def test_the_older_way_to_ask_a_tree_question_takes_the_bare_word_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://127.0.0.1:1/v1")
+    path = tmp_path / "digit.png"
+    Image.new("L", (28, 28), color=120).save(path)
+    image, question = answers.ImageRef("one", path), answers.Question("q1", "Is the top of the digit closed?")
+
+    def ask(model, reply, *questions):
+        answer = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason="stop")],
+                                 usage=SimpleNamespace(prompt_tokens=700, completion_tokens=2, prompt_tokens_details=None))
+        service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: answer)))
+        call = answers.RegistryRouter(model, client=service).ask(image, questions)
+        return list(call.answers.values()), call.error
+
+    assert ask(QWEN, "Yes.", question) == (["yes"], None) and ask(QWEN, "Maybe.", question) == (["unknown"], "parse_failed")
+    # With two questions nobody knows which one it answers, and a hosted model is read as before.
+    assert ask(QWEN, "Yes.", question, answers.Question("q2", "Is there a tail?"))[1] == "parse_failed"
+    assert ask(LUNA, "Yes.", question) == (["unknown"], "parse_failed")
 
 
 def test_an_answer_in_the_right_form_is_taken_as_it_is(judge):

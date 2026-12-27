@@ -71,6 +71,12 @@ def only_json(text: str) -> str:
     return text[text.find("{"):text.rfind("}") + 1]
 
 
+def bare_word(text: str, labels: Sequence[str]) -> str | None:
+    """The label in a reply that is that word and nothing else. The thoughts before it do not count."""
+    word = text.rpartition("</think>")[2].strip(" \n\"'`*.").lower()
+    return word if word in labels else None
+
+
 def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] | None:
     """What such a server's model says about the one image of a request, in the form that was asked for.
 
@@ -79,8 +85,7 @@ def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] 
     quotes. A tree's question it often answered with the bare word. With one image all of that is clear.
     An answer that lacks a part, or a reply with two answers, stays none.
     """
-    word = text.rpartition("</think>")[2].strip(" \n\"'`*.").lower()
-    if version != kg_label.BRIEF and word in labels:
+    if version != kg_label.BRIEF and (word := bare_word(text, labels)):
         return {"image_id": image_alias(1), "label": word}
     try:
         said = kg_label.load(only_json(text))
