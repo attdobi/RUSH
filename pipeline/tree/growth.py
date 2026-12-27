@@ -131,9 +131,11 @@ def route(
 def group_by_leaf(
     samples: Sequence[Sample], decisions: Mapping[tuple[str, str], Decision]
 ) -> dict[str, list[Sample]]:
+    """The samples at each leaf. One without a first answer is at none (``DecisionTree.undecided``)."""
     out: dict[str, list[Sample]] = defaultdict(list)
     for sample in samples:
-        out[decisions[sample.pair].leaf_id].append(sample)
+        if (decision := decisions[sample.pair]).label != ABSTAIN:
+            out[decision.leaf_id].append(sample)
     return dict(out)
 
 

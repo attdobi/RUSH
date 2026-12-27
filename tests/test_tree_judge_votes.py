@@ -12,6 +12,7 @@ from scripts import run_tree_experiment as cli
 from tests.test_tree_cli import manifest, plan  # noqa: F401 (shared synthetic fixtures)
 
 LUNA, HAIKU, OPUS = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "anthropic/claude-opus-5-6-low"
+QWEN = "local/qwen4-35b-a3b-low"
 
 
 def vote(image_id, model=LUNA, label="gen_ai", **extra):
@@ -89,6 +90,30 @@ def test_a_digit_is_its_own_first_answer():
     rows = [vote("a", label="7", confidence=.6), vote("b", label="0", confidence=2), vote("c", label="ten")]
     out = jv.root_answers(rows, image_ids="abc", models=[LUNA], task=MNIST_MULTICLASS, max_missing=.5)
     assert out == {("a", LUNA): ("7", .6, "cue seen in a"), ("b", LUNA): ("0", None, "cue seen in b")}
+
+
+def test_a_digit_that_was_cut_off_on_our_own_card_is_an_answer_and_no_photo_is(tmp_path):
+    ids = [f"i{n}" for n in range(10)]
+    votes = {QWEN: save(tmp_path / "own", [vote(i, QWEN, "7") for i in ids[4:]]),
+             LUNA: save(tmp_path / "hosted", [vote(i, LUNA, "7") for i in ids[4:]])}
+    for model, path in votes.items():
+        (path.parent / "errors.jsonl").write_text("".join(json.dumps(dict(
+            image_id=i, model_id=model, reason="parse_failed", record=dict(batch_parse_failure="max_tokens"))) + "\n"
+            for i in ids[:4]))
+
+    def both(model, task):
+        rows, cut = jv.read_votes([votes[model]], live=False), jv.cut_digits([votes[model]], task)
+        return (jv.root_answers(rows, image_ids=ids, models=[model], task=task, cut=cut),
+                jv.drafter_evidence(rows, ids, cut))
+
+    first, evidence = both(QWEN, MNIST_MULTICLASS)
+    assert {i for (i, _), said in first.items() if said == ("unknown", None, None)} == set(ids[:4])
+    assert {said[0] for (i, _), said in first.items() if i in ids[4:]} == {"7"} and set(evidence) == set(ids[4:])
+    # A hosted judge was asked twice, and a photo without an answer is missing.
+    for model, task in ((LUNA, MNIST_MULTICLASS), (QWEN, GENAI_BINARY)):
+        assert jv.cut_digits([votes[model]], task) == set()
+        with pytest.raises(ValueError, match="lack a first answer"):
+            both(model, task)
 
 
 def test_tree_starts_from_the_votes_and_shows_them_to_the_drafter(tmp_path, manifest, plan):  # noqa: F811

@@ -16,7 +16,7 @@ with that graph's rules count.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 import json
 from pathlib import Path
 import re
@@ -25,8 +25,9 @@ from typing import Any
 from pipeline.providers.kg_label import BRIEF
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
+from pipeline.stored_answers import cut_off
 from pipeline.tree.first_answer import SecondReader
-from pipeline.tree.model import NO, YES
+from pipeline.tree.model import NO, UNKNOWN, YES
 
 SIMPLE = "v0.0"
 _DRY_RUN = "Deterministic dry-run response"
@@ -61,11 +62,19 @@ def read_votes(paths: Iterable[Path], *, live: bool, version: str = SIMPLE) -> l
     return rows
 
 
-def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str]
-                     ) -> dict[str, list[dict[str, Any]]]:
+def cut_digits(paths: Iterable[Path], task: ScoringTask) -> set[tuple[str, str]]:
+    """``(judge, image)`` for the digits in these passes that were ``cut_off``. They are wrong and not missing.
+
+    So any number of them may be, as when a graph grows. On a yes/no task they stay missing.
+    """
+    return cut_off(*(Path(path).parent for path in paths)) if task.positive_class is None else set()
+
+
+def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str],
+                     cut: Collection[tuple[str, str]] = ()) -> dict[str, list[dict[str, Any]]]:
     """``{image_id: [{model, label, confidence, justification}]}``, training only.
 
-    An image no judge answered is shown to the drafter without judges.
+    An image no judge answered is shown to the drafter without judges. ``cut``: see :func:`cut_digits`.
     """
     allowed = set(fit_ids)
     out: dict[str, list[dict[str, Any]]] = {}
@@ -79,24 +88,25 @@ def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str]
             "justification": vote.get("justification") or ""})
     for rows in out.values():
         rows.sort(key=lambda row: row["model"])
-    missing = allowed - set(out)
+    missing = allowed - set(out) - {image_id for _, image_id in cut}
     if len(missing) > MAX_MISSING_SHARE * len(allowed):
         raise ValueError(f"{len(missing)} training image(s) have no judge evidence")
     return out
 
 
 def root_answers(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str],
-                 models: Sequence[str], task: ScoringTask,
-                 max_missing: float = MAX_MISSING_SHARE) -> dict[tuple[str, str], FirstAnswer]:
+                 models: Sequence[str], task: ScoringTask, max_missing: float = MAX_MISSING_SHARE,
+                 cut: Collection[tuple[str, str]] = ()) -> dict[tuple[str, str], FirstAnswer]:
     """``{(image_id, judge): (answer, probability, reason)}`` for the simple question.
 
     The answer is the digit, or yes or no. A judge reports confidence in the
     label it chose. That is the probability of its digit and of its yes. For a
     no, P(yes) is one minus it. Up to a share of ``max_missing`` may lack an
     answer: the tree then asks a yes/no question itself, and leaves a digit
-    undecided.
+    undecided. One in ``cut`` (:func:`cut_digits`) has the answer unknown.
     """
-    out: dict[tuple[str, str], FirstAnswer] = {}
+    out: dict[tuple[str, str], FirstAnswer] = {
+        (image_id, model): (UNKNOWN, None, None) for model, image_id in cut}
     for vote in votes:
         label, model = vote.get("label"), _common.labeler_id_for(vote)
         if label not in task.classes or model not in models:
@@ -129,4 +139,4 @@ def second_reader(votes: Sequence[Mapping[str, Any]], *, image_ids: Iterable[str
     return SecondReader(models.pop(), task, {image_id: said for (image_id, _), said in answers.items()})
 
 
-__all__ = ["FirstAnswer", "drafter_evidence", "read_votes", "root_answers", "second_reader"]
+__all__ = ["FirstAnswer", "cut_digits", "drafter_evidence", "read_votes", "root_answers", "second_reader"]

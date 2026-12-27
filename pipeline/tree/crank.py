@@ -1120,7 +1120,7 @@ class TreeCrank:
         if root.options:
             for target in targets:
                 for router in self.routers:
-                    lost = sum(not self._digit_answered(root, self.images[i], router.model_id, target)
+                    lost = sum(self._digit_is_missing(root, self.images[i], router.model_id, target)
                                for i in image_ids)
                     if lost > exp.allowed_unanswered(len(image_ids)):
                         raise RouterFailing(
@@ -1144,9 +1144,12 @@ class TreeCrank:
             target.put(self._settled.answer(first.get(image.key, root, model_id), qid))
 
     def _reads_in_groups(self, router: Router) -> bool:
-        """Chat judges can. A Decisions model reads one image per call, and so does a local model."""
-        return (self.config.question_shape != "single"
-                and not router.model_id.startswith((DECISIONS_PREFIX, LOCAL_ROUTER_PREFIX)))
+        """Chat judges can. A Decisions model reads one image per call, and so does a local model.
+
+        In the shape "alone" a group is one image, so there a local model gets the request of the other judges.
+        """
+        return (self.config.question_shape != "single" and not router.model_id.startswith(DECISIONS_PREFIX)
+                and (self._one_by_one or not router.model_id.startswith(LOCAL_ROUTER_PREFIX)))
 
     def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef],
                    node_id: str) -> list[Job]:
@@ -1246,6 +1249,12 @@ class TreeCrank:
                         store: AnswerStore) -> bool:
         return valid_digit_answer(store.get(image.key, str(root.question_id), model_id),
                                   require_live=not self.config.dry_run)
+
+    def _digit_is_missing(self, root: TreeNode, image: ImageRef, model_id: str, store: AnswerStore) -> bool:
+        """A digit that a judge's own passes give as unknown was cut off. It is wrong and not missing."""
+        row = store.get(image.key, str(root.question_id), model_id)
+        return ((row is None or row.source != "judge_votes")
+                and not self._digit_answered(root, image, model_id, store))
 
     def _put_root_answers(self, root: Any, image_ids: Sequence[str],
                           targets: Sequence[AnswerStore]) -> None:

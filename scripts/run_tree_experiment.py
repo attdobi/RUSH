@@ -1219,7 +1219,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("needs a single tree that starts from the simple question")
             if args.judge_evidence:
                 evidence = judge_votes.drafter_evidence(
-                    judge_votes.read_votes(args.judge_evidence, live=live, version=version), plan["fit_ids"])
+                    judge_votes.read_votes(args.judge_evidence, live=live, version=version), plan["fit_ids"],
+                    judge_votes.cut_digits(args.judge_evidence, task))
             if config.sum_readings and args.root_answers and (
                     len(args.root_answers_again) != config.gate_reask):
                 raise ValueError(f"--sum-readings needs --root-answers-again {config.gate_reask} "
@@ -1229,7 +1230,8 @@ def main(argv: list[str] | None = None) -> int:
                     judge_votes.read_votes(files, live=live, version=version),
                     # A finished tree reads the gate images only.
                     image_ids=plan["gate_ids"] if reading else planned,
-                    models=models, task=task, **({"max_missing": 1.0} if reading else {}))
+                    models=models, task=task, cut=judge_votes.cut_digits(files, task),
+                    **({"max_missing": 1.0} if reading else {}))
                     for files in (args.root_answers, *args.root_answers_again))
             if args.second_reader_votes:
                 second_reader = judge_votes.second_reader(

@@ -803,7 +803,7 @@ class RegistryRouter:
         reason per image, or the answer alone. Luna reads an image worse when it comes alone.
         """
         from pipeline.providers.base import LabelRequest
-        from pipeline.providers.batch_results import ask_again, refused
+        from pipeline.providers.batch_results import ask_again, ran_too_long, refused
         from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
         from pipeline.providers.ontology import QUESTION_AREA
 
@@ -840,8 +840,9 @@ class RegistryRouter:
                 cached_input_tokens=got.cached_input_tokens,
                 cache_creation_input_tokens=got.cache_creation_input_tokens,
                 cost_usd=got.cost_usd, latency_ms=got.latency_ms, attempts=max(1, got.attempts),
+                # Neither of these two is asked again.
                 error=None if answer != UNKNOWN else "refusal" if refused(got)
-                else got.error or "no_usable_answers"))
+                else "ran_too_long" if ran_too_long(got) else got.error or "no_usable_answers"))
         return _group_call(group, members, billed_failures=replaced,
                            latency_ms=int((time.monotonic() - start) * 1000))
 
