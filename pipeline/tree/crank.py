@@ -1251,7 +1251,7 @@ class TreeCrank:
                                   require_live=not self.config.dry_run)
 
     def _digit_is_missing(self, root: TreeNode, image: ImageRef, model_id: str, store: AnswerStore) -> bool:
-        """A digit that a judge's own passes give as unknown was cut off. It is wrong and not missing."""
+        """A digit that a judge's own passes give as unknown was ``given_up``. It is wrong and not missing."""
         row = store.get(image.key, str(root.question_id), model_id)
         return ((row is None or row.source != "judge_votes")
                 and not self._digit_answered(root, image, model_id, store))

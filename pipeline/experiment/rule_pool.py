@@ -296,7 +296,7 @@ def tried_out(rule: Rule, before: Sequence[Mapping[str, str]], after: Mapping[st
     """How many lasting mistakes the rule set right, and how many safe answers it turned to its label.
 
     ``both_ways`` also counts the answers that it turned away from its label, right ones and wrong ones,
-    as the training check does. An answer that was cut off (``UNDECIDED``) counts against every rule.
+    as the training check does. An answer that was given up (``UNDECIDED``) counts against every rule.
 
     ``before`` holds every reading without the rule, for all images that writers look at. An image
     that was right only sometimes says nothing about the rule, and neither does one of its own

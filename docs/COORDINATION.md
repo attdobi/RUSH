@@ -53,7 +53,7 @@ This graph was written in four fixed steps, and no check could refuse any of the
 | What is kept | What corrects more training digits than it spoils, and then more validation digits. Either recall or false alarms may slip by up to 0.03 | The same |
 | Thinking | Set to low, but no thinking on record. 67 tokens per digit, the answer included | Without thinking, which is closest to that. Low thinking takes about 200 tokens, and the first part measures it too |
 | An answer that gets too long | Asked once more | [Wrong, with one try](TECHNICAL-REFERENCE.md#cut-off) |
-| Form of the answer | Anthropic held Haiku to it | LM Studio leaves it to the model. [A clear answer counts](TECHNICAL-REFERENCE.md#own-card-form), also when its form is off |
+| Form of the answer | Anthropic held Haiku to it | LM Studio leaves it to the model. [A clear answer counts](TECHNICAL-REFERENCE.md#own-card-form), also when its form is off. If none can be read, [one retry](TECHNICAL-REFERENCE.md#own-card-tries), then it is wrong. The first part still asked up to four times, in rare cases six |
 | Digits for training, validation and the final reading | 20,000, 10,000 and 5,000 | As many as the first part shows to be needed |
 | Final digits | Fresh | 1,500 or 4,000 of the same 5,000, [fixed already](#qwen-4-final-digits). Qwen 4 has read none of them, but others have. So this repeats a comparison on a known set, and it is no fresh test |
 | Other models | GPT-6 Luna read the final digits with Haiku's graph and tree, both Decisions APIs with the tree | None. Their stored answers and Haiku's stand beside Qwen 4's |

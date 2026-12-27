@@ -98,7 +98,7 @@ from pipeline.providers import anthropic_files, decisions, kg_label, retries  # 
 from pipeline.providers.registry import limit_on_record, local_reasoning_default  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION, reads_alone  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
-from pipeline.stored_answers import cut_off  # noqa: E402
+from pipeline.stored_answers import given_up, in_words  # noqa: E402
 from pipeline.tree import question_pool  # noqa: E402
 from pipeline.web.demo_area import (  # noqa: E402
     DEFAULT_POLICY_AREA, DIGIT_IMAGE_AREAS, FLAG_POLICY_AREA, MNIST_POLICY_AREA,
@@ -663,14 +663,14 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask,
     refuses to read. Each was asked again and has an error on file. They stay
     undecided, and the gate counts them against the policy.
 
-    With digits, any number of answers may be ``cut_off``. They are wrong there,
-    so a policy that makes the model think too long loses at the gate. Where the
+    With digits, any number of answers may be ``given_up``. They are wrong there,
+    so a policy that makes the model think too long or miss the form loses at the gate. Where the
     gate could not see that, they count like all others that are missing: on a
     yes/no question it takes them for a no, and on images that both policies
     decided (``gate_basis``) it leaves them out.
     """
     run_id = result["run_id"]
-    cut = cut_off(_run_dir(run_id))
+    lost = given_up(_run_dir(run_id))
     lost_at_the_gate = task.positive_class is None and gate_basis == "all"
     pairs = {(model, image) for model in request["models"] for image in request["sample_ids"]}
     version = request.get("policy_label") or _gen_id(request["area"], request["policy_version"])
@@ -683,14 +683,14 @@ def _check_live_votes(result: dict, request: dict, *, task: ScoringTask,
                     or not _explained(vote, prompt, task.classes)):
                 raise ValueError
             pairs.remove((vote["model_id"], vote["image_id"]))
-        unanswered = Counter(model for model, _ in (pairs - cut if lost_at_the_gate else pairs))
+        unanswered = Counter(model for model, _ in (pairs - lost.keys() if lost_at_the_gate else pairs))
         allowed = exp.allowed_unanswered(len(request["sample_ids"]))
         if (len(pairs) != (result.get("errored_calls") or 0)
                 or any(n > allowed for n in unanswered.values())):
             raise ValueError
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
         raise LabelPassFailed(f"{request['label']}: missing, duplicate or invalid judge votes" + (
-            f", {len(cut)} of them cut off at the limit (max_tokens)" if cut else ""), run_id) from None
+            f". Of these {in_words(lost)}" if lost else ""), run_id) from None
 
 
 def _validation_panel(
@@ -1907,7 +1907,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         last_run_id = baseline["run_id"]
         _add_cost(_run_cost(baseline["run_id"]))
-        judge_pass.must_be_long_enough(cut_off(_run_dir(baseline["run_id"])), len(test_ids))
+        judge_pass.must_answer_most(given_up(_run_dir(baseline["run_id"])), len(test_ids))
         # Compliance flag from the k=0 eval itself: a non-compliant judge is
         # known BEFORE the first drafter call, and (when deweighting is on)
         # its votes leave the system majority + the optimization signal from
@@ -2501,8 +2501,8 @@ def main(argv: list[str] | None = None) -> int:
                     cost = _run_cost(run["run_id"])
                     _add_cost(cost)
                     read_in = _run_dir(run["run_id"])
-                    # An answer that this rule made too long is a wrong one.
-                    after = {**{i: exp.UNDECIDED for _, i in cut_off(read_in)},
+                    # An answer that this rule made too long or unreadable is a wrong one.
+                    after = {**{i: exp.UNDECIDED for _, i in given_up(read_in)},
                              **_answers(exp.load_votes(read_in), ids)}
                     rule.trial = {"step": k, "run_id": run["run_id"], "cost_usd": round(cost, 6),
                                   **rule_pool.tried_out(rule, before, after, look_truth,

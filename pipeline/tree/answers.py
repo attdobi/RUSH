@@ -1396,10 +1396,9 @@ UNREAD_RETRIES = 3
 def unread_retries(model_id: str) -> int:
     """How many more requests such an image gets, each with a second try of its own (``batch_results.ask_again``).
 
-    One for a model on a card of our own. That makes four tries in all, as many as an image gets there with the
-    simple question or a graph (``judge_pass.ask``). Otherwise a tree would have the most chances.
+    None for a model on a card of our own: the second try is the only one there, with every method (``given_up``).
     """
-    return 1 if on_our_own_card(model_id) else UNREAD_RETRIES
+    return 0 if on_our_own_card(model_id) else UNREAD_RETRIES
 
 
 # Billing, credit and permission refusals. OpenAI's out-of-credit error

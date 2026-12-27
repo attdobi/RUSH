@@ -19,7 +19,7 @@ def reading(tmp_path, monkeypatch):
     waits, asked = [], []
     monkeypatch.setattr(judge_pass, "wait", lambda seconds, stopped: waits.append(seconds))
 
-    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, cut=(), paid=(), code=0):
+    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, cut=(), unread=(), paid=(), code=0):
         def call(argv):
             go.halved.append(judge_pass.HALF_PRICE in argv)
             arg = lambda name: argv[argv.index(name) + 1]  # noqa: E731
@@ -32,7 +32,8 @@ def reading(tmp_path, monkeypatch):
             (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             errors = [dict(model_id=judges[0], reason=error)] if error else [
                 dict(model_id=m, image_id=i, reason="parse_failed", record=dict(batch_parse_failure="max_tokens"))
-                for m in judges for i in images if i in cut]
+                for m in judges for i in images if i in cut] + [
+                dict(model_id=m, image_id=i, reason="parse_failed") for m in judges for i in images if i in unread]
             (folder / "errors.jsonl").write_text("".join(json.dumps(e) + "\n" for e in errors))
             (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
                 per_model={m: dict(physical_requests=1, total_cost_usd=usd) for m in judges}))))
@@ -82,7 +83,8 @@ def test_an_answer_that_was_cut_off_counts_as_wrong_and_is_not_asked_for_again(r
     """On a card of our own the limit on an answer is a choice. 30 of 200 is far more than a judge may lose."""
     got, asked, waits = reading(lambda n, judge, images: images[30:], models=(QWEN,), usd=0, cut=IDS[:30])
     assert len(asked) == 1 and waits == [] and got.missing == {} and len(got.votes) == 170
-    assert "30 answers reached the limit on their length and were cut off." in capsys.readouterr().out
+    assert ("30 answers count as wrong and are not asked for again: 30 cut off at the limit (max_tokens)."
+            in capsys.readouterr().out)
     # What got lost beside them is asked for as ever.
     got, asked, _ = reading(lambda n, judge, images: images[34:] if n == 2 else images, models=(QWEN,), usd=0,
                             cut=IDS[:30])
@@ -92,10 +94,26 @@ def test_an_answer_that_was_cut_off_counts_as_wrong_and_is_not_asked_for_again(r
     assert got.missing == {LUNA: IDS[:30]} and judge_pass.too_many(got.missing, IDS)
 
 
+def test_an_answer_that_nobody_could_read_twice_counts_as_wrong_and_is_not_asked_for_again(reading, capsys):
+    """The run asks a second time itself. Our own model gets no third chance, however many are missing for it."""
+    got, asked, waits = reading(lambda n, judge, images: images[30:], models=(QWEN,), usd=0, unread=IDS[:30])
+    assert len(asked) == 1 and waits == [] and got.missing == {} and len(got.votes) == 170
+    assert "asked for again: 30 unreadable twice." in capsys.readouterr().out
+    # Beside them the line went down for 20. Only those are asked for, in the same reading.
+    got, asked, waits = reading(lambda n, judge, images: images[50:] if len(images) > 50 else images,
+                                models=(QWEN,), usd=0, unread=IDS[:30])
+    assert [images for _, images in asked[1:]] == [IDS, IDS[30:50]] and waits == [30] and got.missing == {}
+    # A hosted judge is asked as ever.
+    got, asked, _ = reading(lambda n, judge, images: images[4:] if len(images) > 4 else [], unread=IDS[:4])
+    assert [len(images) for _, images in asked[3:]] == [200, 4] and got.missing == {LUNA: IDS[:4]}
+
+
 def test_a_limit_that_cuts_off_most_answers_ends_the_reading_at_once(reading):
     assert reading(lambda n, judge, images: images[100:], models=(QWEN,), usd=0, cut=IDS[:100])[0].missing == {}
-    with pytest.raises(ValueError, match="cut off in 101 of 200 answers. Its limit is too low"):
+    with pytest.raises(ValueError, match="no answer for 101 of 200 images: 101 cut off at the limit"):
         reading(lambda n, judge, images: images[101:], models=(QWEN,), usd=0, cut=IDS[:101])
+    with pytest.raises(ValueError, match=r"101 of 200 images: 41 cut off at the limit \(max_tokens\), 60 unreadable"):
+        reading(lambda n, judge, images: images[101:], models=(QWEN,), usd=0, cut=IDS[:41], unread=IDS[41:101])
 
 
 def test_what_stays_missing_after_two_pauses_ends_the_reading(reading):

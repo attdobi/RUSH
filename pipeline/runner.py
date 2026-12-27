@@ -1260,6 +1260,9 @@ def run_labeling(
             cost_usd=response.cost_usd,
         )
         cost_row["error"] = response.error or "discarded"
+        # The words of our own model, as in errors.jsonl. That file has only its last reply about an image.
+        if said := (response.raw_provider_payload or {}).get("own_reply"):
+            cost_row["reply"] = said
         with write_lock:
             persistence.append_cost_row(paths, cost_row)
             cost_rows.append(cost_row)

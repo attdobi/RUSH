@@ -21,7 +21,7 @@ from pipeline.providers.kg_label import BRIEF
 from pipeline.runner import _chunked, _mixed_order
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
-from pipeline.stored_answers import cut_off
+from pipeline.stored_answers import given_up, in_words
 
 SCRIPT = "scripts/run_bulk_labeling.py"
 PER_REQUEST = 10
@@ -102,11 +102,15 @@ def billing_refusals(folder: Path) -> list[str]:
     return found
 
 
-def must_be_long_enough(cut: Iterable[tuple[str, str]], images: int) -> None:
-    """A limit that ends more than half of a whole reading is too low. These images are not that hard."""
-    for model, n in Counter(model for model, _ in cut).items():
+def must_answer_most(lost: Mapping[tuple[str, str], str], images: int) -> None:
+    """Without an answer for more than half of a whole reading, the limit is too low or the server is at fault.
+
+    The images are not that hard. ``lost`` is what ``given_up`` returns.
+    """
+    for model, n in Counter(model for model, _ in lost).items():
         if 2 * n > images:
-            raise ValueError(f"{model} was cut off in {n} of {images} answers. Its limit is too low (max_tokens).")
+            raise ValueError(f"{model} gave no answer for {n} of {images} images: "
+                             + in_words({key: why for key, why in lost.items() if key[0] == model}))
 
 
 def vote_files(root: Path, run_ids: Sequence[str]) -> list[Path]:
@@ -138,7 +142,7 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
     Nothing is asked again after a refusal for money, or when a judge was paid
     and gave no usable answer at all. That would only cost money. A few missing
     answers are never worth another batch: they are asked for at the usual price.
-    An answer that was ``cut_off`` is wrong and not missing.
+    An answer that was ``given_up`` is wrong and not missing.
 
     ``folder`` holds a policy that is not one of the saved versions. ``version``
     is then only its name. ``into`` is filled as the pass goes on, so that a
@@ -170,9 +174,10 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
             refused = refused or code == REFUSED_FOR_MONEY or bool(billing_refusals(run))
         answered = {(_common.labeler_id_for(v), str(v["image_id"])) for v in out.votes
                     if v.get("label") in task.classes}
-        cut = cut_off(*(root / "data" / "runs" / run_id for run_id in out.run_ids)) - answered
-        must_be_long_enough(cut, len(ids))
-        done = answered | cut
+        lost = {key: why for key, why in given_up(*(root / "data" / "runs" / r for r in out.run_ids)).items()
+                if key not in answered}
+        must_answer_most(lost, len(ids))
+        done = answered | lost.keys()
         out.missing = {m: left for m in models if (left := [i for i in ids if (m, i) not in done])}
         many = too_many(out.missing, ids)
         if (not out.missing or refused or pause is None or (tries > 1 and not many)
@@ -185,9 +190,8 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
         else:
             paid = [option for option in paid if option != HALF_PRICE]
         todo = [([m], left) for m, left in out.missing.items()]
-    if cut:
-        print(f"[judges] {len(cut)} answers reached the limit on their length and were cut off. They count as wrong.",
-              flush=True)
+    if lost:
+        print(f"[judges] {len(lost)} answers count as wrong and are not asked for again: {in_words(lost)}.", flush=True)
     return out
 
 
