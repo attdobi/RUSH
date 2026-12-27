@@ -211,7 +211,7 @@ def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking)
 
 
 @pytest.mark.parametrize("change, fault", [
-    ({"way": "best"}, "it needs one of the ways"), ({"after": "gone"}, ""), ({"memory": "no.json"}, "no.json"),
+    ({"way": "best"}, "it needs one of the ways"), ({"after": "gone"}, None), ({"memory": "no.json"}, "no.json"),
     ({"plan": "all.json"}, "is no practice plan")])
 def test_a_second_look_is_checked_before_anything_starts(looking, change, fault):
     step = looking.study["steps"][1]
