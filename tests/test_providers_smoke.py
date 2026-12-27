@@ -1035,13 +1035,13 @@ class TestRegistry:
         gemma_on_params = gemma_on._build_api_params(messages=[])
 
         assert qwen_off_params["reasoning_effort"] == "none"
-        assert qwen_off_params["max_completion_tokens"] == 4000
+        assert qwen_off_params["max_tokens"] == 4000
         assert qwen_on_params["reasoning_effort"] == "low"
-        assert qwen_on_params["max_completion_tokens"] == 6000
+        assert qwen_on_params["max_tokens"] == 6000
         assert gemma_off_params["reasoning_effort"] == "none"
-        assert gemma_off_params["max_completion_tokens"] == 4000
+        assert gemma_off_params["max_tokens"] == 4000
         assert gemma_on_params["reasoning_effort"] == "medium"
-        assert gemma_on_params["max_completion_tokens"] == 6000
+        assert gemma_on_params["max_tokens"] == 6000
 
     def test_local_reasoning_takes_an_explicit_effort(self) -> None:
         """The speed test sets Inkling to none, minimal or low by name."""
@@ -1053,7 +1053,7 @@ class TestRegistry:
             )
             params = client._build_api_params(messages=[])
             assert params["reasoning_effort"] == effort
-            assert params["max_completion_tokens"] == budget
+            assert params["max_tokens"] == budget
         with pytest.raises(ValueError):
             build_client(
                 "local/inkling-2-mini",

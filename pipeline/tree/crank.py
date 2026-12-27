@@ -45,6 +45,7 @@ from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
 from pipeline.experiment.spend import Spend, own_usage, tree_stage, with_effort
 from pipeline.providers import anthropic_files, kg_label
+from pipeline.providers.registry import limit_on_record
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, first_answer, growth, question_pool, trace
 from pipeline.tree.answers import (
@@ -3108,7 +3109,7 @@ class TreeCrank:
             "seed": cfg.seed,
             "config": asdict(cfg),
             "judge_models": list(cfg.models),
-            **anthropic_files.on_record(), **kg_label.order_on_record(),
+            **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(cfg.models),
             "drafter_model": cfg.drafter_model,
             "k_max": cfg.k_max,
             "batch_n": cfg.batch_n,

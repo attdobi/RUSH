@@ -43,7 +43,8 @@ It holds for the simple question and for a graph, from the first reading to the 
 With one image per request, ``order`` says how its parts follow each other, if not image,
 question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study as well.
 ``at_once`` is how many requests each judge has open at a time. A model on a card of our own gets
-one at a time without it, because its server may have no more room.
+one at a time without it, because its server may have no more room. ``max_tokens`` is how long an
+answer of such a model may be, its thinking included.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -455,7 +456,7 @@ class Runner:
             **({"claude_photos": anthropic_files.BY_FILE_ID} if study.get("uploads") else {}),
             **({"claude_examples": anthropic_files.EXAMPLES_BY_FILE_ID} if study.get("example_uploads") else {}),
             **({"one_image_order": study["order"]} if "order" in study else {}),
-            **{key: study[key] for key in ("fewer_labelers", "max_usd") if key in study},
+            **{key: study[key] for key in ("fewer_labelers", "max_usd", "max_tokens") if key in study},
             "cap_usd": self._limit(), "cost_usd_total": 0.0, "results": [],
             "steps": [{**{key: s[key] for key in (*STEP_IDENTITY, "group", "side_by_side", "policy") if key in s},
                        "status": "waiting", "cost_usd": 0.0, "records": [], "spend": None}
@@ -475,6 +476,8 @@ class Runner:
                 or not (killed or state["status"] == "stopped")
                 or [[s[k] for k in STEP_IDENTITY] for s in state["steps"]] != listed):
             raise ValueError(f"{state['study_id']} is not a stopped record of this study")
+        if state.get("max_tokens") != self.study.get("max_tokens"):
+            raise ValueError("the limit on the length of an answer (max_tokens) has changed since this study began")
         for index, step in enumerate(state["steps"]):
             if step["status"] not in ("stopped", "running"):
                 continue
@@ -604,8 +607,9 @@ class Runner:
         return {kg_label.ORDER_VAR: self.study.get("order", "")}
 
     def _own_card(self) -> dict[str, str]:
-        """How many requests a model on a card of our own reads side by side: ``at_once``, if the study has it."""
-        return {registry.LOCAL_AT_ONCE_VAR: str(self.study["at_once"])} if "at_once" in self.study else {}
+        """What a model on a card of our own is told: ``at_once`` and ``max_tokens``, if the study has them."""
+        told = {"at_once": registry.LOCAL_AT_ONCE_VAR, "max_tokens": registry.LOCAL_MAX_TOKENS_VAR}
+        return {var: str(self.study[key]) for key, var in told.items() if key in self.study}
 
     def _upload(self, step: dict) -> None:
         """The photos of this step, without those that are there already."""

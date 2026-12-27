@@ -197,6 +197,8 @@ class LabelResponse:
     prepared_image_byte_size: int = 0
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # The part of output_tokens that went into hidden thinking, if the provider says so.
+    reasoning_tokens: int | None = None
     # Prompt-cache telemetry. Provider semantics differ and pricing.py owns
     # the math: OpenAI/Gemini report cached tokens INSIDE input_tokens;
     # Anthropic reports cache reads/writes SEPARATELY from input_tokens.

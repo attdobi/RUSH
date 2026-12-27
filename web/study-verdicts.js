@@ -192,10 +192,12 @@
     const rows = [['The graph, against pictures of its surest mistakes', surest?.graph], ['The graph, against pictures drawn by chance', random?.graph],
       ['Its surest mistakes, against pictures drawn by chance', random?.[SUREST]]].filter(([, v]) => v && heard(step, v));
     if (!rows.length) return '';
+    // How sure it was is what it says itself, or how short it thought (rule_pool.sureness).
+    const byThought = step.final.policies?.some?.(({ sure_by: by }) => by === 'thinking');
     const own = sets?.[SUREST]?.[0] || [], drawn = Object.entries(sets || {}).flatMap(([name, found]) => (name === SUREST ? [] : found));
     const shown = [['Its surest mistakes', own], ...drawn.map((one, at) => [`Drawn by chance, set ${at + 1}`, one])].filter(([, one]) => one.length);
     return `<h4>Against as many labeled pictures, chosen more simply</h4>
-      <p>The graph shows ${own.length ? count(own.length) : 'some'} labeled training images. ${esc(readerName(learner))} also saw as many without any rule: once the images it got wrong while it was most sure, and ${
+      <p>The graph shows ${own.length ? count(own.length) : 'some'} labeled training images. ${esc(readerName(learner))} also saw as many without any rule: once the images it got wrong while it was most sure${byThought ? ', which here means after the shortest thought' : ''}, and ${
         drawn.length > 1 ? `${count(drawn.length)} sets` : 'one set'} drawn by chance. A graph is worth growing only if it beats both.</p>
       <ul>${rows.map(([title, v]) => rowHtml(title, v)).join('')}</ul>${
         shown.length ? fold('pictures', step, 'The pictures it saw instead', shown.map(([title, one]) => picturesHtml(one, `${title}, each with its right answer`)).join('')) : ''}`;

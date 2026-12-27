@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, on `main` since 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), and [what follows it](#growth-code-on-main). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, on `main` since 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), and [limits for models that think](#own-card-limits). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1512,7 +1512,7 @@ The exception costs 2.6 points of recall, and the limit is 3. So only the compar
 
 1. The result of the running test with Qwen 4. If example pictures do not help it, no graph of pictures will.
 2. Then a small first run on digits, if the owner agrees. It needs a split of fresh digits. The QMNIST digits have none for a study yet.
-3. How sure a model is. The growth code takes the confidence that Qwen 4 states. The running test takes the length of its thinking. If that proves to be the better measure, `the_surest` in `rule_pool.py` has to use it. Each vote already holds its number of tokens.
+3. How sure a model is. The growth code takes the confidence that Qwen 4 states. The running test takes the length of its thinking. Since 27 December [that can be chosen](#own-card-limits).
 
 ### 27 December 2026 · The growth code is on `main`, and a smaller change follows
 
@@ -1520,13 +1520,39 @@ The exception costs 2.6 points of recall, and the limit is 3. So only the compar
 
 **What it brings.** Three more kinds of model can grow a knowledge graph from their own mistakes: a Decisions API, an open decision model on a server of our own, and a chat model there, such as Qwen 4. The graph is then compared with as many example pictures that were chosen more simply, and with as many drawn by chance. [What is new and how it was tested](#growth-with-other-models).
 
-**What follows as its own pull request.** Both parts are for a model that thinks, on our own cards:
+**What followed as its own pull request.** [The next entry](#own-card-limits) has the details. Both parts are for a model that thinks, on our own cards:
 
-- **How long an answer may get becomes a setting.** An answer that reaches the limit is cut off. Until now it counts as missing, and a growth run ends when more than 2% of a reading are.
-- **The example pictures can be chosen by how long the model thought.** Until now the confidence that it states decides.
+- **How long an answer may get is a setting.** An answer that reaches the limit is cut off. Before, it counted as missing, and a growth run ended when more than 2% of a reading were.
+- **The example pictures can be chosen by how long the model thought.** Before, the confidence that it states decided.
 
-**Please grow nothing with Qwen 4 before that is on `main`.**
+**Please grow nothing with Qwen 4 from a version without it.**
 
 **The two RTX 3090s are taken.** The Codex session tests a tree with Qwen 4 there, for 3 GPU hours, on the owner's word. Nobody else loads or calls a model on these cards until it has ended ([who does what](docs/COORDINATION.md#current-work)).
 
-**Left.** (1) The smaller change. (2) The result of the tree test. (3) Then a small first run in which Qwen 4 grows its own graph, if the owner agrees. It needs digits that are set aside for training, validation and the final reading, and that split does not exist yet.
+**Left.** (1) The result of the tree test. (2) Then a small first run in which Qwen 4 grows its own graph, if the owner agrees. It needs digits that are set aside for training, validation and the final reading, and that split does not exist yet.
+
+### 27 December 2026 · The longest answer and the length of the thinking, for models on our own cards
+
+<a id="own-card-limits"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `b965d2e5`. It follows [the growth code](#growth-with-other-models), has called no model and cost nothing. No record, score or verdict changes, and hosted models are asked and counted as before.
+
+**Why.** Qwen 4 thinks before it answers, and the thinking counts toward the length of the answer. If the limit comes first, there is no answer. The growth code allowed 6,000 tokens. A thought that never ends would have held one of the four places on the cards for about five minutes. [The first test](#qwen-4-on-two-3090s) allowed 1,024. With a limit that low the growth loop would hardly have worked: it ended as soon as more than 2% of a reading had no answer.
+
+**What is new:**
+
+- **The limit is a setting:** `max_tokens` in a study, or `RUSH_LOCAL_MAX_TOKENS` on the machine. The records name it. Answers given under another limit are not taken over, and a stopped study does not go on with another one. Without a setting Qwen 4 with low reasoning now gets 2,048 tokens. A digit takes it about 200.
+- **LM Studio gets the limit under a name that it lists.** RUSH called it `max_completion_tokens`, as OpenAI wants it. [LM Studio's list](https://lmstudio.ai/docs/developer/openai-compat/chat-completions) has only `max_tokens`, so a server of our own now gets that. Nobody has tried whether it would have kept to the other name.
+- **A digit whose answer was cut off is wrong, and the run goes on.** There is no second try. Otherwise the pictures that make the model think longest would get the most tries. So a graph with such pictures loses against the one before. If more than half of a whole reading is cut off, the run ends and says that the limit is too low.
+- **The simple choice can go by the length of the thinking.** With `--surest-mistakes --sure-by thinking` the mistake with the shortest thought counts as the surest, in growth and in the final reading. The usual measure stays the confidence that the model states. Each vote now holds the length as `reasoning_tokens`, if the server reports it.
+
+The reference explains [all of it](docs/TECHNICAL-REFERENCE.md#own-card).
+
+**Photos keep the old rule.** On a yes/no question the gate takes a missing answer for a no. A real photo without an answer would cost nothing there, although the final reading counts it as a false alarm. So cut answers fall under the 2% that may be missing there, for these models as for any other. Digits do not have this gap: with the usual gate, a digit without an answer is wrong everywhere.
+
+**How it was tested.** The Python suite ran once: 3,186 tests passed and 5 were skipped. After that one check was tightened, and the usual limit and its name changed. The 1,633 tests of all files that use them pass. So do all 333 page tests. One whole study ran against a stand-in server under Qwen 4's name, with 300 training digits, 200 for validation, 400 fresh ones and a limit of 1,500 tokens. The server let about 5% of the answers run into the limit, and the study went through. It chose the mistakes with the shortest thoughts, and its page says so. Stopped in its final reading, it refused to go on with another limit. With the old one it went on and asked only for the two readings that were missing. After the change of the name 62 more requests went to that server. An answer with a limit of 20 tokens was noted as cut off.
+
+**Limits.** A tree still ends when more than 2% of its first answers are missing. The length of the thinking is for one judge that thinks on a card of our own, not for hosted models.
+
+**Left.**
+
+1. Which measure the first real run goes by, the stated confidence or the length of the thinking. That has to be fixed before it starts, and it needs the owner's word.
+2. Before that run, let Qwen 4 read one digit through RUSH twice. With the usual limit the vote has to hold `reasoning_tokens`. The tests on these cards take their replies as a stream, and RUSH takes them whole, so this has not been seen yet. Without that number a run with `--sure-by thinking` ends in its first round and says why. With `RUSH_LOCAL_MAX_TOKENS=20` the run's `errors.jsonl` has to say `max_tokens`. Then the server keeps to the limit.

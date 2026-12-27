@@ -383,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
     requested_ids = [m.strip() for m in args.models.split(",") if m.strip()]
     enriched: list[ModelSpec] = []
     try:
-        from pipeline.providers.registry import MODEL_REGISTRY  # type: ignore
+        from pipeline.providers.registry import MODEL_REGISTRY, local_max_tokens  # type: ignore
     except Exception:
         MODEL_REGISTRY = {}  # type: ignore[assignment]
     for mid in requested_ids:
@@ -394,6 +394,8 @@ def main(argv: list[str] | None = None) -> int:
                 params["reasoning_effort"] = args.reasoning_effort
             if mid in local_reasoning:
                 params.update(_local_reasoning_runtime_params(mid, local_reasoning[mid]))
+            if reg_spec.provider == "local":
+                params["max_completion_tokens"] = local_max_tokens(params["max_completion_tokens"])
             enriched.append(
                 ModelSpec(
                     model_id=mid,

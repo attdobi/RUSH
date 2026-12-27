@@ -11,7 +11,7 @@ from typing import Any
 from pipeline.policy_iterator import ChatCallable
 from pipeline.providers import auth
 from pipeline.providers.registry import MODEL_REGISTRY
-from pipeline.providers.openai_client import OpenAIClient
+from pipeline.providers.openai_client import OpenAIClient, finish_reason, reasoning_tokens
 
 
 # Policy DRAFTING is a different workload than image LABELING: proposals can be
@@ -52,39 +52,6 @@ def _effective_effort(model_id: str, requested: str) -> str:
             return str(spec.params["reasoning_effort"])
         return tail
     return requested
-
-
-def _extract_reasoning_tokens(response: Any) -> int | None:
-    """``usage.completion_tokens_details.reasoning_tokens`` (part of the output
-    total), or None when the API does not report it."""
-    usage = getattr(response, "usage", None)
-    if usage is None and isinstance(response, dict):
-        usage = response.get("usage")
-    if usage is None:
-        return None
-    details = getattr(usage, "completion_tokens_details", None)
-    if details is None and isinstance(usage, dict):
-        details = usage.get("completion_tokens_details")
-    if details is None:
-        return None
-    value = getattr(details, "reasoning_tokens", None)
-    if value is None and isinstance(details, dict):
-        value = details.get("reasoning_tokens")
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _extract_finish_reason(response: Any) -> str | None:
-    try:
-        reason = response.choices[0].finish_reason
-    except (AttributeError, IndexError, TypeError):
-        try:
-            reason = response["choices"][0].get("finish_reason")
-        except (KeyError, IndexError, TypeError, AttributeError):
-            return None
-    return None if reason is None else str(reason)
 
 
 def _extract_text(response: Any) -> str:
@@ -171,8 +138,8 @@ def policy_chat_callable(
                 # reasons at all was unverified, so record what was asked for
                 # and what the API reports.
                 "reasoning_effort": params["reasoning_effort"],
-                "reasoning_tokens": _extract_reasoning_tokens(response),
-                "finish_reason": _extract_finish_reason(response),
+                "reasoning_tokens": reasoning_tokens(response),
+                "finish_reason": finish_reason(response),
             }
             writes = OpenAIClient._extract_cached_tokens(response, "cache_write_tokens")
             if writes is not None:

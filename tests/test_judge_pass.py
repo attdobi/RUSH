@@ -8,7 +8,7 @@ from pipeline import policy_diff
 from pipeline.experiment import judge_pass
 from pipeline.scoring.tasks import task_for_area
 
-LUNA, HAIKU = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low"
+LUNA, HAIKU, QWEN = "openai/gpt-6-luna-low", "anthropic/claude-haiku-5-5-low", "local/qwen4-35b-a3b-low"
 AREA = "Generative_AI"
 IDS = [f"p{i:03d}" for i in range(200)]
 
@@ -19,7 +19,7 @@ def reading(tmp_path, monkeypatch):
     waits, asked = [], []
     monkeypatch.setattr(judge_pass, "wait", lambda seconds, stopped: waits.append(seconds))
 
-    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, paid=(), code=0):
+    def go(answered, *, models=(LUNA,), ids=IDS, usd=.1, error=None, cut=(), paid=(), code=0):
         def call(argv):
             go.halved.append(judge_pass.HALF_PRICE in argv)
             arg = lambda name: argv[argv.index(name) + 1]  # noqa: E731
@@ -30,8 +30,10 @@ def reading(tmp_path, monkeypatch):
             rows = [dict(image_id=i, model_id=m, labeler_id=m, label="gen_ai")
                     for m in judges for i in answered(len(asked), m, images)]
             (folder / "label_votes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-            if error:
-                (folder / "errors.jsonl").write_text(json.dumps(dict(model_id=judges[0], reason=error)) + "\n")
+            errors = [dict(model_id=judges[0], reason=error)] if error else [
+                dict(model_id=m, image_id=i, reason="parse_failed", record=dict(batch_parse_failure="max_tokens"))
+                for m in judges for i in images if i in cut]
+            (folder / "errors.jsonl").write_text("".join(json.dumps(e) + "\n" for e in errors))
             (folder / "run_manifest.json").write_text(json.dumps(dict(finished_at="now", cost=dict(
                 per_model={m: dict(physical_requests=1, total_cost_usd=usd) for m in judges}))))
             return code
@@ -74,6 +76,26 @@ def test_a_few_missing_answers_are_not_worth_another_batch(reading, first, halve
     got, asked, _ = reading(lambda n, judge, images: images[first:] if n == 1 else images, models=(HAIKU,),
                             paid=["--live", judge_pass.HALF_PRICE])
     assert got.missing == {} and reading.halved == halved and [len(images) for _, images in asked] == [200, first]
+
+
+def test_an_answer_that_was_cut_off_counts_as_wrong_and_is_not_asked_for_again(reading, capsys):
+    """On a card of our own the limit on an answer is a choice. 30 of 200 is far more than a judge may lose."""
+    got, asked, waits = reading(lambda n, judge, images: images[30:], models=(QWEN,), usd=0, cut=IDS[:30])
+    assert len(asked) == 1 and waits == [] and got.missing == {} and len(got.votes) == 170
+    assert "30 answers reached the limit on their length and were cut off." in capsys.readouterr().out
+    # What got lost beside them is asked for as ever.
+    got, asked, _ = reading(lambda n, judge, images: images[34:] if n == 2 else images, models=(QWEN,), usd=0,
+                            cut=IDS[:30])
+    assert [len(images) for _, images in asked[1:]] == [200, 4] and got.missing == {}
+    # A hosted judge has to answer.
+    got, asked, _ = reading(lambda n, judge, images: images[30:] if len(images) > 30 else [], cut=IDS[:30])
+    assert got.missing == {LUNA: IDS[:30]} and judge_pass.too_many(got.missing, IDS)
+
+
+def test_a_limit_that_cuts_off_most_answers_ends_the_reading_at_once(reading):
+    assert reading(lambda n, judge, images: images[100:], models=(QWEN,), usd=0, cut=IDS[:100])[0].missing == {}
+    with pytest.raises(ValueError, match="cut off in 101 of 200 answers. Its limit is too low"):
+        reading(lambda n, judge, images: images[101:], models=(QWEN,), usd=0, cut=IDS[:101])
 
 
 def test_what_stays_missing_after_two_pauses_ends_the_reading(reading):

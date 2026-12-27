@@ -8,6 +8,7 @@ from pipeline.providers import kg_label
 from pipeline.providers.base import LabelRequest, LabelResponse, abstain_response, coerce_label_fields
 from pipeline.providers.decisions import gives_reasons
 from pipeline.providers.pricing import CACHE_WRITE_FACTOR, compute_call_cost
+from pipeline.providers.registry import on_our_own_card
 
 # Replies that reached us without a usable label for an image.
 NO_USABLE_ANSWER = frozenset({"parse_failed", "batch_id_mismatch", "invalid_batch_label"})
@@ -112,11 +113,12 @@ def share(value: int | None, index: int, size: int) -> int | None:
     return unit + int(index < extra)
 
 
-def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, attempts,
-                  inputs, outputs, cached, written=None, write_factor=CACHE_WRITE_FACTOR, price_factor=1.0):
+def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, attempts, inputs, outputs, cached,
+                  written=None, thought=None, write_factor=CACHE_WRITE_FACTOR, price_factor=1.0):
     """Join only by echoed alias. Restore the original ID on the local response.
 
-    ``price_factor`` is the share of the usual price that this request cost.
+    ``thought`` is the part of ``outputs`` that went into hidden thinking. ``price_factor`` is the
+    share of the usual price that this request cost.
     """
     size = len(requests)
     raw = {**raw, "request_image_count": size}
@@ -135,6 +137,7 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
         usage = dict(input_tokens=share(inputs, idx, size), output_tokens=share(outputs, idx, size),
                      cached_input_tokens=share(cached, idx, size),
                      cache_creation_input_tokens=share(written, idx, size),
+                     reasoning_tokens=share(thought, idx, size),
                      request_input_tokens=inputs, cost_usd=None if price is None else price / size)
         item = by_id.get(image_alias(idx + 1))
         compact = req.prompt_version in kg_label.VERSIONS
@@ -170,6 +173,15 @@ def refused(response: LabelResponse) -> bool:
     return (response.raw_provider_payload or {}).get("batch_parse_failure") in {"blocked", "refusal"}
 
 
+def ran_too_long(response: LabelResponse) -> bool:
+    """A model on a card of our own used every token it may. It reads one image per request, so none shares them.
+
+    There is no second try. Otherwise the policy that makes it think longest would get the most tries.
+    """
+    return (on_our_own_card(response.model_id)
+            and (response.raw_provider_payload or {}).get("batch_parse_failure") == "max_tokens")
+
+
 def ask_again(client: Any, requests: list[LabelRequest], responses: list[LabelResponse], *,
               observe: Callable[[str, list[LabelResponse]], None] = lambda model, got: None,
               ) -> tuple[list[LabelResponse], list[LabelResponse]]:
@@ -183,6 +195,8 @@ def ask_again(client: Any, requests: list[LabelRequest], responses: list[LabelRe
     alone, so that its neighbors still get an answer. They land in the same
     smaller group in every pass. A reply that is only unreadable is never
     split: that would change the judge's context and multiply the cost.
+
+    An answer that ``ran_too_long`` stays as it is.
 
     Returns the answers, and every response they replaced, which was billed.
     ``observe`` hears of every further request.
@@ -213,7 +227,7 @@ def ask_again(client: Any, requests: list[LabelRequest], responses: list[LabelRe
         return [r for part in (slice(None, half), slice(half, None))
                 for r in settle(group[part], ask(group[part], got[part]))]
 
-    if (not any(r.error in NO_USABLE_ANSWER for r in responses)
+    if (not any(r.error in NO_USABLE_ANSWER and not ran_too_long(r) for r in responses)
             or len(requests) > 1 and not callable(getattr(client, "batch_label", None))):
         return responses, []
     everything = all(refused(r) for r in responses)

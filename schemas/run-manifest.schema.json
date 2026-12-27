@@ -143,6 +143,11 @@
       "additionalProperties": false,
       "description": "Earlier runs whose answers to the same question this run could take over at no cost, and how many it took (pipeline/stored_answers.py)."
     },
+    "max_tokens": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The most tokens one answer of a judge on a card of our own may have, its thinking included, if a study or the machine set it (pipeline/providers/registry.py)."
+    },
     "half_price": {
       "type": "object",
       "required": ["batches", "requests", "answered", "waited_s"],

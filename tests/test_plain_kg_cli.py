@@ -6,9 +6,11 @@ import pytest
 
 from pipeline.experiment import start_digits, start_empty
 from pipeline.providers import kg_label
-from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
+from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS, task_for_area
 from pipeline.web.study import PANEL
 from scripts import run_experiment as driver
+
+QWEN = "local/qwen4-35b-a3b-low"
 
 
 MODEL_ARGS = ["--models", ",".join(PANEL)]
@@ -301,3 +303,48 @@ def test_a_judge_may_leave_a_few_images_unanswered(monkeypatch, images, left_out
     else:
         with pytest.raises(driver.LabelPassFailed, match="invalid judge votes"):
             driver._check_live_votes(result, args, task=GENAI_BINARY)
+
+
+@pytest.mark.parametrize("model, area, basis, accepted", [
+    (QWEN, "MNIST_Digits", "all", True), (QWEN, "MNIST_Digits", "common", False),
+    (QWEN, "Generative_AI", "all", False), (PANEL[0], "MNIST_Digits", "all", False)])
+def test_on_our_own_card_any_number_of_digits_may_be_cut_off(monkeypatch, tmp_path, model, area, basis, accepted):
+    """They count as wrong. A policy that makes the model think too long loses at the gate, and the run goes on.
+
+    Where the gate would not see them, only as many may be missing as ever."""
+    task, answer = task_for_area(area), {"MNIST_Digits": "4"}.get(area, "gen_ai")
+    args = dict(label="validation", area=area, policy_version="v0.0",
+                sample_ids=[f"i{n}" for n in range(100)], models=[model])
+    votes = [dict(image_id=key, model_id=model, labeler_id=model, run_id="example", confidence=.8,
+                  label=answer, justification="cast shadows", policy_graph_version=driver._gen_id(area, "v0.0"),
+                  prompt_version=kg_label.BRIEF) for key in args["sample_ids"][60:]]
+    monkeypatch.setattr(driver.exp, "load_votes", lambda _: votes)
+    monkeypatch.setattr(driver, "_run_dir", lambda _: tmp_path)
+    result = {"run_id": "example", "errored_calls": 60}
+
+    def cut(images):
+        (tmp_path / "errors.jsonl").write_text("".join(json.dumps(dict(
+            image_id=i, model_id=model, reason="parse_failed", record=dict(batch_parse_failure="max_tokens"))) + "\n"
+            for i in images))
+
+    cut(args["sample_ids"][:60])
+    if accepted:
+        driver._check_live_votes(result, args, task=task, gate_basis=basis)
+        cut(args["sample_ids"][:56])    # Four are missing for another reason. Three may be.
+    said = {PANEL[0]: "invalid judge votes$"}.get(model, f", {56 if accepted else 60} of them cut off at the limit")
+    with pytest.raises(driver.LabelPassFailed, match=said):
+        driver._check_live_votes(result, args, task=task, gate_basis=basis)
+
+
+def test_the_gate_sees_a_digit_without_an_answer_and_not_a_photo():
+    """Why the check before it lets any number of digits through, and only a few photos."""
+    def compared(truth, task, basis="all"):
+        votes = [dict(image_id=i, model_id="m", labeler_id="m", label=label) for i, label in truth.items()]
+        row = driver.exp.gate_comparison(votes, votes[4:], truth, task=task, basis=basis)
+        return row["flips"]["bad"], row["recall_before"], row["recall_after"], row["fpr_after"]
+
+    digits = {str(n): "38"[n % 2] for n in range(20)}
+    assert compared(digits, MNIST_MULTICLASS) == (4, 1, .8, 0)
+    assert compared(digits, MNIST_MULTICLASS, "common") == (0, 1, 1, 0)
+    photos = {str(n): "not_gen_ai" if n < 10 else "gen_ai" for n in range(20)}
+    assert compared(photos, GENAI_BINARY) == (0, 1, 1, 0)
