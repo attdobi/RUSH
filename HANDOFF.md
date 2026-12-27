@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look behind labeled pictures](#second-look-built). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 27 December: [Qwen 4 on our own cards gets 96.0% of 2,500 digits right](#qwen-4-first-part-done), and its mistakes sit where the most similar labeled digit has another label. Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Next, if the owner agrees: [one growth method for graph and tree](docs/COORDINATION.md#branch-growth), and before it a small free test. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1615,14 +1615,25 @@ These three came after pull request 89, on the same branch.
 
 **The first part** started on 27 December, 21:13 UTC, after the check by hand had passed. It runs from a prepared folder of `efc13e76`, as December's studies did, so the site itself was not released.
 
-### 27 December 2026 · A second look behind labeled pictures, built and not run
+### 27 December 2026 · Qwen 4's first part is done, and where its mistakes sit
 
-<a id="second-look-built"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`. No model was asked, and no study may start with it before the owner's word.
+<a id="qwen-4-first-part-done"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`. Study `mnist-qwen4-first`, run `study-20261227T211340-49dd37`, 21:13 to 22:30 UTC, no paid call.
 
-**Why.** In December every rule of the graph, with its pictures, went along with every digit. Each new piece had to be read with all digits again, so the graph got four checks in the time in which the tree got 109. On our own cards that is worse: 27 pictures take four times as long as none. So a graph can only become large if each image sees just its own part. The method is in the [coordination notes](docs/COORDINATION.md#branch-growth). The first answer can pick the part.
+- **The counts** are on the [experiments page](EXPERIMENTS.md#qwen-4-first-part): 2,399 of 2,500 digits right with the simple question alone, no gain from thinking, no proven gain from Haiku's graph. Two scripts counted them from the stored answers and agree.
+- **What they decide** by the rules fixed beforehand: no thinking, one reading to learn from, the 4,000 final digits, all of December's validation digits. It is on the [coordination page](docs/COORDINATION.md#qwen-4-first-part-result).
+- **Seen afterwards:** where [the most similar labeled digit](EXPERIMENTS.md#only-in-doubt) has the same label as Qwen 4's answer, that answer is nearly always right. The other 7% of the digits hold 94 of the 101 mistakes. Haiku's stored answers of 23 December show the same on 10,000 other digits. No model was asked for this.
+- **[`count_answers.py`](scripts/count_answers.py)** counts any study that has ended, for any model: right answers with their range, kinds of mistakes, mistakes that last, what another way repaired and spoiled, and what the model's own confidence says ([how](docs/TECHNICAL-REFERENCE.md#count-answers)).
 
-**What there is now.** A judges' step can look at images a second time, each behind at most seven labeled pictures, picked by the first answer in one of four ways ([how](docs/TECHNICAL-REFERENCE.md#look-again), [`look_again.py`](pipeline/experiment/look_again.py)). A run can show each image pictures of its own (`--pictures`). Answers given that way are never taken for answers to the question alone. [`build_practice_plan.py`](scripts/build_practice_plan.py) draws a set of training images for it, and [`compare_looks.py`](scripts/compare_looks.py) counts. The study `mnist-qwen4-look-again` puts these together. It costs nothing but electricity.
+### 27 December 2026 · A second look at the digits in doubt, built and not run
 
-**Checked** with tests and by running the whole study against a stand-in that is no model.
+<a id="second-look-built"></a>Same thread, same branch. No model was asked, and no study may start with it before the owner's word.
 
-**Left.** The owner's word on the test. A graph that grows this way is not built yet: writing lines and picking pictures branch by branch, the checks for all branches at once, the final reading and the drawing on the site.
+**Why.** In December every rule of the graph, with its pictures, went along with every digit. Each new piece had to be read with all digits again, so the graph got four checks in the time in which the tree got 109. On our own cards that is worse: 27 pictures take five times as long as none. So a graph can only become large if each image sees just its own part, and only where it needs one. The method is in the [coordination notes](docs/COORDINATION.md#branch-growth).
+
+**What there is now.** A judges' step can ask a second time about the images whose first answer is in doubt, each behind three labeled pictures of both labels in question, picked in one of three ways, or without any ([how](docs/TECHNICAL-REFERENCE.md#look-again), [`look_again.py`](pipeline/experiment/look_again.py)). A run can show each image pictures of its own (`--pictures`). Answers given that way are never taken for answers to the question alone. [`build_practice_plan.py`](scripts/build_practice_plan.py) draws the two halves of training images for it, and [`compare_looks.py`](scripts/compare_looks.py) counts. The study `mnist-qwen4-look-again` puts these together. It costs nothing but electricity, about 81 minutes on both cards.
+
+**A first version was replaced before it ran.** There the first answer alone picked the pictures, and every digit got a second request. The change followed from the first part's answers.
+
+**Checked** with tests, and by running the whole study on a copy of the site against a stand-in that is no model. On the first part's stored answers the code finds the same 180 doubts as the count by hand.
+
+**Left.** The owner's word on the test. A graph that grows this way is not built yet: writing lines for each pair, the checks for all pairs at once, the final reading and the drawing on the site.

@@ -89,7 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     for way, one in found["ways"].items():
         print(f"\n{line(way, one)}. Right of all: {one['right_of_all']}")
         for pair, row in sorted(one["pairs"].items(), key=lambda item: -item[1]["images"]):
-            print(f"  {line(pair, row)}")
+            if row["images"] >= 10:     # --json has all of them.
+                print(f"  {line(pair, row)}")
     print()
     for name, row in found["against"].items():
         print(line(name, row))

@@ -324,6 +324,49 @@ Another agent ran this test outside this repository, on the owner's word, for $1
 - **Do not compare these numbers with the digit tests above.** The digits and the prompts are others, and Gemini is Gemini Decision 2 here, not Gemini 3.5 Flash-Lite. Its price is another one too: $1.23 per 1,000 digits, against [$0.13 with the simple question](docs/decisions-audit.md), because its ten example pictures go with every single digit. Luna reads 25 digits per request, so its examples hardly cost anything.
 - **Earlier tests with other judges** also asked a stronger model about doubtful images: [Opus where Sonnet was unsure](#newer-photos-with-claude-sonnet-and-opus-as-labelers--23-december-2026), [a third look where two readings disagree](#a-third-look-where-two-readings-disagree--23-december-2026), and the second look at 4,000 digits that Findings lists under "Other ways to read digits".
 
+## Qwen 4 on our own cards, the first part · 27 December 2026
+
+<a id="qwen-4-first-part"></a>**Qwen 4 is to learn on digits as Claude Haiku did in December, with nothing else changed.** Before that: how much does it get wrong with the simple question alone, does thinking help it, and does the graph that Haiku grew? What the answers would decide was [fixed beforehand](docs/COORDINATION.md#qwen-4-on-decembers-path). The study is `mnist-qwen4-first`, its run `study-20261227T211340-49dd37`. The 2,500 digits come from December's training and validation digits, half from each, and Qwen 4 had read none of them. It read one digit per request, on two RTX 3090s. That took 76 minutes and no paid call.
+
+| What Qwen 4 read | Digits | Right | Seconds per digit |
+| --- | ---: | ---: | ---: |
+| **The simple question, without thinking** | 2,500 | **2,399, 96.0%** (95% range 95.1 to 96.7) | 0.54 |
+| The same, 500 of them three times in all | 500 | 477, 478 and 475 | 0.54 |
+| The same 500 with low thinking | 500 | 447. Another 44 ran into the limit of 2,048 tokens | 2.49 |
+| The same 500 with Haiku's graph of the fourth round and its 27 labeled digits | 500 | 486. It repaired 15 and spoiled 6, p 0.08 | 2.86 |
+
+- **Qwen 4 starts ahead of Haiku.** In December Haiku read the same 2,500 digits with the same question, also one per request, and got 2,349 right. Only Haiku is wrong on 105 of them, only Qwen 4 on 55 (p < 0.001). With ten digits per request, which costs a third, Haiku got 2,351 to 2,372 right in eleven readings.
+- **Its mistakes last.** Of the 500 digits that it read three times, 22 were wrong at least twice. That is 94% of the mistakes of one reading, so one reading is enough to learn from.
+- **A few kinds make up half of them:** a 7 read as a 2 (24 of 101), an 8 as a 6 (12), a 0 as a 6 (6), an 8 as a 4 (5).
+- **Thinking does not pay here.** Where it came to an answer, it repaired five digits and spoiled none. But it lost 44 to the limit and took almost five times as long.
+- **Haiku's graph brings no proven gain.** It holds examples of Haiku's mistakes, and Qwen 4 makes others.
+
+### Asking again only where it is in doubt
+
+<a id="only-in-doubt"></a>**Seen afterwards, without a model.** For each of the 2,500 digits we looked up the labeled digit that looks most like it, by the plain distance between the pixels, among 18,750 other training digits. Where both name the same digit, Qwen 4 is nearly always right. Where they differ, more than half of its answers are wrong:
+
+| | Digits | Wrong |
+| --- | ---: | ---: |
+| The most similar labeled digit has the same label as Qwen 4's answer | 2,320 | 7 |
+| It has another one: **in doubt** | 180, 7.2% | 94 |
+
+- **More labels make the doubts fewer, not worse.** With 1,000 labeled digits 14.8% are in doubt, with 5,000 it is 9.8%, with 18,750 it is 7.2%. Each time they hold 93 or 94 of the 101 mistakes.
+- **A vote for free.** Where all seven most similar digits agree on another label, take theirs. That repairs 56 and spoils 12. A second question has to do better.
+- **The rule was picked after seeing these answers.** So we tried it on other stored answers, those of Claude Haiku for [10,000 training digits](#examples-chosen-for-each-digit) of 23 December, with the other 10,000 as labeled ones. In doubt are 953 digits, and they hold 615 of the 668 mistakes. A second question with labeled digits in front does as well there as with all 10,000:
+
+| Haiku's second answer | In doubt: repaired / spoiled | All others: repaired / spoiled | Right if it counts for all | Right if it counts only in doubt |
+| --- | ---: | ---: | ---: | ---: |
+| The graph's 27 labeled digits, then the six nearest | 495 / 4 | 25 / 26 | 9,822 | **9,823** |
+| The six nearest alone | 430 / 7 | 15 / 24 | 9,746 | 9,755 |
+| Three each of the two most common labels nearby | 416 / 7 | 17 / 27 | 9,731 | 9,741 |
+| The finished graph | 415 / 9 | 16 / 46 | 9,708 | **9,738** |
+| *No model:* the vote of the seven nearest | 324 / 27 | | 9,629 | 9,629 |
+
+- **The finished graph gets better by staying silent** where there is no doubt (46 better, 16 worse, p < 0.001). For the other three the difference is chance. Each of the four beats the free vote by far.
+- **The limits.** These are training digits, and the graph's rules were checked on them while it grew. 626 of the 10,000 are also in the first part. Without those it looks the same. It has not been tried on new digits yet, nor on photos, where a distance between pixels says little.
+
+This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds on.
+
 ## Baseline on 1,000 images · 22 December 2026
 
 **The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.
@@ -1120,6 +1163,7 @@ The fourth round's graph shows the same 27 labeled digits in front of every digi
 - **The graph and the nearest digits add up.** The nearest alone still read 44 eights as 9. The graph has learned to look for that. Together they are better than the nearest alone (115 / 39, p < 0.001).
 - **Haiku does not just copy.** Where it goes against the majority of its six, it is right 412 of 557 times and the six 117 times. Only when all six agree does it not pay to go against them.
 - **It also knows better when it is unsure.** Where it is under 90% sure, or differs from the graph, are 1,280 digits with 146 of the 178 mistakes. The other 8,720 are 99.6% right.
+- **A second question is needed for one digit in ten.** Counted on 27 December: with it only where the nearest labeled digit differs from the first answer, [as many are right](#only-in-doubt).
 - **Balanced examples are no better than near ones** (61 / 76, p 0.23).
 - **One reading each, on training digits.** The graph's rules were checked on these same digits while it grew, which can only flatter the graph. The cost was $5.31. A test on final digits was [written down](docs/graph-vs-tree-rule.md#digits-the-nearest-labeled-digits-join-the-graph) and never run, because the owner has ended the experiments.
 
