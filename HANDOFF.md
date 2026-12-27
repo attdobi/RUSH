@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code: [growth with decision models and with models on our own cards](#growth-with-other-models). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, on `main` since 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), and [what follows it](#growth-code-on-main). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1513,3 +1513,20 @@ The exception costs 2.6 points of recall, and the limit is 3. So only the compar
 1. The result of the running test with Qwen 4. If example pictures do not help it, no graph of pictures will.
 2. Then a small first run on digits, if the owner agrees. It needs a split of fresh digits. The QMNIST digits have none for a study yet.
 3. How sure a model is. The growth code takes the confidence that Qwen 4 states. The running test takes the length of its thinking. If that proves to be the better measure, `the_surest` in `rule_pool.py` has to use it. Each vote already holds its number of tokens.
+
+### 27 December 2026 · The growth code is on `main`, and a smaller change follows
+
+<a id="growth-code-on-main"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`. [Pull request 84](https://github.com/attdobi/RUSH/pull/84) went to `main` at 18:59 UTC, on the owner's word. No model has run with it, nothing was paid, and the live site is unchanged.
+
+**What it brings.** Three more kinds of model can grow a knowledge graph from their own mistakes: a Decisions API, an open decision model on a server of our own, and a chat model there, such as Qwen 4. The graph is then compared with as many example pictures that were chosen more simply, and with as many drawn by chance. [What is new and how it was tested](#growth-with-other-models).
+
+**What follows as its own pull request.** Both parts are for a model that thinks, on our own cards:
+
+- **How long an answer may get becomes a setting.** An answer that reaches the limit is cut off. Until now it counts as missing, and a growth run ends when more than 2% of a reading are.
+- **The example pictures can be chosen by how long the model thought.** Until now the confidence that it states decides.
+
+**Please grow nothing with Qwen 4 before that is on `main`.**
+
+**The two RTX 3090s are taken.** The Codex session tests a tree with Qwen 4 there, for 3 GPU hours, on the owner's word. Nobody else loads or calls a model on these cards until it has ended ([who does what](docs/COORDINATION.md#current-work)).
+
+**Left.** (1) The smaller change. (2) The result of the tree test. (3) Then a small first run in which Qwen 4 grows its own graph, if the owner agrees. It needs digits that are set aside for training, validation and the final reading, and that split does not exist yet.

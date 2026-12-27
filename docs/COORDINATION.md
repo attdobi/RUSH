@@ -1,6 +1,6 @@
 # RUSH research coordination
 
-**Updated 26 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
+**Updated 27 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
 
 The goal is to get the most accurate decisions per dollar at a tested quality threshold. We measure recall, false alarms and coverage before comparing cost.
 
@@ -12,9 +12,9 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **A graph that grows by itself** | Claude session | Result above checked from the stored counts. [The growth code](../HANDOFF.md#growth-with-other-models) takes decision models and Qwen 4 now. It has called no model yet | Wait for Qwen 4's first test. Then a small first run on digits, if the study owner agrees. No paid run. See [the next steps](#knowledge-graph-the-next-steps) below. |
-| **Qwen 4 on the two RTX 3090s** | Codex session | Running on 26 December, approved by the study owner for at most 3 GPU hours, both cards counted | A first look on digits. Nobody else loads or calls a model on these cards until it has ended. See [setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s). |
-| Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | **The test has ended, and the cards are idle.** Result checked from the stored answers. It is with the study owner | Put the result in the handoff once the owner agrees. No model calls. |
+| **A graph that grows by itself** | Claude session | [The growth code](../HANDOFF.md#growth-with-other-models) is on `main` since 27 December. It takes decision models and Qwen 4, and it has called no model yet | [A smaller change](../HANDOFF.md#growth-code-on-main) comes as its own pull request. After the tree test a small first run on digits, if the study owner agrees. No paid run. See [the next steps](#knowledge-graph-the-next-steps) below. |
+| **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Under way since 27 December, approved by the study owner for 3 GPU hours, both cards counted | **Nobody else loads or calls a model on these cards** until it has ended. See [setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s). |
+| Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
 | Escalation on photos | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
@@ -43,12 +43,12 @@ This graph was written in four fixed steps, and no check could refuse any of the
 
 ### 2. Next: a graph that really grows, on the two RTX 3090s
 
-- **Qwen 4 35B goes first.** It is a chat model that reads images, and the study owner has set it up. With low reasoning, the owner's choice, it reads a digit in 2 seconds and a digit with 12 example pictures in 3 ([setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s)). Its first run asked whether example pictures help it at all. It ended on 26 December, and the result is with the study owner.
+- **Qwen 4 35B goes first.** It is a chat model that reads images, and the study owner has set it up. With low reasoning, the owner's choice, it reads a digit in 2 seconds and a digit with 12 example pictures in 3 ([setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s)). Its first run asked whether example pictures help it at all. It ended on 26 December, and the result is with the study owner. On 27 December the owner chose [a tree](#4-the-tree-as-the-comparison) as the next test on these cards.
 - **Short runs come first.** The owner allows 2 to 3 GPU hours of learning before anybody commits to a run of 12 hours or more.
 - **Open decision models come second:** Jev-Style 2B, then Valen 1.5 9B, with the same images and the same comparison. They need access to that computer and about 23 GB of downloads, which the owner has not approved yet.
 - **Then one of these models grows its own graph** with [`--clusters 8`](TECHNICAL-REFERENCE.md#clusters), which keeps up to eight rules in one step, each for another kind of mistake. The setting is built, and no run has used it. On our own cards the answers cost electricity and time. In the last digit round a step took 75,000 to 87,000 of them, which is two to three days with Qwen 4, and `--clusters 8` needs about 1.8 times as many. So this has to start with far fewer images.
 - **Digits first.** Haiku's mistakes on them fell into [14 or 15 clusters, those on the older photos into 3 to 5](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026).
-- **The code for it is built, and no real model has used it.** [Decision models](TECHNICAL-REFERENCE.md#decision-judges) can learn, on our cards or at OpenAI and Google, and so can [Qwen 4](TECHNICAL-REFERENCE.md#own-card). The number of example pictures can be held constant, and the final reading sets the simple choice and several random sets of that size beside the graph. [What is new, how it was tested and what is left](../HANDOFF.md#growth-with-other-models).
+- **The code for it is on `main` since 27 December, and no real model has used it.** [Decision models](TECHNICAL-REFERENCE.md#decision-judges) can learn, on our cards or at OpenAI and Google, and so can [Qwen 4](TECHNICAL-REFERENCE.md#own-card). The number of example pictures can be held constant, and the final reading sets the simple choice and several random sets of that size beside the graph. [What is new, how it was tested and what is left](../HANDOFF.md#growth-with-other-models). Before Qwen 4 grows a graph with it, [a smaller change](../HANDOFF.md#growth-code-on-main) has to follow.
 - **What a small run takes.** With 300 training, 200 validation and 400 fresh digits, a whole study asked a stand-in server for 7,966 answers. Qwen 4 would need about six hours, or twelve GPU hours. Fewer random sets in the final reading save the most.
 - 45,000 QMNIST digits are unread, enough for several final readings. 5,000 of them are set aside for one with the models on the 3090s.
 
@@ -60,7 +60,9 @@ The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits 
 
 ### 4. The tree as the comparison
 
-The same rules, once as a graph with all questions in one request, and once as a fixed path ([H8, test E6](DESIGN-priors-and-fundamental-rules.md#experiments)). A few dollars. It can wait, because on digits [a tree helped neither Decisions API](../EXPERIMENTS.md#the-decisions-apis-on-the-grown-tree).
+The same rules, once as a graph with all questions in one request, and once as a fixed path ([H8, test E6](DESIGN-priors-and-fundamental-rules.md#experiments)). A few dollars. This comparison can wait, because on digits [a tree helped neither Decisions API](../EXPERIMENTS.md#the-decisions-apis-on-the-grown-tree).
+
+**A small test of a tree with Qwen 4 comes first.** The study owner chose it on 27 December. The Codex session runs it on the two RTX 3090s, so it costs no money, and compares the tree with the question alone and with Qwen 4's first graph.
 
 ### The next photo set
 
