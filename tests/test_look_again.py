@@ -1,6 +1,5 @@
-"""A second look at an image, behind labeled pictures that fit the first answer. No model is asked."""
+"""A second look at the images in doubt, behind labeled pictures of the two labels. No model is asked."""
 import json
-from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,95 +16,93 @@ from tests.test_run_study import AREA, _record, _spent, runner  # noqa: F401
 from tests.test_rule_writer import SEEDS
 
 QWEN = "local/qwen4-35b-a3b"
+# Each image has one gray. The nearer the numbers, the more alike they look. The first letter says whether the
+# model was asked: ``a`` and ``b`` are the two halves, ``m`` are labeled images that it was not asked about.
+GRAYS = {"m4-0": 10, "m4-1": 20, "a4": 24, "m4-2": 30, "b1": 33, "b4": 38, "m4-3": 40, "a9": 44, "a9-lost": 60,
+         "m9-0": 110, "b9": 114, "m9-1": 120, "m9-2": 130, "m9-3": 140,
+         **{f"m7-{n}": 200 + 4 * n for n in range(7)}, "a7": 213, "b7": 215, "m2": 250}
+FIRST = {"a4": "9", "a9": "9", "a7": "7", "b4": "9", "b9": "4", "b1": "9", "b7": "2"}
+HALVES = {half: [name for name in GRAYS if name[0] == half] for half in "ab"}
 
 
 @pytest.fixture
 def digits(tmp_path):
-    """Images of one gray each. The nearer the numbers, the more they look alike."""
     records = {}
-
-    def add(name, label, gray, sha=None):
+    for name, gray in GRAYS.items():
         path = tmp_path / f"{name}.png"
         Image.new("L", (4, 4), gray).save(path)
-        records[name] = SampleRecord(name, str(path), "dev_golden", label, label, "mnist", sha or f"{name}-sha", "v")
-
-    for n in range(6):
-        add(f"w4-{n}", "4", 10 + n)            # A 4 that the model reads as 9.
-        add(f"r9-{n}", "9", 60 + n)            # A 9 that it reads as 9.
-        add(f"m4-{n}", "4", 100 + 10 * n)      # Labeled ones that it was not asked about.
-        add(f"m9-{n}", "9", 105 + 10 * n)
-        add(f"m7-{n}", "7", 200 + n)
-    add("w7", "7", 90)                         # The only 7 that it reads as 9.
-    add("w1", "1", 91)                         # A single mistake is no branch.
-    add("a4", "4", 101)
-    add("a9", "9", 131)
-    add("a1", "1", 50)
-    add("lost", "9", 52)
-    add("tie-b", "7", 121)                     # Both are 10 away from the 9 to look at again.
-    add("tie-a", "4", 141)
+        records[name] = SampleRecord(name, str(path), "dev_golden", name[1], name[1], "mnist", f"{name}-sha", "v")
     return records
 
 
-def _first(records):
-    first = {name: "9" for name in records if name[:2] in ("w4", "r9", "w7", "a4", "a9")}
-    return first | {"w1": "2", "a1": "1", "lost": None}
-
-
-def _pick(records, way, **changes):
-    options = dict(first=_first(records), records=records, seed="s", again=["a4", "a9", "a1", "lost"],
-                   learn_from=[name for name in records if name[:2] in ("w4", "r9", "w7", "w1")],
-                   memory=[name for name in records if name[0] == "m"])
+def _pick(records, way, half="a", **changes):
+    options = dict(alike=look.look_alikes(FIRST, records, records), records=records, seed="s", memory=records,
+                   again=HALVES[half], learn_from=HALVES["b" if half == "a" else "a"])
     return look.pick(way, **options | changes)
 
 
-def test_the_places_follow_the_mistakes_and_are_all_taken():
-    assert look.shares(["4"] * 10 + ["7"] * 5 + ["2"], 4) == {"4": 3, "7": 1}
-    assert look.shares(["4", "7", "2", "1", "0"], 4) == {"0": 1, "1": 1, "2": 1, "4": 1}
-    for wrong in (["4"] * 4, ["4"] * 3 + ["7"], ["4", "7"] * 9 + ["5"], list("0123456789") * 3):
-        given = look.shares(wrong, look.LEAST)
-        assert given.total() == look.LEAST and all(n <= wrong.count(label) for label, n in given.items())
+def _names(pictures):
+    return sorted(image for _, image in pictures)
 
 
-def test_all_ways_look_at_the_same_images_and_only_the_pictures_differ(digits):
-    shown = {way: _pick(digits, way) for way in look.WAYS}
-    # The 1 has a branch without a mistake, and the lost one has no first answer.
-    assert all(set(one) == {"a4", "a9"} for one in shown.values())
-    assert shown["none"] == {"a4": [], "a9": []}
-    for way in ("mistakes", "random", "nearest"):
-        for pictures in shown[way].values():
-            assert len({image for _, image in pictures}) == look.PICTURES
-            assert all(digits[image].sme_label == label for label, image in pictures)
-    # Images that the model read wrong into this branch and others that belong there, the same for all of the branch.
-    one, other = shown["mistakes"].values()
-    assert one == other and Counter(image[:2] for _, image in one) == {"w4": 3, "w7": 1, "r9": 3}
-    # By chance: the same labels, and none of the images that the model was asked about.
-    one, other = shown["random"].values()
-    assert one == other and Counter(image[:2] for _, image in one) == {"m4": 3, "m7": 1, "m9": 3}
-    assert _pick(digits, "random") == shown["random"] != _pick(digits, "random", seed="another")
-    # The nearest one comes last, right in front of the image to read.
-    assert [image for _, image in shown["nearest"]["a4"]][-3:] == ["m4-1", "m9-0", "m4-0"]
-    assert look.nearest(["a9"], ["m7-0", "tie-b", "tie-a"], digits) == {"a9": [("7", "m7-0"), ("7", "tie-b"), ("4", "tie-a")]}
+def test_an_image_is_in_doubt_where_the_most_similar_one_has_another_label(digits):
+    alike = look.look_alikes(FIRST, digits, digits)
+    # Both name a 7, so that answer stands. The lost one has no first answer to doubt.
+    assert set(alike) == set(FIRST) and alike["a7"].both == [] and alike["a7"].pair is None
+    assert look.in_doubt(alike, digits) == {"2|7": ["b7"], "4|9": ["a4", "a9", "b1", "b4", "b9"]}
+    assert look.in_doubt(alike, HALVES["a"]) == {"4|9": ["a4", "a9"]}
+    # Of the 4s two are equally near, 14 away. The lower id comes first.
+    assert alike["a4"].near == [("4", "m4-1"), ("4", "m4-2"), ("1", "b1"), ("4", "b4"), ("4", "m4-0"), ("4", "m4-3"), ("9", "a9")]
+    assert alike["a4"].both == [("4", "m4-1"), ("4", "m4-2"), ("4", "b4"), ("9", "a9"), ("9", "a9-lost"), ("9", "m9-0")]
+    # All seven that look most like it are a 7. That outvotes the first answer, and one other label does not.
+    assert (alike["b7"].vote, alike["a4"].vote, alike["a7"].vote) == ("7", "9", "7")
+    assert look.look_alikes(FIRST, [], digits) == look.look_alikes({}, digits, digits) == {}
 
 
-def test_an_image_never_sees_itself_or_a_copy_of_its_file(digits):
-    copy = digits["m4-0"]
-    digits["m4-0"] = SampleRecord(**{**vars(copy), "sha256": digits["a4"].sha256})
-    assert "m4-0" not in {image for pictures in _pick(digits, "nearest").values() for _, image in pictures}
-    twice = [name for name in digits if name[0] == "m"] + ["a4"]
-    assert "a4" not in {image for pictures in _pick(digits, "nearest", memory=twice).values() for _, image in pictures}
-
-
-def test_a_branch_needs_enough_mistakes_and_enough_that_belong_there(digits):
-    few = [name for name in digits if name[:2] == "r9"] + ["w4-0", "w4-1", "w7"]
-    assert _pick(digits, "none", learn_from=few) == {} and set(_pick(digits, "none", learn_from=[*few, "w4-2"])) == {"a4", "a9"}
-    assert _pick(digits, "none", learn_from=[name for name in digits if name[:2] in ("w4", "w7")]) == {}
-    with pytest.raises(ValueError, match="none of mistakes, random"):
+def test_all_ways_ask_about_the_same_images_and_only_the_pictures_differ(digits):
+    for half, asked in (("a", {"a4", "a9"}), ("b", {"b1", "b4", "b7", "b9"})):
+        shown = {way: _pick(digits, way, half) for way in look.WAYS}
+        assert all(set(one) == asked for one in shown.values())
+        assert not any(shown["none"].values())
+        for way in ("hard", "nearest", "random"):
+            assert all(digits[image].sme_label == label for one in shown[way].values() for label, image in one)
+            assert not any(image in _names(one) for image, one in shown[way].items())
+        # Three of each label, and each time in the same places.
+        places = [[[label for label, _ in shown[way][image]] for image in sorted(asked - {"b7"})]
+                  for way in ("hard", "nearest", "random")]
+        assert places[0] == places[1] == places[2] and all(sorted(one) == list("444999") for one in places[0])
+    assert _names(_pick(digits, "nearest")["a4"]) == ["a9", "a9-lost", "b4", "m4-1", "m4-2", "m9-0"]
+    # The other half was in doubt about one 4 and one 9. The most similar ones fill up, and the 1 belongs to neither.
+    hard = _pick(digits, "hard")
+    assert _names(hard["a4"]) == ["a9", "a9-lost", "b4", "b9", "m4-1", "m4-2"]
+    assert _names(hard["a9"]) == ["a9-lost", "b4", "b9", "m4-2", "m4-3", "m9-0"]
+    assert _names(_pick(digits, "hard", "b")["b9"]) == ["a4", "a9", "b4", "m4-3", "m9-0", "m9-1"]
+    # Of many hard cases it sees the most similar ones.
+    many = _pick(digits, "hard", learn_from=["b4", "b9", "a4", "a9"], again=["b1"])["b1"]
+    assert _names(many) == ["a4", "a9", "a9-lost", "b4", "b9", "m4-2"]
+    # Too few labeled 2s are no reason to stop.
+    assert _names(_pick(digits, "nearest", "b")["b7"]) == ["a7", "m2", "m7-3", "m7-4"]
+    assert _pick(digits, "random") == _pick(digits, "random") != _pick(digits, "random", seed="another")
+    with pytest.raises(ValueError, match="none of hard, nearest, random, none"):
         _pick(digits, "best")
+
+
+def test_an_image_never_sees_a_copy_of_its_file(digits):
+    for name in ("m4-1", "b4"):
+        digits[name] = SampleRecord(**{**vars(digits[name]), "sha256": digits["a4"].sha256})
+    for way in ("hard", "nearest", "random"):
+        assert not {"a4", "m4-1", "b4"} & set(_names(_pick(digits, way)["a4"]))
+
+
+def test_the_look_alikes_are_read_as_written(digits, tmp_path):
+    alike = look.look_alikes(FIRST, digits, digits)
+    look.write_alikes(tmp_path / "look-alikes.jsonl", alike)
+    assert look.read_alikes(tmp_path / "look-alikes.jsonl") == alike
 
 
 def test_the_file_is_read_as_written_and_refuses_what_nobody_may_see(digits, tmp_path):
     path = tmp_path / "pictures.jsonl"
-    shown = _pick(digits, "mistakes")
+    shown = _pick(digits, "hard")
     look.write(path, shown)
     found = look.read(path, digits.values(), ["a4"])
     assert found == {"a4": tuple((label, Path(digits[image].repo_rel_path)) for label, image in shown["a4"])}
@@ -160,17 +157,15 @@ def test_a_run_shows_each_image_its_own_pictures_and_keeps_a_copy(digits, tmp_pa
 
 @pytest.fixture
 def looking(runner, digits, monkeypatch):  # noqa: F811
-    """A study that reads all digits once and then looks again at the validation ones, in each way."""
-    half = [name for name in digits if name[:2] in ("w4", "r9", "w7", "w1")]
+    """A study that reads both halves once and then looks again at the digits in doubt, in each way."""
     rows = [dict(sample_id=r.sample_id, repo_rel_path=r.repo_rel_path, label=r.sme_label, truth_tier="gold_candidate",
                  split=r.split, sha256=r.sha256) for r in digits.values()]
     (runner.plans / "m.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     plan = json.loads((runner.plans / "p.json").read_text())
-    (runner.plans / "p.json").write_text(json.dumps(plan | dict(
-        fit_ids=half, gate_ids=["a4", "a9", "a1", "lost"], validation_ids=["m7-5"], fingerprint=None)))
-    (runner.plans / "all.json").write_text(json.dumps(plan | dict(
-        fit_ids=[*half, *(name for name in digits if name[0] == "m" and name != "m7-5")], gate_ids=["a4", "a9", "a1", "lost"],
-        validation_ids=["m7-5"], fingerprint=None)))
+    for name, change in {
+            "p.json": dict(fit_ids=HALVES["a"], gate_ids=HALVES["b"], leak_checks={"practice_on_training_images": True}),
+            "all.json": dict(fit_ids=[name for name in digits if name not in ("m9-3", "m7-0")], gate_ids=["m7-0"])}.items():
+        (runner.plans / name).write_text(json.dumps(plan | change | dict(validation_ids=["m9-3"], fingerprint=None)))
     step = dict(kind="judges", area=AREA, plan="p.json", models=[QWEN], per_request=1)
     study = dict(id="x", title="X", asks="?", fewer_labelers="The owner said so.", steps=[
         step | dict(id="first", title="first"),
@@ -180,18 +175,15 @@ def looking(runner, digits, monkeypatch):  # noqa: F811
     job.asked = []
 
     def ask(call, root, *, ids, into, pictures=None, stage, **options):
-        """The first answers of ``_first``. A second look corrects the 4 if it is shown a 4 that was misread."""
-        into.run_ids = [f"r{len(job.asked)}"]
-        job.asked.append((stage, sorted(ids), pictures and pictures.name))
+        """The first answers of ``FIRST``. Behind hard cases it says 4 every time, else the same as before."""
+        with job.lock:
+            into.run_ids = [f"r{len(job.asked)}"]
+            job.asked.append((pictures and pictures.name, stage, sorted(ids)))
         call([])
-        shown = {} if pictures is None else {
-            row["image_id"]: row["pictures"] for row in map(json.loads, pictures.read_text().splitlines())}
         path = root / "data/runs" / into.run_ids[0] / "label_votes.jsonl"
         path.parent.mkdir(parents=True)
-        said = _first(digits)
-        path.write_text("".join(json.dumps(dict(
-            image_id=i, model_id=QWEN, label="4" if any(p[1][0] == "w" for p in shown.get(i, ())) else said[i])) + "\n"
-            for i in ids if said[i]))
+        said = dict.fromkeys(ids, "4") if pictures and "hard" in pictures.name else FIRST
+        path.write_text("".join(json.dumps(dict(image_id=i, model_id=QWEN, label=said[i])) + "\n" for i in ids if i in said))
         into.missing, into.spend = {}, _spent(0)
 
     monkeypatch.setattr(run_study.judge_pass, "ask", ask)
@@ -199,42 +191,53 @@ def looking(runner, digits, monkeypatch):  # noqa: F811
     return job
 
 
-def test_a_study_looks_again_only_at_validation_images_of_a_branch_with_pictures(looking):
+def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking):
     looking.check()
     assert looking.run() == 0
-    first, again = looking.asked[:2], looking.asked[2:]
-    assert [stage for stage, *_ in first] == ["training", "validation"] and {name for *_, name in first} == {None}
-    assert again == [("validation", ["a4", "a9"], f"pictures-{way}.jsonl") for way in look.WAYS]
-    for way, step in zip(look.WAYS, _record(looking)["steps"][1:]):
-        assert step["look_again"] == dict(after="first", way=way, memory="all.json", images={"9": 2},
-                                          first_answers=["r0", "r1"], pictures=f"pictures-{way}.jsonl")
-        assert [r["images"] for r in step["records"]] == ["validation"]
+    assert sorted(looking.asked[:2]) == [(None, "training", sorted(HALVES["a"])), (None, "validation", sorted(HALVES["b"]))]
+    for n, (way, step) in enumerate(zip(look.WAYS, _record(looking)["steps"][1:]), 1):
+        assert sorted(looking.asked[2 * n:2 * n + 2]) == [
+            (f"pictures-{way}.jsonl", "training", ["a4", "a9"]), (f"pictures-{way}.jsonl", "validation", ["b1", "b4", "b7", "b9"])]
+        assert step["look_again"] == dict(after="first", way=way, memory="all.json", images={"2|7": 1, "4|9": 5},
+                                          first_answers=step["look_again"]["first_answers"], pictures=f"pictures-{way}.jsonl")
+        assert sorted(step["look_again"]["first_answers"]) == ["r0", "r1"]
     # The same first answers give the same pictures, so a step that goes on after a stop shows what it showed before.
-    before = (looking.folder / "pictures-random.jsonl").read_bytes()
-    step, plan = looking.study["steps"][2], json.loads((looking.plans / "p.json").read_text())
-    looking._look_again(step, run_study.load_split_plan(looking.plans / "p.json"), looking.plans / "m.jsonl", {})
-    assert (looking.folder / "pictures-random.jsonl").read_bytes() == before and plan["fit_ids"]
+    files = [looking.folder / name for name in ("pictures-random.jsonl", "look-alikes.jsonl")]
+    before = [path.read_bytes() for path in files]
+    plan = run_study.load_split_plan(looking.plans / "p.json")
+    looking._look_again(looking.study["steps"][3], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
+                        plan["fingerprint"], looking.plans / "m.jsonl", {})
+    assert [path.read_bytes() for path in files] == before
 
 
-@pytest.mark.parametrize("change, fault", [({"way": "best"}, ValueError), ({"after": "gone"}, StopIteration),
-                                           ({"memory": "no.json"}, FileNotFoundError)])
+@pytest.mark.parametrize("change, fault", [
+    ({"way": "best"}, "it needs one of the ways"), ({"after": "gone"}, ""), ({"memory": "no.json"}, "no.json"),
+    ({"plan": "all.json"}, "is no practice plan")])
 def test_a_second_look_is_checked_before_anything_starts(looking, change, fault):
-    looking.study["steps"][1]["look_again"] |= change
-    with pytest.raises(fault):
+    step = looking.study["steps"][1]
+    (step if "plan" in change else step["look_again"]).update(change)
+    with pytest.raises((ValueError, StopIteration, FileNotFoundError), match=fault):
         looking.check()
 
 
 def test_the_comparison_counts_what_was_repaired_and_what_was_spoiled(looking, capsys):
     looking.run()
-    study = _record(looking)
-    found = compare_looks.compare(study, run_study.ROOT / "data", looking.plans, hard=frozenset({"a4"}), hard_share=.1)
-    before = dict(images=2, wrong_before=1, repaired=0, spoiled=0)
-    assert found["none"]["all"] == before | dict(wrong_after=1, p=1.0) == found["none"]["branches"]["9"]
-    one = found["mistakes"]
-    # The 4 is right now and the 9 is wrong. One hard image was drawn, and three of the others.
-    assert one["all"] == before | dict(wrong_after=1, repaired=1, spoiled=1, p=1.0)
-    assert (one["hard"]["repaired"], one["other"]["spoiled"]) == (1, 1)
-    assert one["fewer_mistakes_per_1000"] == round(1000 * .1 / 1 - 1000 * .9 / 3, 2)
-    assert found["none in place of mistakes"]["all"]["repaired"] == found["none in place of mistakes"]["all"]["spoiled"] == 1
-    assert compare_looks.main([study["study_id"], "--plans", str(looking.plans), "--data", str(run_study.ROOT / "data")]) == 0
-    assert "all: 2 images, wrong 1 before and 1 after, 1 repaired, 1 spoiled, p 1.000" in capsys.readouterr().out
+    study, data = _record(looking), run_study.ROOT / "data"
+    found = compare_looks.compare(study, data, looking.plans)
+    # Wrong are a4, b4, b9, b1, b7 and the one without an answer, which is not in doubt.
+    assert found["first"] == dict(images=8, wrong=6, in_doubt=6, wrong_in_doubt=5)
+    ways, before = found["ways"], dict(images=6, wrong_before=5)
+    assert list(ways) == ["vote", *look.WAYS]
+    # Hard cases repair both 4s and spoil the 9. Seven 7s outvote the 2.
+    for way, row in (("hard", dict(wrong_after=4, repaired=2, spoiled=1, p=1.0, right_of_all=3)),
+                     ("vote", dict(wrong_after=4, repaired=1, spoiled=0, p=1.0, right_of_all=3)),
+                     ("none", dict(wrong_after=5, repaired=0, spoiled=0, p=1.0, right_of_all=2))):
+        pairs = ways[way].pop("pairs")
+        assert ways[way] == before | row and {pair: one["images"] for pair, one in pairs.items()} == {"2|7": 1, "4|9": 5}
+    assert found["against"]["hard in place of vote"] == before | dict(wrong_before=4, wrong_after=4, repaired=2, spoiled=2, p=1.0)
+    assert compare_looks.main([study["study_id"], "--plans", str(looking.plans), "--data", str(data)]) == 0
+    told = capsys.readouterr().out
+    assert "8 images, 6 of them wrong at the first answer. In doubt are 6, with 5 of the mistakes." in told
+    assert "hard: 6 images, wrong 5 before and 4 after, 2 repaired, 1 spoiled, p 1.000. Right of all: 3" in told
+    with pytest.raises(ValueError, match="looks at no image again"):
+        compare_looks.compare({**study, "steps": study["steps"][:1]}, data, looking.plans)

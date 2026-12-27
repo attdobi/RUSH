@@ -1,35 +1,57 @@
-"""Which labeled pictures an image is shown with when a model looks at it for the second time.
+"""Which images a model looks at twice, and which labeled pictures it sees then.
 
-The model's first answer puts each image into a branch. A second request shows the image again, behind a few
-labeled training pictures that fit its branch, and the second answer counts. So a request stays small, however
-many pictures a graph holds. This module only picks the pictures. There are three ways, and one without any:
+A model has answered the simple question about an image. One of the labeled images looks most like it. If both
+name the same label, the answer stands. If not, the image is in doubt between these two labels, and a second
+request shows it again, behind three labeled pictures of each. So a second look goes to few images, and a
+request stays small, however many labeled images there are. The pictures can be picked in three ways:
 
-``mistakes``  images that the model has read wrong into this branch, and some that belong there
-``random``    as many images of the same labels, drawn by chance
-``nearest``   for each image the ones that look most like it, by the distance between the pixels
-``none``      no pictures, which shows what a second request does by itself
+``hard``     images that were in doubt between the same two labels, the ones that look most like it
+``nearest``  the ones that look most like it among all labeled images
+``random``   some drawn by chance
+``none``     no pictures, which shows what a second request does by itself
 
-All four look again at the same images, those of a branch with at least ``LEAST`` mistakes to learn from. So a
-difference between two ways comes from the pictures. An image never sees itself, nor another copy of its file.
+All four look again at the same images, so a difference between two ways comes from the pictures. Alike means a
+small distance between the pixels. That works for digits, which are centered and of one size. An image never
+sees itself, nor another copy of its file.
 """
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping
+import itertools
 import json
 from pathlib import Path
 import random
+from typing import NamedTuple
 
 from pipeline.manifest import SampleRecord
 from pipeline.scoring import _common
 
-WAYS = ("mistakes", "random", "nearest", "none")
-# LM Studio takes eight pictures in a request to a decision model, and one of them is the image to read.
-PICTURES = 7
-# So many of them belong to the branch. The others were read wrong into it.
-OWN = 3
-LEAST = PICTURES - OWN
-Shown = dict[str, list[tuple[str, str]]]
+WAYS = ("hard", "nearest", "random", "none")
+# Pictures of each of the two labels. LM Studio takes eight pictures in a request to a decision model.
+EACH = 3
+# So many of the images that look most like one can outvote its first answer.
+VOTERS = 7
+Labeled = tuple[str, str]       # Label and image id.
+Records = Mapping[str, SampleRecord]
+
+
+class Alike(NamedTuple):
+    """What an answered image looks like among the labeled ones, the most similar first."""
+    said: str
+    near: list[Labeled]
+    both: list[Labeled]     # The most similar ones of the two labels it is in doubt between. Empty without a doubt.
+
+    @property
+    def pair(self) -> str | None:
+        """The two labels it is in doubt between, for example ``2|7``."""
+        return "|".join(sorted((self.said, self.near[0][0]))) if self.both else None
+
+    @property
+    def vote(self) -> str:
+        """An answer that costs no second request: the label of the most similar ones if all agree, else what it said."""
+        labels = {label for label, _ in self.near}
+        return labels.pop() if len(labels) == 1 else self.said
 
 
 def answers(runs: Iterable[Path], labels: Iterable[str]) -> dict[str, str]:
@@ -42,94 +64,113 @@ def answers(runs: Iterable[Path], labels: Iterable[str]) -> dict[str, str]:
     return said
 
 
-def shares(labels: Sequence[str], places: int) -> Counter[str]:
-    """How many of the places each label gets, by how often it is there. The largest remainders fill up."""
-    counts = Counter(labels)
-    exact = {label: places * n / len(labels) for label, n in counts.items()}
-    given = Counter({label: int(share) for label, share in exact.items()})
-    left = places - given.total()
-    for label in sorted(exact, key=lambda one: (given[one] - exact[one], one))[:left]:
-        given[label] += 1
-    return +given
+def _ranked(images: Iterable[str], memory: Iterable[str], records: Records) -> Iterator[tuple[str, Iterator[Labeled]]]:
+    """Each image with the labeled ones in ``memory``, the most similar first, without itself and its copies.
 
-
-def branches(first: Mapping[str, str], truth: Mapping[str, str], learn_from: Iterable[str]
-             ) -> dict[str, tuple[list[str], list[str]]]:
-    """For each branch with enough mistakes: the images read wrong into it, and those that belong there."""
-    wrong: dict[str, list[str]] = {}
-    right: dict[str, list[str]] = {}
-    for image in sorted(learn_from):
-        if said := first.get(image):
-            (right if said == truth[image] else wrong).setdefault(said, []).append(image)
-    return {branch: (images, right[branch]) for branch, images in sorted(wrong.items())
-            if len(images) >= LEAST and len(right.get(branch, ())) >= OWN}
-
-
-def pick(way: str, *, first: Mapping[str, str], records: Mapping[str, SampleRecord], learn_from: Iterable[str],
-         again: Iterable[str], memory: Iterable[str], seed: str) -> Shown:
-    """The pictures for each image to look at again, as label and image id in the order they are shown.
-
-    ``first`` is what the model has said. It learns from its answers to ``learn_from`` and looks at ``again``
-    once more. ``memory`` holds the labeled images that ``random`` and ``nearest`` may show. The sets are
-    training images, and the last two never share one with ``again``.
-    """
-    if way not in WAYS:
-        raise ValueError(f"{way!r} is none of {', '.join(WAYS)}")
-    truth = {image: record.sme_label for image, record in records.items()}
-    again = sorted(again)
-    hidden = {records[image].sha256 for image in again}
-    learn_from, memory = ([i for i in sorted(images) if records[i].sha256 not in hidden]
-                          for images in (learn_from, memory))
-    shown: Shown = {}
-    for branch, (wrong, right) in branches(first, truth, learn_from).items():
-        images = [image for image in again if first.get(image) == branch]
-        if way == "none":
-            shown.update((image, []) for image in images)
-        elif way == "nearest":
-            shown.update(nearest(images, memory, records))
-        else:
-            draw = random.Random(f"{seed}:{way}:{branch}")
-            places = shares([truth[i] for i in wrong], LEAST)
-            if way == "mistakes":
-                pictures = [i for label, n in sorted(places.items())
-                            for i in draw.sample([i for i in wrong if truth[i] == label], n)]
-                pictures += draw.sample(right, OWN)
-            else:
-                places[branch] += OWN
-                pictures = [i for label, n in sorted(places.items())
-                            for i in draw.sample([i for i in memory if truth[i] == label], n)]
-            draw.shuffle(pictures)
-            shown.update((image, [(truth[i], i) for i in pictures]) for image in images)
-    return shown
-
-
-def nearest(images: Sequence[str], memory: Sequence[str], records: Mapping[str, SampleRecord],
-            n: int = PICTURES) -> Shown:
-    """The ``n`` images of the memory with the smallest squared distance, the nearest last.
-
-    It counts the pixels of the original files. Of two that are equally near, the lower image id counts as nearer.
+    It counts the squared distance between the pixels of the original files. Of two that are equally near, the
+    lower image id comes first.
     """
     import numpy as np
     from PIL import Image
 
-    def pixels(ids: Sequence[str]) -> np.ndarray:
+    def pixels(ids: list[str]) -> np.ndarray:
         rows = []
         for image in ids:
             with Image.open(records[image].absolute_path) as picture:
                 rows.append(np.asarray(picture.convert("L"), dtype=np.float64).ravel())
         return np.stack(rows)
 
-    if not images:
-        return {}
-    memory = sorted(memory)
-    known, asked = pixels(memory), pixels(images)
-    far = (asked ** 2).sum(1)[:, None] - 2 * asked @ known.T + (known ** 2).sum(1)[None]
-    order = np.argsort(far, axis=1, kind="stable")[:, :n]
-    return {image: [(records[memory[i]].sme_label, memory[i]) for i in reversed(row)]
-            for image, row in zip(images, order.tolist())}
+    def others(image: str, far: np.ndarray) -> Iterator[Labeled]:
+        for place in np.argsort(far, kind="stable"):
+            one = records[memory[place]]
+            if one.sha256 != records[image].sha256:
+                yield one.sme_label, one.sample_id
+
+    images, memory = sorted(images), sorted(memory)
+    if not images or not memory:
+        return
+    known = pixels(memory)
+    size = (known ** 2).sum(1)
+    for start in range(0, len(images), 500):    # All at once would need a gigabyte.
+        some = images[start:start + 500]
+        shown = pixels(some)
+        for image, far in zip(some, (shown ** 2).sum(1)[:, None] - 2 * shown @ known.T + size):
+            yield image, others(image, far)
 
 
-def write(path: Path, shown: Shown) -> None:
+def _of_each(ranked: Iterable[Labeled], labels: Iterable[str]) -> list[Labeled]:
+    """The first ones of each label, label by label."""
+    found: dict[str, list[Labeled]] = {label: [] for label in labels}
+    for one in ranked:
+        some = found.get(one[0])
+        if some is not None and len(some) < EACH:
+            some.append(one)
+            if all(len(some) == EACH for some in found.values()):
+                break
+    return [one for some in found.values() for one in some]
+
+
+def look_alikes(first: Mapping[str, str], memory: Iterable[str], records: Records) -> dict[str, Alike]:
+    """What each answered image looks like. An image without a first answer is left out."""
+    found = {}
+    for image, ranked in _ranked(first, memory, records):
+        near = list(itertools.islice(ranked, VOTERS))
+        said, label = first[image], near[0][0]
+        found[image] = Alike(said, near, [] if said == label else _of_each(
+            itertools.chain(near, ranked), sorted((said, label))))
+    return found
+
+
+def in_doubt(alike: Mapping[str, Alike], images: Iterable[str]) -> dict[str, list[str]]:
+    """The images in doubt, by the two labels."""
+    pairs = defaultdict(list)
+    for image in sorted(images):
+        if image in alike and (pair := alike[image].pair):
+            pairs[pair].append(image)
+    return dict(sorted(pairs.items()))
+
+
+def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Iterable[str], learn_from: Iterable[str],
+         memory: Iterable[str], seed: str) -> dict[str, list[Labeled]]:
+    """The pictures for each image in doubt among ``again``, as label and image id in the order they are shown.
+
+    ``hard`` takes them from the doubts among ``learn_from``. Where a label has too few there, the most similar
+    ones of all fill up. ``random`` draws from ``memory``, anew for each image.
+    """
+    if way not in WAYS:
+        raise ValueError(f"{way!r} is none of {', '.join(WAYS)}")
+    by_label, cases, shown = defaultdict(list), in_doubt(alike, learn_from), {}
+    for image in sorted(memory):
+        by_label[records[image].sme_label].append(image)
+    for pair, images in in_doubt(alike, again).items():
+        labels = pair.split("|")
+        learned = dict(_ranked(images, cases.get(pair, ()), records)) if way == "hard" else {}
+        for image in images:
+            # The order is drawn for each image, the same in all ways, so that neither label is always the last.
+            draw = random.Random(f"{seed}:{image}")
+            order, pictures = draw.sample(range(2 * EACH), 2 * EACH), []
+            if way == "random":
+                for label in labels:
+                    others = [i for i in by_label[label] if records[i].sha256 != records[image].sha256]
+                    pictures += [(label, i) for i in draw.sample(others, min(EACH, len(others)))]
+            elif way != "none":
+                pictures = _of_each(dict.fromkeys(itertools.chain(learned.get(image, ()), alike[image].both)), labels)
+            shown[image] = [pictures[place] for place in order if place < len(pictures)]
+    return shown
+
+
+def write_alikes(path: Path, alike: Mapping[str, Alike]) -> None:
+    path.write_text("".join(json.dumps({"image_id": image, **one._asdict()}) + "\n"
+                            for image, one in sorted(alike.items())), encoding="utf-8")
+
+
+def read_alikes(path: Path) -> dict[str, Alike]:
+    rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
+    return {row["image_id"]: Alike(row["said"], *([tuple(one) for one in row[key]] for key in ("near", "both")))
+            for row in rows}
+
+
+def write(path: Path, shown: Mapping[str, list[Labeled]]) -> None:
     """One line per image, as ``--pictures`` of ``run_bulk_labeling.py`` reads it."""
     path.write_text("".join(json.dumps({"image_id": image, "pictures": pictures}) + "\n"
                             for image, pictures in sorted(shown.items())), encoding="utf-8")

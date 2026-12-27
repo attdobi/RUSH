@@ -50,9 +50,10 @@ question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study
 one at a time without it, because its server may have no more room. ``max_tokens`` is how long an
 answer of such a model may be, its thinking included.
 
-A ``judges`` step with ``look_again`` shows validation images a second time, each behind labeled pictures that fit
-the model's first answer (``pipeline/experiment/look_again.py``). ``after`` names the step with the first answers,
-``way`` says how the pictures are picked, and ``memory`` names a plan with more labeled training images to pick from.
+A ``judges`` step with ``look_again`` asks a second time about the images whose first answer is in doubt, each behind
+labeled pictures of the two labels in question (``pipeline/experiment/look_again.py``). ``after`` names the step with
+the first answers, ``memory`` a plan whose training images all have a label to compare with, and ``way`` says how the
+pictures are picked. It takes a practice plan (``scripts/build_practice_plan.py``): each half learns from the other.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -69,12 +70,12 @@ A final step does the same for what it can with the option ``--half-price``.
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from functools import partial
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -668,10 +669,12 @@ class Runner:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
             if look := step.get("look_again"):
                 self._record_of(look["after"])
-                load_split_plan(self.plans / look.get("memory", step["plan"]))
+                load_split_plan(self.plans / look["memory"])
                 if look["way"] not in look_again.WAYS or _per_request(step) != 1:
                     raise ValueError(f"{step['title']}: it needs one of the ways {', '.join(look_again.WAYS)} "
                                      "and one image per request")
+                if not doc.get("leak_checks", {}).get("practice_on_training_images"):
+                    raise ValueError(f"{step['title']}: {plan.name} is no practice plan. Nothing learns from validation images")
             if step.get("half_price") and any(not judge.startswith("anthropic/") for judge in _readers(step)):
                 raise ValueError(f"{step['title']}: only Claude answers in batches")
             for source in step.get("policies", {}).values():
@@ -744,8 +747,7 @@ class Runner:
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
         pictures = None
         if "look_again" in step:
-            pictures, looked_at = self._look_again(step, doc, manifest, record)
-            images = {"validation": looked_at}
+            pictures, images = self._look_again(step, images, doc["fingerprint"], manifest, record)
         version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
         readings, in_batches = step.get("readings", 1), bool(step.get("half_price"))
         if in_batches and self.live and judge_pass.half_price_usd(
@@ -783,27 +785,30 @@ class Runner:
                 return 1
         return 0
 
-    def _look_again(self, step: dict, doc: dict, manifest: Path, record: dict) -> tuple[Path, list[str]]:
-        """A file with the pictures that each validation image is shown with, and the images it names.
+    def _look_again(self, step: dict, halves: dict[str, list[str]], seed: str, manifest: Path, record: dict
+                    ) -> tuple[Path, dict[str, list[str]]]:
+        """A file with the pictures for each image in doubt, and these images in each half.
 
         They follow from the first answers alone, so a step that goes on after a stop shows the same ones.
         """
         look = step["look_again"]
-        runs = [path.parent for name in ("training", "validation") for path in self._first_answers(look["after"], name)[0]]
+        runs = [path.parent for half in halves for path in self._first_answers(look["after"], half)[0]]
         first = look_again.answers(runs, task_for_area(step["area"]).classes)
-        labeled = load_split_plan(self.plans / look.get("memory", step["plan"]))["fit_ids"]
-        shown = look_again.pick(
-            look["way"], first=first, records={r.sample_id: r for r in load_records(manifest)},
-            learn_from=doc["fit_ids"], again=doc["gate_ids"], memory=set(labeled) - set(doc["gate_ids"]),
-            seed=doc["fingerprint"])
+        records = {r.sample_id: r for r in load_records(manifest)}
+        memory = load_split_plan(self.plans / look["memory"])["fit_ids"]
+        alike, shown = look_again.look_alikes(first, memory, records), {}
+        for half, other in itertools.permutations(halves.values()):
+            shown |= look_again.pick(look["way"], alike=alike, records=records, again=half, learn_from=other,
+                                     memory=memory, seed=seed)
         if not shown:
-            raise ValueError(f"{step['title']}: no branch has enough mistakes to learn from")
+            raise ValueError(f"{step['title']}: no image is in doubt")
         path = self.folder / f"pictures-{step['id']}.jsonl"
         look_again.write(path, shown)
+        look_again.write_alikes(self.folder / "look-alikes.jsonl", alike)
         with self.lock:
             record["look_again"] = {**look, "first_answers": [run.name for run in runs], "pictures": path.name,
-                                    "images": dict(sorted(Counter(first[i] for i in shown).items()))}
-        return path, sorted(shown)
+                                    "images": {pair: len(some) for pair, some in look_again.in_doubt(alike, first).items()}}
+        return path, {name: some for name, half in halves.items() if (some := [i for i in half if i in shown])}
 
     def _named(self, record: dict, key: str) -> str:
         """The run is on the record before it starts, so the site can follow it."""
