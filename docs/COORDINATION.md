@@ -12,8 +12,8 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | Planned, as the study owner asked on 27 December. The Codex session has reviewed the plan and supports it. The first part is ready as a study and has called no model yet | The study owner's word for the first part, at most 3 GPU hours. See [the plan](#qwen-4-on-decembers-path) below. |
-| **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. The cards are free, and nobody starts anything on them without the study owner's word. |
+| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | Planned, as the study owner asked on 27 December. The Codex session has reviewed the plan and supports it. The study owner agreed to the first part at 20:34 UTC that day, and it starts as soon as the code is merged | The first part, at most 3 GPU hours. **Nobody else loads or calls a model on the two cards** until it has ended. See [the plan](#qwen-4-on-decembers-path) below. |
+| **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
@@ -43,7 +43,7 @@ This graph was written in four fixed steps, and no check could refuse any of the
 
 ### 2. Next: Qwen 4 on December's path
 
-<a id="qwen-4-on-decembers-path"></a>**The study owner asked for this on 27 December: the standard experiment of [December](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), with one change, the model.** The simple question alone is the baseline. From its own mistakes Qwen 4 then grows a graph and a tree, both with the same steps and the same checks. When both are finished, it reads the final digits with each of them, and the comparison is with its own simple question on the same digits. **Nothing of it has run, and it needs the owner's word.** The tests on these cards so far are pilots: their example pictures and their tree came out of fixed steps, not out of this growth.
+<a id="qwen-4-on-decembers-path"></a>**The study owner asked for this on 27 December: the standard experiment of [December](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), with one change, the model.** The simple question alone is the baseline. From its own mistakes Qwen 4 then grows a graph and a tree, both with the same steps and the same checks. When both are finished, it reads the final digits with each of them, and the comparison is with its own simple question on the same digits. **The owner agreed to the first part on 27 December. The run itself needs the owner's word again.** The tests on these cards so far are pilots: their example pictures and their tree came out of fixed steps, not out of this growth.
 
 | | December, round four of the digits | Qwen 4 |
 | --- | --- | --- |
@@ -55,11 +55,11 @@ This graph was written in four fixed steps, and no check could refuse any of the
 | An answer that gets too long | Asked once more | [Wrong, with one try](TECHNICAL-REFERENCE.md#cut-off) |
 | Digits for training, validation and the final reading | 20,000, 10,000 and 5,000 | As many as the first part shows to be needed |
 | Final digits | Fresh | 1,500 or 4,000 of the same 5,000, [fixed already](#qwen-4-final-digits). Qwen 4 has read none of them, but others have. So this repeats a comparison on a known set, and it is no fresh test |
-| Other models | Luna, Gemini and two Decisions APIs read the final digits with Haiku's policies | None. Their stored answers on these digits stand beside Qwen 4's |
+| Other models | GPT-6 Luna read the final digits with Haiku's graph and tree, both Decisions APIs with the tree | None. Their stored answers and Haiku's stand beside Qwen 4's |
 
 **Speed decides the size.** December's round took about 974,000 answers from Haiku. In LM Studio Qwen 4 writes about 95 tokens per second in all, and four requests at once don't write more than one. So the same size would take about 11 days without thinking and about a month with low thinking.
 
-**First part, at most 3 GPU hours, no paid call.** It is ready as the study [`mnist-qwen4-first`](TECHNICAL-REFERENCE.md#studies) and starts with the owner's word. Its 1,000 digits come from December's training and validation digits, 500 from each, with every digit equally often. Haiku has read them all with the same question.
+**First part, at most 3 GPU hours, no paid call.** It is the study [`mnist-qwen4-first`](TECHNICAL-REFERENCE.md#studies). Its 1,000 digits come from December's training and validation digits, 500 from each, with every digit equally often. Haiku has read them all with the same question.
 
 | What Qwen 4 reads | Digits | Time, about |
 | --- | ---: | ---: |
@@ -83,6 +83,8 @@ One night in LM Studio is enough for about 2,000 digits, training and validation
 
 - 1,500 digits: `59ae3d19978261057f4832377c42c215945b0db3bc5126722f169b1e44494d8a`
 - 4,000 digits: `e74a1a496294a07225fc7a8e28eb8c6c3b164ee43af93add3011b8916a02140b`
+
+For these digits December's stored answers are complete, except for three of Gemini Decision 2. On the 4,000 Haiku got 93.5% right with the question alone, 97.4% with its graph and 96.1% with its tree, about as on all 5,000. The prompts differ in small ways, and so do the limits for an answer. So a difference between two models on these digits is not down to the model alone.
 
 **A faster server.** [vLLM](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B) reads many requests side by side, and one report has [763 tokens per second on two RTX 3090s](https://www.contextstudios.ai/local-ai/lulakien--qwen4-35b-w4a16-vllm-mtp-2x-rtx-3090.md), eight times as many as here. At that speed December's full size takes about a day without thinking. We have not tried it. It has to be set up on that computer by hand.
 

@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits) and [trees for models on our own cards](#own-card-tree). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). Its first part is ready and waits for the owner. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits) and [trees for models on our own cards](#own-card-tree). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1569,7 +1569,7 @@ The reference explains [all of it](docs/TECHNICAL-REFERENCE.md#own-card).
 - **`--question-shape alone` was ignored for a model on a card of our own,** and so was `--short-answers`. It got the older request, with the bare question and a probability. Now it gets the request that Haiku got in the last digit round: the image, then the question, yes or no alone in reply. If that answer is cut off, it is not asked for again. A hosted judge gets up to three more tries there, and then the question that makes the model think longest would get the most.
 - **More than 2% of starting answers cut off at the limit ended the tree, but not the graph.** For digits both now count them as wrong and go on. On photos the 2% stay.
 
-**The first part is ready to start,** as the study `mnist-qwen4-first`. It waits for the owner's word (`waits_for`).
+**The first part is ready to start,** as the study `mnist-qwen4-first`. The owner agreed to it at 20:34 UTC.
 
 - **What it reads:** 1,000 of December's training and validation digits with the simple question, three times without thinking, and 500 of them once more with low thinking and once with the graph that Haiku grew. No paid call, about 65 minutes on the two cards.
 - **[`build_plan_part.py`](scripts/build_plan_part.py)** cuts such parts from December's private plans ([how](docs/TECHNICAL-REFERENCE.md#plan-part)). It has also fixed the final digits, before Qwen 4 reads anything. [Their two SHA-256 numbers and the rules for the decision](docs/COORDINATION.md#qwen-4-final-digits) are on the coordination page. The Codex session supports the plan and had asked for rules that are fixed beforehand.
@@ -1587,7 +1587,7 @@ The stand-in answers from a list, so this shows that the code works and says not
 
 **Left.**
 
-1. The owner's word for the first part. The two RTX 3090s are free since the Codex session's test ended.
+1. The first part. The two RTX 3090s are free since the Codex session's test ended. Once it has ended, its entry in `studies.json` gets a `waits_for` again, so that nobody starts it twice.
 2. Before it starts, the checks by hand: the two single requests from [the entry above](#own-card-limits), one without thinking whose vote has to hold 0 `reasoning_tokens`, and December's tree on 250 of the digits (`run_tree_experiment.py --init-tree … --k-max 0`). They run in a clone of their own, so that they don't show on the site.
 3. Then the rules say how many digits the run takes. Its study and its plans for growth are still to be written. The digits of the final reading only need the training images of that plan (`--grown-on`).
 4. Before that final reading, one sentence of the site has to change. `web/study-verdicts.js` says of final images "that no earlier step had used", also if other studies have used all of them. With `used_before` it only knows sets that were used in part. That needs a release.

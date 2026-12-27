@@ -364,7 +364,6 @@
       "asks": "Qwen 4 is to learn on digits as Claude Haiku did, with nothing else changed. How many does it get wrong with the simple question alone, and how long does an answer take? That says how many digits it needs before a graph and a tree can grow from its mistakes.",
       "learner": "local/qwen4-35b-a3b",
       "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
-      "waits_for": "the owner’s word",
       "estimate_usd": 0,
       "at_once": 4,
       "per_request": 1,
