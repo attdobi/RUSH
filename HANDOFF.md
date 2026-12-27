@@ -1556,3 +1556,25 @@ The reference explains [all of it](docs/TECHNICAL-REFERENCE.md#own-card).
 
 1. Which measure the first real run goes by, the stated confidence or the length of the thinking. That has to be fixed before it starts, and it needs the owner's word.
 2. Before that run, let Qwen 4 read one digit through RUSH twice. With the usual limit the vote has to hold `reasoning_tokens`. The tests on these cards take their replies as a stream, and RUSH takes them whole, so this has not been seen yet. Without that number a run with `--sure-by thinking` ends in its first round and says why. With `RUSH_LOCAL_MAX_TOKENS=20` the run's `errors.jsonl` has to say `max_tokens`. Then the server keeps to the limit.
+
+### 27 December 2026 · Price, quality and time: the costs for the README and the analysis note wait for the tests to end
+
+<a id="price-quality-time"></a>Thread "Compare price, quality and time", branch `claude/project-thread-t880x5`, from `main` at `713e24e`. The study owner wants the costs in the README and in the analysis note as soon as the running tests have ended. The Codex session has the one comparison page, outside this repository, so please start no second one. This thread counted from stored answers, called no model and paid nothing. Only this file changed.
+
+**The five hosted models on the same digits.** Until now each had been counted on its own set. Gemini Decision 2 stopped early in digit test 1, at Google's spending limit, and all five have read the 1,720 digits up to that point. The simple question alone, 280 x 280 pixels:
+
+| Model | Mistakes in 1,720 digits | Price of 1,000 digits | Digits per request |
+| --- | ---: | ---: | ---: |
+| Gemini Decision 2 | 68 | $0.131 | 1 |
+| Gemini 3.5 Flash-Lite, two readings | 79 and 81 | $0.45 and $0.48 | 10 |
+| GPT-6 Luna, two readings | 98 and 102 | $0.046 | 10 |
+| Claude Haiku 5.5, ten readings | 112 to 118 | $0.040 | 10 |
+| GPT-6 Luna through the Decisions API | 125 | $0.032 | 1 |
+
+- **More than chance,** paired by digit: both Gemini models make fewer mistakes than Haiku and than Luna through the Decisions API (p 0.0002 or less).
+- **Not clear:** the two Gemini models against each other (p 0.20), and Haiku against Luna, as a judge (p 0.23) or through the Decisions API (p 0.48).
+- **Records:** `20261223T073345-448e0b98`, `20261223T074109-2460f3f3`, `zs-20261223T084711-3c809f` and `zs-20261223T084815-d92b1f`. Haiku's other eight readings are in `final-20261223T073344-d77352`.
+
+**What the hosted models have cost since 22 December: $983.38.** [$966.09](EXPERIMENTS.md#what-the-whole-push-cost--22-and-23-december-2026) up to the afternoon of 23 December, then $0.15 for 271 digits read again, $3.03 for [the Decisions APIs on the digit tree](EXPERIMENTS.md#the-decisions-apis-on-the-grown-tree) (43,845 answers), $11.08 for [the second opinion](EXPERIMENTS.md#graduation--escalation-know-when-to-pay-for-a-second-opinion--24-december-2026) (25,500 answers) and $3.03 for [example pictures with Luna](#example-pictures-against-a-simpler-choice).
+
+**Left.** (1) The wording for the README and the analysis note is drafted and waits in the project files. It goes in once the owner says that the experiments are wrapped up, together with the tests on our own cards. (2) Then three places in the README need a change as well: "The experiments have ended" under the results, the table of models, and the paragraph on two RTX 3090s under "Models and prices".
