@@ -1,4 +1,4 @@
-"""A second look at the images in doubt, behind labeled pictures of the two labels. No model is asked."""
+"""A second look at the images in doubt, with labeled pictures of the two labels or a line. No model is asked."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,8 +41,8 @@ def _pick(records, way, half="a", **changes):
     return look.pick(way, **options | changes)
 
 
-def _names(pictures):
-    return sorted(image for _, image in pictures)
+def _names(part):
+    return sorted(image for _, image in part.pictures)
 
 
 def test_an_image_is_in_doubt_where_the_most_similar_one_has_another_label(digits):
@@ -59,16 +59,15 @@ def test_an_image_is_in_doubt_where_the_most_similar_one_has_another_label(digit
     assert look.look_alikes(FIRST, [], digits) == look.look_alikes({}, digits, digits) == {}
 
 
-def test_all_ways_ask_about_the_same_images_and_only_the_pictures_differ(digits):
+def test_all_ways_ask_about_the_same_images_and_only_what_goes_along_differs(digits):
     for half, asked in (("a", {"a4", "a9"}), ("b", {"b1", "b4", "b7", "b9"})):
         shown = {way: _pick(digits, way, half) for way in look.WAYS}
         assert all(set(one) == asked for one in shown.values())
-        assert not any(shown["none"].values())
         for way in ("hard", "nearest", "random"):
-            assert all(digits[image].sme_label == label for one in shown[way].values() for label, image in one)
-            assert not any(image in _names(one) for image, one in shown[way].items())
+            assert all(digits[image].sme_label == label for one in shown[way].values() for label, image in one.pictures)
+            assert not any(image in _names(one) or one.lines for image, one in shown[way].items())
         # Three of each label, and each time in the same places.
-        places = [[[label for label, _ in shown[way][image]] for image in sorted(asked - {"b7"})]
+        places = [[[label for label, _ in shown[way][image].pictures] for image in sorted(asked - {"b7"})]
                   for way in ("hard", "nearest", "random")]
         assert places[0] == places[1] == places[2] and all(sorted(one) == list("444999") for one in places[0])
     assert _names(_pick(digits, "nearest")["a4"]) == ["a9", "a9-lost", "b4", "m4-1", "m4-2", "m9-0"]
@@ -83,7 +82,11 @@ def test_all_ways_ask_about_the_same_images_and_only_the_pictures_differ(digits)
     # Too few labeled 2s are no reason to stop.
     assert _names(_pick(digits, "nearest", "b")["b7"]) == ["a7", "m2", "m7-3", "m7-4"]
     assert _pick(digits, "random") == _pick(digits, "random") != _pick(digits, "random", seed="another")
-    with pytest.raises(ValueError, match="none of hard, nearest, random, none"):
+    # Without pictures it hears only which two labels are in question, in either order.
+    named = [part for seed in "stuv" for part in _pick(digits, "named", seed=seed).values()]
+    assert {part.pictures for part in named} == {()}
+    assert {part.lines for part in named} == {("The label is most likely 4 or 9.",), ("The label is most likely 9 or 4.",)}
+    with pytest.raises(ValueError, match="none of hard, nearest, random, named"):
         _pick(digits, "best")
 
 
@@ -101,20 +104,20 @@ def test_the_look_alikes_are_read_as_written(digits, tmp_path):
 
 
 def test_the_file_is_read_as_written_and_refuses_what_nobody_may_see(digits, tmp_path):
-    path = tmp_path / "pictures.jsonl"
-    shown = _pick(digits, "hard")
-    look.write(path, shown)
-    found = look.read(path, digits.values(), ["a4"])
-    assert found == {"a4": tuple((label, Path(digits[image].repo_rel_path)) for label, image in shown["a4"])}
+    path = tmp_path / "parts.jsonl"
+    shown = _pick(digits, "hard")["a4"]
+    look.write(path, {"a4": shown._replace(lines=("One line.",))})
+    assert look.read(path, digits.values(), ["a4"]) == {"a4": look.Part(
+        tuple((label, Path(digits[image].repo_rel_path)) for label, image in shown.pictures), ("One line.",))}
     for pictures, told in (([["9", "m4-0"]], "no training image with the label 9"), ([["4", "gone"]], "gone is no training"),
                            ([["4", "a4"]], "would see itself")):
-        look.write(path, {"a4": pictures})
+        look.write(path, {"a4": look.Part(pictures)})
         with pytest.raises(ValueError, match=told):
             look.read(path, digits.values(), ["a4"])
     with pytest.raises(ValueError, match="says nothing about a9"):
         look.read(path, digits.values(), ["a9"])
     locked = {**digits, "m4-0": SampleRecord(**{**vars(digits["m4-0"]), "split": "validation"})}
-    look.write(path, {"a4": [["4", "m4-0"]]})
+    look.write(path, {"a4": look.Part([["4", "m4-0"]])})
     with pytest.raises(ValueError, match="no training image"):
         look.read(path, locked.values(), ["a4"])
     Path(digits["m4-0"].repo_rel_path).unlink()
@@ -122,16 +125,17 @@ def test_the_file_is_read_as_written_and_refuses_what_nobody_may_see(digits, tmp
         look.read(path, digits.values(), ["a4"])
 
 
-def test_a_run_shows_each_image_its_own_pictures_and_keeps_a_copy(digits, tmp_path, monkeypatch):
+def test_a_run_gives_each_image_its_own_part_and_keeps_a_copy(digits, tmp_path, monkeypatch):
     monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
     path, seen = tmp_path / "shown.jsonl", {}
-    look.write(path, {"a4": [("4", "m4-0"), ("9", "m9-0")], "a9": []})
+    look.write(path, {"a4": look.Part([("4", "m4-0"), ("9", "m9-0")]), "a9": look.Part(lines=["It is a 9.", "Or a 4."])})
 
     class Reader:
         model_id, spec = QWEN, SimpleNamespace(model_id=QWEN)
 
         def label(self, request):
-            seen[request.image_id] = [(label, file.stem) for label, file in request.examples]
+            asked = kg_label.brief_prompt(request.policy_markdown, area=request.area)[1]
+            seen[request.image_id] = [(label, file.stem) for label, file in request.examples], asked
             return LabelResponse(image_id=request.image_id, model_id=QWEN, label="4", l2_label="", justification="a",
                                  confidence=1.0, difficulty=None, is_boundary=None, raw_provider_payload={}, error=None,
                                  latency_ms=1, attempts=1)
@@ -140,17 +144,18 @@ def test_a_run_shows_each_image_its_own_pictures_and_keeps_a_copy(digits, tmp_pa
         return labeling.run_labeling(**dict(
             models=[QWEN], samples=list(digits.values()), sample_ids=["a4", "a9"], runs_root=tmp_path / "runs", area=AREA,
             policy_graph_dir=SEEDS / AREA / "v0.0", policy_graph_version=f"{AREA}.v0.0", batch_size=1,
-            prompt_version=kg_label.BRIEF, client_factory=lambda _: Reader(), dry_run=False, pictures=path) | options)
+            prompt_version=kg_label.BRIEF, client_factory=lambda _: Reader(), dry_run=False, parts=path) | options)
 
-    done = read()
-    assert seen == {"a4": [("4", "m4-0"), ("9", "m9-0")], "a9": []}
+    done, question = read(), kg_label.MNIST_QUESTION
+    assert seen == {"a4": ([("4", "m4-0"), ("9", "m9-0")], question),
+                    "a9": ([], question + "\n\nRules\n- It is a 9.\n- Or a 4.")}
     manifest = json.loads(done.paths.manifest.read_text())
-    assert (done.paths.root / "pictures.jsonl").read_bytes() == path.read_bytes() and len(manifest["pictures"]) == 64
-    # Answers that were given with pictures are never taken for answers to the question alone, nor the other way.
+    assert (done.paths.root / "parts.jsonl").read_bytes() == path.read_bytes() and len(manifest["parts"]) == 64
+    # Answers that were given with a part are never taken for answers to the question alone, nor the other way.
     votes = [done.paths.label_votes]
     assert read(stored_answers=votes).completed_calls == 2
-    with pytest.raises(ValueError, match="with another pictures"):
-        read(stored_answers=votes, pictures=None)
+    with pytest.raises(ValueError, match="with another parts"):
+        read(stored_answers=votes, parts=None)
     with pytest.raises(ValueError, match="one image per request"):
         read(batch_size=2)
 
@@ -174,15 +179,15 @@ def looking(runner, digits, monkeypatch):  # noqa: F811
     job._spent_today = lambda: 0
     job.asked = []
 
-    def ask(call, root, *, ids, into, pictures=None, stage, **options):
+    def ask(call, root, *, ids, into, parts=None, stage, **options):
         """The first answers of ``FIRST``. Behind hard cases it says 4 every time, else the same as before."""
         with job.lock:
             into.run_ids = [f"r{len(job.asked)}"]
-            job.asked.append((pictures and pictures.name, stage, sorted(ids)))
+            job.asked.append((parts and parts.name, stage, sorted(ids)))
         call([])
         path = root / "data/runs" / into.run_ids[0] / "label_votes.jsonl"
         path.parent.mkdir(parents=True)
-        said = dict.fromkeys(ids, "4") if pictures and "hard" in pictures.name else FIRST
+        said = dict.fromkeys(ids, "4") if parts and "hard" in parts.name else FIRST
         path.write_text("".join(json.dumps(dict(image_id=i, model_id=QWEN, label=said[i])) + "\n" for i in ids if i in said))
         into.missing, into.spend = {}, _spent(0)
 
@@ -197,12 +202,12 @@ def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking)
     assert sorted(looking.asked[:2]) == [(None, "training", sorted(HALVES["a"])), (None, "validation", sorted(HALVES["b"]))]
     for n, (way, step) in enumerate(zip(look.WAYS, _record(looking)["steps"][1:]), 1):
         assert sorted(looking.asked[2 * n:2 * n + 2]) == [
-            (f"pictures-{way}.jsonl", "training", ["a4", "a9"]), (f"pictures-{way}.jsonl", "validation", ["b1", "b4", "b7", "b9"])]
+            (f"parts-{way}.jsonl", "training", ["a4", "a9"]), (f"parts-{way}.jsonl", "validation", ["b1", "b4", "b7", "b9"])]
         assert step["look_again"] == dict(after="first", way=way, memory="all.json", images={"2|7": 1, "4|9": 5},
-                                          first_answers=step["look_again"]["first_answers"], pictures=f"pictures-{way}.jsonl")
+                                          first_answers=step["look_again"]["first_answers"], parts=f"parts-{way}.jsonl")
         assert sorted(step["look_again"]["first_answers"]) == ["r0", "r1"]
     # The same first answers give the same pictures, so a step that goes on after a stop shows what it showed before.
-    files = [looking.folder / name for name in ("pictures-random.jsonl", "look-alikes.jsonl")]
+    files = [looking.folder / name for name in ("parts-random.jsonl", "look-alikes.jsonl")]
     before = [path.read_bytes() for path in files]
     plan = run_study.load_split_plan(looking.plans / "p.json")
     looking._look_again(looking.study["steps"][3], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
@@ -227,11 +232,12 @@ def test_the_comparison_counts_what_was_repaired_and_what_was_spoiled(looking, c
     # Wrong are a4, b4, b9, b1, b7 and the one without an answer, which is not in doubt.
     assert found["first"] == dict(images=8, wrong=6, in_doubt=6, wrong_in_doubt=5)
     ways, before = found["ways"], dict(images=6, wrong_before=5)
-    assert list(ways) == ["vote", *look.WAYS]
-    # Hard cases repair both 4s and spoil the 9. Seven 7s outvote the 2.
+    assert list(ways) == ["lookup", "vote", *look.WAYS]
+    # Hard cases repair both 4s and spoil the 9. The lookup reads all but that 9 and the 1. Seven 7s outvote the 2.
     for way, row in (("hard", dict(wrong_after=4, repaired=2, spoiled=1, p=1.0, right_of_all=3)),
+                     ("lookup", dict(wrong_after=2, repaired=4, spoiled=1, p=0.375, right_of_all=5)),
                      ("vote", dict(wrong_after=4, repaired=1, spoiled=0, p=1.0, right_of_all=3)),
-                     ("none", dict(wrong_after=5, repaired=0, spoiled=0, p=1.0, right_of_all=2))):
+                     ("named", dict(wrong_after=5, repaired=0, spoiled=0, p=1.0, right_of_all=2))):
         pairs = ways[way].pop("pairs")
         assert ways[way] == before | row and {pair: one["images"] for pair, one in pairs.items()} == {"2|7": 1, "4|9": 5}
     assert found["against"]["hard in place of vote"] == before | dict(wrong_before=4, wrong_after=4, repaired=2, spoiled=2, p=1.0)

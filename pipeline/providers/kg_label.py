@@ -119,6 +119,15 @@ def with_examples(node: str, examples: Iterable[tuple[str, str]]) -> str:
     return node.replace("\ncanonical_examples: []\n", f"\ncanonical_examples:{listed}\n") if listed else node
 
 
+def with_lines(policy: str, lines: Iterable[str]) -> str:
+    """The policy as one image gets it: with these lines behind the rules of the graph. No graph holds them."""
+    prefix = re.search(r"<!-- ([A-Z]{2})\.root\.md -->", policy)
+    if lines and not prefix:
+        raise ValueError("Only a graph grown from zero takes lines of its own for an image")
+    return policy + "".join(f"\n<!-- {prefix[1]}.learned.rule_{n}.md -->\n\n## Decision rule\n{line}\n"
+                            for n, line in enumerate(lines, 10_000))
+
+
 def example_caption(answer: str, area: str) -> str:
     """What stands above an example picture."""
     return (f"EXAMPLE, the correct answer is {answer}:" if area == "Tree_Question"

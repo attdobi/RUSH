@@ -1,23 +1,26 @@
-"""Which images a model looks at twice, and which labeled pictures it sees then.
+"""Which images a model looks at twice, and what goes along with each on the second look.
 
 A model has answered the simple question about an image. One of the labeled images looks most like it. If both
 name the same label, the answer stands. If not, the image is in doubt between these two labels, and a second
-request shows it again, behind three labeled pictures of each. So a second look goes to few images, and a
-request stays small, however many labeled images there are. The pictures can be picked in three ways:
+request asks about it again. So a second look goes to few images, and a request stays small, however many
+labeled images there are. What goes along with it is one of these:
 
-``hard``     images that were in doubt between the same two labels, the ones that look most like it
-``nearest``  the ones that look most like it among all labeled images
-``random``   some drawn by chance
-``none``     no pictures, which shows what a second request does by itself
+``hard``     three labeled images of each of the two labels, from those that were in doubt between the same two
+``nearest``  three of each, the ones that look most like it among all labeled images
+``random``   three of each, drawn by chance
+``named``    no pictures, only a line that names the two labels
 
-All four look again at the same images, so a difference between two ways comes from the pictures. Alike means a
-small distance between the pixels. That works for digits, which are centered and of one size. An image never
+All four ask about the same images, so a difference between two of them comes from what goes along. Alike means
+a small distance between the pixels. That works for digits, which are centered and of one size. An image never
 sees itself, nor another copy of its file.
+
+That lookup reads digits well by itself. So a gain over the first answer alone says nothing about what a graph
+or a tree has learned. They have to do better than these four on the same images.
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 import itertools
 import json
 from pathlib import Path
@@ -27,13 +30,19 @@ from typing import NamedTuple
 from pipeline.manifest import SampleRecord
 from pipeline.scoring import _common
 
-WAYS = ("hard", "nearest", "random", "none")
+WAYS = ("hard", "nearest", "random", "named")
 # Pictures of each of the two labels. LM Studio takes eight pictures in a request to a decision model.
 EACH = 3
 # So many of the images that look most like one can outvote its first answer.
 VOTERS = 7
 Labeled = tuple[str, str]       # Label and image id.
 Records = Mapping[str, SampleRecord]
+
+
+class Part(NamedTuple):
+    """What goes along with one image: labeled pictures in the order they are shown, and lines in words."""
+    pictures: Sequence[Labeled] | Sequence[tuple[str, Path]] = ()
+    lines: Sequence[str] = ()
 
 
 class Alike(NamedTuple):
@@ -131,11 +140,11 @@ def in_doubt(alike: Mapping[str, Alike], images: Iterable[str]) -> dict[str, lis
 
 
 def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Iterable[str], learn_from: Iterable[str],
-         memory: Iterable[str], seed: str) -> dict[str, list[Labeled]]:
-    """The pictures for each image in doubt among ``again``, as label and image id in the order they are shown.
+         memory: Iterable[str], seed: str) -> dict[str, Part]:
+    """What goes along with each image in doubt among ``again``.
 
-    ``hard`` takes them from the doubts among ``learn_from``. Where a label has too few there, the most similar
-    ones of all fill up. ``random`` draws from ``memory``, anew for each image.
+    ``hard`` takes its pictures from the doubts among ``learn_from``, the most similar ones first. Where a label
+    has too few there, the most similar ones of all fill up. ``random`` draws from ``memory``, anew for each image.
     """
     if way not in WAYS:
         raise ValueError(f"{way!r} is none of {', '.join(WAYS)}")
@@ -149,13 +158,16 @@ def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Itera
             # The order is drawn for each image, the same in all ways, so that neither label is always the last.
             draw = random.Random(f"{seed}:{image}")
             order, pictures = draw.sample(range(2 * EACH), 2 * EACH), []
+            if way == "named":
+                shown[image] = Part(lines=(f"The label is most likely {' or '.join(draw.sample(labels, 2))}.",))
+                continue
             if way == "random":
                 for label in labels:
                     others = [i for i in by_label[label] if records[i].sha256 != records[image].sha256]
                     pictures += [(label, i) for i in draw.sample(others, min(EACH, len(others)))]
-            elif way != "none":
+            else:
                 pictures = _of_each(dict.fromkeys(itertools.chain(learned.get(image, ()), alike[image].both)), labels)
-            shown[image] = [pictures[place] for place in order if place < len(pictures)]
+            shown[image] = Part([pictures[place] for place in order if place < len(pictures)])
     return shown
 
 
@@ -170,22 +182,21 @@ def read_alikes(path: Path) -> dict[str, Alike]:
             for row in rows}
 
 
-def write(path: Path, shown: Mapping[str, list[Labeled]]) -> None:
-    """One line per image, as ``--pictures`` of ``run_bulk_labeling.py`` reads it."""
-    path.write_text("".join(json.dumps({"image_id": image, "pictures": pictures}) + "\n"
-                            for image, pictures in sorted(shown.items())), encoding="utf-8")
+def write(path: Path, shown: Mapping[str, Part]) -> None:
+    """One line per image, as ``--parts`` of ``run_bulk_labeling.py`` reads it."""
+    path.write_text("".join(json.dumps({"image_id": image, **part._asdict()}) + "\n"
+                            for image, part in sorted(shown.items())), encoding="utf-8")
 
 
-def read(path: Path, records: Iterable[SampleRecord], images: Iterable[str]
-         ) -> dict[str, tuple[tuple[str, Path], ...]]:
-    """The pictures of these images, as label and file. It refuses a file that shows what nobody may see."""
+def read(path: Path, records: Iterable[SampleRecord], images: Iterable[str]) -> dict[str, Part]:
+    """What goes along with these images, the pictures as files. It refuses to show what nobody may see."""
     by_id = {record.sample_id: record for record in records}
-    listed = {row["image_id"]: row["pictures"] for row in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
+    listed = {row["image_id"]: row for row in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
     found = {}
     for image in images:
         if image not in listed:
             raise ValueError(f"{path.name} says nothing about {image}")
-        for label, shown in listed[image]:
+        for label, shown in listed[image]["pictures"]:
             record = by_id.get(shown)
             if record is None or record.sme_label != label or record.split != "dev_golden":
                 raise ValueError(f"{path.name}: {shown} is no training image with the label {label}")
@@ -193,5 +204,6 @@ def read(path: Path, records: Iterable[SampleRecord], images: Iterable[str]
                 raise ValueError(f"{path.name}: {image} would see itself")
             if not record.exists():
                 raise FileNotFoundError(f"{path.name}: the picture {shown} is missing")
-        found[image] = tuple((label, by_id[shown].absolute_path) for label, shown in listed[image])
+        found[image] = Part(tuple((label, by_id[shown].absolute_path) for label, shown in listed[image]["pictures"]),
+                            tuple(listed[image]["lines"]))
     return found

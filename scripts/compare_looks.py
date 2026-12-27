@@ -4,10 +4,11 @@
     python -m scripts.compare_looks STUDY_ID --plans DIR [--data DIR] [--json]
 
 It reads the stored answers and asks no model. All steps look again at the same images and start from the same
-first answers, so a difference between two of them comes from the pictures. An image without an answer is wrong.
+first answers, so a difference between two of them comes from what goes along. An image without an answer is wrong.
 
-``vote`` stands beside them. It costs no second request: where the seven labeled images that look most like one all
-have another label than the first answer, it takes theirs. A second look that does no better is not worth its time.
+Two answers without a second request stand beside them. ``lookup`` takes the label of the most similar labeled image,
+so no model has a say. ``vote`` takes the label of the seven most similar ones where all agree, else the first answer.
+A second look that does no better is not worth its time.
 """
 from __future__ import annotations
 
@@ -49,7 +50,8 @@ def compare(study: Mapping, data: Path, plans: Path) -> dict[str, dict]:
     pairs = look_again.in_doubt(alike, images)
     doubt = [image for some in pairs.values() for image in some]
 
-    second = {"vote": {image: one.vote for image, one in alike.items()}}
+    second = {"lookup": {image: one.near[0][0] for image, one in alike.items()},
+              "vote": {image: one.vote for image, one in alike.items()}}
     for step in steps:
         runs = [data / "runs" / run["id"] for run in step["records"]]
         second[step["look_again"]["way"]] = look_again.answers(runs, labels)

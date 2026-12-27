@@ -132,7 +132,7 @@ def requests_of(ids: Iterable[str], per_request: int = PER_REQUEST) -> list[list
 def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: ScoringTask,
         models: Sequence[str], ids: Sequence[str], manifest: Path, version: str = "v0.0",
         folder: Path | None = None, concurrency: int = 8, per_request: int = PER_REQUEST, stage: str = "start",
-        paid: Sequence[str] = (), into: JudgePass | None = None, pictures: Path | None = None,
+        paid: Sequence[str] = (), into: JudgePass | None = None, parts: Path | None = None,
         stopped: Callable[[], bool] = lambda: False) -> JudgePass:
     """``call`` runs one worker. ``missing`` lists the images each judge still has no label for.
 
@@ -146,8 +146,8 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
 
     ``folder`` holds a policy that is not one of the saved versions. ``version``
     is then only its name. ``into`` is filled as the pass goes on, so that a
-    caller whose ``call`` raises still knows what was paid. ``pictures`` is a
-    file with labeled pictures for each image (``pipeline/experiment/look_again.py``).
+    caller whose ``call`` raises still knows what was paid. ``parts`` is a
+    file with labeled pictures and lines for each image (``pipeline/experiment/look_again.py``).
     """
     out = JudgePass() if into is None else into
     policy = (["--policy-version", version] if folder is None else
@@ -164,7 +164,7 @@ def ask(call: Callable[[list[str]], Any], root: Path, *, area: str, task: Scorin
                              *policy, "--manifest", str(manifest),
                              "--sample-ids", listed.argument, "--prompt-version", BRIEF,
                              "--batch-size", str(per_request), "--concurrency", str(concurrency),
-                             *(["--pictures", str(pictures)] if pictures else []),
+                             *(["--parts", str(parts)] if parts else []),
                              "--run-id", run_id, *paid])
             finally:
                 for row in judge_rows(run):

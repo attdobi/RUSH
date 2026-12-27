@@ -50,10 +50,10 @@ question, rules (``kg_label.ORDER_VAR``). It holds for all readings of the study
 one at a time without it, because its server may have no more room. ``max_tokens`` is how long an
 answer of such a model may be, its thinking included.
 
-A ``judges`` step with ``look_again`` asks a second time about the images whose first answer is in doubt, each behind
-labeled pictures of the two labels in question (``pipeline/experiment/look_again.py``). ``after`` names the step with
-the first answers, ``memory`` a plan whose training images all have a label to compare with, and ``way`` says how the
-pictures are picked. It takes a practice plan (``scripts/build_practice_plan.py``): each half learns from the other.
+A ``judges`` step with ``look_again`` asks a second time about the images whose first answer is in doubt between two
+labels (``pipeline/experiment/look_again.py``). ``after`` names the step with the first answers, ``memory`` a plan
+whose labeled training images it compares them with, and ``way`` says what goes along with each. It takes a practice
+plan (``scripts/build_practice_plan.py``): each half learns from the other.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -745,9 +745,9 @@ class Runner:
         plan, manifest = self._files(step)
         doc, models, spend = load_split_plan(plan), _readers(step), Spend()
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
-        pictures = None
+        parts = None
         if "look_again" in step:
-            pictures, images = self._look_again(step, images, doc["fingerprint"], manifest, record)
+            parts, images = self._look_again(step, images, doc["fingerprint"], manifest, record)
         version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
         readings, in_batches = step.get("readings", 1), bool(step.get("half_price"))
         if in_batches and self.live and judge_pass.half_price_usd(
@@ -769,7 +769,7 @@ class Runner:
                 judge_pass.ask(call, ROOT, area=step["area"], task=task_for_area(step["area"]),
                                models=models, ids=images[name], manifest=manifest, version=version,
                                concurrency=at_once, per_request=_per_request(step),
-                               stage=name, into=got, pictures=pictures,
+                               stage=name, into=got, parts=parts,
                                paid=[*_paid(self.live), *[judge_pass.HALF_PRICE] * (in_batches and self.live)],
                                stopped=lambda: self.stopping or self.at_limit)
             finally:
@@ -787,7 +787,7 @@ class Runner:
 
     def _look_again(self, step: dict, halves: dict[str, list[str]], seed: str, manifest: Path, record: dict
                     ) -> tuple[Path, dict[str, list[str]]]:
-        """A file with the pictures for each image in doubt, and these images in each half.
+        """A file with what goes along with each image in doubt, and these images in each half.
 
         They follow from the first answers alone, so a step that goes on after a stop shows the same ones.
         """
@@ -802,11 +802,11 @@ class Runner:
                                      memory=memory, seed=seed)
         if not shown:
             raise ValueError(f"{step['title']}: no image is in doubt")
-        path = self.folder / f"pictures-{step['id']}.jsonl"
+        path = self.folder / f"parts-{step['id']}.jsonl"
         look_again.write(path, shown)
         look_again.write_alikes(self.folder / "look-alikes.jsonl", alike)
         with self.lock:
-            record["look_again"] = {**look, "first_answers": [run.name for run in runs], "pictures": path.name,
+            record["look_again"] = {**look, "first_answers": [run.name for run in runs], "parts": path.name,
                                     "images": {pair: len(some) for pair, some in look_again.in_doubt(alike, first).items()}}
         return path, {name: some for name, half in halves.items() if (some := [i for i in half if i in shown])}
 
