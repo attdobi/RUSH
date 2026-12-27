@@ -1,5 +1,6 @@
 """A chat model on a server of our own as a judge: a server that is away or slow, and what its replies look like."""
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
@@ -186,6 +187,95 @@ def test_a_run_keeps_the_words_of_our_own_model_when_no_answer_is_found_in_them(
     assert said(QWEN, words) == ("parse_failed", words) and said(QWEN, other) == ("invalid_batch_label", other)
     # The words of a paid service are never kept.
     assert said(LUNA, words) == ("parse_failed", None)
+
+
+CUE = '"conf_score": 0.9, "reasoning": "A flat top."'
+
+
+@pytest.fixture
+def judge(tmp_path, monkeypatch):
+    """``judge(model, reply)`` has it read one digit. ``area`` and ``version`` ask it for something else."""
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://127.0.0.1:1/v1")
+
+    def ask(model, reply, images=1, area="MNIST_Digits", version=kg_label.BRIEF):
+        answer = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=reply), finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=700, completion_tokens=90, prompt_tokens_details=None))
+        service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **_: answer)))
+        requests = [replace(r, area=area, prompt_version=version) for r in _asked(tmp_path, model, images)]
+        if area == "Tree_Question":
+            requests = [replace(r, policy_markdown="Is the top of the digit closed?") for r in requests]
+        return build_client(model, client=service).batch_label(requests)
+
+    return ask
+
+
+@pytest.mark.parametrize("reply", [
+    f'[{{"image_id": "img001", "label": "5", {CUE}}}]', f'```json\n[{{"image_id": "img001", "label": "5", {CUE}}}]\n```',
+    f'{{"image_id": "img001", "label": "5", {CUE}}}', f'{{"label": "5", {CUE}}}',
+    f'{{"items": [{{"image_id": "IMAGE 1", "label": "5", {CUE}}}]}}', f'{{"items": {{"label": 5, {CUE}}}}}',
+    A_FIVE.replace("0.9", '"0.9"')])
+def test_an_answer_about_one_image_counts_when_only_its_form_is_wrong(judge, reply):
+    """Qwen 4 without thinking wrote one of five replies about a digit like this."""
+    (vote,) = judge(QWEN, reply)
+    assert (vote.label, vote.confidence, vote.justification, vote.error) == ("5", .9, "A flat top.", None)
+    assert vote.raw_provider_payload["put_in_order"] and vote.raw_provider_payload["own_reply"] == reply
+    # Nobody has to guess here what a hosted model means: its provider can hold it to the form.
+    assert judge(LUNA, reply)[0].error
+
+
+def test_an_answer_in_the_right_form_is_taken_as_it_is(judge):
+    (vote,) = judge(QWEN, A_FIVE)
+    assert vote.label == "5" and vote.raw_provider_payload["put_in_order"] is False
+
+
+@pytest.mark.parametrize("reply", [
+    "5", "It is a 5.", "[]", '{"items": []}', '{"items": [5]}', f'{{"predicted_label": "5", {CUE}}}',
+    f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]', f'{{"items": [{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]}}',
+    f'{{"label": "5", "label": "6", {CUE}}}', '{"label": "5", "reasoning": "A flat top."}',
+    A_FIVE.replace("0.9", '"high"'), A_FIVE.replace("0.9", '"90"'), A_FIVE.replace("0.9", '"nan"'),
+    f'{{"label": "five", {CUE}}}', f'{{"label": null, {CUE}}}'])
+def test_an_answer_that_is_unclear_or_lacks_a_part_stays_none(judge, reply):
+    assert judge(QWEN, reply)[0].error in ("parse_failed", "invalid_batch_label")
+
+
+@pytest.mark.parametrize("reply, answer", [
+    ("yes", "yes"), ("No.", "no"), ('"yes"', "yes"), ("**No**\n", "no"), ('{"label": "yes"}', "yes"),
+    ('[{"image_id": "img001", "label": "No"}]', "no"), ("yes or no", None), ("maybe", None), ("", None)])
+def test_a_question_of_a_tree_may_be_answered_with_the_bare_word(judge, reply, answer):
+    (vote,) = judge(QWEN, reply, area="Tree_Question", version=kg_label.LABEL_ONLY)
+    assert (vote.label if vote.error is None else None) == answer
+    # A word alone says nothing about how sure the model is. Where that is asked for, it is no answer.
+    if not reply.startswith(("{", "[")):
+        assert judge(QWEN, reply, area="Tree_Question")[0].error == "parse_failed"
+
+
+def test_two_images_in_one_request_need_the_exact_form(judge):
+    both = json.loads(A_FIVE)["items"] + [{**json.loads(A_FIVE)["items"][0], "image_id": "img002"}]
+    assert [v.error for v in judge(QWEN, json.dumps({"items": both}), images=2)] == [None, None]
+    assert [v.error for v in judge(QWEN, json.dumps(both), images=2)] == ["parse_failed"] * 2
+
+
+def test_a_run_keeps_the_words_of_an_answer_that_it_had_to_put_in_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://127.0.0.1:1/v1")
+    bare = f'[{{"image_id": "img001", "label": "5", {CUE}}}]'
+    replies = iter([A_FIVE])
+
+    def create(**_):
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=next(replies, bare)), finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=700, completion_tokens=90, prompt_tokens_details=None))
+
+    service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    file, votes = _run(tmp_path, [QWEN], batch_size=1, dry_run=False,
+                       client_factory=lambda _: build_client(QWEN, client=service))
+    outputs = [json.loads(line)["output"] for line in (file.parent / "llm_outputs.jsonl").read_text().splitlines()]
+    assert len(votes) == 7 and [o.get("reply") for o in outputs] == [None] + [bare] * 6
+    # Each image was asked once.
+    assert {v["label"] for v in votes} == {"5"} and not (file.parent / "errors.jsonl").exists()
 
 
 def test_a_later_run_takes_over_what_was_cut_off_and_asks_nothing(thinker, monkeypatch):
