@@ -172,7 +172,14 @@ The result names the gain over level 0 next to the gain over the simple question
 
 So the bigger run takes about 10 hours, one night. Electricity costs about 35 cents, and the model that writes about $10. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
 
-**More digits help the words most.** After level 1 few mistakes are left, about 80 among these validation digits if it goes as with Haiku. A simulation says what that means. If one text in three repairs 45% of what is left in its place, a level of texts passes 7 times out of 10. If it repairs only 25%, the level passes once in 4. With twice as many digits that becomes 98 times in 100, and 6 in 10. A level that does nothing passes once in 100 either way. Qwen 4 has read few of the 60,000 labeled digits, so there are enough. Twice as many would take about 20 hours, or one night with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
+**More digits help the words most.** After level 1 few mistakes are left, about 80 among these validation digits if it goes as with Haiku. A simulation says what that means. In the first row one text in three repairs 45% of what is left in its place, in the second it repairs only 25%. A level that does nothing passes once in 100.
+
+| How often a level of texts passes | These digits | 1.4 times as many | 2.5 times as many |
+| --- | ---: | ---: | ---: |
+| Good texts | 72% | 89% | nearly always |
+| Weak texts | 21% | 38% | 74% |
+
+1.4 times is all that MNIST has left without December's final digits, which stay closed for learning. The last column adds [extra digits of QMNIST](../HANDOFF.md#unread-images) to December's: 40,000 of the 50,000 are neither used nor set aside. That would take about 23 hours, or about half of it with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
 
 **First the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), about 80 minutes and at most 3 GPU hours. It reads training digits only, 4,600 that Qwen 4 has not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt are then asked again in six ways:
 
