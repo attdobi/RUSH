@@ -1150,6 +1150,9 @@ def run_labeling(
                 code = str((response.raw_provider_payload or {}).get("block_reason") or "")
                 if re.fullmatch(r"[A-Z_]{1,40}", code):
                     record["block_reason"] = code
+            # What a model on a card of our own said is ours to keep. It shows why no answer was found in it.
+            if said := (response.raw_provider_payload or {}).get("own_reply"):
+                record = {"batch_index": batch_index, **(record or {}), "reply": said}
             with write_lock:
                 persistence.append_error(
                     paths,

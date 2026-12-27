@@ -4,6 +4,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import threading
@@ -17,6 +18,7 @@ from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
 from pipeline.providers import kg_label, registry
+from pipeline.web import studies as web_studies
 from pipeline.web.study import PANEL
 from scripts import run_study
 
@@ -1119,7 +1121,9 @@ def test_every_listed_study_is_runnable():
     """Each step's settings parse in its worker, and refer to earlier steps only."""
     from scripts import run_experiment, run_final_reading, run_tree_experiment
     for study in _listed():
-        assert study["estimate_usd"] > 0 and "cap_usd" not in study
+        # What our own graphics cards answer costs nothing on record.
+        ours = all(registry.on_our_own_card(model) for step in study["steps"] for model in step.get("models", ["hosted"]))
+        assert (study["estimate_usd"] == 0) == ours and "cap_usd" not in study
         assert "order" not in study or (study["per_request"] == 1 and study["order"] in (
             "rules, image, question", "question, rules, image"))
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
@@ -1370,7 +1374,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-first"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
@@ -1395,6 +1399,31 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     assert run_study.main(["--study", "one"]) == 0
     study["fewer_labelers"] = "The owner, 1 January: Haiku alone is enough here."
     assert run_study.main(paid) == 0 and len(started) == 2
+
+
+def test_the_first_part_with_qwen_reads_as_december_did_and_grows_nothing():
+    """It tells how many digits a graph and a tree of its own would need. No page may lead with it."""
+    studies = {study["id"]: study for study in _listed()}
+    first, december = studies["mnist-qwen4-first"], studies["mnist-round-4"]
+    qwen, round_four = "local/qwen4-35b-a3b", "exp-20261223T095940-d490fb"
+    agreed = re.compile(re.search(r"const CHEAP = /(.+)/;", Path("web/study-format.js").read_text(encoding="utf-8"))[1])
+    assert agreed.search(run_study.learner(december)) and run_study.learner(first) == qwen and not agreed.search(qwen)
+    # One digit per request with the simple question, as Haiku read them. One limit for both ways of thinking.
+    assert (first["per_request"], first["max_tokens"]) == (december["per_request"], 2048) and "order" not in first
+    assert [(s["kind"], s["models"], s.get("readings", 1), s.get("policy")) for s in first["steps"]] == [
+        ("judges", [qwen], 1, None), ("judges", [qwen], 2, None),
+        ("judges", [qwen + "-low"], 1, None), ("judges", [qwen], 1, round_four)]
+    assert studies["mnist-graph-tree-4"]["steps"][0]["policy"] == round_four
+    # The three ways of asking are compared on the same digits, and these are read three times in all.
+    assert len({step["plan"] for step in first["steps"][1:]}) == 1 and first["steps"][0]["plan"] != first["steps"][1]["plan"]
+
+
+def test_a_study_names_its_learner_until_a_final_reading_does():
+    final = {"kind": "final", "options": ["--readings", "5", "--primary", "one"]}
+    for named in (run_study.learner, web_studies._learner):
+        assert named({"steps": [{"kind": "judges"}]}) is None
+        assert named({"learner": "two", "steps": [{"kind": "judges"}]}) == "two"
+        assert named({"learner": "two", "steps": [{"kind": "judges"}, final]}) == "one"
 
 
 def test_a_study_that_waits_starts_no_paid_run(monkeypatch, capsys):

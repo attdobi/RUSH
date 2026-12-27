@@ -60,9 +60,9 @@ def ready(study: dict[str, Any]) -> bool:
 
 
 def _learner(study: dict[str, Any]) -> str | None:
-    """The model that learns in this study, as its final reading names it."""
+    """The model that learns in this study, as its final reading or the study itself names it."""
     options = next((step.get("options", []) for step in study["steps"] if step["kind"] == "final"), [])
-    return dict(zip(options, options[1:])).get("--primary")
+    return dict(zip(options, options[1:])).get("--primary", study.get("learner"))
 
 
 def _who_learned(state: dict[str, Any]) -> str | None:

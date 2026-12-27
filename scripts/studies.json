@@ -357,6 +357,30 @@
          "title": "Both Decisions APIs read round four’s 5,000 final digits, with the simple question and with the tree",
          "policies": {"tree": "texp-20261223T095940-f4b462"}, "options": ["--judges", "", "--side-by-side"]}
       ]
+    },
+    {
+      "id": "mnist-qwen4-first",
+      "title": "Digits: Qwen 4 on our own graphics cards, the first part",
+      "asks": "Qwen 4 is to learn on digits as Claude Haiku did, with nothing else changed. How many does it get wrong with the simple question alone, and how long does an answer take? That says how many digits it needs before a graph and a tree can grow from its mistakes.",
+      "learner": "local/qwen4-35b-a3b",
+      "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
+      "estimate_usd": 0,
+      "at_once": 4,
+      "per_request": 1,
+      "max_tokens": 2048,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first.validation.json", "id": "start",
+         "title": "Qwen 4 reads every digit once with the simple question, without thinking",
+         "models": ["local/qwen4-35b-a3b"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "again",
+         "title": "It reads 500 of them twice more, to see how much its answers move",
+         "models": ["local/qwen4-35b-a3b"], "readings": 2},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "low",
+         "title": "It reads the same 500 with low thinking", "models": ["local/qwen4-35b-a3b-low"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "graph",
+         "title": "It reads the same 500 with the graph that Haiku grew in round four",
+         "models": ["local/qwen4-35b-a3b"], "policy": "exp-20261223T095940-d490fb"}
+      ]
     }
   ]
 }

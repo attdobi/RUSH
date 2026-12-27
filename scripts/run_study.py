@@ -36,6 +36,10 @@ Every labeler labels every image: a step without ``models`` has the standard pan
 study in which a step leaves one of the three out does not start. The owner can decide otherwise.
 Then the study says so under ``fewer_labelers``, and its record repeats it.
 
+``learner`` is the model that a study is about. A final reading names it as its primary reader, so
+only a study without one says it. If it is not one of the usual cheap models, the site lists the
+study as a side test.
+
 ``max_usd`` is what the owner allows for the whole study, on top of the limit for the day.
 
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
@@ -207,9 +211,9 @@ def _script(name: str) -> list[str]:
 
 
 def learner(study: dict) -> str | None:
-    """The model that learns in a growth study. Its final reading names it."""
+    """The model that learns in a growth study. Its final reading names it, or the study itself (``learner``)."""
     options = study["steps"][-1].get("options", [])
-    return dict(zip(options, options[1:])).get("--primary")
+    return dict(zip(options, options[1:])).get("--primary", study.get("learner"))
 
 
 def _readers(step: dict) -> list[str]:

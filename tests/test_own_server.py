@@ -161,6 +161,33 @@ def test_an_answer_that_was_cut_off_is_not_asked_again_on_our_own_card(thinker):
     assert len(limits) == 8 and len(votes) == 7 and cut_off(file.parent) == set()
 
 
+def test_a_run_keeps_the_words_of_our_own_model_when_no_answer_is_found_in_them(tmp_path, monkeypatch):
+    """Otherwise nobody can check afterwards whether it had said the right digit."""
+    monkeypatch.setattr(kg_label, "encoding", lambda: SimpleNamespace(encode_ordinary=str.split))
+    monkeypatch.setattr(runner, "REPO_ROOT", tmp_path)
+    monkeypatch.setenv("RUSH_LOCAL_BASE_URL", "http://127.0.0.1:1/v1")
+    words, other = "The target shows a curved top hook, so it is a 5.", A_FIVE.replace('"5"', '"five"')
+
+    def said(model, reply):
+        replies = iter([A_FIVE])
+
+        def create(**_):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=next(replies, reply)), finish_reason="stop")],
+                usage=SimpleNamespace(prompt_tokens=700, completion_tokens=90, prompt_tokens_details=None))
+
+        service = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        file, votes = _run(tmp_path, [model], batch_size=1, dry_run=False,
+                           client_factory=lambda _: build_client(model, client=service))
+        rows = [json.loads(line) for line in (file.parent / "errors.jsonl").read_text().splitlines()]
+        assert len(votes) == 1 and len(rows) == 6 and {row["attempts"] for row in rows} == {2}
+        return rows[0]["reason"], (rows[0].get("record") or {}).get("reply")
+
+    assert said(QWEN, words) == ("parse_failed", words) and said(QWEN, other) == ("invalid_batch_label", other)
+    # The words of a paid service are never kept.
+    assert said(LUNA, words) == ("parse_failed", None)
+
+
 def test_a_later_run_takes_over_what_was_cut_off_and_asks_nothing(thinker, monkeypatch):
     first, votes, _ = thinker(QWEN)
     again, taken, limits = thinker(QWEN, stored_answers=[first])

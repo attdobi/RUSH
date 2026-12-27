@@ -803,7 +803,7 @@ class RegistryRouter:
         reason per image, or the answer alone. Luna reads an image worse when it comes alone.
         """
         from pipeline.providers.base import LabelRequest
-        from pipeline.providers.batch_results import ask_again, refused
+        from pipeline.providers.batch_results import ask_again, ran_too_long, refused
         from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
         from pipeline.providers.ontology import QUESTION_AREA
 
@@ -830,18 +830,20 @@ class RegistryRouter:
         for image, got in zip(images, responses, strict=True):
             answer = got.label if got.error is None and got.label in (YES, NO) else UNKNOWN
             sure = got.confidence if answer != UNKNOWN else None
+            said = got.justification if answer != UNKNOWN else (got.raw_provider_payload or {}).get("own_reply")
             members.append(RouterCall(
                 model_id=self.model_id, image_id=image.image_id, image_key=image.key,
                 question_ids=[qid], answers={qid: answer},
                 probabilities={qid: None if sure is None
                                else round(sure if answer == YES else 1 - sure, 6)},
-                reasons={qid: got.justification} if answer != UNKNOWN else {},
+                reasons={qid: said} if answer != UNKNOWN or said else {},
                 input_tokens=got.input_tokens, output_tokens=got.output_tokens,
                 cached_input_tokens=got.cached_input_tokens,
                 cache_creation_input_tokens=got.cache_creation_input_tokens,
                 cost_usd=got.cost_usd, latency_ms=got.latency_ms, attempts=max(1, got.attempts),
+                # Neither of these two is asked again.
                 error=None if answer != UNKNOWN else "refusal" if refused(got)
-                else got.error or "no_usable_answers"))
+                else "ran_too_long" if ran_too_long(got) else got.error or "no_usable_answers"))
         return _group_call(group, members, billed_failures=replaced,
                            latency_ms=int((time.monotonic() - start) * 1000))
 

@@ -1,6 +1,7 @@
 """A chat judge answers a tree's question in the request it gets for a policy: ten images at a time."""
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,14 +21,15 @@ from pipeline.tree.growth import Sample
 from tests.test_tree_crank import _crank, _scripted_drafter, _world
 
 LUNA = "openai/gpt-6-luna-low"
+QWEN = "local/qwen4-35b-a3b-low"
 QUESTION = Question("q1", "Is the digit a 3?")
 
 
 class FakeOpenAI:
     """Answers every image of a request by ``answer(position)``, or raises."""
 
-    def __init__(self, answer, *, fail=None):
-        self.requests, self.answer, self.fail = [], answer, fail
+    def __init__(self, answer, *, fail=None, finish="stop"):
+        self.requests, self.answer, self.fail, self.finish = [], answer, fail, finish
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
     def _create(self, **params):
@@ -37,7 +39,7 @@ class FakeOpenAI:
         n = sum(part["type"] == "image_url" for part in params["messages"][1]["content"])
         items = [self.answer(i) for i in range(1, n + 1)]
         text = json.dumps({"items": [item for item in items if item]})
-        return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+        return {"choices": [{"message": {"content": text}, "finish_reason": self.finish}],
                 "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}
 
 
@@ -192,3 +194,49 @@ def test_an_image_whose_answer_is_unreadable_is_asked_again_in_the_same_request(
     assert all(g.images == (lost,) and g.label_only for g in router.groups[1:])
     says = {i.image_id: crank.store.get(i.key, "q1", "m1").answer for i in some[:8]}
     assert says.pop(lost.image_id) == answer and set(says.values()) == {"yes"}     # these stand
+
+
+def _asks(tmp_path, judge, api, **settings):
+    """A run with one judge, and the calls that ask it the question about one image."""
+    plan, truth, images = _world()
+    router = RegistryRouter(judge, client=api)
+    crank = _crank(tmp_path, plan=plan, truth=truth, images=images, models=[judge], routers=[router], **settings)
+    (picture,) = _images(tmp_path, 1)
+    image = crank.images[plan["fit_ids"][0]] = replace(picture, image_id=plan["fit_ids"][0])
+    return crank, crank._calls_for(router, QUESTION, [image], "r")
+
+
+@pytest.mark.parametrize("judge, asked", [(QWEN, 1), (LUNA, 2 * (1 + UNREAD_RETRIES))])
+def test_an_answer_that_was_cut_off_on_our_own_card_gets_no_second_try(tmp_path, judge, asked):
+    """Otherwise the question that makes the model think longest would get the most tries."""
+    api = FakeOpenAI(lambda i: None, finish="length")
+    crank, jobs = _asks(tmp_path, judge, api, question_shape="alone")
+    crank._dispatch(jobs, phase="fit", k=1, store=crank.store)
+    assert len(api.requests) == asked
+    (row,) = crank.store.rows()
+    assert (row.answer, row.error) == ("unknown", "ran_too_long" if judge == QWEN else "parse_failed")
+
+
+@pytest.mark.parametrize("judge, kept", [(QWEN, True), (LUNA, False)])
+def test_the_words_of_our_own_model_are_kept_when_they_answer_nothing(tmp_path, judge, kept):
+    api = FakeOpenAI(lambda i: {"image_id": f"img{i:03d}", "label": "perhaps"})
+    crank, jobs = _asks(tmp_path, judge, api, question_shape="alone")
+    crank._dispatch(jobs, phase="fit", k=1, store=crank.store)
+    (row,) = crank.store.rows()
+    assert (row.answer, "perhaps" in (row.reason or "")) == ("unknown", kept)
+
+
+def test_a_model_on_our_own_card_gets_the_request_of_a_hosted_judge(tmp_path):
+    """The image before the question, and yes or no alone."""
+    sent = []
+    for judge in (LUNA, QWEN):
+        api = FakeOpenAI(lambda i: {"image_id": f"img{i:03d}", "label": "yes"})
+        crank, jobs = _asks(tmp_path / judge, judge, api, question_shape="alone", short_answers=True)
+        crank._dispatch(jobs, phase="fit", k=1, store=crank.store)
+        assert [row.answer for row in crank.store.rows()] == ["yes"]
+        sent += [request["messages"] for request in api.requests]
+    assert len(sent) == 2 and sent[0] == sent[1]
+    assert sent[1][1]["content"][-1]["text"].startswith(QUESTION.text)
+    # Where a hosted judge gets ten images at once, it still gets each one alone.
+    _, ((_, asked, _),) = _asks(tmp_path / "ten", QWEN, None, question_shape="judge")
+    assert isinstance(asked, ImageRef)

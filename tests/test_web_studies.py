@@ -93,7 +93,8 @@ def test_studies_of_two_areas_run_at_the_same_time(web_server, plans, launched, 
     assert listed == {"baseline": True, "genai-growth-3": True, "genai-tree-4": True, "genai-round-4": True,
                       "mnist-growth-3": False, "mnist-tree-5": False, "mnist-graph-tree": False,
                       "mnist-round-4": False, "genai-pairs": True, "genai-second-reader": True, "genai-readers": True,
-                      "mnist-graph-tree-4": False, "genai-pairs-2": True, "mnist-decisions": False}
+                      "mnist-graph-tree-4": False, "genai-pairs-2": True, "mnist-decisions": False,
+                      "mnist-qwen4-first": False}
     assert _start(web_server, study="mnist-growth-3", allow_spend=True)[1]["error"]["code"] == "study_not_ready"
     # Today they all wait for the owner's word, because one labeler works alone in them.
     free = [{key: value for key, value in study.items() if key != "waits_for"} for study in studies.definitions()]
@@ -222,6 +223,7 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         "baseline": None, "genai-second-reader": None, "mnist-decisions": None,
         "genai-pairs": "anthropic/claude-sonnet-5-6-low",
         "genai-readers": "anthropic/claude-sonnet-5-6-low", "genai-pairs-2": "anthropic/claude-sonnet-5-6-low",
+        "mnist-qwen4-first": "local/qwen4-35b-a3b",
         **dict.fromkeys(("genai-growth-3", "mnist-growth-3", "genai-tree-4", "mnist-tree-5",
                          "mnist-graph-tree", "genai-round-4", "mnist-round-4", "mnist-graph-tree-4"),
                         "anthropic/claude-haiku-5-5-low")}

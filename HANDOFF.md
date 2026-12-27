@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, on `main` since 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), and [limits for models that think](#own-card-limits). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits) and [trees for models on our own cards](#own-card-tree). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1434,7 +1434,7 @@ All of it comes from Luna's answers to 800 training digits and 200 pairs of trai
 
 ### 26 December 2026 · Qwen 4 on two RTX 3090s: setup and first speeds
 
-<a id="qwen-4-on-two-3090s"></a>Thread "Set up local judges on 3090s", branch `claude/qwen4-on-3090s`, from `main` at `0a19c1e9`. The study owner set up Qwen 4 35B on a workstation with two RTX 3090s, and the Codex session tests it there. This thread reviewed the plan and the code and counted the speeds from the stored answers. It has called no model and paid nothing. Only this file and [the coordination page](docs/COORDINATION.md#2-next-a-graph-that-really-grows-on-the-two-rtx-3090s) changed.
+<a id="qwen-4-on-two-3090s"></a>Thread "Set up local judges on 3090s", branch `claude/qwen4-on-3090s`, from `main` at `0a19c1e9`. The study owner set up Qwen 4 35B on a workstation with two RTX 3090s, and the Codex session tests it there. This thread reviewed the plan and the code and counted the speeds from the stored answers. It has called no model and paid nothing. Only this file and [the coordination page](docs/COORDINATION.md#qwen-4-on-decembers-path) changed.
 
 **The test ended on 26 December at 21:23 UTC, within the owner's limit.** This thread has checked the result from the stored answers. It is with the study owner and follows in this log once the owner agrees. The speeds below were counted while the test was running.
 
@@ -1550,9 +1550,45 @@ The reference explains [all of it](docs/TECHNICAL-REFERENCE.md#own-card).
 
 **How it was tested.** The Python suite ran once: 3,186 tests passed and 5 were skipped. After that one check was tightened, and the usual limit and its name changed. The 1,633 tests of all files that use them pass. So do all 333 page tests. One whole study ran against a stand-in server under Qwen 4's name, with 300 training digits, 200 for validation, 400 fresh ones and a limit of 1,500 tokens. The server let about 5% of the answers run into the limit, and the study went through. It chose the mistakes with the shortest thoughts, and its page says so. Stopped in its final reading, it refused to go on with another limit. With the old one it went on and asked only for the two readings that were missing. After the change of the name 62 more requests went to that server. An answer with a limit of 20 tokens was noted as cut off.
 
-**Limits.** A tree still ends when more than 2% of its first answers are missing. The length of the thinking is for one judge that thinks on a card of our own, not for hosted models.
+**Limits.** A tree still ends when more than 2% of its first answers are missing ([changed later that day](#own-card-tree)). The length of the thinking is for one judge that thinks on a card of our own, not for hosted models.
 
 **Left.**
 
 1. Which measure the first real run goes by, the stated confidence or the length of the thinking. That has to be fixed before it starts, and it needs the owner's word.
 2. Before that run, let Qwen 4 read one digit through RUSH twice. With the usual limit the vote has to hold `reasoning_tokens`. The tests on these cards take their replies as a stream, and RUSH takes them whole, so this has not been seen yet. Without that number a run with `--sure-by thinking` ends in its first round and says why. With `RUSH_LOCAL_MAX_TOKENS=20` the run's `errors.jsonl` has to say `max_tokens`. Then the server keeps to the limit.
+
+### 27 December 2026 · Qwen 4 can grow a tree like December's, and its first part on the same path is ready
+
+<a id="own-card-tree"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `713e24ed`. It has called no model and cost nothing. No record, score or verdict changes, and hosted models are asked and counted as before.
+
+**Why.** The study owner wants Qwen 4 to take [the path of December](docs/COORDINATION.md#qwen-4-on-decembers-path): the simple question alone, then a graph and a tree from its own mistakes, then the final digits. Only the model changes. A rehearsal of that whole path against a stand-in server showed that the graph works and the tree did not.
+
+**What was wrong, and is repaired:**
+
+- **One digit without a starting answer ended the run of a tree.** Such an image stays at the root, and the code looked for it among the branches (`group_by_leaf` in [`growth.py`](pipeline/tree/growth.py)). This had not come up with Haiku. A model that thinks reaches its limit now and then.
+- **`--question-shape alone` was ignored for a model on a card of our own,** and so was `--short-answers`. It got the older request, with the bare question and a probability. Now it gets the request that Haiku got in the last digit round: the image, then the question, yes or no alone in reply. If that answer is cut off, it is not asked for again. A hosted judge gets up to three more tries there, and then the question that makes the model think longest would get the most.
+- **More than 2% of starting answers cut off at the limit ended the tree, but not the graph.** For digits both now count them as wrong and go on. On photos the 2% stay.
+
+**The first part is ready to start,** as the study `mnist-qwen4-first`. The owner agreed to it at 20:34 UTC.
+
+- **What it reads:** 2,500 of December's training and validation digits once with the simple question, without thinking. 500 of them it reads twice more, then once with low thinking and once with the graph that Haiku grew. Qwen 4 has read none of them before: the digits of its pilot tests are left out. No paid call, about 75 minutes on the two cards.
+- **[`build_plan_part.py`](scripts/build_plan_part.py)** cuts such parts from December's private plans ([how](docs/TECHNICAL-REFERENCE.md#plan-part)). It has also fixed the final digits, before Qwen 4 reads anything. [Their two SHA-256 numbers and the rules for the decision](docs/COORDINATION.md#qwen-4-final-digits) are on the coordination page. The Codex session supports the plan and had asked for rules that are fixed beforehand.
+- **The words of a reply without an answer are kept now,** for models on our own cards. Until now a run only said that the answer was missing.
+- **On the site** the study stands under "Side tests, outside the agreed experiment", because a study is one of the agreed ones only if a cheap hosted model learns in it. Its results are public there as soon as it runs. The release that is live, `f0ad94e`, already shows it properly.
+
+**How it was tested.** The new tests fail without the change. The 2,207 Python tests of all files that use the changed code or check these pages pass, and so do all 333 page tests.
+
+- *Growth.* Two rehearsals went from the simple question to the final reading against a stand-in server, each with 500 training, 500 validation and 400 final digits, one with low thinking and one without. With low thinking the server cut off 4% of the images. That tree kept 4 of 6 questions, the other one 3 of 8.
+- *The first part.* The whole study ran against the stand-in, with the real plans, the real digits and December's graph. Every answer had the limit of 2,048 tokens, and the pages of the live release and of this branch showed the same.
+
+The stand-in answers from a list, so this shows that the code works and says nothing about Qwen 4.
+
+**The plan** is on [the coordination page](docs/COORDINATION.md#qwen-4-on-decembers-path): what matches December and what differs, the first part, the rules for the decision, the cost, and why December's full size needs a faster server than LM Studio.
+
+**Left.**
+
+1. The first part. The two RTX 3090s are free since the Codex session's test ended. Once it has ended, its entry in `studies.json` gets a `waits_for` again, so that nobody starts it twice.
+2. Before it starts, the checks by hand: the two short tests from [the entry above](#own-card-limits), one without thinking whose vote has to hold 0 `reasoning_tokens`, and December's tree on 250 of the digits (`run_tree_experiment.py --init-tree … --k-max 0`). They run in a clone of their own, so that they don't show on the site.
+3. Then the rules say how many digits the run takes. Its study and its plans for growth are still to be written. The digits of the final reading only need the training images of that plan (`--grown-on`).
+4. Before that final reading, one sentence of the site has to change. `web/study-verdicts.js` says of final images "that no earlier step had used", also if other studies have used all of them. With `used_before` it only knows sets that were used in part. That needs a release.
+5. An open decision model cannot read a tree yet. That matters once one of them takes the same path.

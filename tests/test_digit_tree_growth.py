@@ -16,6 +16,7 @@ from tests.test_tree_crank import _crank, _scripted_drafter, _world
 DIGITS = tuple("0123456789")
 ROUTERS = ["decisions/gpt-6-luna", "decisions/gemini-decision-2"]
 JUDGE = "anthropic/claude-haiku-5-5-low"
+QWEN = "local/qwen4-35b-a3b-low"
 QUESTION = "Does the ink form a closed loop?"
 
 
@@ -188,16 +189,19 @@ def test_live_preflight_limits_the_router_and_seed(tmp_path):
         cli.starting_tree(cli.parse_args([*flags, "--init-tree", str(path)]))
 
 
-def _judged(tmp_path, lost=(), shape="judge", **settings):
-    """A judge read every 0 as a 1 in all three of its own passes, and one 2 as a 3 only once."""
-    crank = _study(tmp_path, planted, models=[JUDGE], n=300, question_shape=shape, sum_readings=True,
+def _judged(tmp_path, lost=(), shape="judge", judge=JUDGE, cut=(), **settings):
+    """A judge read every 0 as a 1 in all three of its own passes, and one 2 as a 3 only once.
+
+    It gave no answer for ``lost``, and the ones for ``cut`` reached the limit on their length."""
+    crank = _study(tmp_path, planted, models=[judge], n=300, question_shape=shape, sum_readings=True,
                    training_screen="on", **settings)
     ids = [*crank.fit_pool, *crank.gate_ids]
     once = next(i for i in crank.gate_ids if crank.truth[i] == "2")
 
     def votes(reading):
-        return {(i, JUDGE): ("3" if i == once and reading == 0 else "1" if crank.truth[i] == "0"
-                             else crank.truth[i], .9, f"stroke seen in {i}")
+        return {(i, judge): ("unknown", None, None) if i in cut else (
+                    "3" if i == once and reading == 0 else "1" if crank.truth[i] == "0"
+                    else crank.truth[i], .9, f"stroke seen in {i}")
                 for i in ids if i not in lost}
 
     crank._root_answers = votes(0)
@@ -263,11 +267,13 @@ def test_a_further_reading_sends_the_same_ten_images(tmp_path):
     assert {i.image_id for i in group.fillers} < set(here)
 
 
-def test_with_one_image_per_request_every_image_counts_by_itself(tmp_path, monkeypatch):
+@pytest.mark.parametrize("judge", [JUDGE, QWEN])
+def test_with_one_image_per_request_every_image_counts_by_itself(tmp_path, monkeypatch, judge):
+    """A model on our own card gets the same request as a hosted judge."""
     sent, ask = [], FakeRouter.ask_group
     monkeypatch.setattr(FakeRouter, "ask_group", lambda self, group, question: (
         sent.append(group), ask(self, group, question))[1])
-    crank, state = _judged(tmp_path, shape="alone", short_answers=True)
+    crank, state = _judged(tmp_path, shape="alone", judge=judge, short_answers=True)
     # The picture stands before the question.
     assert {(len(group.sent), group.pictures_first, group.label_only) for group in sent} == {(1, True, True)}
     assert state["status"] == "completed" and state["n_accepted"] == 1, state.get("error")
@@ -294,10 +300,29 @@ def test_every_answer_can_be_yes_or_no_alone(tmp_path, monkeypatch):
         replace(crank.config, question_shape="single").validate()
 
 
-def test_a_digit_the_judge_never_gave_stays_undecided(tmp_path):
+@pytest.mark.parametrize("options", [{}, {"min_mistakes": 2, "carry_over": 0}])
+def test_a_digit_the_judge_never_gave_stays_undecided(tmp_path, options):
     probe = _study(tmp_path / "probe", planted, models=[JUDGE], n=300)
     lost = {next(i for i in probe.gate_ids if probe.truth[i] == "5"), probe.fit_pool[0]}
-    _, state = _judged(tmp_path, lost)
+    _, state = _judged(tmp_path, lost, **options)
     assert state["status"] == "completed", state.get("error")
     assert [(c["validation_panel"]["correct"], c["validation_panel"]["undecided"])
             for c in state["cycles"]] == [(268, 1), (298, 1)]
+
+
+def test_any_number_of_digits_may_be_cut_off_and_only_a_few_may_be_lost(tmp_path):
+    """Those that were cut off count as wrong, as they do when a graph grows."""
+    probe = _study(tmp_path / "probe", planted, models=[QWEN], n=300)
+    fives = [i for i in (*probe.fit_pool, *probe.gate_ids) if probe.truth[i] == "5"]
+    at_the_gate = len(set(fives) & set(probe.gate_ids))
+    assert at_the_gate > 6
+    settings = dict(judge=QWEN, shape="alone", short_answers=True, min_mistakes=2, carry_over=0)
+    crank, state = _judged(tmp_path / "cut", cut=fives, **settings)
+    assert state["status"] == "completed", state.get("error")
+    assert [(c["validation_panel"]["correct"], c["validation_panel"]["undecided"]) for c in state["cycles"]] == [
+        (269 - at_the_gate, at_the_gate), (299 - at_the_gate, at_the_gate)]
+    # Nobody asks for them again, and they come to no question.
+    rows = [json.loads(line) for line in (tmp_path / "cut/run/answers.jsonl").read_text().splitlines()]
+    assert {r["source"] for r in rows if r["image_id"] in fives} == {"judge_votes"}
+    _, state = _judged(tmp_path / "lost", fives, **settings)
+    assert state["status"] == "stopped_router_errors" and not state["cycles"]
