@@ -17,6 +17,7 @@ with that graph's rules count.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+import json
 from pathlib import Path
 import re
 from typing import Any
@@ -42,13 +43,16 @@ def read_votes(paths: Iterable[Path], *, live: bool, version: str = SIMPLE) -> l
     # GenAI records leave out the area name.
     wanted = re.compile(rf"(\w+\.)?{re.escape(version)}")
     for path in paths:
+        # A judge that gives no reasons leaves no trace of a rehearsal in its votes.
+        manifest = Path(path).with_name("run_manifest.json")
+        rehearsed = manifest.is_file() and json.loads(manifest.read_text(encoding="utf-8")).get("dry_run")
         for vote in _common.load_label_votes(Path(path)):
             key = (str(vote.get("image_id") or ""), _common.labeler_id_for(vote))
             if (vote.get("prompt_version") != BRIEF
                     or not wanted.fullmatch(str(vote.get("policy_graph_version") or ""))):
                 raise ValueError(f"{Path(path).parent.name} did not answer the simple question" + (
                     "" if version == SIMPLE else f" with the rules of {version}"))
-            if live and str(vote.get("justification") or "").startswith(_DRY_RUN):
+            if live and (rehearsed or str(vote.get("justification") or "").startswith(_DRY_RUN)):
                 raise ValueError(f"{Path(path).parent.name} is a rehearsal")
             if key in seen:
                 raise ValueError("two answers from one judge for the same image")

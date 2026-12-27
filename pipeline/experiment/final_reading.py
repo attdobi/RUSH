@@ -35,6 +35,11 @@ ASKED_AGAIN = "simple question, asked again where the tree asks"
 NEUTRAL_RULE = ("Consider the whole image before you choose the label, from the main subject to the "
                 "background and the edges.")
 CONTROL_OF = {GRAPH: NEUTRAL, TREE: ASKED_AGAIN}
+# Labeled pictures alone, as many as the graph shows, chosen without any growth: the reader's surest
+# mistakes on the training images, known as "Confidence", and pictures drawn by chance with the graph's
+# labels. Several draws are several readings of one policy, because one draw can be lucky.
+SUREST = "as many pictures: its surest mistakes"
+BY_CHANCE = "as many pictures: drawn by chance"
 _KEEPS = {GRAPH: "rule", TREE: "question"}
 # The three questions that get a verdict.
 MAIN = (f"{GRAPH} against {SIMPLE}", f"{TREE} against {SIMPLE}", f"{GRAPH} against {TREE}")
@@ -222,7 +227,7 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
               grew: Mapping[str, bool] | None = None, requests: Mapping[str, Requests] | None = None,
               max_loss: float = verdict.MAX_LOSS, best_start: str | None = None,
               own_requests: Mapping[str, Requests] | None = None,
-              asks_after: Collection[str] = ()) -> dict[str, Any]:
+              asks_after: Collection[str] = (), draws: int = 1) -> dict[str, Any]:
     """Rows, comparisons and verdicts for ``(policy, reader, answers)`` readings.
 
     A policy and reader that come up again are a further reading. ``tuned`` holds
@@ -241,6 +246,8 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
     primary reader has learned is also put against that reader's simple question.
     ``asks_after`` has the digits after which the grown tree asks something, for
     the control that looks at these images once more and costs nothing.
+    ``draws`` is how many sets of pictures were drawn by chance. Each reading of
+    the graph then stands beside a reading of every set.
 
     ``same_question_twice`` puts the simple question against itself. A small p
     value there means that whole readings drift, and then no verdict is safe.
@@ -291,6 +298,14 @@ def summarize(truth: Mapping[str, str], readings: Sequence[tuple[str, str, Answe
                 ("controls_against_simple",
                  {c: (SIMPLE, c) for c in (TUNED, TWICE, NEUTRAL, ASKED_AGAIN)})):
             if found := _compare_pairs(truth, mine, pairs, task, requests.get(primary), own):
+                out[name] = verdict.decide(found, max_loss=max_loss)
+        # Does growing choose better pictures than the two ways that need no growth? And is the simpler of
+        # the two any better than chance?
+        beside = {arm: [one for one in mine[arm] for _ in range(draws)] for arm in (GRAPH, SUREST) if arm in mine}
+        for name, policies, pairs in (
+                ("against_surest_pictures", mine, {GRAPH: (SUREST, GRAPH)}),
+                ("against_random_pictures", {**mine, **beside}, {arm: (BY_CHANCE, arm) for arm in beside})):
+            if found := _compare_pairs(truth, policies, pairs, task, requests.get(primary), own):
                 out[name] = verdict.decide(found, max_loss=max_loss)
         # Is a judge that has learned better than simply choosing the best model?
         best = by_reader.get(best_start, {})

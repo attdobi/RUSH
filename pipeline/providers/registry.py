@@ -50,6 +50,24 @@ def local_request_timeout_s() -> float:
     return value if value > 0 else DEFAULT_LOCAL_TIMEOUT_S
 
 
+LOCAL_AT_ONCE_VAR: Final[str] = "RUSH_LOCAL_AT_ONCE"
+
+
+def local_at_once() -> int:
+    """Requests that a model on a card of our own reads side by side (``RUSH_LOCAL_AT_ONCE``).
+
+    One, unless its server was started with more slots. LM Studio calls them parallel requests.
+    A study sets it with its ``at_once``.
+    """
+    raw = os.environ.get(LOCAL_AT_ONCE_VAR, "").strip()
+    return max(1, int(raw)) if raw.isdecimal() else 1
+
+
+def on_our_own_card(model_id: str) -> bool:
+    """Whether a chat model or a Decisions model answers from a server of our own, for free."""
+    return model_id.startswith(("local/", "decisions/local/"))
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     """Static metadata for a registered model.
@@ -477,6 +495,15 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=2,
         params={"reasoning_effort": "none", "max_completion_tokens": 4000},
     ),
+    # The same model with a little thinking, the owner's choice for labels (26 December 2026).
+    # An id of its own lets a study name it, and its records say which one answered.
+    "local/qwen4-35b-a3b-low": ModelSpec(
+        model_id="local/qwen4-35b-a3b-low",
+        provider="local",
+        provider_model_name="qwen/qwen4-35b-a3b",
+        phase=2,
+        params={"reasoning_effort": "low", "max_completion_tokens": 6000},
+    ),
     # Thinking Machines Lab, open weights, 2026-11-20: 26.4B MoE (3.4B active,
     # looped middle layers), image input. Q4_K_M is about 17.5 GB plus a
     # 0.64 GB projector, so it fits one 24 GB card. LM Studio offers its
@@ -643,7 +670,8 @@ def build_client(
     (used by tests).
 
     Args:
-        model_id: A key from :data:`MODEL_REGISTRY`.
+        model_id: A key from :data:`MODEL_REGISTRY`, or a Decisions model
+            (``decisions/...``, see :mod:`pipeline.providers.decisions`).
         client: Optional pre-built SDK client, forwarded to the provider
             constructor. ``None`` lets the client lazy-initialize.
         reasoning_effort: Optional per-run OpenAI reasoning override for
@@ -663,6 +691,11 @@ def build_client(
         KeyError: If ``model_id`` isn't registered.
         ValueError: If the provider tag isn't recognized.
     """
+    if model_id.startswith("decisions/"):
+        # They answer with probabilities and have no settings, so they are not in the registry.
+        from pipeline.providers.decisions_labeler import DecisionsLabeler
+
+        return DecisionsLabeler(model_id, client=client)
     if model_id not in MODEL_REGISTRY:
         raise KeyError(f"unknown model_id: {model_id}")
     spec = MODEL_REGISTRY[model_id]

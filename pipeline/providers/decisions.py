@@ -1,4 +1,4 @@
-"""One-question calls to the Decisions APIs, for zero-shot baselines.
+"""Calls to the Decisions APIs.
 
 A Decisions API takes an image and a set of typed questions and returns a
 probability for each answer instead of written text. Two services offer one:
@@ -18,25 +18,32 @@ Both bill input only, at $0.10 per 1M tokens (checked 2026-12-21:
 developers.openai.com/api/docs/guides/decisions,
 aistudio.google.com/docs/decisions-api).
 
+An open model on a server of our own that speaks OpenAI's format answers in the
+same way, at no price: ``decisions/local/<name>`` (:data:`LOCAL_URL_VAR`).
+
 The tree routers in :mod:`pipeline.tree.answers` walk a tree's yes/no
-questions; this module asks ONE question with no policy, tree or examples,
-which is the "out of the box" baseline the tree and the knowledge graph have
-to beat. A call never raises on a provider failure: it returns a
-:class:`DecisionResult` with ``error`` set, and ``billing`` True when the
-provider refused for money or access (the caller stops at once).
+questions. :meth:`DecisionsClient.ask` asks ONE question about one image, which
+is the "out of the box" baseline the tree and the knowledge graph have to beat.
+It never raises on a provider failure: it returns a :class:`DecisionResult` with
+``error`` set, and ``billing`` True when the provider refused for money or access
+(the caller stops at once). :mod:`pipeline.providers.decisions_labeler` lets such
+a model be the judge that a knowledge graph grows with. It builds its requests
+with :meth:`DecisionsClient.build_request`.
 """
 from __future__ import annotations
 
 import base64
 import math
+import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from pipeline.providers.base import is_billing_refusal
 from pipeline.providers.kg_label import GENAI_QUESTION, MNIST_QUESTION
+from pipeline.providers.retries import OwnServer, RetryPolicy, retry_call
 
 # Prices and endpoints. A cache multiplier is an assumption where the
 # provider's page gives no rate (same as RUSH's chat pricing for OpenAI).
@@ -47,6 +54,9 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
         "input_per_mtok": 0.10,
         "cached_input_multiplier": 0.10,
         "cache_write_multiplier": 1.25,
+        # A question can hold an image of its own, so one request can ask about many images.
+        # Google: "Media can't go inside instructions".
+        "pictures_in_questions": True,
     },
     "decisions/gemini-decision-2": {
         "provider": "gemini",
@@ -57,10 +67,59 @@ DECISIONS_APIS: dict[str, dict[str, Any]] = {
         "endpoint": "https://generativelanguage.googleapis.com/v1beta/decisions",
     },
 }
+# An open model, by the name it has on a server of our own. The server speaks OpenAI's format, as LM Studio
+# does (lmstudio.ai/docs/developer/openai-compat/decisions). The variable holds one address for all of
+# these models, or one for each graphics card: ``name=http://127.0.0.1:8001/v1,name=http://127.0.0.1:8002/v1``.
+LOCAL_PREFIX = "decisions/local/"
+LOCAL_URL_VAR = "RUSH_LOCAL_DECISIONS_URL"
+DEFAULT_LOCAL_URL = "http://127.0.0.1:1234/v1"
+MOST_QUESTIONS = 400  # In one request to OpenAI. Google takes 1,000.
 TIMEOUT_S = 120.0
 RETRIES = 6  # After the first attempt. They bridge about 20 seconds without a connection.
 INPUT_TEXT = "Look at the image and answer the question."
 YES, NO = "yes", "no"
+# Why a reply holds no usable answer to a question (``DecisionResult.error``).
+NO_ANSWER = ("refusal", "missing_answer", "duplicate_answer", "invalid_answers", "invalid_answer_type",
+             "invalid_choice", "invalid_confidence", "invalid_probability", "invalid_probabilities",
+             "ambiguous_choice")
+# A part of a request: words, or a picture with its media type.
+Part = str | tuple[bytes, str]
+
+
+def is_decision_model(model_id: str) -> bool:
+    """Whether this model gives a probability for each answer, and no words."""
+    return model_id in DECISIONS_APIS or (model_id.startswith(LOCAL_PREFIX) and model_id != LOCAL_PREFIX)
+
+
+def gives_reasons(models: Iterable[str]) -> bool:
+    """Whether one of these judges explains its answers. Decisions models do not."""
+    return any(not is_decision_model(name) for model in models if (name := model.strip()))
+
+
+def spec_of(api: str) -> dict[str, Any]:
+    """What is known about a Decisions model. One on a server of our own costs nothing."""
+    if api in DECISIONS_APIS:
+        return DECISIONS_APIS[api]
+    if not is_decision_model(api):
+        raise KeyError(f"unknown Decisions API {api!r}; known: {sorted(DECISIONS_APIS)} and {LOCAL_PREFIX}<name>")
+    return {"provider": "openai", "model": api.removeprefix(LOCAL_PREFIX), "input_per_mtok": 0.0,
+            "cached_input_multiplier": 1.0, "cache_write_multiplier": 1.0}
+
+
+def takes_several_images(api: str) -> bool:
+    """Whether one request can ask about several images, each in a question of its own."""
+    return bool(spec_of(api).get("pictures_in_questions"))
+
+
+def local_url(name: str) -> str:
+    """The address of the server with this open model."""
+    said = os.environ.get(LOCAL_URL_VAR, "").strip() or DEFAULT_LOCAL_URL
+    if "=" not in said.partition("://")[0]:
+        return said
+    urls = {key.strip(): url.strip() for key, _, url in (one.partition("=") for one in said.split(","))}
+    if not urls.get(name):
+        raise KeyError(f"{LOCAL_URL_VAR} names no address for {name!r}")
+    return urls[name]
 
 
 @dataclass(frozen=True)
@@ -175,19 +234,20 @@ def _distribution(raw: Any, options: tuple[str, ...]) -> dict[str, float] | None
 
 
 class DecisionsClient:
-    """Asks one question about one image through a Decisions API."""
+    """Asks questions about images through a Decisions API."""
 
     def __init__(self, api: str, *, client: Any | None = None, api_key: str | None = None,
                  sleep: Any = time.sleep) -> None:
-        if api not in DECISIONS_APIS:
-            raise KeyError(f"unknown Decisions API {api!r}; known: {sorted(DECISIONS_APIS)}")
         self.api = api
-        self.spec = DECISIONS_APIS[api]
+        self.spec = spec_of(api)
         self.provider = self.spec["provider"]
+        self.local = api.startswith(LOCAL_PREFIX)
+        self._url = local_url(self.spec["model"]) if self.local else None
         self._client = client
         self._api_key = api_key
         self._lock = threading.Lock()
         self._sleep = sleep
+        self._server = OwnServer()
 
     # -- clients ----------------------------------------------------------
     def _ensure_client(self) -> Any:
@@ -195,7 +255,19 @@ class DecisionsClient:
             if self._client is None:
                 from pipeline.providers import auth
 
-                if self.provider == "openai":
+                if self.local:
+                    import httpx
+                    from openai import OpenAI  # type: ignore[import-not-found]
+
+                    from pipeline.providers.registry import local_request_timeout_s
+
+                    # A server of our own never gets the key of a paid service (see ``auth``).
+                    self._client = OpenAI(
+                        api_key=(auth.get_secret(auth.LOCAL_API_KEY_VAR, required=False)
+                                 or auth.LOCAL_API_KEY_PLACEHOLDER),
+                        base_url=self._url, max_retries=0,
+                        timeout=httpx.Timeout(local_request_timeout_s(), connect=OwnServer.CONNECT_S))
+                elif self.provider == "openai":
                     from openai import OpenAI  # type: ignore[import-not-found]
 
                     self._client = OpenAI(api_key=auth.get_secret(auth.OPENAI_API_KEY_VAR),
@@ -212,34 +284,61 @@ class DecisionsClient:
 
     # -- payloads ---------------------------------------------------------
     def build_payload(self, data: bytes, mime_type: str, question: DecisionQuestion) -> dict[str, Any]:
+        return self.build_request([INPUT_TEXT], [question], image=(data, mime_type))
+
+    def build_request(self, shared: Sequence[Part], questions: Sequence[DecisionQuestion], *,
+                      image: tuple[bytes, str] | None = None, own: Sequence[tuple[bytes, str]] = (),
+                      cache_key: str | None = None) -> dict[str, Any]:
+        """One request: what comes first in every request of a run, then the image, then the questions.
+
+        ``own`` gives each question an image of its own instead, in front of its words.
+        ``cache_key`` has OpenAI keep ``shared`` from one request to the next, and nothing behind it.
+        """
+        if not 1 <= len(questions) <= MOST_QUESTIONS:
+            raise ValueError(f"one request holds 1 to {MOST_QUESTIONS} questions, not {len(questions)}")
+        if own and not self.spec.get("pictures_in_questions"):
+            raise ValueError(f"{self.api} takes no image inside a question")
+        # Google joins neighboring texts without a space, so they go out as one.
+        parts: list[Part] = []
+        for part in shared:
+            if parts and isinstance(part, str) and isinstance(parts[-1], str):
+                parts[-1] += "\n\n" + part
+            else:
+                parts.append(part)
+        blocks = [self._block(part) for part in [*parts, *([image] if image else [])]]
+        if self.provider == "gemini":
+            return {"model": self.spec["model"], "input": blocks,
+                    "questions": {q.name: self._question(q) for q in questions}}
+        asked = [self._question(q) for q in questions]
+        for question, picture in zip(asked, own, strict=True) if own else ():
+            question["instructions"] = [self._block(picture), self._block(question["instructions"])]
+        payload = {"model": self.spec["model"], "input": [{"role": "user", "content": blocks}], "questions": asked}
+        if cache_key and not self.local:
+            # Without a mark OpenAI keeps the input up to its end. With another image behind the same examples,
+            # every request would then be charged as new, at 1.25 times the price.
+            # https://developers.openai.com/api/docs/guides/prompt-caching
+            blocks[len(parts) - 1]["prompt_cache_breakpoint"] = {"mode": "explicit"}
+            payload.update(prompt_cache_key=cache_key, prompt_cache_options={"mode": "explicit"})
+        return payload
+
+    def _block(self, part: Part) -> dict[str, Any]:
+        openai = self.provider == "openai"
+        if isinstance(part, str):
+            return {"type": "input_text" if openai else "text", "text": part}
+        data, mime_type = part
         b64 = base64.b64encode(data).decode("ascii")
+        return ({"type": "input_image", "image_url": f"data:{mime_type};base64,{b64}"} if openai
+                else {"type": "image", "data": b64, "mime_type": mime_type})
+
+    def _question(self, question: DecisionQuestion) -> dict[str, Any]:
         if self.provider == "openai":
             if question.kind == "yes_no":
-                q: dict[str, Any] = {"type": "predicate", "name": question.name,
-                                     "instructions": question.instructions}
-            else:
-                q = {"type": "choice", "name": question.name,
-                     "instructions": question.instructions,
-                     "choices": [{"value": v, "description": d} for v, d in question.choices]}
-            return {
-                "model": self.spec["model"],
-                "input": [{"role": "user", "content": [
-                    {"type": "input_text", "text": INPUT_TEXT},
-                    {"type": "input_image", "image_url": f"data:{mime_type};base64,{b64}"},
-                ]}],
-                "questions": [q],
-            }
+                return {"type": "predicate", "name": question.name, "instructions": question.instructions}
+            return {"type": "choice", "name": question.name, "instructions": question.instructions,
+                    "choices": [{"value": v, "description": d} for v, d in question.choices]}
         if question.kind == "yes_no":
-            gq: dict[str, Any] = {"type": "noul", "instructions": question.instructions}
-        else:
-            gq = {"type": "choice", "instructions": question.instructions,
-                  "criteria": {v: d for v, d in question.choices}}
-        return {
-            "model": self.spec["model"],
-            "input": [{"type": "text", "text": INPUT_TEXT},
-                      {"type": "image", "data": b64, "mime_type": mime_type}],
-            "questions": {question.name: gq},
-        }
+            return {"type": "noul", "instructions": question.instructions}
+        return {"type": "choice", "instructions": question.instructions, "criteria": dict(question.choices)}
 
     # -- transport --------------------------------------------------------
     def _send(self, payload: dict[str, Any]) -> Any:
@@ -264,16 +363,18 @@ class DecisionsClient:
         return body
 
     def _send_with_retries(self, payload: dict[str, Any], attempts: dict[str, int]) -> Any:
-        if self.provider == "openai":  # the SDK retries (max_retries=RETRIES)
+        if self.provider == "openai" and not self.local:  # the SDK retries (max_retries=RETRIES)
             attempts["n"] += 1
             return self._send(payload)
         from pipeline.providers.gemini_client import GeminiClient
-        from pipeline.providers.retries import RetryPolicy, retry_call
 
         def _counted() -> Any:
             attempts["n"] += 1
             return self._send(payload)
 
+        if self.local:
+            return self._server.call(_counted, is_retryable=_worth_another_try, sleep=self._sleep,
+                                     label="local.decisions")
         return retry_call(_counted, is_retryable=GeminiClient._is_retryable,  # noqa: SLF001
                           extract_retry_after=GeminiClient._retry_after,  # noqa: SLF001
                           policy=RetryPolicy(max_attempts=1 + RETRIES, cap_delay_s=20.0),
@@ -358,6 +459,8 @@ class DecisionsClient:
         return tokens, cached, written
 
     def cost_for(self, tokens: int | None, cached: int | None, written: int | None) -> float | None:
+        if not self.spec["input_per_mtok"]:
+            return 0.0
         if tokens is None:
             return None
         total = int(tokens)
@@ -366,6 +469,24 @@ class DecisionsClient:
         weighted = ((total - c - w) + c * self.spec["cached_input_multiplier"]
                     + w * self.spec["cache_write_multiplier"])
         return self.spec["input_per_mtok"] * weighted / 1_000_000
+
+    def ask_all(self, payload: dict[str, Any], questions: Sequence[DecisionQuestion],
+                attempts: dict[str, int]) -> list[DecisionResult]:
+        """The answer to every question of one request, in their order. Raises when no reply came.
+
+        Each result carries the tokens, the cost and the time of the whole request. ``attempts["n"]``
+        counts the tries, also those of a request that ends in an error.
+        """
+        start = time.monotonic()
+        body = self._send_with_retries(payload, attempts)
+        latency_ms = int((time.monotonic() - start) * 1000)
+        tokens, cached, written = self._usage(body)
+        results = [self._parse(body, question) for question in questions]
+        for result in results:
+            result.input_tokens, result.cached_tokens, result.cache_write_tokens = tokens, cached, written
+            result.cost_usd = self.cost_for(tokens, cached, written)
+            result.latency_ms, result.attempts = latency_ms, max(1, attempts["n"])
+        return results
 
     def ask(self, image_path: Path, question: DecisionQuestion, *,
             max_image_size: tuple[int, int] = (1024, 1024)) -> DecisionResult:
@@ -376,30 +497,39 @@ class DecisionsClient:
         try:
             prepared = prepare_image_for_labeling(image_path, max_size=max_image_size)
             payload = self.build_payload(prepared.bytes_, prepared.mime_type, question)
-            body = self._send_with_retries(payload, attempts)
+            (result,) = self.ask_all(payload, [question], attempts)
         except BaseException as exc:  # noqa: BLE001 - a call never raises
             if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                 raise
             billing = is_billing_refusal(exc)
-            if isinstance(exc, DecisionsHTTPError) and exc.error_code in SAFETY_CODES:
-                error = f"safety_block:{exc.error_code}"
+            if blocked := safety_code(exc):
+                error = f"safety_block:{blocked}"
             else:
                 error = (f"provider_error:{type(exc).__name__}:"
                          f"{'billing_refusal:' if billing else ''}{str(exc)[:200]}")
             return DecisionResult(api=self.api, latency_ms=int((time.monotonic() - start) * 1000),
                                   attempts=max(1, attempts["n"]), error=error, billing=billing)
-        result = self._parse(body, question)
-        tokens, cached, written = self._usage(body)
-        result.input_tokens, result.cached_tokens, result.cache_write_tokens = tokens, cached, written
-        result.cost_usd = self.cost_for(tokens, cached, written)
         result.latency_ms = int((time.monotonic() - start) * 1000)
-        result.attempts = max(1, attempts["n"])
         return result
 
 
 # Google answers a safety block with HTTP 400 and one of these codes.
 SAFETY_CODES = frozenset({"safety", "prohibited_content", "blocklist", "image_safety",
                           "content_blocked"})
+
+
+def safety_code(exc: BaseException) -> str | None:
+    """Google's name for the reason when a safety filter refused the request."""
+    code = exc.error_code if isinstance(exc, DecisionsHTTPError) else None
+    return code if code in SAFETY_CODES else None
+
+
+def _worth_another_try(exc: BaseException) -> bool:
+    """A server of our own that is just starting, or busy. One that was too slow would be so again."""
+    from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
+
+    return (isinstance(exc, (APIConnectionError, InternalServerError, RateLimitError))
+            and not isinstance(exc, APITimeoutError))
 
 
 def zero_shot_question(area_classes: Sequence[str], positive_class: str | None) -> DecisionQuestion:
@@ -425,6 +555,14 @@ __all__ = [
     "DecisionsClient",
     "DecisionsHTTPError",
     "INPUT_TEXT",
+    "LOCAL_PREFIX",
+    "LOCAL_URL_VAR",
+    "NO_ANSWER",
     "SAFETY_CODES",
+    "gives_reasons",
+    "is_decision_model",
+    "safety_code",
+    "spec_of",
+    "takes_several_images",
     "zero_shot_question",
 ]

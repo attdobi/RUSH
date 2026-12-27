@@ -44,7 +44,10 @@
     "else": {
       "required": ["justification"],
       "properties": {"confidence": {"type": "number"}},
-      "if": {"required": ["justification_too_long"], "properties": {"justification_too_long": {"const": true}}},
+      "if": {"anyOf": [
+        {"required": ["justification_too_long"], "properties": {"justification_too_long": {"const": true}}},
+        {"required": ["probabilities"]}
+      ]},
       "else": {"properties": {"justification": {"pattern": "\\S"}}}
     }
   },
@@ -108,6 +111,12 @@
     "justification_too_long": {
       "type": "boolean",
       "description": "For kg-brief-v1, the server shortened an explanation to fit 25 o200k_base tokens. Full-evidence prompts instead flag responses over the original length limit."
+    },
+    "probabilities": {
+      "type": "object",
+      "minProperties": 2,
+      "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1},
+      "description": "What a Decisions model gave for every label. Such a model gives no reason, so its justification is empty, and confidence is the probability of the chosen label."
     },
     "taken_from": {
       "type": "string",

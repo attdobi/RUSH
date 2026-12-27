@@ -6,6 +6,7 @@ from pipeline.providers._config import LABELING_TEMPERATURE, resolve_temperature
 from pipeline.providers.anthropic_client import AnthropicClient, AnthropicClientConfig
 from pipeline.providers.gemini_client import GeminiClient, GeminiClientConfig
 from pipeline.providers.openai_client import OpenAIClient, OpenAIClientConfig
+from pipeline.providers.registry import build_client
 from pipeline.persistence import RUN_MANIFEST_SCHEMA, validate_record
 from pipeline.runner import ModelSpec, _initial_manifest
 
@@ -40,6 +41,12 @@ def test_openai_api_params_never_send_temperature() -> None:
     assert "reasoning" not in params
     assert params["seed"] == 123
     assert "temperature" not in params
+
+
+def test_a_server_of_our_own_is_sent_the_temperature_that_the_record_names() -> None:
+    for model_id in ("local/qwen4-35b-a3b", "local/qwen4-35b-a3b-low"):
+        params = build_client(model_id, client=object())._build_api_params(messages=[])
+        assert params["temperature"] == resolve_temperature(model_id) == LABELING_TEMPERATURE
 
 
 def test_anthropic_api_params_send_resolved_temperature() -> None:

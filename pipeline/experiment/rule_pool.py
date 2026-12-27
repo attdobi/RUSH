@@ -18,6 +18,9 @@ nothing: either the two labels of one kind of mistake (``by_example``), or mista
 (``a_set``). They cost no writer, so after each kept rule new ones are drawn from what is still wrong.
 A graph can also grow from these alone, with ``--writers 0``. Some images come in pairs, such as a
 photo and the AI picture made after it. A mistake is then shown next to the other one of its pair.
+With ``--surest-mistakes`` one of the sets is the simplest one there is: for each label, the mistakes
+that the judge was surest of (``the_surest``). ``--max-pictures`` limits what a whole graph shows, because
+every picture is paid for with each request, and a small model takes only a few (``that_fit``).
 
 A judge may see enough and still draw the line between two labels in the wrong place. Then its mistakes
 are the answers it is least sure of, and no writer has to find that out. With ``--rules-by-count`` the
@@ -29,6 +32,7 @@ With ``--clusters`` several rules are checked at the same time and can join in o
 from __future__ import annotations
 
 import random
+from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import islice
@@ -165,6 +169,59 @@ def a_set(kinds: Sequence[Kind], step: int, n: int, of_each: int, *, seed: str) 
     wrong = [i for _, i in shown]
     return Rule(doc, Kind(SEVERAL, SEVERAL, SEVERAL, tuple(wrong)), step, n, {"wrong_ids": wrong, "right_ids": []},
                 examples=tuple(shown), by_example=True)
+
+
+def surest_mistakes(said: Mapping[str, tuple[str, float | None]], truth: Mapping[str, str], n: int
+                    ) -> tuple[tuple[str, str], ...]:
+    """The images that a judge got wrong while it was surest, each with its true label.
+
+    One for every label, then a second one for every label, and so on, up to ``n`` in all. A label
+    without another mistake is passed over. ``said`` holds the judge's label for each image and how sure
+    it was.
+
+    This is the simplest way to choose labeled pictures, called "Confidence" in the test of 26 December
+    2026 (``HANDOFF.md``). A graph has to do better with as many pictures.
+    """
+    wrong: dict[str, list[tuple[float, str]]] = {}
+    for i, (label, sure) in said.items():
+        if label != truth[i]:
+            wrong.setdefault(truth[i], []).append((-(sure or 0.0), i))
+    in_turn = sorted((turn, *mistake) for mistakes in wrong.values() for turn, mistake in enumerate(sorted(mistakes)))
+    return tuple((truth[i], i) for _, _, i in in_turn[:n])
+
+
+def the_surest(said: Mapping[str, tuple[str, float | None]], truth: Mapping[str, str], step: int, n: int,
+               of_each: int) -> Rule:
+    """A rule without a writer that shows ``surest_mistakes``, as many as ``a_set`` shows."""
+    shown = surest_mistakes(said, truth, of_each * KINDS_IN_A_SET)
+    doc = {"summary": "Shows labeled images that were misread with the most confidence",
+           "title": "Misread: the surest mistakes", "rule": BY_EXAMPLE, "favors": SEVERAL}
+    wrong = [i for _, i in shown]
+    return Rule(doc, Kind(SEVERAL, SEVERAL, SEVERAL, tuple(wrong)), step, n, {"wrong_ids": wrong, "right_ids": []},
+                examples=shown, by_example=True)
+
+
+def drawn_like(examples: Sequence[tuple[str, str]], truth: Mapping[str, str], *, seed: str
+               ) -> tuple[tuple[str, str], ...]:
+    """As many labeled images as ``examples``, with the same labels in the same order, drawn by chance."""
+    rng = random.Random(seed)
+    by_label: dict[str, list[str]] = {}
+    for i in sorted(truth):
+        by_label.setdefault(truth[i], []).append(i)
+    drawn = {label: rng.sample(by_label.get(label, []), many)
+             for label, many in Counter(label for label, _ in examples).items()}
+    return tuple((label, drawn[label].pop()) for label, _ in examples)
+
+
+def that_fit(rules: Iterable[Rule], room: int) -> list[Rule]:
+    """These rules, each with no more pictures than there is ``room`` for.
+
+    One that has no words is left out if none of its pictures fits.
+    """
+    rules = list(rules)
+    for rule in rules:
+        rule.examples = rule.examples[:room]
+    return [rule for rule in rules if rule.examples or not rule.by_example]
 
 
 def by_count(kinds: Sequence[Kind], answers: Mapping[str, tuple[str, float | None]], step: int,

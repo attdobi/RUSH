@@ -15,7 +15,7 @@ Design choices
 * **Concurrency.** One dedicated ``ThreadPoolExecutor`` per lane — a lane is
   a hosted provider bucket (sized ``concurrency`` × the number of models it
   carries, so every judge keeps ``concurrency`` calls in flight) or a distinct
-  local model (sized ``LOCAL_MODEL_MAX_CONCURRENCY``, one GPU card). Batches
+  local model (sized by ``registry.local_at_once``, one GPU card). Batches
   inside a lane are interleaved round-robin across models so two judges from
   the same provider run side by side rather than head-to-tail. Lanes run
   fully in parallel; a batch only ever occupies a worker in its own lane, so
@@ -47,11 +47,12 @@ from .label_cache import (
     required_samples,
     serve_payload,
 )
-from .providers import kg_label
+from .providers import decisions, kg_label
 from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.batch_results import ask_again
 from .providers.pricing import compute_call_cost, PRICING_VERSION
+from .providers.registry import local_at_once
 from .providers.ontology import get_ontology
 from .scoring.cost_ledger import (
     build_cost_row,
@@ -98,12 +99,11 @@ ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "
 # 3090s, one model per card), so LM Studio can serve them simultaneously. Thus
 # local semaphores are keyed by MODEL_ID (each card = its own lock domain),
 # letting distinct local models run in parallel across cards. A 27B on a 24GB
-# card is near capacity, so each local model serializes its own calls
-# (LOCAL_MODEL_MAX_CONCURRENCY, default 1 — tunable if a card handles more).
+# card is near capacity, so each local model serializes its own calls, unless
+# RUSH_LOCAL_AT_ONCE says that its server takes more (registry.local_at_once).
 # Hosted providers are keyed by PROVIDER (shared API rate limit) at size
 # `concurrency` per model sharing the lane (interleaved round-robin).
 LOCAL_PROVIDER_TAG = "local"
-LOCAL_MODEL_MAX_CONCURRENCY = 1
 
 
 def _sem_key_and_size(
@@ -111,10 +111,9 @@ def _sem_key_and_size(
 ) -> tuple[str, int]:
     """Resolve the semaphore lock-domain key and in-flight size for a spec.
 
-    - Local provider: key on ``model_id`` (each local model = its own GPU
-      card), size ``LOCAL_MODEL_MAX_CONCURRENCY``. Distinct local models get
-      distinct semaphores → they run in parallel across cards; each serializes
-      its own calls.
+    - Local provider, chat and Decisions models alike: key on ``model_id`` (each local model = its own GPU
+      card), size ``registry.local_at_once``, one unless its server takes more. Distinct
+      local models get distinct semaphores → they run in parallel across cards.
     - Hosted providers: key on ``provider`` (shared API rate limit), size
       ``concurrency`` *per model* — the dispatch loop scales the lane executor
       by the number of distinct models sharing the lane, so a second judge
@@ -123,8 +122,8 @@ def _sem_key_and_size(
     Keyed on the provider tag so any future local model is covered without
     hardcoding model ids.
     """
-    if provider == LOCAL_PROVIDER_TAG:
-        return model_id, LOCAL_MODEL_MAX_CONCURRENCY
+    if provider == LOCAL_PROVIDER_TAG or model_id.startswith(decisions.LOCAL_PREFIX):
+        return model_id, min(concurrency, local_at_once())
     return provider, concurrency
 
 
@@ -266,11 +265,23 @@ class DeterministicFakeClient(LabelClient):
             ),
         )
 
+    def _answer(self, request: LabelRequest) -> LabelResponse:
+        """A Decisions model gives no reason, but a probability for every label, the highest for its answer."""
+        response = self._response_for(request)
+        if not decisions.is_decision_model(self.model_id):
+            return response
+        others = [name for name in task_for_area(request.area).classes if name != response.label]
+        response.confidence = 0.5 + (response.confidence or 0.0) / 2
+        response.probabilities = {response.label: response.confidence,
+                                  **dict.fromkeys(others, (1 - response.confidence) / len(others))}
+        response.justification = ""
+        return response
+
     def label(self, request: LabelRequest) -> LabelResponse:
-        return self._response_for(request)
+        return self._answer(request)
 
     def batch_label(self, requests: list[LabelRequest]) -> list[LabelResponse]:
-        return [self._response_for(request) for request in requests]
+        return [self._answer(request) for request in requests]
 
 
 def deterministic_fake_factory(_spec: ModelSpec) -> LabelClient:
@@ -314,11 +325,13 @@ def _build_request(
     )
 
 
-def picture_first(per_request: int, prompt_version: str, area: str) -> bool:
+def picture_first(per_request: int, prompt_version: str, area: str, model_id: str = "") -> bool:
     """An image that is read alone stands in front of the question, unless the study says otherwise.
 
-    The older prompts keep their order.
+    The older prompts keep their order. A Decisions model always gets its question last.
     """
+    if decisions.is_decision_model(model_id):
+        return per_request == 1
     return (per_request == 1 and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
             and kg_label.one_image_order(area) != kg_label.QUESTION_FIRST)
 
@@ -356,7 +369,7 @@ def _compact_output(record: dict, version: str) -> None:
         record["confidence"] = None
         record.pop("justification", None)
         record.pop("justification_too_long", None)
-    else:
+    elif record["justification"]:
         record["justification"], trimmed = kg_label.short_reason(record["justification"])
         if trimmed:
             record["justification_too_long"] = True
@@ -382,6 +395,8 @@ def _build_llm_output(response: LabelResponse, *, prompt_version: str = DEFAULT_
         output["policy_quotes"] = list(response.policy_quotes)
     if response.justification_too_long:
         output["justification_too_long"] = True
+    if response.probabilities:
+        output["probabilities"] = dict(response.probabilities)
     if response.prepared_image_sha256:
         output["prepared_image_sha256"] = response.prepared_image_sha256
     if response.prepared_image_width:
@@ -447,6 +462,8 @@ def _build_label_vote(
         vote["policy_quotes"] = list(response.policy_quotes)
     if response.justification_too_long:
         vote["justification_too_long"] = True
+    if response.probabilities:
+        vote["probabilities"] = dict(response.probabilities)
     if response.prepared_image_sha256:
         vote["prepared_image_sha256"] = response.prepared_image_sha256
     if response.prepared_image_width:
@@ -686,9 +703,15 @@ def _mixed_order(selected: list[SampleRecord]) -> list[SampleRecord]:
         (_BATCH_ORDER_SALT + r.sample_id).encode("utf-8")).hexdigest())
 
 
+def reads_alone(model_id: str) -> bool:
+    """Whether this model gets every image in a request of its own, whatever a run asks for."""
+    return model_id.startswith("local/") or (
+        decisions.is_decision_model(model_id) and not decisions.takes_several_images(model_id))
+
+
 def _model_batch_size(model_id: str, default: int, overrides: dict[str, int]) -> int:
     """Use the same grouping for dispatch and for verdict-cache eligibility."""
-    return 1 if model_id.startswith("local/") else overrides.get(model_id, default)
+    return 1 if reads_alone(model_id) else overrides.get(model_id, default)
 
 
 def _build_work_batches(
@@ -902,7 +925,7 @@ def run_labeling(
 
     if prompt_version == kg_label.VERSION and run_area != "Generative_AI":
         raise ValueError(f"{prompt_version} requires Generative_AI")
-    if prompt_version == kg_label.BRIEF:
+    if prompt_version == kg_label.BRIEF and decisions.gives_reasons(s.model_id for s in model_specs):
         kg_label.encoding()
     manifest_policy_version = policy_version or (
         policy_graph_version.removeprefix(f"{run_area}.")
@@ -1112,7 +1135,7 @@ def run_labeling(
             record = None
             if response.error == "parse_failed" and detail in (
                 "max_tokens", "refusal", "model_context_window_exceeded", "unexpected_stop",
-                "empty_text", "invalid_json", "wrong_envelope", "blocked",
+                "empty_text", "invalid_json", "wrong_envelope", "blocked", *decisions.NO_ANSWER,
             ):
                 record = {"batch_index": batch_index, "batch_parse_failure": detail}
                 # The provider's own name for the block, such as PROHIBITED_CONTENT.
@@ -1327,7 +1350,7 @@ def run_labeling(
                 area=run_area,
                 examples=policy_examples,
                 pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
-                                             prompt_version, run_area),
+                                             prompt_version, run_area, spec.model_id),
             )
             for sample, model_spec in live_pairs
         ]
@@ -1435,7 +1458,7 @@ def run_labeling(
     else:
         # Per-lane executors: one dedicated ThreadPoolExecutor per lane, where a
         # lane is a hosted provider bucket (key=provider, size=concurrency) or a
-        # distinct local model (key=model_id, size=LOCAL_MODEL_MAX_CONCURRENCY).
+        # distinct local model (key=model_id, size=local_at_once()).
         # Every lane runs concurrently with every other lane, and each lane is
         # sized to its own cap. Because a batch only ever occupies a worker in
         # its OWN lane's executor, a slow/blocked local lane can never hold
@@ -1582,8 +1605,8 @@ __all__ = [
     "IMAGE_PREP_HELPER",
     "DEFAULT_PROMPT_VERSION",
     "LOCAL_PROVIDER_TAG",
-    "LOCAL_MODEL_MAX_CONCURRENCY",
     "_sem_key_and_size",
     "_fatal_error_reason",
+    "reads_alone",
     "run_completed_with_results",
 ]

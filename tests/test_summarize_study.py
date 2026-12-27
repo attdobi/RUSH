@@ -137,7 +137,23 @@ def test_digits_are_compared_on_right_answers_alone():
         task=task_for_area("MNIST_Digits"), primary=HAIKU, best_start=LUNA, grew={fr.GRAPH: True, fr.TREE: False})
     text = "".join(report.final({"primary_reader": HAIKU, "best_start": LUNA, **reading}))
     line = next(line for line in text.splitlines() if line.startswith("| graph against simple question | claude"))
-    assert line.startswith("| graph against simple question | claude-haiku-5-5-low | +10 / -0 | +10 |  |  | ")
+    assert line.startswith("| graph against simple question | claude-haiku-5-5-low | +10 / -0 | +10 |  |  | +5.0 (")
+
+
+def test_the_report_names_the_pictures_that_stand_beside_the_graphs():
+    truth = dict.fromkeys(IDS, "8")
+    read = lambda wrong: {i: "3" if n < wrong else "8" for n, i in enumerate(IDS)}  # noqa: E731
+    reading = fr.summarize(truth, [
+        (fr.SIMPLE, LUNA, read(30)), (fr.GRAPH, LUNA, read(9)), (fr.SUREST, LUNA, read(8)),
+        *((fr.BY_CHANCE, LUNA, read(wrong)) for wrong in (12, 20))],
+        task=task_for_area("MNIST_Digits"), primary=LUNA, grew={fr.GRAPH: True}, draws=2)
+    text = "".join(report.final({"primary_reader": LUNA, **reading}))
+    assert {line.split(" | ")[0].strip("| "): line.split(" | ")[2:4]
+            for line in text.splitlines() if " pictures: " in line and " against " in line} == {
+        "graph against as many pictures: its surest mistakes": ["+0 / -1", "-1"],
+        # Each reading stands beside every set, so the gain is an average over the sets.
+        "graph against as many pictures: drawn by chance": ["+11 / -0", "+7"],
+        "as many pictures: its surest mistakes against as many pictures: drawn by chance": ["+12 / -0", "+8"]}
 
 
 def test_a_tree_costs_its_first_answer_and_the_questions_it_needs():

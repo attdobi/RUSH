@@ -99,6 +99,7 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
     that were asked together. Without it every image stands alone. ``fixed`` and
     ``broken`` count the images that were right more often and less often. The
     ``right`` and ``missing`` counts are averages per reading, in whole images.
+    ``accuracy`` is the change in the share of right answers with its 95% interval.
     Recall and false alarms need a yes/no task: with ``positive=None`` they are
     left out.
     """
@@ -120,6 +121,10 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
         return round(fmean(sum((reading.get(i) == truth[i]) if ok else reading.get(i) is None
                                for i in truth) for reading in answers))
 
+    def with_interval(moved: Iterable[Sequence[int]]) -> dict[str, float]:
+        found = paired_interval([[c / readings for c in group] for group in moved])
+        return {name: round(value, 6) for name, value in zip(("change", "low", "high"), found)}
+
     changes = {i: right(after, i) - right(before, i) for i in truth}
     out = {
         "n": len(truth), "readings": readings,
@@ -129,6 +134,7 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
         "broken": sum(c < 0 for c in changes.values()),
         "gain": round(sum(changes.values()) / readings, 3), "requests": len(groups),
         "p": flip_p(sum(changes[i] for i in group) for group in groups),
+        "accuracy": with_interval([[changes[i] for i in group] for group in groups]),
     }
     if positive is None:
         return out
@@ -138,9 +144,7 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
     for rate, kind, sign in zip(RATES, (True, False), (1, -1)):
         moved = [[sign * changes[i] for i in group if (truth[i] == positive) is kind]
                  for group in groups]
-        interval = paired_interval([[c / readings for c in group] for group in moved])
-        out[rate] = {**{k: round(v, 6) for k, v in zip(("change", "low", "high"), interval)},
-                     "p": flip_p(map(sum, moved))}
+        out[rate] = {**with_interval(moved), "p": flip_p(map(sum, moved))}
     return out
 
 

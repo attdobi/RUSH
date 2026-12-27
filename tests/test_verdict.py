@@ -55,6 +55,8 @@ def test_counts_and_rates():
     assert row["right_after"] - row["right_before"] == 37
     assert row["recall"]["change"] == pytest.approx(.07)
     assert row["fpr"]["change"] == pytest.approx(-.004)
+    # 37 more right answers of 1,000.
+    assert row["accuracy"]["change"] == .037 and .02 < row["accuracy"]["low"] < .037 < row["accuracy"]["high"] < .055
     assert row["verdict"] == v.BETTER
 
 
@@ -174,6 +176,7 @@ def test_images_of_one_request_are_one_draw():
 def test_digits_have_counts_and_no_rates():
     row = v.compare({"a": "3", "b": "5"}, [{"a": "3"}], [{"a": "3", "b": "5"}], positive=None)
     assert row["fixed"] == 1 and row["missing_before"] == 1 and "recall" not in row
+    assert row["accuracy"]["change"] == .5 and row["accuracy"]["low"] < .5 < row["accuracy"]["high"]
 
 
 def test_digits_are_decided_on_right_answers():

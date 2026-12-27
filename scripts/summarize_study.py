@@ -38,7 +38,7 @@ FILES = {"graph": "experiment.json", "tree": "experiment.json", "final": "final.
 GROWTH = ["Step", "Draft", "Training images", "Validation: right more, less often", "p", "Recall", "FPR",
           "Result"]
 COMPARED = ["Comparison", "Reader", "Images right more, less often", "Net images", "Recall, points (95%)",
-            "FPR, points (95%)", "p", "p, corrected", "Verdict"]
+            "FPR, points (95%)", "Right, points (95%)", "p", "p, corrected", "Verdict"]
 POLICIES = (final_reading.SIMPLE, final_reading.GRAPH, final_reading.TREE)
 
 
@@ -205,7 +205,8 @@ def _pairs(reading: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     simple, best = final_reading.SIMPLE, reading.get("best_start")
     against = {"against_best_start": f"{_short(best)} with the {simple}" if best else "",
                "against_tuned_cutoff": final_reading.TUNED, "against_asked_twice": final_reading.TWICE,
-               "controls_against_simple": simple}
+               "controls_against_simple": simple, "against_surest_pictures": final_reading.SUREST,
+               "against_random_pictures": final_reading.BY_CHANCE}
     out = list((reading.get("verdicts") or {}).items())
     for block, other in against.items():
         out += [(f"{name} against {other}", c) for name, c in (reading.get(block) or {}).items()]
@@ -217,9 +218,10 @@ def _compared(found: Iterable[tuple[str, Mapping[str, Any]]], reader: str) -> li
     rows = []
     for name, c in found:
         if "fixed" not in c:        # An arm that did not grow has nothing to compare.
-            rows.append([name, _short(reader), *[""] * 6, c["verdict"]])
+            rows.append([name, _short(reader), *[""] * 7, c["verdict"]])
             continue
-        rates = (c.get(rate) for rate in ("recall", "fpr"))     # Digits are judged on right answers alone.
+        # Digits are judged on right answers alone. Older records lack the range of these.
+        rates = (c.get(rate) for rate in ("recall", "fpr", "accuracy"))
         rows.append([
             name, _short(reader), _moved(c["fixed"], c["broken"], None), f"{c['gain']:+g}",
             *(f"{100 * r['change']:+.1f} ({100 * r['low']:+.1f} to {100 * r['high']:+.1f})" if r else ""

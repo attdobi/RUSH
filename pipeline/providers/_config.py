@@ -26,8 +26,11 @@ def resolve_temperature(model_id: str, override: float | None = None) -> float |
     """Return the temperature to use for a labeling request.
 
     Omit deprecated Gemini sampling controls even with an explicit override.
+    A Decisions model has no temperature at all.
     Other models keep their explicit override or model-specific default.
     """
+    if model_id.startswith("decisions/"):  # These take no such setting.
+        return None
     bare_model_id = model_id.split("/", 1)[-1]
     # This includes the older Flash alias that routes to Gemini 3.6.
     # https://aistudio.google.com/docs/whats-new-gemini-3.6#sampling-parameter-deprecation

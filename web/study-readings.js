@@ -4,7 +4,7 @@
 // {id, study, stopped, run, error, every, shown, reader}.
 (() => {
   'use strict';
-  const { esc, count, plural, pct, clock, label, capital, readerName, pictureUrl } = window.rushStudyFormat;
+  const { esc, count, plural, pct, clock, label, chances, capital, readerName, pictureUrl } = window.rushStudyFormat;
   const PAGE = 40;
   // What a growth run was reading when it stopped.
   const PASSES = {
@@ -45,7 +45,7 @@
         (a) => `<span>Label <b>${esc(label(a.truth))}</b></span>
         ${judges.map((judge) => {
           const vote = a.judges[judge];
-          return `<p${right(a, judge) ? '' : ' class="is-off"'}>${esc(readerName(judge))}: <b>${vote ? esc(label(vote.label)) : 'No answer'}</b>${vote?.justification ? ` <i>${esc(vote.justification)}</i>` : ''}</p>`;
+          return `<p${right(a, judge) ? '' : ' class="is-off"'}>${esc(readerName(judge))}: <b>${vote ? esc(label(vote.label)) : 'No answer'}</b>${vote?.justification ? ` <i>${esc(vote.justification)}</i>` : vote?.probabilities ? ` <i>${esc(chances(vote.probabilities))}</i>` : ''}</p>`;
         }).join('')}`)}`;
   }
 

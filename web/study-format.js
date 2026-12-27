@@ -17,7 +17,7 @@
   // Its file lists them in the header, each as the correct label and the path of the picture.
   const picturesIn = (markdown) => [...new Map([...String(markdown || '').matchAll(/^canonical_examples:\r?\n((?:  - .+(?:\r?\n|$))+)/gm)]
     .flatMap(([, listed]) => listed.trim().split(/\r?\n/)).map((line) => /^\s*- (\S+) (.+?)\s*$/.exec(line)).filter(Boolean).map(([, label, src]) => [src, { label, src }])).values()];
-  const picturesHtml = (examples) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer</figcaption><ul>${
+  const picturesHtml = (examples, caption) => (examples?.length ? `<figure class="rule-pictures"><figcaption>${caption || `${examples.length === 1 ? 'An example picture' : `${count(examples.length)} example pictures`} the judges see with this rule, each with its right answer`}</figcaption><ul>${
     examples.map(({ label, src }) => `<li>${src ? `<img src="${pictureUrl(src)}" alt="" loading="lazy" decoding="async">` : '<i></i>'}<b>${esc(LABELS[label] || label)}</b></li>`).join('')}</ul></figure>` : '');
   // A rule that only shows has this text on record. Judges do not get it, only the pictures
   // (kg_label.BY_EXAMPLE).
@@ -115,12 +115,16 @@
     day: (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     clock: (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     label: (value) => LABELS[value] || value,
+    // A Decisions model gives no reason, only how likely each answer is.
+    chances: (found) => Object.entries(found).sort(([, a], [, b]) => b - a).filter(([, p], at) => !at || p >= 0.01)
+      .map(([name, p]) => `${LABELS[name] || name} ${Math.round(p * 100)}%`).join(', '),
     capital: (text) => text.charAt(0).toUpperCase() + text.slice(1),
     area: (id) => AREAS[id] || id,
     readerName(id) {
       if (id === 'panel') return 'All judges, by majority';
       const name = window.rushRunPicker?.modelName?.(id) || String(id).split('/').pop();
-      return String(id).startsWith('decisions/') ? `${name} · Decisions API` : name;
+      // A decision model can also run on a computer of our own, at no charge.
+      return String(id).startsWith('decisions/') ? `${name} · ${String(id).startsWith('decisions/local/') ? 'own computer' : 'Decisions API'}` : name;
     }
   };
 })();

@@ -6,20 +6,21 @@ from typing import Any
 
 from pipeline.providers import kg_label
 from pipeline.providers.base import LabelRequest, LabelResponse, abstain_response, coerce_label_fields
+from pipeline.providers.decisions import gives_reasons
 from pipeline.providers.pricing import CACHE_WRITE_FACTOR, compute_call_cost
 
 # Replies that reached us without a usable label for an image.
 NO_USABLE_ANSWER = frozenset({"parse_failed", "batch_id_mismatch", "invalid_batch_label"})
 
 
-def _image_alias(position: int) -> str:
+def image_alias(position: int) -> str:
     """A one-based, request-local ID independent of source names and labels."""
     return f"img{position:03d}"
 
 
 def batch_caption(position: int) -> str:
     """Shared by all transports. Manifest IDs can encode the correct answer."""
-    return f"IMAGE {position} image_id={_image_alias(position)}"
+    return f"IMAGE {position} image_id={image_alias(position)}"
 
 
 def example_pieces(first: LabelRequest, text: Callable[[str], Any], picture: Callable[[LabelRequest], Any]
@@ -89,7 +90,7 @@ def batch_prompt(ontology, policy, prompt_version=None, *, images=None, examples
 
 def validate_group(requests):
     first = requests[0]
-    if first.prompt_version == kg_label.BRIEF:
+    if first.prompt_version == kg_label.BRIEF and gives_reasons([first.model_id]):
         kg_label.encoding()
     if len({r.image_id for r in requests}) != len(requests):
         raise ValueError("Duplicate image ID in request")
@@ -101,6 +102,14 @@ def validate_group(requests):
     if (first.examples or first.pictures_first) and first.prompt_version not in (
             kg_label.BRIEF, kg_label.LABEL_ONLY):
         raise ValueError(f"{first.prompt_version} has no place for example pictures or another order")
+
+
+def share(value: int | None, index: int, size: int) -> int | None:
+    """What one of ``size`` images carries of a request's tokens. All shares add up to the whole."""
+    if value is None:
+        return None
+    unit, extra = divmod(value, size)
+    return unit + int(index < extra)
 
 
 def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, attempts,
@@ -121,19 +130,13 @@ def batch_results(requests, prepared_images, ontology, items, raw, *, elapsed, a
     ids = Counter(r["image_id"] for r in rows)
     by_id = {r["image_id"]: r for r in rows if ids[r["image_id"]] == 1}
 
-    def share(value, index):
-        if value is None:
-            return None
-        unit, extra = divmod(value, size)
-        return unit + int(index < extra)
-
     results = []
     for idx, (req, image) in enumerate(zip(requests, prepared_images, strict=True)):
-        usage = dict(input_tokens=share(inputs, idx), output_tokens=share(outputs, idx),
-                     cached_input_tokens=share(cached, idx),
-                     cache_creation_input_tokens=share(written, idx),
+        usage = dict(input_tokens=share(inputs, idx, size), output_tokens=share(outputs, idx, size),
+                     cached_input_tokens=share(cached, idx, size),
+                     cache_creation_input_tokens=share(written, idx, size),
                      request_input_tokens=inputs, cost_usd=None if price is None else price / size)
-        item = by_id.get(_image_alias(idx + 1))
+        item = by_id.get(image_alias(idx + 1))
         compact = req.prompt_version in kg_label.VERSIONS
         if compact:
             fields = kg_label.label_fields(item, req.prompt_version)

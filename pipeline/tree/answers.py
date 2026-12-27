@@ -1342,13 +1342,12 @@ def known_router_ids() -> list[str]:
 
 
 # A local model (LM Studio) sits on its own GPU card and answers one request
-# at a time, so each local model id is its own lane with this many workers.
-# Hosted routers share one lane of ``concurrency`` workers. Same rule as the
-# labeling runner (``pipeline.runner.LOCAL_MODEL_MAX_CONCURRENCY``); without
+# at a time, unless its server takes more (``registry.local_at_once``). So each
+# local model id is its own lane. Hosted routers share one lane of
+# ``concurrency`` workers. Same rule as the labeling runner; without
 # it a slow local model would hold every worker and hosted calls would queue
 # behind the GPU.
 LOCAL_ROUTER_PREFIX = "local/"
-LOCAL_ROUTER_MAX_CONCURRENCY = 1
 
 
 def router_lane(router: Router) -> str | None:
@@ -1534,10 +1533,11 @@ class ProviderGuard:
 
 def lane_limit(router: Router, concurrency: int) -> int:
     """Calls one router may have in flight: ``concurrency`` for a hosted
-    judge, ``LOCAL_ROUTER_MAX_CONCURRENCY`` for a local model."""
-    if router_lane(router) is not None:
-        return LOCAL_ROUTER_MAX_CONCURRENCY
-    return max(1, int(concurrency))
+    judge, ``registry.local_at_once`` at most for a local model."""
+    from pipeline.providers.registry import local_at_once
+
+    most = max(1, int(concurrency))
+    return most if router_lane(router) is None else min(most, local_at_once())
 
 
 def ask_stream(
@@ -1552,7 +1552,7 @@ def ask_stream(
     each call comes back.
 
     Every judge has its own lane: a hosted model keeps up to ``concurrency``
-    calls in flight and a local model ``LOCAL_ROUTER_MAX_CONCURRENCY``, so a
+    calls in flight and a local model ``registry.local_at_once``, so a
     fast judge never waits behind a slow one. A lane submits its next job as
     soon as one of its calls returns; nothing waits for a whole block.
 
@@ -1674,7 +1674,7 @@ def ask_many(
     """Run router jobs (see ``ask_stream``); results come back in job order.
 
     Each hosted judge keeps up to ``concurrency`` calls in flight, each local
-    model ``LOCAL_ROUTER_MAX_CONCURRENCY``, all lanes side by side.
+    model ``registry.local_at_once``, all lanes side by side.
     """
     results: list[RouterCall | None] = [None] * len(jobs)
     for index, call in ask_stream(jobs, concurrency=concurrency):
@@ -1707,7 +1707,6 @@ __all__ = [
     "FakeRouter",
     "ImageGroup",
     "ImageRef",
-    "LOCAL_ROUTER_MAX_CONCURRENCY",
     "LOCAL_ROUTER_PREFIX",
     "Question",
     "RegistryRouter",
