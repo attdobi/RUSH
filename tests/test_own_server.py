@@ -261,15 +261,21 @@ def test_the_older_way_to_ask_a_tree_question_takes_the_bare_word_too(tmp_path, 
     assert ask(LUNA, "Yes.", question) == (["unknown"], "parse_failed")
 
 
-def test_an_answer_in_the_right_form_is_taken_as_it_is(judge):
-    (vote,) = judge(QWEN, A_FIVE)
-    assert vote.label == "5" and vote.raw_provider_payload["put_in_order"] is False
+@pytest.mark.parametrize("reply, as_asked", [
+    (A_FIVE, True), (f"```json\n{A_FIVE}\n```", True), (f"<think>A 6? No.</think>\n{A_FIVE}", True),
+    (f"Here it is:\n{A_FIVE}", False), (f"{A_FIVE}\nIt could be a 6.", False), (A_FIVE.replace("{", '{"label": "5", ', 1), False)])
+def test_the_words_are_kept_when_there_is_more_than_the_answer(judge, reply, as_asked):
+    (vote,) = judge(QWEN, reply)
+    assert (vote.label, vote.error) == ("5", None) and vote.raw_provider_payload["put_in_order"] is not as_asked
 
 
 @pytest.mark.parametrize("reply", [
     "5", "It is a 5.", "[]", '{"items": []}', '{"items": [5]}', f'{{"predicted_label": "5", {CUE}}}',
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]', f'{{"items": [{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]}}',
     f'{{"label": "5", "label": "6", {CUE}}}', '{"label": "5", "reasoning": "A flat top."}',
+    # It says two things: beside the list and in it, or in one field.
+    A_FIVE.replace("{", '{"label": "6", ', 1), A_FIVE.replace("{", '{"conf_score": 0.2, ', 1),
+    *(A_FIVE.replace('"5"', both) for both in ("5 or 6", '"5" or "6"', '"5", "6"', '"5"/"6"', '"5 or 6"', '["5", "6"]')),
     A_FIVE.replace("0.9", '"high"'), A_FIVE.replace("0.9", '"90"'), A_FIVE.replace("0.9", '"nan"'),
     f'{{"label": "five", {CUE}}}', f'{{"label": null, {CUE}}}',
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}', '{"label": "5", "conf_score": 0.9', "The label: 5, I would say."])

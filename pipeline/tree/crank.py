@@ -64,12 +64,12 @@ from pipeline.tree.answers import (
     RouterRateLimited,
     RouterUnavailable,
     TRANSIENT,
-    UNREAD_RETRIES,
     answers_by_pair,
     ask_stream,
     is_billing_error,
     is_rate_limited,
     valid_digit_answer,
+    unread_retries,
 )
 from pipeline.tree.drafter import (
     MAX_CANDIDATES_HARD_CAP,
@@ -922,7 +922,7 @@ class TreeCrank:
         limits are checked before every submit, so the cap can be passed only
         by the calls already in flight. A call that failed on a rate limit is
         asked again, up to ``RATE_LIMIT_RETRIES`` times, and a request that left
-        images without a usable answer up to ``UNREAD_RETRIES`` times. ``store`` is one
+        images without a usable answer up to ``unread_retries`` times. ``store`` is one
         store or one per job. ``on_call``
         runs after each call is logged and may append jobs (and their
         stores). Calls come back in job order."""
@@ -1017,7 +1017,7 @@ class TreeCrank:
                 self.state["rate_limited_unknown_answers"] = self._rate_limited_unknown
             results[index] = call
             router, images, questions = jobs[index]
-            if tries.get(index, 0) < UNREAD_RETRIES and isinstance(images, ImageGroup) and (
+            if tries.get(index, 0) < unread_retries(call.model_id) and isinstance(images, ImageGroup) and (
                     again := images.for_the_unread(call.question_errors)):
                 tries[len(jobs)] = tries.get(index, 0) + 1
                 jobs.append((router, again, questions))

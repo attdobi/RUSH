@@ -50,6 +50,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequenc
 
 from pipeline.providers.batch_results import NO_USABLE_ANSWER
 from pipeline.providers.decisions import DecisionQuestion, DecisionsClient, _distribution, zero_shot_question
+from pipeline.providers.registry import on_our_own_card
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
 
@@ -725,7 +726,6 @@ class RegistryRouter:
         from pipeline.providers.base import parse_label_json
         from pipeline.providers.openai_client import bare_word
         from pipeline.providers.pricing import compute_call_cost
-        from pipeline.providers.registry import on_our_own_card
         from pipeline.providers.retries import retry_call
 
         if not questions:
@@ -1391,6 +1391,17 @@ RATE_LIMIT_RETRIES = 5
 # So is a request whose reply gave some image no usable answer. An image without an answer
 # counts as wrong, whatever the question is worth.
 UNREAD_RETRIES = 3
+
+
+def unread_retries(model_id: str) -> int:
+    """How many more requests such an image gets, each with a second try of its own (``batch_results.ask_again``).
+
+    One for a model on a card of our own. That makes four tries in all, as many as an image gets there with the
+    simple question or a graph (``judge_pass.ask``). Otherwise a tree would have the most chances.
+    """
+    return 1 if on_our_own_card(model_id) else UNREAD_RETRIES
+
+
 # Billing, credit and permission refusals. OpenAI's out-of-credit error
 # comes as a 429 with type insufficient_quota, so these are read first.
 _BILLING_TEXT = re.compile(
