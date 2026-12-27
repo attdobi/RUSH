@@ -52,8 +52,9 @@ answer of such a model may be, its thinking included.
 
 A ``judges`` step with ``look_again`` asks a second time about the images whose first answer is in doubt between two
 labels (``pipeline/experiment/look_again.py``). ``after`` names the step with the first answers, ``memory`` a plan
-whose labeled training images it compares them with, and ``way`` says what goes along with each. It takes a practice
-plan (``scripts/build_practice_plan.py``): each half learns from the other.
+whose labeled training images it compares them with, ``way`` says what goes along with each, and ``words`` is what the
+way ``told`` says about each label. It takes a practice plan (``scripts/build_practice_plan.py``): each half learns
+from the other.
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -673,6 +674,8 @@ class Runner:
                 if look["way"] not in look_again.WAYS or _per_request(step) != 1:
                     raise ValueError(f"{step['title']}: it needs one of the ways {', '.join(look_again.WAYS)} "
                                      "and one image per request")
+                if {*look.get("words", ())} != {*(task_for_area(step["area"]).classes if look["way"] == "told" else ())}:
+                    raise ValueError(f"{step['title']}: the way told, and no other, needs words for every label")
                 if not doc.get("leak_checks", {}).get("practice_on_training_images"):
                     raise ValueError(f"{step['title']}: {plan.name} is no practice plan. Nothing learns from validation images")
             if step.get("half_price") and any(not judge.startswith("anthropic/") for judge in _readers(step)):
@@ -799,7 +802,7 @@ class Runner:
         alike, shown = look_again.look_alikes(first, memory, records), {}
         for half, other in itertools.permutations(halves.values()):
             shown |= look_again.pick(look["way"], alike=alike, records=records, again=half, learn_from=other,
-                                     memory=memory, seed=seed)
+                                     memory=memory, seed=seed, words=look.get("words"))
         if not shown:
             raise ValueError(f"{step['title']}: no image is in doubt")
         path = self.folder / f"parts-{step['id']}.jsonl"

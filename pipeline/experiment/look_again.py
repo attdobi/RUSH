@@ -7,13 +7,15 @@ labeled images there are. What goes along with it is one of these:
 
 ``nearest``  three labeled images of each of the two labels, the ones that look most like it
 ``named``    no pictures, only a line that names the two labels
+``told``     the same as ``nearest``, and a line for each of the two labels that says what it looks like
 ``hard``     the same as ``nearest``, and up to three more of each that were in doubt between the same two labels
 ``more``     six of each, the ones that look most like it
 ``random``   three of each, drawn by chance
 
-All of them ask about the same images, so a difference between two of them comes from what goes along. ``hard``
-shows as many pictures as ``more``. Alike means a small distance between the pixels. That works for digits, which
-are centered and of one size. An image never sees itself, nor another copy of its file.
+All of them ask about the same images, so a difference between two of them comes from what goes along. ``told``
+shows the same pictures as ``nearest``, and ``hard`` as many as ``more``. Alike means a small distance between the
+pixels. That works for digits, which are centered and of one size. An image never sees itself, nor another copy of
+its file.
 
 That lookup reads digits well by itself. So a gain over the first answer alone says nothing about what a graph or
 a tree has learned. Of these ways only ``hard`` shows something learned: what the model finds hard.
@@ -31,7 +33,7 @@ from typing import NamedTuple
 from pipeline.manifest import SampleRecord
 from pipeline.scoring import _common
 
-WAYS = ("nearest", "named", "hard", "more", "random")
+WAYS = ("nearest", "named", "told", "hard", "more", "random")
 # Pictures of each of the two labels. LM Studio takes eight pictures in a request to a decision model.
 EACH = 3
 TWICE = ("hard", "more")        # These show twice as many.
@@ -142,11 +144,12 @@ def in_doubt(alike: Mapping[str, Alike], images: Iterable[str]) -> dict[str, lis
 
 
 def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Iterable[str], learn_from: Iterable[str],
-         memory: Iterable[str], seed: str) -> dict[str, Part]:
+         memory: Iterable[str], seed: str, words: Mapping[str, str] | None = None) -> dict[str, Part]:
     """What goes along with each image in doubt among ``again``.
 
     ``hard`` takes its hard cases from the doubts among ``learn_from``, the most similar ones first. Where a label
     has too few there, further similar ones fill up. ``random`` draws from ``memory``, anew for each image.
+    ``words`` is what ``told`` says about each label.
     """
     if way not in WAYS:
         raise ValueError(f"{way!r} is none of {', '.join(WAYS)}")
@@ -172,7 +175,8 @@ def pick(way: str, *, alike: Mapping[str, Alike], records: Records, again: Itera
                 similar = alike[image].both
                 pictures = _of_each(dict.fromkeys(itertools.chain(
                     _of_each(similar, labels, EACH), learned.get(image, ()), similar)), labels, each)
-            shown[image] = Part([pictures[place] for place in order if place < len(pictures)])
+            shown[image] = Part([pictures[place] for place in order if place < len(pictures)],
+                                [words[label] for label in draw.sample(labels, 2)] if way == "told" else ())
     return shown
 
 

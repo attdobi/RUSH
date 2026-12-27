@@ -35,9 +35,12 @@ def digits(tmp_path):
     return records
 
 
+WORDS = {str(n): f"This is what a {n} looks like." for n in range(10)}
+
+
 def _pick(records, way, half="a", **changes):
     options = dict(alike=look.look_alikes(FIRST, records, records), records=records, seed="s", memory=records,
-                   again=HALVES[half], learn_from=HALVES["b" if half == "a" else "a"])
+                   words=WORDS, again=HALVES[half], learn_from=HALVES["b" if half == "a" else "a"])
     return look.pick(way, **options | changes)
 
 
@@ -64,9 +67,9 @@ def test_all_ways_ask_about_the_same_images_and_only_what_goes_along_differs(dig
     for half, asked in (("a", {"a4", "a9"}), ("b", {"b1", "b4", "b7", "b9"})):
         shown = {way: _pick(digits, way, half) for way in look.WAYS}
         assert all(set(one) == asked for one in shown.values())
-        for way in ("nearest", "more", "hard", "random"):
+        for way in ("nearest", "told", "hard", "more", "random"):
             assert all(digits[image].sme_label == label for one in shown[way].values() for label, image in one.pictures)
-            assert not any(image in _names(one) or one.lines for image, one in shown[way].items())
+            assert not any(image in _names(one) or one.lines and way != "told" for image, one in shown[way].items())
         # Three of each label or six, where there are as many. The labels are in the same places then.
         for ways, each in ((("nearest", "random"), 3), (("more", "hard"), 6)):
             one, other = ([[label for label, _ in shown[way][image].pictures] for image in sorted(asked & {"a9", "b1", "b9"})]
@@ -82,7 +85,12 @@ def test_all_ways_ask_about_the_same_images_and_only_what_goes_along_differs(dig
     named = [part for seed in "stuv" for part in _pick(digits, "named", seed=seed).values()]
     assert {part.pictures for part in named} == {()}
     assert {part.lines for part in named} == {("The label is most likely 4 or 9.",), ("The label is most likely 9 or 4.",)}
-    with pytest.raises(ValueError, match="none of nearest, named, hard, more, random"):
+    # Told in words what the two labels look like, it sees the same pictures in the same order.
+    told = [(one, _pick(digits, "nearest", seed=seed)[image]) for seed in "stuv"
+            for image, one in _pick(digits, "told", seed=seed).items()]
+    assert all(one.pictures == other.pictures for one, other in told)
+    assert {tuple(one.lines) for one, _ in told} == {(WORDS["4"], WORDS["9"]), (WORDS["9"], WORDS["4"])}
+    with pytest.raises(ValueError, match="none of nearest, named, told, hard, more, random"):
         _pick(digits, "best")
 
 
@@ -102,7 +110,7 @@ def test_hard_cases_come_on_top_of_the_most_similar_images(digits):
 def test_an_image_never_sees_a_copy_of_its_file(digits):
     for name in ("m4-1", "b4"):
         digits[name] = SampleRecord(**{**vars(digits[name]), "sha256": digits["a4"].sha256})
-    for way in ("nearest", "more", "hard", "random"):
+    for way in ("nearest", "told", "hard", "more", "random"):
         assert not {"a4", "m4-1", "b4"} & set(_names(_pick(digits, way)["a4"]))
 
 
@@ -183,7 +191,8 @@ def looking(runner, digits, monkeypatch):  # noqa: F811
     step = dict(kind="judges", area=AREA, plan="p.json", models=[QWEN], per_request=1)
     study = dict(id="x", title="X", asks="?", fewer_labelers="The owner said so.", steps=[
         step | dict(id="first", title="first"),
-        *(step | dict(id=way, title=way, look_again=dict(after="first", way=way, memory="all.json")) for way in look.WAYS)])
+        *(step | dict(id=way, title=way, look_again=dict(after="first", way=way, memory="all.json", **(
+            {"words": WORDS} if way == "told" else {}))) for way in look.WAYS)])
     job = run_study.Runner(study, plans=runner.plans, live=True)
     job._spent_today = lambda: 0
     job.asked = []
@@ -213,19 +222,22 @@ def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking)
         assert sorted(looking.asked[2 * n:2 * n + 2]) == [
             (f"parts-{way}.jsonl", "training", ["a4", "a9"]), (f"parts-{way}.jsonl", "validation", ["b1", "b4", "b7", "b9"])]
         assert step["look_again"] == dict(after="first", way=way, memory="all.json", images={"2|7": 1, "4|9": 5},
-                                          first_answers=step["look_again"]["first_answers"], parts=f"parts-{way}.jsonl")
+                                          first_answers=step["look_again"]["first_answers"], parts=f"parts-{way}.jsonl",
+                                          **({"words": WORDS} if way == "told" else {}))
         assert sorted(step["look_again"]["first_answers"]) == ["r0", "r1"]
     # The same first answers give the same pictures, so a step that goes on after a stop shows what it showed before.
     files = [looking.folder / name for name in ("parts-random.jsonl", "look-alikes.jsonl")]
     before = [path.read_bytes() for path in files]
     plan = run_study.load_split_plan(looking.plans / "p.json")
-    looking._look_again(looking.study["steps"][5], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
+    looking._look_again(looking.study["steps"][6], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
                         plan["fingerprint"], looking.plans / "m.jsonl", {})
     assert [path.read_bytes() for path in files] == before
 
 
 @pytest.mark.parametrize("change, fault", [
-    ({"way": "best"}, "it needs one of the ways"), ({"after": "gone"}, None), ({"memory": "no.json"}, "no.json"),
+    ({"way": "best"}, "it needs one of the ways"), ({"way": "told"}, "needs words for every label"),
+    ({"way": "told", "words": {"4": "Open at the top."}}, "needs words for every label"), ({"words": WORDS}, "needs words"),
+     ({"after": "gone"}, None), ({"memory": "no.json"}, "no.json"),
     ({"plan": "all.json"}, "is no practice plan")])
 def test_a_second_look_is_checked_before_anything_starts(looking, change, fault):
     step = looking.study["steps"][1]

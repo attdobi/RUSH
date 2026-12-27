@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from pipeline.experiment import daily_limit, judge_pass, spend as spend_module
+from pipeline.experiment import daily_limit, judge_pass, spend as spend_module, start_empty
 from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
@@ -1427,6 +1427,9 @@ def test_the_second_look_compares_its_ways_on_the_same_digits_and_waits():
     # Only the pictures differ: one plan, one model, one reading, one memory.
     assert len({json.dumps([s["plan"], s["models"], s["look_again"]["memory"], s.get("readings", 1)]) for s in again}) == 1
     assert (first["plan"], first["models"]) == (again[0]["plan"], again[0]["models"])
+    # What it is told about the digits keeps to what a writer of rules may say.
+    words = next(step["look_again"]["words"] for step in again if step["id"] == "told")
+    assert not any(start_empty.wording_problem(one) or len(one.split()) > 60 for one in words.values())
 
 
 def test_a_study_names_its_learner_until_a_final_reading_does():
