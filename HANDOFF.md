@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look behind labeled pictures](#second-look-built). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1613,4 +1613,16 @@ These three came after pull request 89, on the same branch.
 
 **Why not a fixed form in the request.** Haiku had one from Anthropic in December, and LM Studio offers one too (`json_schema`). With Qwen models there are open reports that the answer then ends up in the field for the thoughts and the reply is empty ([with thinking](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/1773), [without](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/1971)). It would also change the request. It is worth a test before the full run, above all on another server.
 
-**Left.** The check by hand once more, shorter, then the first part. It runs from a prepared folder of this commit, as December's studies did, so the site itself is not released.
+**The first part** started on 27 December, 21:13 UTC, after the check by hand had passed. It runs from a prepared folder of `efc13e76`, as December's studies did, so the site itself was not released.
+
+### 27 December 2026 · A second look behind labeled pictures, built and not run
+
+<a id="second-look-built"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`. No model was asked, and no study may start with it before the owner's word.
+
+**Why.** In December every rule of the graph, with its pictures, went along with every digit. Each new piece had to be read with all digits again, so the graph got four checks in the time in which the tree got 109. On our own cards that is worse: 27 pictures take four times as long as none. So a graph can only become large if each image sees just its own part. The idea is older ([each image gets only its part of the graph](docs/COORDINATION.md#3-later-each-image-gets-only-its-part-of-the-graph)). The first answer can pick the part.
+
+**What there is now.** A judges' step can look at images a second time, each behind at most seven labeled pictures, picked by the first answer in one of four ways ([how](docs/TECHNICAL-REFERENCE.md#look-again), [`look_again.py`](pipeline/experiment/look_again.py)). A run can show each image pictures of its own (`--pictures`). Answers given that way are never taken for answers to the question alone. [`build_practice_plan.py`](scripts/build_practice_plan.py) draws a set of training images for it, and [`compare_looks.py`](scripts/compare_looks.py) counts. The study `mnist-qwen4-look-again` puts these together. It costs nothing but electricity.
+
+**Checked** with tests and by running the whole study against a stand-in that is no model.
+
+**Left.** The owner's word on the test. A graph that grows this way is not built yet: writing lines and picking pictures branch by branch, the checks for all branches at once, the final reading and the drawing on the site.

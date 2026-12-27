@@ -364,6 +364,7 @@
       "asks": "Qwen 4 is to learn on digits as Claude Haiku did, with nothing else changed. How many does it get wrong with the simple question alone, and how long does an answer take? That says how many digits it needs before a graph and a tree can grow from its mistakes.",
       "learner": "local/qwen4-35b-a3b",
       "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
+      "waits_for": "the owner’s word. It ran on 27 December 2026, and the owner agreed to one run",
       "estimate_usd": 0,
       "at_once": 4,
       "per_request": 1,
@@ -380,6 +381,35 @@
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "graph",
          "title": "It reads the same 500 with the graph that Haiku grew in round four",
          "models": ["local/qwen4-35b-a3b"], "policy": "exp-20261223T095940-d490fb"}
+      ]
+    },
+    {
+      "id": "mnist-qwen4-look-again",
+      "title": "Digits: which labeled pictures help Qwen 4 on a second look",
+      "asks": "A graph with hundreds of labeled pictures does not fit into one request. So Qwen 4 answers first, and its answer picks at most seven pictures for a second look at the same digit. Which ones repair the most mistakes: digits that it misread that way itself, digits of the same labels drawn by chance, or the ones that look most alike?",
+      "learner": "local/qwen4-35b-a3b",
+      "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
+      "waits_for": "the owner’s word. It is a small test on training digits before a graph and a tree grow with Qwen 4",
+      "estimate_usd": 0,
+      "at_once": 4,
+      "per_request": 1,
+      "max_tokens": 2048,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "first",
+         "title": "Qwen 4 reads training digits once with the simple question, most of them hard ones",
+         "models": ["local/qwen4-35b-a3b"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "mistakes",
+         "title": "It looks again, behind digits that it misread that way itself", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "mistakes", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "random",
+         "title": "It looks again, behind digits of the same labels drawn by chance", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "random", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "nearest",
+         "title": "It looks again, behind the digits that look most alike", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "nearest", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "none",
+         "title": "It looks again, without any pictures", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": "first", "way": "none", "memory": "MNIST-20000.validation.json"}}
       ]
     }
   ]

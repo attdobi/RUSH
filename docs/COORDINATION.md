@@ -112,7 +112,7 @@ For these digits December's stored answers are complete, except for three of Gem
 
 Until now the whole graph goes along with every image. So [every new rule makes all answers dearer and can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), which limits how large a graph can get. The links could change that. The first answer, for example a 6, selects the confusions linked to it, and only their examples go along when the question is asked again.
 
-The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read. The test needs two controls: as many random examples, and the plain question asked twice.
+The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read. The test needs two controls: as many random examples, and the plain question asked twice. **It is built and has not run:** the study `mnist-qwen4-look-again`, on training digits only, with both controls ([how it works](TECHNICAL-REFERENCE.md#look-again)). It waits for the owner's word.
 
 ### 4. The tree as the comparison
 
