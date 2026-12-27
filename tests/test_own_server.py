@@ -221,7 +221,10 @@ def judge(tmp_path, monkeypatch):
     f'[{{"image_id": "img001", "label": "5", {CUE}}}]', f'```json\n[{{"image_id": "img001", "label": "5", {CUE}}}]\n```',
     f'{{"image_id": "img001", "label": "5", {CUE}}}', f'{{"label": "5", {CUE}}}',
     f'{{"items": [{{"image_id": "IMAGE 1", "label": "5", {CUE}}}]}}', f'{{"items": {{"label": 5, {CUE}}}}}',
-    A_FIVE.replace("0.9", '"0.9"')])
+    A_FIVE.replace("0.9", '"0.9"'),
+    # The JSON itself is damaged: a brace is missing or one too many, a comma, the quotes.
+    A_FIVE[:-2], A_FIVE[:-3], A_FIVE + "}", A_FIVE.replace('."}', '.",}'), A_FIVE.replace(', "conf_score"', ' "conf_score"'),
+    A_FIVE.replace('"', "'"), A_FIVE.replace('"label"', "label"), "```json\n" + A_FIVE[:-3] + "\n```"])
 def test_an_answer_about_one_image_counts_when_only_its_form_is_wrong(judge, reply):
     """Qwen 4 without thinking wrote one of five replies about a digit like this."""
     (vote,) = judge(QWEN, reply)
@@ -268,7 +271,8 @@ def test_an_answer_in_the_right_form_is_taken_as_it_is(judge):
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]', f'{{"items": [{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]}}',
     f'{{"label": "5", "label": "6", {CUE}}}', '{"label": "5", "reasoning": "A flat top."}',
     A_FIVE.replace("0.9", '"high"'), A_FIVE.replace("0.9", '"90"'), A_FIVE.replace("0.9", '"nan"'),
-    f'{{"label": "five", {CUE}}}', f'{{"label": null, {CUE}}}'])
+    f'{{"label": "five", {CUE}}}', f'{{"label": null, {CUE}}}',
+    f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}', '{"label": "5", "conf_score": 0.9', "The label: 5, I would say."])
 def test_an_answer_that_is_unclear_or_lacks_a_part_stays_none(judge, reply):
     assert judge(QWEN, reply)[0].error in ("parse_failed", "invalid_batch_label")
 

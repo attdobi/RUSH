@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -77,12 +78,19 @@ def bare_word(text: str, labels: Sequence[str]) -> str | None:
     return word if word in labels else None
 
 
+def _part(text: str, name: str) -> str | None:
+    """The value of one field, wherever it stands. None if the field is missing or comes twice."""
+    found = re.findall(rf"""["']?\b{name}["']?\s*[:=]\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([\w.]+))""", text)
+    return next(filter(None, found[0]), None) if len(found) == 1 else None
+
+
 def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] | None:
     """What such a server's model says about the one image of a request, in the form that was asked for.
 
     Anthropic and Google hold a model to that form, LM Studio does not. Without thinking Qwen 4 missed it in one
     of five replies about a digit: no frame around the item, another name for the image, the confidence in
     quotes. A tree's question it often answered with the bare word. With one image all of that is clear.
+    Where a brace or a comma is missing or too many, each field is looked up by its name.
     An answer that lacks a part, or a reply with two answers, stays none.
     """
     if version != kg_label.BRIEF and (word := bare_word(text, labels)):
@@ -90,7 +98,8 @@ def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] 
     try:
         said = kg_label.load(only_json(text))
     except ValueError:
-        return None
+        rest = text.rpartition("</think>")[2]
+        said = {name: part for name in ("label", "conf_score", "reasoning") if (part := _part(rest, name)) is not None}
     if isinstance(said, dict) and "items" in said:
         said = said["items"]
         if isinstance(said, list):
