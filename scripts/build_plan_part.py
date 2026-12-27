@@ -9,7 +9,7 @@ alone, never at an answer. Nothing here calls a model, and no new image is used.
 The base is a private development plan, of a study or of another part::
 
     python -m scripts.build_plan_part --base-plan DIR/MNIST-20000.validation.json \\
-        --training 500 --validation 500 --name MNIST-qwen4-first
+        --training 1250 --validation 1250 --name MNIST-qwen4-first
 
 A final plan is cut the same way. A final reading takes a policy only if it grew on that
 plan's training images, so ``--grown-on`` names the part it grew on. Without it the training

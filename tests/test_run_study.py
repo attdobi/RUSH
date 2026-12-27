@@ -1411,10 +1411,11 @@ def test_the_first_part_with_qwen_reads_as_december_did_and_grows_nothing():
     # One digit per request with the simple question, as Haiku read them. One limit for both ways of thinking.
     assert (first["per_request"], first["max_tokens"]) == (december["per_request"], 2048) and "order" not in first
     assert [(s["kind"], s["models"], s.get("readings", 1), s.get("policy")) for s in first["steps"]] == [
-        ("judges", [qwen], 3, None), ("judges", [qwen + "-low"], 1, None), ("judges", [qwen], 1, round_four)]
+        ("judges", [qwen], 1, None), ("judges", [qwen], 2, None),
+        ("judges", [qwen + "-low"], 1, None), ("judges", [qwen], 1, round_four)]
     assert studies["mnist-graph-tree-4"]["steps"][0]["policy"] == round_four
-    # The three ways of asking are compared on the same digits.
-    assert first["steps"][1]["plan"] == first["steps"][2]["plan"]
+    # The three ways of asking are compared on the same digits, and these are read three times in all.
+    assert len({step["plan"] for step in first["steps"][1:]}) == 1 and first["steps"][0]["plan"] != first["steps"][1]["plan"]
 
 
 def test_a_study_names_its_learner_until_a_final_reading_does():

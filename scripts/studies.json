@@ -370,12 +370,15 @@
       "max_tokens": 2048,
       "steps": [
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first.validation.json", "id": "start",
-         "title": "Qwen 4 reads 1,000 digits three times with the simple question, without thinking",
-         "models": ["local/qwen4-35b-a3b"], "readings": 3},
-        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-half.validation.json", "id": "low",
-         "title": "It reads 500 of them with low thinking", "models": ["local/qwen4-35b-a3b-low"]},
-        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-half.validation.json", "id": "graph",
-         "title": "It reads the same 500 with the graph that Haiku grew in round four, to see how long that takes",
+         "title": "Qwen 4 reads every digit once with the simple question, without thinking",
+         "models": ["local/qwen4-35b-a3b"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "again",
+         "title": "It reads 500 of them twice more, to see how much its answers move",
+         "models": ["local/qwen4-35b-a3b"], "readings": 2},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "low",
+         "title": "It reads the same 500 with low thinking", "models": ["local/qwen4-35b-a3b-low"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-first-500.validation.json", "id": "graph",
+         "title": "It reads the same 500 with the graph that Haiku grew in round four",
          "models": ["local/qwen4-35b-a3b"], "policy": "exp-20261223T095940-d490fb"}
       ]
     }

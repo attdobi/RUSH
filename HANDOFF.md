@@ -1571,7 +1571,7 @@ The reference explains [all of it](docs/TECHNICAL-REFERENCE.md#own-card).
 
 **The first part is ready to start,** as the study `mnist-qwen4-first`. The owner agreed to it at 20:34 UTC.
 
-- **What it reads:** 1,000 of December's training and validation digits with the simple question, three times without thinking, and 500 of them once more with low thinking and once with the graph that Haiku grew. No paid call, about 65 minutes on the two cards.
+- **What it reads:** 2,500 of December's training and validation digits once with the simple question, without thinking. 500 of them it reads twice more, then once with low thinking and once with the graph that Haiku grew. Qwen 4 has read none of them before: the digits of its pilot tests are left out. No paid call, about 75 minutes on the two cards.
 - **[`build_plan_part.py`](scripts/build_plan_part.py)** cuts such parts from December's private plans ([how](docs/TECHNICAL-REFERENCE.md#plan-part)). It has also fixed the final digits, before Qwen 4 reads anything. [Their two SHA-256 numbers and the rules for the decision](docs/COORDINATION.md#qwen-4-final-digits) are on the coordination page. The Codex session supports the plan and had asked for rules that are fixed beforehand.
 - **The words of a reply without an answer are kept now,** for models on our own cards. Until now a run only said that the answer was missing.
 - **On the site** the study stands under "Side tests, outside the agreed experiment", because a study is one of the agreed ones only if a cheap hosted model learns in it. Its results are public there as soon as it runs. The release that is live, `f0ad94e`, already shows it properly.
@@ -1588,7 +1588,7 @@ The stand-in answers from a list, so this shows that the code works and says not
 **Left.**
 
 1. The first part. The two RTX 3090s are free since the Codex session's test ended. Once it has ended, its entry in `studies.json` gets a `waits_for` again, so that nobody starts it twice.
-2. Before it starts, the checks by hand: the two single requests from [the entry above](#own-card-limits), one without thinking whose vote has to hold 0 `reasoning_tokens`, and December's tree on 250 of the digits (`run_tree_experiment.py --init-tree … --k-max 0`). They run in a clone of their own, so that they don't show on the site.
+2. Before it starts, the checks by hand: the two short tests from [the entry above](#own-card-limits), one without thinking whose vote has to hold 0 `reasoning_tokens`, and December's tree on 250 of the digits (`run_tree_experiment.py --init-tree … --k-max 0`). They run in a clone of their own, so that they don't show on the site.
 3. Then the rules say how many digits the run takes. Its study and its plans for growth are still to be written. The digits of the final reading only need the training images of that plan (`--grown-on`).
 4. Before that final reading, one sentence of the site has to change. `web/study-verdicts.js` says of final images "that no earlier step had used", also if other studies have used all of them. With `used_before` it only knows sets that were used in part. That needs a release.
 5. An open decision model cannot read a tree yet. That matters once one of them takes the same path.

@@ -12,7 +12,7 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | Planned, as the study owner asked on 27 December. The Codex session has reviewed the plan and supports it. The study owner agreed to the first part at 20:34 UTC that day, and it starts as soon as the code is merged | The first part, at most 3 GPU hours. **Nobody else loads or calls a model on the two cards** until it has ended. See [the plan](#qwen-4-on-decembers-path) below. |
+| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | Planned, as the study owner asked on 27 December. The Codex session has reviewed the plan and supports it. The study owner agreed to the first part at 20:34 UTC that day, and it starts as soon as the code is merged | The first part, 2,500 digits in at most 3 GPU hours. **Nobody else loads or calls a model on the two cards** until it has ended. See [the plan](#qwen-4-on-decembers-path) below. |
 | **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
@@ -43,7 +43,7 @@ This graph was written in four fixed steps, and no check could refuse any of the
 
 ### 2. Next: Qwen 4 on December's path
 
-<a id="qwen-4-on-decembers-path"></a>**The study owner asked for this on 27 December: the standard experiment of [December](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), with one change, the model.** The simple question alone is the baseline. From its own mistakes Qwen 4 then grows a graph and a tree, both with the same steps and the same checks. When both are finished, it reads the final digits with each of them, and the comparison is with its own simple question on the same digits. **The owner agreed to the first part on 27 December. The run itself needs the owner's word again.** The tests on these cards so far are pilots: their example pictures and their tree came out of fixed steps, not out of this growth.
+<a id="qwen-4-on-decembers-path"></a>**The study owner asked for this on 27 December: the standard experiment of [December](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), with one change, the model.** The simple question alone is the baseline. From its own mistakes Qwen 4 then grows a graph and a tree, both with the same steps and the same checks. When both are finished, it reads the final digits with each of them, and the comparison is with its own simple question on the same digits. **The owner agreed to the first part on 27 December. The run itself needs the owner's word again.** All of it goes through the website, which the owner has made the official place for these tests. So each run shows there from its start. The tests on these cards so far are pilots: their example pictures and their tree came out of fixed steps, not out of this growth.
 
 | | December, round four of the digits | Qwen 4 |
 | --- | --- | --- |
@@ -59,23 +59,31 @@ This graph was written in four fixed steps, and no check could refuse any of the
 
 **Speed decides the size.** December's round took about 974,000 answers from Haiku. In LM Studio Qwen 4 writes about 95 tokens per second in all, and four requests at once don't write more than one. So the same size would take about 11 days without thinking and about a month with low thinking.
 
-**First part, at most 3 GPU hours, no paid call.** It is the study [`mnist-qwen4-first`](TECHNICAL-REFERENCE.md#studies). Its 1,000 digits come from December's training and validation digits, 500 from each, with every digit equally often. Haiku has read them all with the same question.
+**First part, at most 3 GPU hours, no paid call.** It is the study [`mnist-qwen4-first`](TECHNICAL-REFERENCE.md#studies). Its 2,500 digits come from December's training and validation digits, 1,250 from each, with every digit equally often. Haiku has read them all with the same question. Qwen 4 has read none of them: the digits of its pilot tests are left out, and so are the example pictures in Haiku's graph.
+
+The owner asked for as many digits as fit. Reading a digit again makes no new digit of it, so most are read once, and 500 of them three times.
 
 | What Qwen 4 reads | Digits | Time, about |
 | --- | ---: | ---: |
-| By hand, before the study starts. Does it keep to the limit? Does it stop thinking when told to? Does it answer the yes/no questions of the tree that Haiku grew? | 250 | 8 minutes |
-| The question alone, without thinking | 1,000, three times | 39 minutes |
-| The question alone, with low thinking | 500 of them | 17 minutes |
+| By hand, before the study starts. Does it keep to the limit? Does it stop thinking when told to? Does it answer the yes/no questions of the tree that Haiku grew? | 250 | 7 minutes |
+| The question alone, without thinking | 2,500 | 33 minutes |
+| The same, twice more | 500 of them | 13 minutes |
+| The question alone, with low thinking | The same 500 | 17 minutes |
 | Without thinking, with the graph that Haiku grew and its 27 example pictures | The same 500 | 10 minutes |
+
+If the check by hand shows that this would take more than 3 GPU hours, the study takes 1,500 of the 2,500 digits, drawn beforehand. Only the speed decides this.
 
 **What it decides, fixed on 27 December, before any of this has run:**
 
 1. **One limit for both ways to ask.** 2,048 tokens and one try. An answer that was cut off is wrong.
-2. **With or without thinking.** Without, if that gets at least 900 of the 1,000 digits right on average. Otherwise with low thinking. Each way is compared with its own simple question only.
-3. **How many digits.** What counts are mistakes that last, made in at least two of the three readings. The validation digits need about 50 of them for a first step. With about 250, all three rules of December's graph would still have passed, and four of the twelve questions of its tree. So 250 is the aim, as far as December's 10,000 validation digits go. Training takes twice as many digits, because one half is for writing and the other for checking.
+2. **With or without thinking.** Without, if that gets at least 90% of the digits right. Otherwise with low thinking. Each way is compared with its own simple question only.
+3. **How many digits.** What counts are mistakes that last, made in at least two of three readings. All digits together show how many mistakes there are, and the 500 that are read three times show which share of them lasts. The validation digits need about 50 of them for a first step. With about 250, all three rules of December's graph would still have passed, and four of the twelve questions of its tree. So 250 is the aim, as far as December's 10,000 validation digits go. Training takes twice as many digits, because one half is for writing and the other for checking. Low thinking is read only once here. If it is chosen, the run counts after its own three readings and stops there if fewer than 50 validation mistakes last.
 4. **Kinds of mistakes.** The least that can pass on the validation digits is five repaired and none spoiled. So we count how often each kind of mistake comes up there, for example a 9 read as a 4. A question speaks to one kind, so a tree needs a few kinds that come up more often than that.
 5. **Final digits.** 1,500 if the question alone leaves 5% mistakes or more, and all 4,000 if it leaves fewer. A graph or a tree that kept nothing does not read them.
 6. **Time.** If all this takes more than about 12 hours, a faster server comes first.
+7. **Nobody adds or drops digits because of the answers.** The study ends early only if it would pass 3 GPU hours.
+
+The 500 digits also show whether the run needs three readings of each digit, as December had. If the answers hardly move, one reading leaves room for three times as many digits. That would be a change to December's steps, so it is for the owner to decide.
 
 One night in LM Studio is enough for about 2,000 digits, training and validation together. So it can show a first step at best.
 
