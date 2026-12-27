@@ -588,9 +588,10 @@ class OpenAIClient(LabelClient):
         elapsed = int((time.monotonic() - start) * 1000)
         complete = not compact or kg_label.finished(response, "choices")
         text = self._extract_text(response) if complete else ""
-        if compact and self.config.base_url is not None:
-            text = only_json(text)
         raw_payload = self._serialize_response(response, api_params)
+        if compact and self.config.base_url is not None:
+            # A run keeps these words if there is no answer in them.
+            raw_payload["own_reply"], text = text, only_json(text)
         if finish_reason(response) == "length":
             raw_payload["batch_parse_failure"] = "max_tokens"
         input_tokens, output_tokens = self._extract_usage_tokens(response)

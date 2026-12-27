@@ -217,6 +217,15 @@ def test_an_answer_that_was_cut_off_on_our_own_card_gets_no_second_try(tmp_path,
     assert (row.answer, row.error) == ("unknown", "ran_too_long" if judge == QWEN else "parse_failed")
 
 
+@pytest.mark.parametrize("judge, kept", [(QWEN, True), (LUNA, False)])
+def test_the_words_of_our_own_model_are_kept_when_they_answer_nothing(tmp_path, judge, kept):
+    api = FakeOpenAI(lambda i: {"image_id": f"img{i:03d}", "label": "perhaps"})
+    crank, jobs = _asks(tmp_path, judge, api, question_shape="alone")
+    crank._dispatch(jobs, phase="fit", k=1, store=crank.store)
+    (row,) = crank.store.rows()
+    assert (row.answer, "perhaps" in (row.reason or "")) == ("unknown", kept)
+
+
 def test_a_model_on_our_own_card_gets_the_request_of_a_hosted_judge(tmp_path):
     """The image before the question, and yes or no alone."""
     sent = []

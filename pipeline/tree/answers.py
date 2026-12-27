@@ -830,12 +830,13 @@ class RegistryRouter:
         for image, got in zip(images, responses, strict=True):
             answer = got.label if got.error is None and got.label in (YES, NO) else UNKNOWN
             sure = got.confidence if answer != UNKNOWN else None
+            said = got.justification if answer != UNKNOWN else (got.raw_provider_payload or {}).get("own_reply")
             members.append(RouterCall(
                 model_id=self.model_id, image_id=image.image_id, image_key=image.key,
                 question_ids=[qid], answers={qid: answer},
                 probabilities={qid: None if sure is None
                                else round(sure if answer == YES else 1 - sure, 6)},
-                reasons={qid: got.justification} if answer != UNKNOWN else {},
+                reasons={qid: said} if answer != UNKNOWN or said else {},
                 input_tokens=got.input_tokens, output_tokens=got.output_tokens,
                 cached_input_tokens=got.cached_input_tokens,
                 cache_creation_input_tokens=got.cache_creation_input_tokens,
