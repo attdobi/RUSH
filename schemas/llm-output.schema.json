@@ -122,6 +122,10 @@
       "type": "string",
       "description": "The earlier run in which the judge gave this answer. No new call was made for it (pipeline/stored_answers.py)."
     },
+    "reply": {
+      "type": "string",
+      "description": "The whole reply of a model on a card of our own, kept only where its answer was not in the form that was asked for (only_item in pipeline/providers/openai_client.py)."
+    },
     "label_cache": {
       "type": "object",
       "properties": {

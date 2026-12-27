@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits) and [trees for models on our own cards](#own-card-tree). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 26 December: [a graph of example pictures against a simpler choice](#example-pictures-against-a-simpler-choice). Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form). Next: [Qwen 4 on December's path](docs/COORDINATION.md#qwen-4-on-decembers-path). The owner has agreed to its first part. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1592,3 +1592,17 @@ The stand-in answers from a list, so this shows that the code works and says not
 3. Then the rules say how many digits the run takes. Its study and its plans for growth are still to be written. The digits of the final reading only need the training images of that plan (`--grown-on`).
 4. Before that final reading, one sentence of the site has to change. `web/study-verdicts.js` says of final images "that no earlier step had used", also if other studies have used all of them. With `used_before` it only knows sets that were used in part. That needs a release.
 5. An open decision model cannot read a tree yet. That matters once one of them takes the same path.
+
+### 27 December 2026 · A clear answer of our own model counts, also when its form is off
+
+<a id="own-card-form"></a>Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-thread-wr0z11`, from `main` at `67f73005`. Nothing was paid. No earlier record or score changes, and hosted models are read as strictly as before.
+
+**Why.** Before [the first part](#own-card-tree) Qwen 4 read 250 digits by hand, and that check said stop. Without thinking it wrote one of five replies in another form than the one asked for. After the second try one digit in ten still had no answer. Yet nearly all of these replies name a digit clearly: mostly the item is there and only the frame `{"items": [...]}` around it is missing. The study would have counted them as misread digits. It had not been started.
+
+**What changed.** With one image per request there is no doubt what an answer is about. So it counts without the frame, with another name for the image, and with its confidence in quotes. A missing brace or comma does no harm either: each field is then looked up by its name. A question of a tree may be answered with the bare word (`only_item` in [`openai_client.py`](pipeline/providers/openai_client.py), [the rules](docs/TECHNICAL-REFERENCE.md#own-card-form)). A reply with two answers, or one that lacks a part, still counts as none. Every answer that was put in order keeps the model's own words in the run's record. What Qwen is asked stays the same to the letter.
+
+The owner wants this patched generally. So it holds for every chat model on our own cards, for digits and photos, and for the simple question, a graph and a tree. The older way to ask a tree's question takes the bare word as well (`ask` in [`answers.py`](pipeline/tree/answers.py)). The first part runs with the code of `efc13e76`. That one does not look up single fields yet, and none of the 25 replies that had stopped the check needed it. The second try stays as it was in December: only when no answer can be read, never because it is wrong, and the same for every method.
+
+**Why not a fixed form in the request.** Haiku had one from Anthropic in December, and LM Studio offers one too (`json_schema`). With Qwen models there are open reports that the answer then ends up in the field for the thoughts and the reply is empty ([with thinking](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/1773), [without](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/1971)). It would also change the request. It is worth a test before the full run, above all on another server.
+
+**Left.** The check by hand once more, shorter, then the first part. It runs from a prepared folder of this commit, as December's studies did, so the site itself is not released.

@@ -275,15 +275,20 @@ def restrict_schema(item: dict, version: str = VERSION) -> None:
         item["property_ordering"] = fields
 
 
-def parse(text: str) -> dict | None:
-    """Accept only a complete JSON reply. A duplicate key is ambiguous."""
+def load(text: str) -> object:
+    """The JSON of a complete reply. A duplicate key is ambiguous."""
     def unique(pairs):
         obj = dict(pairs)
         if len(obj) != len(pairs):
             raise ValueError("duplicate key")
         return obj
 
-    body = json.loads(text, object_pairs_hook=unique)
+    return json.loads(text, object_pairs_hook=unique)
+
+
+def parse(text: str) -> dict | None:
+    """Accept only a complete JSON reply."""
+    body = load(text)
     return body if isinstance(body, dict) and set(body) == {"items"} else None
 
 

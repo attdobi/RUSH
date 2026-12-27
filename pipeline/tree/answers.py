@@ -723,7 +723,9 @@ class RegistryRouter:
     def ask(self, image: ImageRef, questions: Sequence[Question]) -> RouterCall:
         from pipeline.labeling.image_prep import prepare_image_for_labeling
         from pipeline.providers.base import parse_label_json
+        from pipeline.providers.openai_client import bare_word
         from pipeline.providers.pricing import compute_call_cost
+        from pipeline.providers.registry import on_our_own_card
         from pipeline.providers.retries import retry_call
 
         if not questions:
@@ -771,10 +773,12 @@ class RegistryRouter:
         if self.provider == "gemini":
             parsed = self._label_client._extract_parsed_json(response)  # noqa: SLF001
         if parsed is None:
+            said = self._label_client._extract_text(response)  # noqa: SLF001
             try:
-                parsed = parse_label_json(self._label_client._extract_text(response))  # noqa: SLF001
+                parsed = parse_label_json(said)
             except ValueError:
-                parsed, error = {}, "parse_failed"
+                word = bare_word(said, (YES, NO)) if len(questions) == 1 and on_our_own_card(self.model_id) else None
+                parsed, error = ({"answer": word}, None) if word else ({}, "parse_failed")
         answers, probabilities = parse_router_answers(parsed, questions)
         if error is None and all(a == UNKNOWN for a in answers.values()):
             error = "no_usable_answers"

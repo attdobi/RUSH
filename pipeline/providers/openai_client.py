@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,7 +40,7 @@ from pipeline.providers._prompts import (
 )
 from pipeline.providers import kg_label
 from pipeline.providers.batch_results import (
-    batch_caption, batch_prompt, batch_results, example_pieces, in_order, validate_group,
+    batch_caption, batch_prompt, batch_results, example_pieces, image_alias, in_order, validate_group,
 )
 from pipeline.providers.base import (
     ClientConfig,
@@ -69,6 +70,51 @@ def only_json(text: str) -> str:
     """
     text = text.rpartition("</think>")[2]
     return text[text.find("{"):text.rfind("}") + 1]
+
+
+def bare_word(text: str, labels: Sequence[str]) -> str | None:
+    """The label in a reply that is that word and nothing else. The thoughts before it do not count."""
+    word = text.rpartition("</think>")[2].strip(" \n\"'`*.").lower()
+    return word if word in labels else None
+
+
+def _part(text: str, name: str) -> str | None:
+    """The value of one field, wherever it stands. None if the field is missing or comes twice."""
+    found = re.findall(rf"""["']?\b{name}["']?\s*[:=]\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([\w.]+))""", text)
+    return next(filter(None, found[0]), None) if len(found) == 1 else None
+
+
+def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] | None:
+    """What such a server's model says about the one image of a request, in the form that was asked for.
+
+    Anthropic and Google hold a model to that form, LM Studio does not. Without thinking Qwen 4 missed it in one
+    of five replies about a digit: no frame around the item, another name for the image, the confidence in
+    quotes. A tree's question it often answered with the bare word. With one image all of that is clear.
+    Where a brace or a comma is missing or too many, each field is looked up by its name.
+    An answer that lacks a part, or a reply with two answers, stays none.
+    """
+    if version != kg_label.BRIEF and (word := bare_word(text, labels)):
+        return {"image_id": image_alias(1), "label": word}
+    try:
+        said = kg_label.load(only_json(text))
+    except ValueError:
+        rest = text.rpartition("</think>")[2]
+        said = {name: part for name in ("label", "conf_score", "reasoning") if (part := _part(rest, name)) is not None}
+    if isinstance(said, dict) and "items" in said:
+        said = said["items"]
+        if isinstance(said, list):
+            said = said[0] if len(said) == 1 else None
+    if not isinstance(said, dict) or "label" not in said:
+        return None
+    item = {"image_id": image_alias(1), "label": str(said["label"]).strip().lower()}
+    if version == kg_label.BRIEF:
+        score = said.get("conf_score")
+        try:
+            item["conf_score"] = float(score) if isinstance(score, str) else score
+        except ValueError:
+            return None
+        item["reasoning"] = said.get("reasoning")
+    return item
 
 
 def reasoning_tokens(response: Any) -> int | None:
@@ -589,8 +635,9 @@ class OpenAIClient(LabelClient):
         complete = not compact or kg_label.finished(response, "choices")
         text = self._extract_text(response) if complete else ""
         raw_payload = self._serialize_response(response, api_params)
-        if compact and self.config.base_url is not None:
-            # A run keeps these words if there is no answer in them.
+        own = compact and self.config.base_url is not None
+        if own:
+            # A run keeps these words if there is no answer in them, or if it had to put them in order.
             raw_payload["own_reply"], text = text, only_json(text)
         if finish_reason(response) == "length":
             raw_payload["batch_parse_failure"] = "max_tokens"
@@ -604,6 +651,10 @@ class OpenAIClient(LabelClient):
         except (ValueError, TypeError):
             parsed = None
         items = parsed.get("items") if isinstance(parsed, dict) else None
+        if own and len(requests) == 1:
+            item = only_item(raw_payload["own_reply"], ontology.l1_classes, first.prompt_version)
+            raw_payload["put_in_order"] = item is not None and [item] != items
+            items = None if item is None else [item]
         return batch_results(requests, prepared_images, ontology, items, raw_payload,
                              elapsed=elapsed, attempts=attempts_holder["n"],
                              inputs=input_tokens, outputs=output_tokens, cached=cached_tokens,

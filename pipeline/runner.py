@@ -1180,6 +1180,8 @@ def run_labeling(
                 # cached vote says so — and carries the intra-rater flip rate.
                 llm_output["label_cache"] = dict(cache_meta)
                 label_vote["label_cache"] = dict(cache_meta)
+            if (response.raw_provider_payload or {}).get("put_in_order"):
+                llm_output["reply"] = response.raw_provider_payload["own_reply"]
             if taken_from:
                 llm_output["taken_from"] = label_vote["taken_from"] = taken_from
                 with cost_lock:
