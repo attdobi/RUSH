@@ -64,6 +64,18 @@ def test_every_policy_is_read_once_and_compared_with_what_needs_less(grown):
         reader.LOOKUP: (12, 18), reader.VOTE: (12, 0), reader.LOOKS["named"]: (12, 0), reader.LOOKS["random"]: (0, 0)}
 
 
+def test_words_can_also_grow_on_the_most_similar_images_alone(grown):
+    assert grown.read("--grew-on", "nearest") == 0
+    record = _record(grown)
+    right = {row["policy"]: row["right"] for row in record["results"]}
+    # The hard cases are read all the same, but nothing builds on them.
+    turned = reader.OVERRULED.format(LEVEL_0)
+    assert len(right) == 11 and (right[HARD], right[turned], right["graph"], right["tree"]) == (30, 30, 48, 48)
+    for name in ("against_second_look", "against_level_0"):
+        assert {arm: (one["right_before"], one["right_after"]) for arm, one in record[name].items()} == {
+            "graph": (30, 48), "tree": (30, 48)}
+
+
 def test_where_the_judge_is_mostly_wrong_in_training_a_count_overrules_it(grown):
     # Of the digits in doubt between 4 and 9 that it called a 9, only the 4s are on record here.
     again = {image: "9" for image in grown.doubts if image[2:6] in ("open", "tail")}
