@@ -733,6 +733,8 @@ class Runner:
                 look, same = self._listed(name), ("area", "models", *["plan"] * (step["kind"] != "final"))
                 if "look_again" not in look or any(step[k] != look[k] for k in same):
                     raise ValueError(f"{step['title']}: grows_on needs a second look of its judge at its images")
+                if look["look_again"].get("words"):
+                    raise ValueError(f"{step['title']}: it starts without words, and {name} has some, written by hand")
             if look := step.get("look_again"):
                 for name in _names(look["after"]):
                     self._record_of(name)

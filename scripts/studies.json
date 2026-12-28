@@ -453,9 +453,8 @@
     },
     {
       "id": "mnist-qwen4-growth",
-      "title": "Digits: a graph and a tree grow with Qwen 4",
-      "asks": "What do words add to a second look? Qwen 4 has read every digit once and has looked again at those in doubt between two labels, behind similar labeled digits and hard cases. On top of that a graph learns lines and a tree learns yes/no questions, for all pairs of labels at once, from the same mistakes and the same writer. Which of the two repairs more of the mistakes that are left, on digits that nothing has learned from?",
-      "waits_for": "words that help. In the small test of 28 December 2026 they made the second look worse, so nobody is paid to write before better ones have passed a free test. The owner’s word of that day covers at most $10 for the writer",
+      "title": "Digits: a graph and a tree grow from Qwen 4’s own mistakes",
+      "asks": "Can Qwen 4 improve by building a knowledge graph and a decision tree from its own mistakes? Both start empty, from the simple question, and nothing in them is written by hand. Qwen 4 has read every digit once and has looked again at those in doubt between two digits, beside six similar labeled ones. The mistakes that are left show which digits it still mixes up. There the graph learns lines on what tells the two apart, and the tree learns yes/no questions, from the same mistakes and the same writer. A change stays only if other digits get better by it. At the end the simple question, the similar digits alone, the graph and the tree read the same 4,000 digits that Haiku read in December.",
       "learner": "local/qwen4-35b-a3b",
       "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
       "estimate_usd": 10,
@@ -465,14 +464,14 @@
       "max_tokens": 2048,
       "steps": [
         {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "graph", "max_usd": 5,
-         "title": "A graph learns lines for each two labels, on top of the hard cases", "models": ["local/qwen4-35b-a3b"],
-         "grows_on": "mnist-qwen4-looks/hard"},
+         "title": "The graph learns lines for each two digits that get mixed up, on top of the six similar digits", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/nearest"},
         {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "tree", "max_usd": 5,
-         "title": "A tree learns yes/no questions for each two labels, on top of the same hard cases", "models": ["local/qwen4-35b-a3b"],
-         "grows_on": "mnist-qwen4-looks/hard"},
+         "title": "The tree learns yes/no questions for the same digits, on top of the same six", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/nearest"},
         {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.final.json", "id": "final",
-         "title": "The graph, the tree and every second look are compared on the final digits", "models": ["local/qwen4-35b-a3b"],
-         "grows_on": "mnist-qwen4-looks/hard", "policies": {"graph": "graph", "tree": "tree"}}
+         "title": "The simple question, the similar digits alone, the graph and the tree are compared on the final digits", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/nearest", "policies": {"graph": "graph", "tree": "tree"}, "options": ["--ways", "nearest"]}
       ]
     }
   ]
