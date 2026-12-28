@@ -324,6 +324,27 @@ def test_a_study_grows_a_graph_and_a_tree_on_its_second_look_and_tests_both(stud
     assert len(rows) == 11 and (rows["simple question"], rows["graph"], rows["tree"]) == (18, 48, 48)
 
 
+def test_growth_can_build_on_the_second_look_of_an_earlier_study(study, monkeypatch):
+    # So the free part can run first, and its answers say how many images the rest needs.
+    looks = study.folder.with_name("study-20260101T000000-aaaaaa")
+    study.folder.rename(looks)
+    study.folder.mkdir()
+    state = study.state | {"study_id": looks.name, "study": "looks", "steps": study.state["steps"][:2]}
+    (looks / "study.json").write_text(json.dumps(state))
+    earlier = {"id": "looks", "steps": study.study["steps"][:2]}
+    study.study["steps"], study.state["steps"] = study.study["steps"][2:], study.state["steps"][2:]
+    for one in study.study["steps"]:
+        one["grows_on"] = "looks/hard"
+    monkeypatch.setattr(run_study, "load_study", {"looks": earlier}.__getitem__)
+    study.check()
+    assert study.run() == 0
+    graph, tree, final = study.state["steps"]
+    assert graph["growth"]["kept"] == tree["growth"]["kept"] == 3
+    assert graph["answers_of"] == {"grows_on": f"{looks.name}: hard"}
+    assert {arm: one["right_after"] for arm, one in final["final"]["against_second_look"].items()} == {
+        "graph": 48, "tree": 48}
+
+
 @pytest.mark.parametrize("step, change", [
     (2, {"plan": "other.json"}), (2, {"models": [f"{QWEN}-low"]}), (3, {"grows_on": "first"}),
     (4, {"models": [f"{QWEN}-low"]}), (4, {"grows_on": "first"})])
