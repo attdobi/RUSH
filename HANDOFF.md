@@ -1680,7 +1680,7 @@ These three came after pull request 89, on the same branch.
 
 **The owner's rules** now stand [at the top of the coordination page](docs/COORDINATION.md#experiment-rules), with [the mistake they come from](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints). The free test of other words by hand is dropped.
 
-**What runs.** The free first half, `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, on both cards until about 10:20 UTC. Its answers lie where those of every study lie, in the data folder of the machine that serves the site. The growth takes all of them over and asks nobody again.
+**What ran.** The free first half, `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, on both cards until 10:25 UTC ([its result](#first-half-done)). Its answers lie where those of every study lie, in the data folder of the machine that serves the site. The growth takes all of them over and asks nobody again.
 
 **The method** is [frozen at commit `71c205c1`](docs/COORDINATION.md#frozen-method), before anything has grown. The Codex session may still change it before the first start. New in it since pull request 91:
 
@@ -1697,7 +1697,7 @@ These three came after pull request 89, on the same branch.
 
 **Left.**
 
-- The closing note after the first half, with the count of the mistakes in reach. [It says whether more digits are needed](docs/COORDINATION.md#in-reach), and that has to be settled with the owner before the start, for every model alike.
+- Done: the count after the first half. [December's digits are enough](docs/COORDINATION.md#first-half-result), for every model alike.
 - The growth, by the Codex session. Its pages need a site release. Until then it shows under Run as a side test.
 - Suggestions that nobody has approved: [Haiku with the same method](docs/COORDINATION.md#haiku-link), as the link to December, and one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway.
 
@@ -1718,3 +1718,14 @@ These three came after pull request 89, on the same branch.
 **Checked** on made-up records of a rehearsal, at desktop and phone width: a finished growth, one that is running, one in its final test, one that broke off, one whose tree kept nothing, and the first half alone. New page tests cover each title and each state.
 
 **Left.** The owner's yes for a release, best before the growth starts, so that it is followed in the right place. When a second model has a final reading, one table with a row for each model would be the next step.
+
+### 28 December 2026 · The free first half has ended, and December's digits are enough
+
+<a id="first-half-done"></a>Same thread and branch. Study `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, 05:33 to 10:25 UTC, all three steps complete, $0.
+
+- **Result:** on 26,278 digits the simple question gets 25,210 right, and with a second look beside six similar labeled digits it is 25,900. 378 mistakes are left, 225 of them in reach of a line or a question. [All numbers](EXPERIMENTS.md#qwen-4-decembers-digits).
+- **Size:** that is 12.3% of the digits in doubt, and [the rule](docs/COORDINATION.md#first-half-result) asks for more digits only below 11%. So the growth takes December's 18,068 training and 8,210 validation digits, for every model alike.
+- **Counted three times:** with `python -m scripts.compare_looks`, on the machine from the stored answers, and once more in this thread from the raw answers with a lookup of its own. All agree.
+- **The cards are free since 10:25 UTC.** The Codex session has the closing note and starts the growth itself, one time. This thread starts nothing.
+
+**Left.** The growth and its final reading, by the Codex session. After it, this thread checks the counts. The [page fix](#one-method-on-the-site) waits for the owner's yes.

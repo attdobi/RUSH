@@ -386,6 +386,22 @@ This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds
 - **The words by hand say nothing about learned rules.** They were [a mistake in the design](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints).
 - **The limits.** These are training digits, read once by one model. Beside them the vote of the seven most similar digits, which asks no model again, gets 4,509 right.
 
+<a id="qwen-4-decembers-digits"></a>**The same on all of December's digits that the graph and the tree may learn from: 98.6% right in place of 95.9%.** Study `study-20261228T053355-8de559`, 28 December, free, 4 hours and 51 minutes on our own cards. The 4,600 from above are among the 26,278, and 1,831 (7.0%) are in doubt. Two separate counts from the raw answers agree.
+
+| What Qwen 4 gets | Right of 26,278 | Repaired / spoiled against the question |
+| --- | ---: | ---: |
+| The simple question | 25,210, 95.9% | |
+| *No model:* the label of the most similar digit | 25,285, 96.2% | 898 / 823 |
+| *No model:* seven similar digits that all agree outvote Qwen 4 | 25,720, 97.9% | 609 / 99 |
+| **Similar digits alone,** six labeled ones beside each digit in doubt | 25,900, 98.6% | 707 / 17 |
+| On top of them six hard cases | 25,940, 98.7% | 739 / 9 |
+
+- **378 mistakes are left, and a line or a question can repair at most 225 of them,** 151 in training and 74 in validation. There the right label is one of the two in question. Another 93 are in doubt between two wrong labels, and 60 are never in doubt.
+- **So December's digits are enough.** The 225 are 12.3% of the digits in doubt (95% range 10.8 to 13.9), and [the rule fixed before the run](docs/COORDINATION.md#in-reach) asks for more digits only below 11%. That holds for every model alike.
+- **Most of them go one way.** Qwen 4 says 6 for 52 zeros, 16 eights and 15 fives, and 2 for 35 sevens. These four make up more than half of the 225.
+- **Hard cases help a little after all.** They get 87 digits right that similar digits alone get wrong, and lose 47 (p 0.0007). In the small test it was 10 and 9. [The method](docs/COORDINATION.md#frozen-method) was frozen without them before this was known, and it stays that way for every model.
+- **Three digits have no first answer** and count as wrong. No request was lost.
+
 ## Baseline on 1,000 images · 22 December 2026
 
 **The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.
