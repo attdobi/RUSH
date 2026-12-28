@@ -72,6 +72,8 @@ Photos of newer generators come in pairs, an AI picture made after a real one. [
 
 <a id="practice-plan"></a>A way of asking can be tried out on training images alone, so that no validation image is used up. [`build_practice_plan.py`](../scripts/build_practice_plan.py) draws a set for that, with every label equally often, in two halves that learn from each other. `--leave-out` names images that it must not take, for example those that a model has read before. The plan says that all of them are training images, so nothing found on it counts as a check.
 
+<a id="more-digits"></a>A growth run that needs more digits than MNIST has left can take some of the 50,000 that MNIST left out. [`build_more_digits.py`](../scripts/build_more_digits.py) draws them from the test files of [QMNIST](https://github.com/facebookresearch/qmnist) and adds them to a plan as training and validation digits. It never draws MNIST's own test digits, which come first in these files, or a digit that `--leave-out` names. All new digits of one writer get the same role. The final plan keeps its final digits and learns which digits train now. The labeled digits among which a [second look](#look-again) finds similar ones come from a plan of their own (`memory`), so they stay as they are.
+
 A third dataset, `Flagged_Digits`, belongs to the [hidden-rule test](graph-vs-tree-rule.md#the-hidden-rule-test), which the owner dropped on 22 December. No study in the list uses it. Its records stay readable, and [`build_hidden_rule.py`](../scripts/build_hidden_rule.py) made its image sets.
 
 Bold marks the default. `development_batches` shuffles the training list once and cuts it into steps, so no training image repeats and two steps of 20 cover the same images as one step of 40.
