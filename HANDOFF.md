@@ -1872,3 +1872,25 @@ These three came after pull request 89, on the same branch.
 
 - The result of that test. It decides how the graph uses a finding, and whether more of them are worth paying for.
 - Everything under [the entry above](#read-the-control-twice).
+
+### 28 December 2026 · The free test has run, and a small decision model reads next
+
+<a id="decision-model-next"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The free test of the 40 questions has run,** in the three steps of [the entry above](#findings-worth), from 16:29 to 17:31 UTC on our own cards. Both sessions have counted it from the raw answers, with the same numbers. The result is with the owner, and it stays out of Git until the owner has looked at it.
+
+**Three rules for the next version, the same for every model.** This thread broke the first two in its own plan for that test:
+
+1. *Choose a finding by what it brings at its place:* the mistakes it would repair there minus the right answers it would break. The difference it shows between two digits is no measure for that, because there can be many right answers for each mistake.
+2. *Measure a finding in exactly the form in which it is used.* A model can answer the same question differently when labeled pictures stand beside the image.
+3. *Read every chat model's replies with one reader.* A reply counts if it holds exactly one allowed answer, whatever stands around it.
+
+**Built, not in this pull request:** our own reader keeps to the third rule. It now also takes an answer in a list of one, in braces, as in `{"6"}`, and under a name of its own, as in `{"digit": "6"}`. Two different answers stay unclear. Both commits wait on a local branch for the next release, because the one that is ready was built and checked without them.
+
+**What reads next,** chosen by the owner: [a small open decision model](docs/COORDINATION.md#decision-model), on our own cards and for $0. It gives a probability for each answer and no words. The method stays as it is, and only the model changes. The Codex session starts everything.
+
+**Left.**
+
+- Compare the frozen version of that run with our notes, look for lost answers in the first few hundred, and count it again when it ends.
+- Give the labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) the number of their picture, in the form that the run has shown to work.
+- Everything under [the entry above](#findings-worth), apart from the test itself.
