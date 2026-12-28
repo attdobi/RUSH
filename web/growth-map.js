@@ -132,6 +132,9 @@
   // with 20 and grows with the run. When the run is over, its iterations fill the circle.
   const dial = (done, of, over) => (over ? Math.max(3, done) : Math.min(of, Math.max(20, 10 * Math.ceil((done + 2) * 0.13))));
 
+  // On a smaller stage no dot has a place.
+  const SMALLEST = 80;
+
   // Where each dot goes. Every iteration has a slice, and its dots fill the slice from the inside out.
   // The drafts of a pool are placed by what came of them, the best ones next to the question.
   function layout(steps, of, width, height) {
@@ -218,7 +221,7 @@
 
     function draw() {
       const { width, height } = stage.getBoundingClientRect();
-      if (!width || !height) return;
+      if (Math.min(width, height) < SMALLEST) return; // While the view opens. The observer calls again.
       placed = layout(steps, places, width, height);
       const { cx, cy, far, near, slice, dots, at, size } = placed;
       svg.replaceChildren();
@@ -286,5 +289,5 @@
     say(placed?.dots.filter((d) => d.kept).pop() || null);
   }
 
-  window.rushGrowthMap = { mount, graphSteps, treeSteps, draftList, layout, dial };
+  window.rushGrowthMap = { mount, graphSteps, treeSteps, draftList, layout, dial, SMALLEST };
 })();

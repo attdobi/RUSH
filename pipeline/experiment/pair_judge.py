@@ -11,11 +11,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 import subprocess
 import sys
-from typing import Protocol
+from typing import Any, Protocol
 
 from pipeline.experiment import judge_pass, look_again
 from pipeline.experiment.look_again import Part
-from pipeline.experiment.pair_growth import Answers, Case, Form, Graph
+from pipeline.experiment.pair_growth import Answers, Case, Form, Graph, Said
 from pipeline.manifest import SampleRecord
 from pipeline.providers.batch_results import NO_USABLE_ANSWER
 from pipeline.providers.ontology import get_ontology
@@ -46,6 +46,11 @@ class Record(Protocol):
 
     def answered(self, call: RouterCall, stage: str, k: int) -> None:
         """The judge has answered one question."""
+
+
+def said_in(vote: Mapping[str, Any]) -> Said:
+    """What a row of the labeling script says."""
+    return Said(vote.get("label"), vote.get("justification") or "", vote.get("confidence"))
 
 
 def image_ref(record: SampleRecord, area: str) -> ImageRef:
@@ -116,8 +121,7 @@ class PairJudge:
                        stopped=lambda: self.stopping)
         self._must_have_answered(images, got.missing.get(self.name, ()))
         votes = look_again.votes([self.root / "data" / "runs" / run for run in got.run_ids], self.task.classes)
-        return {image: (vote.get("label"), vote.get("justification") or "")
-                for image in images for vote in [votes.get(image, {})]}
+        return {image: said_in(votes.get(image, {})) for image in images}
 
     def _question(self, stage: str, k: int, asked: Sequence[tuple[Case, tuple[str, ...]]]) -> Answers:
         """One yes/no question about each image."""
@@ -144,7 +148,7 @@ class PairJudge:
                 jobs.append(jobs[at])
                 continue
             answer = member.answers.get(qid)
-            said[member.image_id] = (answer if answer in BRANCHES else None, member.reasons.get(qid) or "")
+            said[member.image_id] = Said(answer if answer in BRANCHES else None, member.reasons.get(qid) or "")
             if member.error in GIVEN_UP:
                 given_up[self.name, member.image_id] = member.error
             elif answer not in BRANCHES:

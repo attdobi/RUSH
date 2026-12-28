@@ -1,11 +1,12 @@
 """The records of a graph and a tree that grow for all pairs at once, as the site reads them."""
 from collections import Counter
+from dataclasses import replace
 import json
 
 import pytest
 
 from pipeline.experiment import pair_growth as growth
-from pipeline.experiment.pair_growth import Graph, Tree
+from pipeline.experiment.pair_growth import Graph, Said, Tree
 from pipeline.experiment.pair_records import SECOND_LOOK, GraphRecord, Scores, TreeRecord, graph_of, tree_of
 from pipeline.experiment.pair_writer import Reply, Written
 from pipeline.providers.kg_label import example_pictures
@@ -13,7 +14,7 @@ from pipeline.scoring.tasks import task_for_area
 from pipeline.tree.answers import Answer, ImageRef
 from pipeline.tree.model import YES, DecisionTree, question_id
 from pipeline.tree.trace import load_traces
-from pipeline.web import handlers_experiment, handlers_policy, handlers_tree, policy_origins
+from pipeline.web import change_images, handlers_experiment, handlers_policy, handlers_tree, policy_origins
 from tests.test_pair_growth import BAR, FIRST, OPEN, SWAPS, TAIL, USELESS, Judge, _cases
 
 AREA, JUDGE, WRITER = "MNIST_Digits", "local/qwen4-35b-a3b", "openai/gpt-6.3-astra-medium"
@@ -25,19 +26,24 @@ FORMS = pytest.mark.parametrize("form", [Graph, Tree])
 
 
 def _record(tmp_path, form):
-    cases = _cases(form, "v", 5)
+    cases = [replace(case, why="Look 2.", sure=0.8) for case in _cases(form, "v", 5)]
     truth = {**SURE, **{case.image: case.truth for case in cases}}
     # At first the plain 9s were 4s. The second look repairs these ten.
     first = {**SURE, **{case.image: "4" if "plain" in case.image else case.said for case in cases}}
-    scores = Scores(JUDGE, task_for_area(AREA), truth, first)
+    scores = Scores(JUDGE, task_for_area(AREA), truth, {
+        image: Said(label, "Look 1.", 0.8) for image, label in first.items()})
     about = {"area": AREA, "seed": 42, "drafter_model": WRITER, "max_cost_usd": 5.0, "notes": {}}
     if isinstance(form, Graph):
+        files = {case.image: f"digits/{case.image}.png" for half in "ab" for case in _cases(form, half)}
+        (tmp_path / "m.jsonl").write_text("".join(json.dumps(dict(
+            sample_id=image, label=label, truth_tier="gold", split="dev_golden", repo_rel_path=f"digits/{image}.png"))
+            + "\n" for image, label in {**truth, **{
+                case.image: case.truth for half in "ab" for case in _cases(form, half)}}.items()))
         hard = {pair: [(label, f"digits/{label}.png") for label in pair.split("|")] for pair in ("4|9", "2|7")}
-        return GraphRecord(tmp_path, "exp-20261228T000000-aaaaaa", scores, hard=hard, run_number=26, **about), cases
-    votes = [{image: {"confidence": 0.8, "justification": f"Look {n}."} for image in some}
-             for n, some in enumerate((truth, [case.image for case in cases]), 1)]
+        return GraphRecord(tmp_path, "exp-20261228T000000-aaaaaa", scores, manifest=tmp_path / "m.jsonl", hard=hard,
+                           files=files, run_number=26, **about), cases
     return TreeRecord(
-        tmp_path, "texp-20261228T000000-aaaaaa", scores, question="Which digit is it?", votes=votes,
+        tmp_path, "texp-20261228T000000-aaaaaa", scores, question="Which digit is it?",
         images={image: ImageRef(image, tmp_path / f"{image}.png", image) for image in truth},
         pairs={case.image: case.pair for case in cases}, **about), cases
 
@@ -53,7 +59,8 @@ def _grow(tmp_path, form, *texts, refuse=(), stop_in=None):
         record.open(k + 1, f"round {k}")
         for sheet in sheets:
             wanted = [Written(text, f"Why: {text}") for text in texts[k - 1][sheet.pair]]
-            record.written(k + 1, sheet, Reply(wanted, [USED], [{"role": "user", "content": "..."}], "raw", None))
+            raw = json.dumps([one._asdict() for one in wanted])
+            record.written(k + 1, sheet, Reply(wanted, [USED], [{"role": "user", "content": "..."}], raw, None))
         if k == stop_in:
             raise KeyboardInterrupt
         return {sheet.place: texts[k - 1][sheet.pair] for sheet in sheets}
@@ -172,6 +179,36 @@ def test_a_graph_has_four_kinds_of_nodes(tmp_path):
         (OPEN, 4), (TAIL, 4), (BAR, 4)}
 
 
+def test_the_site_shows_what_a_line_was_written_from_and_which_answers_a_step_turned(tmp_path):
+    _, state = _grow(tmp_path, Graph(), *TEXTS)
+    key, cycles = state["experiment_id"], state["cycles"]
+    # Each step has the answer to every validation image after it, as the record counts them.
+    steps = change_images.changes(tmp_path, key)["steps"]
+    assert [(step["k"], step["n"], step["right"]["n"], step["wrong"]["n"]) for step in steps] == [
+        (1, 40, 10, 0), (2, 40, 5, 0), (3, 40, 10, 0)]
+    assert {(card["truth"], *card["said"]) for card in steps[1]["right"]["images"]} == {("4", "9", "4")}
+    found = change_images.one(tmp_path, key, "2", "v-open-open0")
+    assert (found["votes"][0]["label"], found["before"][0]["label"]) == ("4", "9")
+    assert (found["votes"][0]["justification"], found["before"][0]["justification"]) == ("I looked.", "Look 2.")
+    # The training images as they stood when the texts were written, also when one opens a single one.
+    assert [(len(c["train_ids"]), c["n_misaligned"]) for c in cycles[2:]] == [(24, 12), (24, 8)]
+    assert change_images.one(tmp_path, key, "2", "a-open-open0")["votes"][0]["label"] == "9"
+    # Every line has the images of its own writer, although all lines of a step were decided together.
+    assert [len(c["anchors"]) for c in cycles[2:]] == [8, 8]
+    rules = change_images.rules(tmp_path, AREA, "v26.3")["rules"]
+    shown = {rule: {image["id"].split("-")[1] for image in one["from"]["images"]}
+             for rule, one in rules.items() if one.get("from", {}).get("images")}
+    assert shown == {"MD.boundary.4_vs_9.line_1": {"open", "tail"}, "MD.boundary.4_vs_9.line_2": {"tail"},
+                     "MD.boundary.2_vs_7.line_1": {"bar"}}
+    assert rules["MD.boundary.4_vs_9.line_1"]["from"]["images"][0]["src"].startswith("digits/a-")
+    # Nobody was asked for these copies, so they cost nothing and are in no list of runs.
+    assert {row["role"] for row in state["spend"]["rows"]} == {"drafter"}
+    assert not list(tmp_path.glob("data/runs/*/run_manifest.json"))
+    # The step without words says what it is.
+    assert cycles[1]["note"] == SECOND_LOOK and "learned" not in cycles[1]
+    assert [edit["path"] for edit in cycles[1]["edit_summary"]] == ["MD.boundary.2_vs_7.md", "MD.boundary.4_vs_9.md"]
+
+
 def test_every_version_of_a_tree_leads_each_validation_image_where_the_run_counted_it(tmp_path):
     form = Tree()
     record, state = _grow(tmp_path, form, *TEXTS)
@@ -211,3 +248,6 @@ def test_the_site_shows_what_a_question_was_written_from_and_what_it_turned(tmp_
     assert {node: (one["k"], one["was"], one["says"], one["right"]["n"], one["wrong"]["n"])
             for node, one in learned.items()} == {
         "r.9.y": (2, "9", ["4"], 5, 0), "r.9.y.n": (3, "9", ["4"], 5, 0), "r.2.y": (3, "2", ["7"], 5, 0)}
+    # The mistakes that the writer saw, and after them the right answers of both labels.
+    assert [(len(learned[node]["from"]), learned[node]["from"][0]["truth"], learned[node]["from"][0]["src"][:3])
+            for node in ("r.9.y", "r.2.y")] == [(12, "4", "/a-"), (8, "7", "/b-")]

@@ -126,7 +126,7 @@ FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
                 "against_control", "controls_against_simple",
                 "against_surest_pictures", "against_random_pictures", "picture_sets",
-                "against_second_look", "against_level_0", "level_0_against")
+                "against_second_look", "against_overruled", "against_level_0", "level_0_against")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
@@ -325,11 +325,13 @@ def pairs_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
 
 
 def pair_final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str], budget: float,
-                       live: bool, folder: Path, look: dict, memory: Path) -> list[str]:
-    """The final images with what has grown for all pairs. ``folder`` and ``look`` are as in :func:`pairs_command`."""
+                       live: bool, folder: Path, look: dict, again: list[Path], memory: Path) -> list[str]:
+    """The final images with what has grown for all pairs. ``folder``, ``look`` and ``again`` are as in
+    :func:`pairs_command`."""
     argv = [*_worker("run_pair_final.py", step, plan, manifest), "--models", ",".join(_readers(step)),
             "--reading-id", key, "--concurrency", str(_at_once(step)), "--max-cost-usd", f"{budget:.4f}",
-            "--look-alikes", str(folder / "look-alikes.jsonl"), "--memory", str(memory), "--grew-on", look["way"]]
+            "--look-alikes", str(folder / "look-alikes.jsonl"), "--looked-again", *map(str, again),
+            "--memory", str(memory), "--grew-on", look["way"]]
     for name, run in policies.items():
         argv += ["--policy", f"{name}={run}"]
     return argv + step.get("options", []) + _paid(live)
@@ -874,15 +876,15 @@ class Runner:
         return path, {name: some for name, ids in images.items() if (some := [i for i in ids if i in shown])}
 
     def _looked(self, step: dict) -> dict:
-        """What a step with ``grows_on`` needs of the second look: the folder of its study and its record."""
+        """What a step with ``grows_on`` needs of the second look: the folder of its study, its record and its runs."""
         look = self._record_of(step["grows_on"])
-        return {"folder": self.folder.with_name(look.get("study_id", self.folder.name)), "look": look["look_again"]}
+        return {"folder": self.folder.with_name(look.get("study_id", self.folder.name)), "look": look["look_again"],
+                "again": [path.parent for path in self._first_answers(step["grows_on"])[0]]}
 
     def _pairs(self, step: dict, key: str, budget: float) -> list[str]:
         """The command that grows for all pairs."""
-        return pairs_command(
-            step, *self._files(step), key=key, budget=budget, live=self.live, archives=self.archives,
-            **self._looked(step), again=[path.parent for path in self._first_answers(step["grows_on"])[0]])
+        return pairs_command(step, *self._files(step), key=key, budget=budget, live=self.live,
+                             archives=self.archives, **self._looked(step))
 
     def _named(self, record: dict, key: str) -> str:
         """The run is on the record before it starts, so the site can follow it."""

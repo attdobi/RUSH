@@ -19,13 +19,14 @@ from typing import Any
 from pipeline import experiment as exp
 from pipeline.experiment import pair_writer
 from pipeline.experiment.pair_growth import (
-    CHECK, ROUNDS, TRAINING, VALIDATION, Case, Draft, Graph, Round, Sheet, Tree, in_doubt_question,
+    CHECK, ROUNDS, TRAINING, VALIDATION, Case, Draft, Graph, Round, Said, Sheet, Tree, in_doubt_question,
 )
 from pipeline.experiment.spend import graph_spend, tree_spend
 from pipeline.experiment.start_digits import ROOT, _node
 from pipeline.providers.kg_label import BY_EXAMPLE, with_examples
 from pipeline.providers.pricing import compute_call_cost
 from pipeline.scoring.cost_ledger import build_cost_row
+from pipeline.scoring.run_scoring import run_scoring
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import trace
 from pipeline.tree.answers import Answer, AnswerStore, ImageRef, RouterCall
@@ -41,17 +42,24 @@ ALPHA = 0.05
 SECOND_LOOK = "An image in doubt between two labels is read again, next to labeled pictures of both."
 
 
+def said(cases: Iterable[Case]) -> dict[str, Said]:
+    return {case.image: Said(case.said, case.why, case.sure) for case in cases}
+
+
 class Scores:
     """How a judge does on all validation images. An image without a usable answer counts as wrong."""
 
-    def __init__(self, judge: str, task: ScoringTask, truth: Mapping[str, str], first: Mapping[str, str]) -> None:
+    def __init__(self, judge: str, task: ScoringTask, truth: Mapping[str, str], first: Mapping[str, Said]) -> None:
         """``first`` holds the answers to the simple question. The cases of a step stand in for them."""
         self.judge, self.task, self.truth, self.first = judge, task, dict(truth), first
 
+    def said(self, cases: Iterable[Case] = ()) -> dict[str, Said]:
+        """The answer to every validation image, with these cases."""
+        return {image: self.first.get(image, Said(None)) for image in self.truth} | said(cases)
+
     def _votes(self, cases: Iterable[Case]) -> list[dict[str, Any]]:
-        said = {image: self.first.get(image) for image in self.truth} | {case.image: case.said for case in cases}
-        return [{"image_id": image, "model_id": self.judge, "label": label or self.task.abstain}
-                for image, label in said.items()]
+        return [{"image_id": image, "model_id": self.judge, "label": one.answer or self.task.abstain}
+                for image, one in self.said(cases).items()]
 
     def _compare(self, before: Iterable[Case], after: Iterable[Case]) -> dict[str, Any]:
         return exp.gate_comparison(self._votes(before), self._votes(after), self.truth, task=self.task, basis="all")
@@ -137,10 +145,10 @@ class Record:
                      **({} if tried is None else {"test_candidate": self.scores.metrics(tried)})}, **more)
         self.save()
 
-    def simple_question(self) -> None:
+    def simple_question(self, **more: Any) -> None:
         """Step 0."""
         self.open(0, "the simple question")
-        self._close("baseline", (), kind="baseline")
+        self._close("baseline", (), kind="baseline", **more)
 
     def written(self, k: int, sheet: Sheet, reply: pair_writer.Reply) -> None:
         """What the writer got and gave for one place, and what that cost. Several can come in at the same time."""
@@ -220,6 +228,10 @@ def graph_files(labels: Iterable[str], learned: Mapping[str, Sequence[str]],
     return files
 
 
+def _added(nodes: Iterable[str]) -> list[dict[str, str]]:
+    return [{"path": f"{node}.md", "change": "added"} for node in nodes]
+
+
 def _links(files: Mapping[str, str], version: str) -> list[dict[str, Any]]:
     """``edges.json``: the links that the files of the nodes name."""
     links = []
@@ -246,9 +258,11 @@ def graph_of(folder: Path) -> Graph:
 class GraphRecord(Record):
     texts = "n_rules"
 
-    def __init__(self, root: Path, key: str, scores: Scores, *, area: str,
-                 hard: Mapping[str, Sequence[tuple[str, str]]], run_number: int, **about: Any) -> None:
-        self.root, self.area, self.hard = root, area, hard
+    def __init__(self, root: Path, key: str, scores: Scores, *, area: str, manifest: Path,
+                 hard: Mapping[str, Sequence[tuple[str, str]]], files: Mapping[str, str], run_number: int,
+                 **about: Any) -> None:
+        """``files`` holds the paths of the training images in doubt, as the manifest has them."""
+        self.root, self.area, self.manifest, self.hard, self.files = root, area, manifest, hard, files
         super().__init__(exp.experiments_root(root) / key, scores, area=area, run_number=run_number, base_version=START,
                          base_generator=f"{area}.{START}", current_version=START, cold_start=True, passes=[],
                          gate_mode="metric_only", test_n=len(scores.truth), **about)
@@ -280,17 +294,43 @@ class GraphRecord(Record):
         return {"new_version": version, "generator_before": f"{self.area}.{before}",
                 "generator_after": f"{self.area}.{version}"}
 
+    def _answers(self, name: str, said: Mapping[str, Said]) -> str:
+        """The answers as they stand, in a folder like that of a labeling run, where the site opens them one by one.
+
+        Nobody was asked for it, so it has no cost, and no manifest that would list it as a run.
+        """
+        run_id = f"{self.folder.name}-{name}"
+        folder = self.root / "data" / "runs" / run_id
+        folder.mkdir(parents=True)
+        with (folder / "label_votes.jsonl").open("w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps({
+                "run_id": run_id, "image_id": image, "model_id": self.scores.judge, "labeler_id": self.scores.judge,
+                "label": one.answer, "confidence": one.sure, "justification": one.why}) + "\n"
+                for image, one in said.items() if one.answer)
+        run_scoring(run_id, self.root, manifest=self.manifest, task=self.scores.task, policy_graph_version=self.area)
+        return run_id
+
+    def simple_question(self) -> None:
+        super().simple_question(test_run_id=self._answers("k0", self.scores.said()))
+
     def second_look(self, cases: Sequence[Case], rule: Mapping[str, Any]) -> None:
         """Step 1. Its nodes are the pairs with their hard cases. They have no words yet."""
         self.open(1, "the second look")
-        self._close("accepted" if rule["pass"] else "skipped", cases, gate=_gate(rule), learned=[
-            {"accepted": rule["pass"], "change": "added", "kind": "node", "node_id": pair_id(pair),
-             "title": " or ".join(_labels(pair)), "rule": BY_EXAMPLE} for pair in sorted(self.hard)],
-            **(self._keep(1, {}) if rule["pass"] else {}))
+        self._close("accepted" if rule["pass"] else "skipped", cases, gate=_gate(rule), note=SECOND_LOOK,
+                    candidate_run_id=self._answers("k1", self.scores.said(cases)),
+                    edit_summary=_added(map(pair_id, sorted(self.hard))), **(self._keep(1, {}) if rule["pass"] else {}))
+
+    def _shown(self, cases: Iterable[Case], node: str) -> list[dict[str, Any]]:
+        """Training images that the writer of a node saw."""
+        return [{"image_id": case.image, "repo_rel_path": self.files[case.image], "sme_truth": case.truth,
+                 "written_for": node,
+                 "votes": [{"model": self.scores.judge, "label": case.said, "confidence": case.sure}]}
+                for case in cases]
 
     def round(self, one: Round, form: Graph) -> None:
         """A step after the second one, once the round is over."""
-        k, learned = one.k + 1, []
+        k, learned, lines = one.k + 1, [], {
+            place: f"{pair_id(place)}.line_{len(form.told(place)) + (not one.kept)}" for place in one.chosen}
         for place, n, draft, status in self._drafts(one):
             (first, second), checked = _labels(place), draft is one.chosen.get(place)
             title = f"{first} or {second}"
@@ -301,12 +341,19 @@ class GraphRecord(Record):
                 "trial": {"step": k, "n_images": len(draft.after), "fixed": draft.fixed, "broke": draft.broken,
                           "net": draft.net}})
             if checked:
-                line = len(form.told(place)) + (not one.kept)
                 learned.append({"accepted": one.kept, "change": "added", "kind": "node", "title": title,
-                                "rule": draft.text, "node_id": f"{pair_id(place)}.line_{line}"})
-        self._close("accepted" if one.kept else "skipped", one.checks, tried=one.tried, learned=learned,
-                    **({"gate": _gate(one.rule)} if one.rule else {"note": "No text helped on the training images."}),
-                    **(self._keep(k, form.learned) if one.kept else {}))
+                                "rule": draft.text, "node_id": lines[place]})
+        wrote = [(sheet, lines[sheet.place]) for sheet in one.sheets if sheet.place in lines]
+        self._close(
+            "accepted" if one.kept else "skipped", one.checks, tried=one.tried, learned=learned,
+            train_ids=[case.image for case in one.writing], n_misaligned=sum(not case.right for case in one.writing),
+            train_run_id=self._answers(f"k{k}-training", said(one.writing)),
+            anchors=[row for sheet, node in wrote for row in self._shown(sheet.wrong, node)],
+            aligned_anchors=[row for sheet, node in wrote for row in self._shown(sheet.right, node)],
+            **({"gate": _gate(one.rule), "edit_summary": _added(lines.values()),
+                "candidate_run_id": self._answers(f"k{k}", self.scores.said(one.tried))} if one.rule else
+               {"note": "No text helped on the training images."}),
+            **(self._keep(k, form.learned) if one.kept else {}))
 
 
 # ---- a tree ----------------------------------------------------------------
@@ -340,13 +387,9 @@ class TreeRecord(Record):
     texts = "n_questions"
 
     def __init__(self, root: Path, key: str, scores: Scores, *, area: str, question: str,
-                 images: Mapping[str, ImageRef], pairs: Mapping[str, str],
-                 votes: Sequence[Mapping[str, Mapping[str, Any]]], **about: Any) -> None:
-        """``images`` are the validation images and ``pairs`` the two labels of those in doubt.
-
-        ``votes`` holds the judge's rows of the first answer and of the second look, each by image.
-        """
-        self.area, self.question, self.images, self.pairs, self.votes = area, question, images, pairs, votes
+                 images: Mapping[str, ImageRef], pairs: Mapping[str, str], **about: Any) -> None:
+        """``images`` are the validation images and ``pairs`` the two labels of those in doubt."""
+        self.area, self.question, self.images, self.pairs = area, question, images, pairs
         self.learned_in: dict[str, int] = {}    # The step that added the question of a place.
         self.checks: Sequence[Case] = ()        # The validation images in doubt as they stand.
         super().__init__(
@@ -382,12 +425,10 @@ class TreeRecord(Record):
             answer=answer, probability=sure, reason=reason, source=source, phase="root", cost_usd=0.0,
             recorded_at=exp.utcnow_iso()))
 
-    def _root_answers(self, tree: DecisionTree, said: Mapping[str, str | None], votes: Mapping[str, Mapping[str, Any]]
-                      ) -> None:
-        for image in self.images:
-            vote = votes.get(image, {}) if said.get(image) else {}
-            self._put(image, tree.node(ROOT_ID).question_id, said.get(image) or UNKNOWN, "judge_votes",
-                      vote.get("confidence"), vote.get("justification"))
+    def _root_answers(self, tree: DecisionTree, cases: Iterable[Case] = ()) -> None:
+        for image, one in self.scores.said(cases).items():
+            self._put(image, tree.node(ROOT_ID).question_id, one.answer or UNKNOWN, "judge_votes", one.sure,
+                      one.why or None)
 
     def policy(self, form: Tree, version: str = "t0") -> DecisionTree:
         """The tree, whose root also says that there is a second look."""
@@ -420,7 +461,7 @@ class TreeRecord(Record):
 
     def simple_question(self) -> None:
         tree = DecisionTree.digit_root(area=self.area, classes=self.scores.task.classes, question=self.question)
-        self._root_answers(tree, self.scores.first, self.votes[0])
+        self._root_answers(tree)
         self._keep(tree, Tree())
         self.state["base_tree"] = self.state["current_tree"]
         super().simple_question()
@@ -430,8 +471,8 @@ class TreeRecord(Record):
         self.open(1, "the second look")
         self.checks = cases
         if rule["pass"]:
-            tree, again = self.policy(Tree(), "t1"), {case.image: case.said for case in cases}
-            self._root_answers(tree, {**self.scores.first, **again}, {**self.votes[0], **self.votes[1]})
+            tree = self.policy(Tree(), "t1")
+            self._root_answers(tree, cases)
             self._keep(tree, Tree())
         self._close("accepted" if rule["pass"] else "skipped", cases, gate=_gate(rule), splits=[],
                     note=SECOND_LOOK, tree_before="t0", tree_after=self.state["current_tree"]["version"])

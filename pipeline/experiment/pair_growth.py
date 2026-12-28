@@ -45,14 +45,21 @@ class Case:
     said: str | None        # None without a usable answer, which counts as wrong.
     place: str | None       # Where a text can help next. None: the tree has lost this image.
     why: str = ""           # The judge's own short reason.
+    sure: float | None = None
 
     @property
     def right(self) -> bool:
         return self.said == self.truth
 
 
-# What the judge answers, and its reason.
-Said = tuple[str | None, str]
+class Said(NamedTuple):
+    """What the judge answers: a label, or yes or no. None if it was no usable answer."""
+
+    answer: str | None
+    why: str = ""
+    sure: float | None = None
+
+
 Answers = Mapping[str, Said]
 # ``ask(stage, round, [(case, texts), ...])`` asks about each image with the texts that go along.
 Ask = Callable[[str, int, Sequence[tuple[Case, tuple[str, ...]]]], Answers]
@@ -87,6 +94,7 @@ class Sheet(NamedTuple):
 @dataclass
 class Round:
     k: int
+    writing: list[Case]             # The half that the texts were written from, as it stood.
     sheets: list[Sheet]
     drafts: dict[str, list[Draft]]
     chosen: dict[str, Draft]
@@ -119,7 +127,8 @@ class Graph:
         return (*self.told(place), text)
 
     def answered(self, cases: Iterable[Case], answers: Answers, gives: None = None) -> tuple[list[Case], None]:
-        return [replace(case, said=answers[case.image][0], why=answers[case.image][1]) for case in cases], None
+        return [replace(case, said=said, why=why, sure=sure)
+                for case in cases for said, why, sure in [answers[case.image]]], None
 
     def keep(self, place: str, draft: Draft) -> None:
         self.learned.setdefault(place, []).append(draft.text)
@@ -155,21 +164,24 @@ class Tree:
 
     def answered(self, cases: Iterable[Case], answers: Answers, gives: tuple[str, str] | None = None
                  ) -> tuple[list[Case], tuple[str, str]]:
-        """Without ``gives``, yes and no stand for the most frequent label among the images that got this answer.
+        """Yes and no stand for one label of the pair each, so the answer always matters.
 
-        If two are equally frequent, the label that the branch had stays.
+        Without ``gives`` it is the way around that gives more right answers here. If both give as many, no keeps the
+        label that the branch had.
         """
         cases = list(cases)
         if gives is None:
-            counts = {answer: Counter(case.truth for case in cases if answers[case.image][0] == answer)
-                      for answer in BRANCHES}
-            before = cases[0].said
-            gives = tuple(min(some, key=lambda label: (-some[label], label != before, label), default=before)
-                          for some in counts.values())
+            first, second = cases[0].pair.split("|")
+
+            def right(gives: tuple[str, str]) -> int:
+                labels = dict(zip(BRANCHES, gives))
+                return sum(labels.get(answers[case.image].answer) == case.truth for case in cases)
+
+            gives = max(((first, second), (second, first)), key=lambda gives: (right(gives), gives[1] == cases[0].said))
         labels, after = dict(zip(BRANCHES, gives)), []
         for case in cases:
-            answer, why = answers[case.image]
-            after.append(replace(case, said=labels.get(answer), why=why,
+            answer, why, sure = answers[case.image]
+            after.append(replace(case, said=labels.get(answer), why=why, sure=sure,
                                  place=f"{case.place}{answer[0]}" if answer in labels else None))
         return after, gives
 
@@ -212,6 +224,24 @@ Form = Graph | Tree
 
 def in_doubt_question(pair: str) -> str:
     return _IN_DOUBT.format(*pair.split("|"))
+
+
+def mostly_wrong(cases: Iterable[Case]) -> dict[str, str]:
+    """The branches of a tree without questions where the judge is wrong more often than right, and the label to give
+    there instead.
+
+    It takes no words. So it shows how much of what a tree gains comes from these counts alone.
+    """
+    counts = defaultdict(Counter)
+    for case in cases:
+        if case.said is not None:
+            counts[case.pair, case.said][case.truth] += 1
+    other = {}
+    for (pair, said), some in counts.items():
+        label = max(pair.split("|"), key=some.__getitem__)
+        if some[label] >= ENOUGH and some[label] > some[said]:
+            other[Tree.place(pair, said)] = label
+    return other
 
 
 def _at(cases: Iterable[Case]) -> dict[str, list[Case]]:
@@ -291,7 +321,7 @@ def grow(form: Form, halves: tuple[Sequence[Case], Sequence[Case]], checks: Sequ
                 changed = [(old.right, new.right) for old, new in zip(there[place], one.after)]
                 one.fixed, one.broken = changed.count((False, True)), changed.count((True, False))
         chosen = {place: best for place, some in drafts.items() if (best := _best(some))}
-        one = Round(k, sheets, drafts, chosen, None, checks, checks)
+        one = Round(k, halves[writing], sheets, drafts, chosen, None, checks, checks)
         if chosen:
             texts = {place: best.text for place, best in chosen.items()}
             one.tried = _with(form, checks, chosen, ask(VALIDATION, k, asked(checks, texts)))

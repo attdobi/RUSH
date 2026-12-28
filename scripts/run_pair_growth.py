@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import judge_pass, look_again, pair_growth, pair_writer  # noqa: E402
 from pipeline.experiment.pair_growth import Case, Graph, Sheet, Tree  # noqa: E402
-from pipeline.experiment.pair_judge import PairJudge, Stopped, image_ref  # noqa: E402
+from pipeline.experiment.pair_judge import PairJudge, Stopped, image_ref, said_in  # noqa: E402
 from pipeline.experiment.pair_records import GraphRecord, Scores, TreeRecord  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.manifest import load_records  # noqa: E402
@@ -86,25 +86,22 @@ class Growth:
         if len(lost) > exp.allowed_unanswered(len(in_doubt)):
             raise ValueError(f"The second look has no answer for {len(lost)} of {len(in_doubt)} images in doubt.")
         self.scores = Scores(judge, self.task, {image: self.truth[image] for image in plan["gate_ids"]},
-                             {image: vote["label"] for image, vote in votes[0].items()})
+                             {image: said_in(vote) for image, vote in votes[0].items()})
         self.writer = pair_writer.Writer(
             args.area, self.form, {image: self.records[image].absolute_path for image in in_doubt}, model=args.writer,
             chat=None if self.live else rehearsal)
-        self.record = self.judge.record = self._record(plan, votes)
+        self.record = self.judge.record = self._record(plan)
 
     def _cases(self, alike: Mapping[str, look_again.Alike], images: Iterable[str],
                second: Mapping[str, Mapping[str, Any]]) -> list[Case]:
         cases = []
         for pair, some in look_again.in_doubt(alike, images).items():
             for image in some:
-                vote = second.get(image, {})
-                said = vote.get("label")
-                cases.append(Case(image, self.truth[image], pair, said, self.form.place(pair, said),
-                                  vote.get("justification") or ""))
+                said, why, sure = said_in(second.get(image, {}))
+                cases.append(Case(image, self.truth[image], pair, said, self.form.place(pair, said), why, sure))
         return cases
 
-    def _record(self, plan: Mapping[str, Any], votes: Sequence[Mapping[str, Mapping[str, Any]]]
-                ) -> GraphRecord | TreeRecord:
+    def _record(self, plan: Mapping[str, Any]) -> GraphRecord | TreeRecord:
         args = self.args
         about = {
             "area": args.area, "seed": args.seed, "drafter_model": args.writer, "max_cost_usd": args.max_cost_usd,
@@ -115,12 +112,14 @@ class Growth:
             return TreeRecord(
                 ROOT, args.experiment_id or mint_tree_experiment_id(), self.scores, question=MNIST_QUESTION,
                 images={image: image_ref(self.records[image], args.area) for image in plan["gate_ids"]},
-                pairs={case.image: case.pair for case in self.checks}, votes=votes, **about)
-        hard: dict[str, list[tuple[str, str]]] = {}
-        for case in sorted((*self.halves[0], *self.halves[1]), key=lambda case: (case.truth, case.image)):
+                pairs={case.image: case.pair for case in self.checks}, **about)
+        training = sorted((*self.halves[0], *self.halves[1]), key=lambda case: (case.truth, case.image))
+        files, hard = {case.image: self.records[case.image].repo_rel_path for case in training}, {}
+        for case in training:
             if case.truth in case.pair.split("|"):
-                hard.setdefault(case.pair, []).append((case.truth, self.records[case.image].repo_rel_path))
-        return GraphRecord(ROOT, args.experiment_id or exp.mint_experiment_id(), self.scores, hard=hard,
+                hard.setdefault(case.pair, []).append((case.truth, files[case.image]))
+        return GraphRecord(ROOT, args.experiment_id or exp.mint_experiment_id(), self.scores, manifest=args.manifest,
+                           hard=hard, files=files,
                            run_number=exp.next_run_number(ROOT, args.area, also_count=args.count_runs_in), **about)
 
     # ---- asking ------------------------------------------------------------

@@ -9,19 +9,23 @@ two labels (``pipeline/experiment/look_again.py``). These are the policies, in t
 2. two answers without a second request: the label of the most similar labeled image, and the first answer unless the
    seven most similar ones all have another label
 3. a second look, once in each of ``--ways``
-4. the graph and the tree: the second look that they grew on (``--grew-on``), with their lines and questions
+4. the second look that the graph and the tree grew on (``--grew-on``), overruled where it was wrong more often than
+   right in training. That is a tree without questions, and nobody is asked
+5. the graph and the tree: that second look with their lines and questions
 
 A second look by itself repairs mistakes, because it finds similar labeled images well. So the graph and the tree are
 compared with the simple question, and also with the second look alone (``against_second_look``). Only what goes beyond
-that comes from their words. Level 0 is the second look behind the most similar images, before anything was learned. It
-stands beside what comes after it (``against_level_0``) and beside what needs less than it (``level_0_against``).
+that comes from their words. A tree also gives other labels where the judge is mostly wrong, and what goes beyond that
+comes from its questions (``against_overruled``). Level 0 is the second look behind the most similar images, before
+anything was learned. It stands beside what comes after it (``against_level_0``) and beside what needs less than it
+(``level_0_against``).
 
 A graph or tree that kept no words is not read. The record is ``data/final-readings/<id>/final.json``, as for any final
 reading (``run_final_reading.py``), with every answer in ``answers.json``.
 
     python scripts/run_pair_final.py --area MNIST_Digits --split-plan FINAL-PLAN --manifest MANIFEST \\
         --models local/qwen4-35b-a3b --policy graph=exp-... --policy tree=texp-... --memory PLAN \\
-        --look-alikes data/studies/.../look-alikes.jsonl                                           # offline
+        --look-alikes data/studies/.../look-alikes.jsonl --looked-again data/runs/...              # offline
     ... --live --allow-spend --max-cost-usd 1
 """
 from __future__ import annotations
@@ -41,8 +45,8 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final, grown_graph, look_again  # noqa: E402
-from pipeline.experiment.pair_growth import Answers, Case, Form, Graph  # noqa: E402
-from pipeline.experiment.pair_judge import PairJudge, Stopped  # noqa: E402
+from pipeline.experiment.pair_growth import Answers, Case, Form, Graph, Tree, mostly_wrong  # noqa: E402
+from pipeline.experiment.pair_judge import PairJudge, Stopped, said_in  # noqa: E402
 from pipeline.experiment.pair_records import GROWS, START, graph_of, tree_of  # noqa: E402
 from pipeline.experiment.spend import Spend, judge_rows, tree_spend  # noqa: E402
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
@@ -61,7 +65,7 @@ LOOKS = {"nearest": "second look, six similar digits", "named": "second look, to
          "told": "second look, six similar digits and words", "more": "second look, twelve similar digits",
          "hard": "second look, six similar digits and hard cases",
          "random": "second look, six digits drawn by chance"}
-LEVEL_0 = "nearest"
+LEVEL_0, OVERRULED = "nearest", "{}, overruled where it was mostly wrong"
 
 
 def load_policy(name: str, record: str, plan: Mapping[str, Any]) -> tuple[Form, dict[str, Any]]:
@@ -102,8 +106,14 @@ class Reading:
         self.policies = [about for _, about in self.forms]
         self.memory = load_split_plan(args.memory)["fit_ids"]
         trained = {*self.plan["fit_ids"]}
-        # Hard cases come from the training images in doubt, never from the validation images.
+        # Hard cases come from the training images in doubt, never from the validation images. So do the counts of
+        # where the judge is mostly wrong.
         self.alike = {image: one for image, one in look_again.read_alikes(args.look_alikes).items() if image in trained}
+        truth = exp.load_truth_labels(args.manifest, task=self.task, restrict_ids=self.alike)
+        again = look_again.votes(args.looked_again, self.task.classes)
+        self.other = mostly_wrong(
+            Case(image, truth[image], pair, said_in(again.get(image, {})).answer, None)
+            for pair, some in look_again.in_doubt(self.alike, self.alike).items() for image in some)
         (judge,) = args.models.split(",")
         self.judge = PairJudge(judge, ROOT, area=args.area, manifest=args.manifest, records=self.records,
                                concurrency=args.concurrency, live=args.live, max_cost_usd=args.max_cost_usd)
@@ -164,6 +174,7 @@ class Reading:
         grown = [one["name"] for one in self.policies]
         for name, pairs in (
                 ("against_second_look", {arm: (base, arm) for arm in grown}),
+                ("against_overruled", {arm: (OVERRULED.format(base), arm) for arm in grown}),
                 ("against_level_0", {arm: (level_0, arm) for arm in (base, *grown) if arm != level_0}),
                 ("level_0_against", {other: (other, level_0) for other in (
                     LOOKUP, VOTE, LOOKS["named"], LOOKS["random"])})):
@@ -177,11 +188,12 @@ class Reading:
         self.begin(final.SIMPLE)
         first = _usable(self.judge.read(self.ids, "final"))
         self.note(final.SIMPLE, first)
-        alike = look_again.look_alikes(first, self.memory, self.records)
-        doubts = {image: pair for pair, some in look_again.in_doubt(alike, self.ids).items() for image in some}
-        self.state["in_doubt"] = len(doubts)
+        # An image without a first answer stays wrong, but for the two that can do without one.
+        alike = look_again.look_alikes({image: first.get(image, "") for image in self.ids}, self.memory, self.records)
         self.note(LOOKUP, {image: one.near[0][0] for image, one in alike.items()})
-        self.note(VOTE, {image: one.vote for image, one in alike.items()})
+        self.note(VOTE, {image: one.vote for image, one in alike.items() if one.vote})
+        doubts = {image: pair for pair, some in look_again.in_doubt(alike, first).items() for image in some}
+        self.state["in_doubt"] = len(doubts)
         sure = {image: label for image, label in first.items() if image not in doubts}
         base: Answers = {}
         for way in self.ways if doubts else ():
@@ -193,11 +205,14 @@ class Reading:
             if way == self.args.grew_on:
                 base = again
                 self.judge.show(self.folder / f"parts-{self.judge.readings}.jsonl", doubts)
+                self.note(OVERRULED.format(LOOKS[way]), sure | {
+                    image: self.other.get(Tree.place(pair, said), said) for image, pair in doubts.items()
+                    if (said := base[image].answer)})
         for form, about in self.forms:
             if doubts and about["learned"]:
                 self.begin(about["name"], "judges" if form.kind == "graph" else "questions")
                 cases = form.read([Case(image, self.truth[image], pair, said, form.place(pair, said), why)
-                                   for image, pair in doubts.items() for said, why in [base[image]]],
+                                   for image, pair in doubts.items() for said, why, _ in [base[image]]],
                                   lambda stage, k, asked, form=form: self.judge.ask(form, stage, k, asked), "final")
                 self.note(about["name"], sure | {case.image: case.said for case in cases if case.said})
         self._write("answers.json", json.dumps({
@@ -207,14 +222,14 @@ class Reading:
 
     def run(self) -> int:
         self.save()
-        self.state.update(status="stopped", stop_reason="step_failed")
+        status, reason = "stopped", "step_failed"
         try:
             self._read_all()
-            self.state.update(status="completed", stop_reason=None)
+            status, reason = "completed", None
         except Stopped as exc:
-            self.state["stop_reason"] = str(exc)
+            reason = str(exc)
         finally:
-            self.state["finished_at"] = exp.utcnow_iso()
+            self.state.update(status=status, stop_reason=reason, finished_at=exp.utcnow_iso())
             self.save()
         print(json.dumps({"kind": "final_reading", **{key: self.state[key] for key in (
             "reading_id", "status", "stop_reason", "cost_usd_total")}}), flush=True)
@@ -223,7 +238,7 @@ class Reading:
 
 def _usable(answers: Answers) -> dict[str, str]:
     """An image without a usable answer is left out, and counts as wrong."""
-    return {image: said for image, (said, _) in answers.items() if said}
+    return {image: one.answer for image, one in answers.items() if one.answer}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -238,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="The plan whose labeled training images the answers are compared with.")
     parser.add_argument("--look-alikes", type=Path, required=True,
                         help="Which training images are in doubt, from the study in which the policies grew.")
+    parser.add_argument("--looked-again", type=Path, nargs="+", required=True, metavar="RUN",
+                        help="The runs in which the judge read them again, the way of --grew-on.")
     parser.add_argument("--ways", default="named,random,nearest,more,hard", help="The second looks to read.")
     parser.add_argument("--grew-on", choices=look_again.WAYS, default="hard", help="The one that the policies grew on.")
     parser.add_argument("--reading-id")

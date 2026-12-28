@@ -321,7 +321,7 @@ def test_a_study_grows_a_graph_and_a_tree_on_its_second_look_and_tests_both(stud
         "graph": (30, 48), "tree": (30, 48)}
     assert final["final"]["level_0_against"] and final["final"]["primary_reader"] == QWEN
     rows = {row["policy"]: row["right"] for row in study.state["results"]}
-    assert len(rows) == 10 and (rows["simple question"], rows["graph"], rows["tree"]) == (18, 48, 48)
+    assert len(rows) == 11 and (rows["simple question"], rows["graph"], rows["tree"]) == (18, 48, 48)
 
 
 @pytest.mark.parametrize("step, change", [

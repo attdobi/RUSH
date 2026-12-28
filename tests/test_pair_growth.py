@@ -1,10 +1,11 @@
 """How a graph and a tree learn on top of a second look. A stand-in answers and another one writes."""
 from collections import defaultdict
+from dataclasses import replace
 
 import pytest
 
 from pipeline.experiment import pair_growth as growth
-from pipeline.experiment.pair_growth import Case, Graph, Tree
+from pipeline.experiment.pair_growth import Case, Graph, Said, Tree
 from pipeline.scoring.tasks import MNIST_MULTICLASS
 from pipeline.tree.model import NO, YES, question_id
 
@@ -35,7 +36,7 @@ class Judge:
 
     def __call__(self, stage, k, asked):
         self.calls.append((stage, k, [(case.image, texts) for case, texts in asked]))
-        return {case.image: (self.says(case, texts), "I looked.") for case, texts in asked}
+        return {case.image: Said(self.says(case, texts), "I looked.", 0.7) for case, texts in asked}
 
     def says(self, case, texts):
         kind = case.image.split("-")[1]
@@ -78,6 +79,7 @@ def test_the_other_half_picks_the_text_and_the_validation_images_decide(form):
     assert [(sheet.pair, len(sheet.wrong), len(sheet.right)) for sheet in one.sheets] == [("4|9", 8, 4), ("2|7", 4, 4)]
     assert all(case.image[0] == "a" for sheet in one.sheets for case in (*sheet.wrong, *sheet.right))
     assert not any(case.right for sheet in one.sheets for case in sheet.wrong)
+    assert {case.image[0] for case in one.writing} == {"a"} and len(one.writing) == 24
     # The second half read three texts for each place, the validation images only the best one.
     assert [(stage, {image[0] for image, _ in asked}, len(asked)) for stage, _, asked in judge.calls] == [
         *[("draft_check", {"b"}, 24)] * 3, ("validation", {"v"}, 16), ("training", {"a"}, 16)]
@@ -93,9 +95,9 @@ def test_the_other_half_picks_the_text_and_the_validation_images_decide(form):
 def test_a_text_that_spoils_as_much_as_it_repairs_is_not_chosen(form):
     form = form()
     (one,), judge, _ = _grow(form, {"4|9": [SWAPS, USELESS], "2|7": [USELESS]})
-    # A line can turn eight 4s and eight 9s around. A question that all answer alike changes nothing.
+    # It turns eight 4s and eight 9s around.
     swaps = one.drafts[one.sheets[0].place][0]
-    assert (swaps.fixed, swaps.broken) == ((8, 8) if isinstance(form, Graph) else (0, 0))
+    assert (swaps.fixed, swaps.broken) == (8, 8)
     assert one.chosen == {} and one.rule is None and not one.kept and not form.learned
     assert {stage for stage, *_ in judge.calls} == {"draft_check"} and one.checks == _cases(form, "v")
 
@@ -107,10 +109,9 @@ def test_a_refused_round_is_followed_by_new_texts_from_the_other_half(form):
     assert (one.kept, two.kept) == (False, True) and one.checks == _cases(form, "v") != one.tried
     assert {case.image[0] for sheet in two.sheets for case in sheet.wrong} == {"b"}
     # The writer hears what was tried there and what it did.
-    assert [(draft.text, draft.fixed) for draft in two.sheets[0].tried] == [(USELESS, 0), (OPEN, 4), (
-        SWAPS, 8 if isinstance(form, Graph) else 0)]
+    assert [(draft.text, draft.fixed) for draft in two.sheets[0].tried] == [(USELESS, 0), (OPEN, 4), (SWAPS, 8)]
     assert one.sheets[0].tried == [] and {sheet.pair for sheet in two.sheets} == {"4|9", "2|7"}
-    assert [text for texts in form.learned.values() for text in (texts if isinstance(form, Graph) else texts[:1])] == [TAIL, BAR]
+    assert [texts[0] for texts in form.learned.values()] == [TAIL, BAR]
     # The first half reads nothing twice: it was not asked with the refused texts.
     assert not any(stage == "training" for stage, k, _ in judge.calls if k == 1)
 
@@ -156,8 +157,9 @@ def test_the_tree_is_a_decision_tree_below_the_ten_answers():
     form = Tree()
     (_, last), judge, _ = _grow(form, FIRST, {"4|9": [TAIL], "2|7": [BAR]})
     form.learned["2|4 2 "] = ("Is it round?", "2", "4")
-    form.learned["2|7 5 "] = ("Is it flat?", "7", "5")
-    tree = form.policy(area="MNIST_Digits", classes=MNIST_MULTICLASS.classes, question="Which digit is it?", version="t2")
+    form.learned["2|7 5 "] = ("Is it flat?", "7", "2")
+    tree = form.policy(area="MNIST_Digits", classes=MNIST_MULTICLASS.classes, question="Which digit is it?",
+                       version="t2")
     asked = {node.node_id: node.question for node in tree.question_nodes()}
     assert asked == {
         "r": "Which digit is it?",
@@ -170,7 +172,8 @@ def test_the_tree_is_a_decision_tree_below_the_ten_answers():
     assert tree.version == "t2" and tree.nodes["r.9.n"].label == tree.nodes["r.9.y"].label == "9"
     root = tree.nodes["r"].question_id
     for start, end in zip(_cases(form, "v"), last.checks):
-        pairs = {question_id(growth.in_doubt_question(pair)): YES if pair == start.pair else NO for pair in ("4|9", "2|7", "2|4")}
+        pairs = {question_id(growth.in_doubt_question(pair)): YES if pair == start.pair else NO
+                 for pair in ("4|9", "2|7", "2|4")}
         answers = {question_id(text): judge.says(start, (text,)) for text in (OPEN, TAIL, BAR)}
         assert tree.decide({root: start.said, **pairs, **answers}).label == end.said == end.truth
         # Without a doubt the first answer stands.
@@ -221,13 +224,34 @@ def test_of_two_texts_that_help_as_much_the_one_that_spoils_less_wins():
     assert growth._best([one, two, three, four]) is two and growth._best([four]) is None and growth._best([]) is None
 
 
-def test_yes_and_no_stand_for_the_most_frequent_label_and_a_tie_changes_nothing():
+def test_yes_and_no_stand_for_one_label_of_the_pair_each():
     form = Tree()
     cases = [_case(form, name) for name in ("a-open-1", "a-open-2", "a-plain-1", "a-tail-1", "a-plain-2")]
-    answers = {case.image: (answer, "") for case, answer in zip(cases, (YES, YES, YES, NO, NO))}
-    after, gives = form.answered(cases, answers)
-    # Yes: two 4s and a 9. No: one of each, so it stays the 9 that the branch had.
-    assert gives == ("4", "9") and [case.said for case in after] == ["4", "4", "4", "9", "9"]
+
+    def gives(*answers, cases=cases):
+        return form.answered(cases, {case.image: Said(answer) for case, answer in zip(cases, answers)})
+
+    # Two 4s and a 9 got a yes, a 4 and a 9 a no.
+    after, labels = gives(YES, YES, YES, NO, NO)
+    assert labels == ("4", "9") and [case.said for case in after] == ["4", "4", "4", "9", "9"]
     assert {case.place for case in after} == {"4|9 9 y", "4|9 9 n"}
-    # Nobody said no: that branch keeps its label too.
-    assert form.answered(cases[:2], answers)[1] == ("4", "9")
+    # The other way around, although four of the five images are 4s now.
+    assert gives(NO, NO, YES, NO, NO, cases=[*cases[:4], _case(form, "a-open-3")])[1] == ("9", "4")
+    # Of two ways that are as good, no keeps the label of the branch.
+    assert gives(YES, NO, cases=[cases[0], cases[1]])[1] == ("4", "9")
+    assert gives(None, None, cases=cases[:2])[1] == ("4", "9")
+    # Where the second look named a third label, each of the two is as good.
+    lost = [replace(cases[0], said="7", place=form.place("4|9", "7"))]
+    assert gives(YES, cases=lost)[1] == ("4", "9") and gives(NO, cases=lost)[1] == ("9", "4")
+
+
+def test_a_branch_where_the_judge_is_mostly_wrong_gets_another_label_without_a_question():
+    form = Tree()
+    # It says 9 to three open 4s and two plain 9s, and 2 to three 2s and as many 7s.
+    cases = [*_cases(form, "a", 3, ["open", "two", "bar"]), *_cases(form, "a", 2, ["plain"])]
+    assert growth.mostly_wrong(cases) == {"4|9 9 ": "4"}
+    # Two mistakes are too few to say so, and an image without an answer has no branch.
+    assert growth.mostly_wrong(_cases(form, "a", 2, ["open"])) == {}
+    assert growth.mostly_wrong([replace(case, said=None) for case in cases]) == {}
+    # A third label is neither of the two that the image is in doubt between.
+    assert growth.mostly_wrong([replace(case, truth="6") for case in cases]) == {}

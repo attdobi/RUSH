@@ -6,10 +6,12 @@ import pytest
 from pipeline.experiment import final_reading as final
 from pipeline.web import studies
 from scripts import run_pair_final as reader
+from tests import test_run_pair_growth as worker_tests
 from tests.test_pair_growth import BAR, OPEN, TAIL
 from tests.test_run_pair_growth import AREA, QWEN, study, world  # noqa: F401
 
 LEVEL_0, HARD = reader.LOOKS["nearest"], reader.LOOKS["hard"]
+OVERRULED = reader.OVERRULED.format(HARD)
 
 
 @pytest.fixture
@@ -28,7 +30,7 @@ def grown(world, monkeypatch):  # noqa: F811
         return reader.main([
             "--area", AREA, "--split-plan", str(world.root / plan), "--manifest", str(world.root / "m.jsonl"),
             "--models", QWEN, "--memory", str(world.root / "all.json"),
-            "--look-alikes", str(world.root / "alike.jsonl"),
+            "--look-alikes", str(world.root / "alike.jsonl"), "--looked-again", str(world.root / "data/runs/again"),
             "--out-dir", str(world.root / "data/final-readings"), "--live", "--allow-spend",
             *(word for name, run in policies.items() for word in ("--policy", f"{name}={run}")), *options])
 
@@ -48,7 +50,7 @@ def test_every_policy_is_read_once_and_compared_with_what_needs_less(grown):
     right = {row["policy"]: row["right"] for row in record["results"]}
     # Of 48 images the first answer gets the 2s and 0s right, and every second look with pictures the 9s, too.
     assert right == {final.SIMPLE: 18, reader.LOOKUP: 36, reader.VOTE: 18, reader.LOOKS["named"]: 18,
-                     reader.LOOKS["random"]: 30, LEVEL_0: 30, reader.LOOKS["more"]: 30, HARD: 30,
+                     reader.LOOKS["random"]: 30, LEVEL_0: 30, reader.LOOKS["more"]: 30, HARD: 30, OVERRULED: 30,
                      "graph": 48, "tree": 48}
     assert {name: (one["verdict"], one["right_before"]) for name, one in record["verdicts"].items()} == {
         f"graph against {final.SIMPLE}": ("better", 18), f"tree against {final.SIMPLE}": ("better", 18),
@@ -60,6 +62,41 @@ def test_every_policy_is_read_once_and_compared_with_what_needs_less(grown):
     assert {arm: one["fixed"] for arm, one in record["against_level_0"].items()} == {HARD: 0, "graph": 18, "tree": 18}
     assert {other: (one["fixed"], one["broken"]) for other, one in record["level_0_against"].items()} == {
         reader.LOOKUP: (12, 18), reader.VOTE: (12, 0), reader.LOOKS["named"]: (12, 0), reader.LOOKS["random"]: (0, 0)}
+
+
+def test_where_the_judge_is_mostly_wrong_in_training_a_count_overrules_it(grown):
+    # Of the digits in doubt between 4 and 9 that it called a 9, only the 4s are on record here.
+    again = {image: "9" for image in grown.doubts if image[2:6] in ("open", "tail")}
+    grown.run("fours", again)
+    assert grown.read("--looked-again", str(grown.root / "data/runs/fours")) == 0
+    record = _record(grown)
+    # All final images that it calls a 9 there are 4s now: twelve are, and the twelve 9s are lost.
+    assert record["against_overruled"]["tree"]["right_before"] == 30 == record["against_second_look"]["tree"][
+        "right_before"]
+    answers = _record(grown, "answers.json")
+    said = {column["policy"]: dict(zip(answers["images"], column["answers"])) for column in answers["columns"]}
+    turned = {image for image, label in said[OVERRULED].items() if label != said[HARD][image]}
+    assert {image.split("-")[1] for image in turned} == {"open", "tail", "plain"} and len(turned) == 24
+    assert {said[OVERRULED][image] for image in turned} == {"4"}
+
+
+def test_an_image_without_a_first_answer_still_looks_like_a_labeled_one(grown, monkeypatch):
+    monkeypatch.setattr(worker_tests, "_first", lambda image, first=worker_tests._first: (
+        None if image == "f-plain-0" else first(image)))
+    assert grown.read() == 0
+    record, answers = _record(grown), _record(grown, "answers.json")
+    at = answers["images"].index("f-plain-0")
+    said = {column["policy"]: column["answers"][at] for column in answers["columns"]}
+    # Without a first answer there is no doubt, so nobody looks again. The seven most similar ones do not agree here.
+    assert {policy: label for policy, label in said.items() if label} == {reader.LOOKUP: "9"}
+    assert record["in_doubt"] == 41
+
+
+def test_the_record_says_that_it_is_running_while_it_runs(grown):
+    seen = []
+    grown.events = [(("final", 2), lambda: seen.append(_record(grown)))]
+    grown.read()
+    assert [(one["status"], one["stop_reason"], one["finished_at"]) for one in seen] == [("running", None, None)]
 
 
 def test_only_images_in_doubt_are_read_again_and_with_what_belongs_to_their_pair(grown):
@@ -91,7 +128,7 @@ def test_the_site_shows_every_answer(study, monkeypatch):  # noqa: F811
     page = studies.reading(root, step["records"][0]["id"])
     (row,) = (row for row in page["answers"] if row["image_id"] == "f-tail-0")
     said = {column["policy"]: label for column, label in zip(page["columns"], row["said"])}
-    assert [*said] == [row["policy"] for row in shown["results"]] and len(said) == 10
+    assert [*said] == [row["policy"] for row in shown["results"]] and len(said) == 11
     assert said[final.SIMPLE] == said[LEVEL_0] == "9" and said["graph"] == said["tree"] == row["truth"] == "4"
 
 
