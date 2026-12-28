@@ -860,13 +860,12 @@ class Runner:
 
         What needs no second look stands beside the first one of them.
         """
-        looks, way = look_results.read(self.state, ROOT / "data", self.plans), step["look_again"]["way"]
-        known = any(row["policy"] == SIMPLE for row in self.state["results"])
-        rows = look_rows(step, looks, [way] if known else [
-            look_results.FIRST, look_results.LOOKUP, look_results.VOTE, way])
+        looks, ways = look_results.read(self.state, ROOT / "data", self.plans), [step["look_again"]["way"]]
+        if step == next(one for one in self.study["steps"] if "look_again" in one):
+            ways = [look_results.FIRST, look_results.LOOKUP, look_results.VOTE, *ways]
         with self.lock:
             self.state["looks"] = look_results.in_short(look_results.compare(looks))
-        self._add_results(step, rows)
+        self._add_results(step, look_rows(step, looks, ways))
 
     def _look_again(self, step: dict, images: dict[str, list[str]], plan: dict, manifest: Path, record: dict
                     ) -> tuple[Path, dict[str, list[str]]]:
