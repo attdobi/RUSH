@@ -1726,6 +1726,10 @@ These three came after pull request 89, on the same branch.
 - **Result:** on 26,278 digits the simple question gets 25,210 right, and with a second look beside six similar labeled digits it is 25,900. 378 mistakes are left, 225 of them in reach of a line or a question. [All numbers](EXPERIMENTS.md#qwen-4-decembers-digits).
 - **Size:** that is 12.3% of the digits in doubt, and [the rule](docs/COORDINATION.md#first-half-result) asks for more digits only below 11%. So the growth takes December's 18,068 training and 8,210 validation digits, for every model alike.
 - **Counted three times:** with `python -m scripts.compare_looks`, on the machine from the stored answers, and once more in this thread from the raw answers with a lookup of its own. All agree.
-- **The cards are free since 10:25 UTC.** The Codex session has the closing note and starts the growth itself, one time. This thread starts nothing.
+- **The growth runs since 10:34 UTC,** started by the Codex session, one time: `mnist-qwen4-growth`, record `study-20261228T103436-96e028`, at most $10. Both cards are its own until it has ended. This thread has read what differs from commit `71c205c1`: [only what happens when something fails](docs/COORDINATION.md#guards-before-the-start). The comparison stays fair, and this thread touches nothing.
 
-**Left.** The growth and its final reading, by the Codex session. After it, this thread checks the counts. The [page fix](#one-method-on-the-site) waits for the owner's yes.
+**Left.**
+
+- The growth and its final reading, by the Codex session. After it, this thread counts the final digits once more from the raw answers.
+- The guards have to come to `main`, because the next model runs with the same ones.
+- The [page fix](#one-method-on-the-site) waits for the owner's yes, and for the end of the growth, because the Codex session asked for no release while it runs.

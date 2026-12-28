@@ -140,6 +140,16 @@ For these digits December's stored answers are complete, except for three of Gem
 3. **The graph and the tree,** both empty at the start and on top of step 2. The same writer sees the same kind of mistakes and writes as many texts for each. Every text is chosen on other digits than it was written from, and the validation digits decide on each round. Up to three rounds, at most $5 for each form.
 4. **The final digits:** the same [4,000](#qwen-4-final-digits) for every model, read in these four ways.
 
+<a id="guards-before-the-start"></a>**Added by the Codex session before the first start** on 28 December, 10:34 UTC: only what happens when something fails, in the same way for the graph and the tree.
+
+- The writer gets one request after the other.
+- A refused request counts with the most it could have cost, and it is sent once more after 30 seconds. A request still gets two tries at most.
+- A request that runs out of time, or an answer without a readable bill, stops the study until somebody has looked at it.
+- A round in which no text can be used stays empty and does not end the study.
+- When our own server is away, a worker waits 30 seconds before the digit gets its second try.
+
+The prompts, the digits, the checks and the limits are those of commit `71c205c1`. The next model has to run with the same guards. They are not on `main` yet.
+
 Some of it was chosen with Qwen 4 in view. This is whether it can be the same for the others:
 
 | What | Why it is so | Jev | Haiku |
