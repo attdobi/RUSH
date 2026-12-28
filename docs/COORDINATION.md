@@ -106,7 +106,7 @@ For these digits December's stored answers are complete, except for three of Gem
 
 **Cost.** Electricity at 14 cents per kWh and 250 watts for both cards, the owner's estimate until an average is measured: about 2 cents per 1,000 digits with the question alone and 3 with twelve example pictures, with low thinking. Haiku took 11 cents with the question, 10 with its graph and 26 with its tree. So a night costs about 45 cents. The model that writes the rules is paid: $11 in December, and between $5 and $11 here, depending on the number of rounds. The price of the computer is not included.
 
-**After that, another model takes the same path.** Open decision models come next: Jev-Style 2B, then Valen 1.5 9B. [Three steps, agreed with the Codex session](#jev-steps). None of these models is on that computer yet. Such a model can grow a graph with this code, but it [cannot read a tree yet](TECHNICAL-REFERENCE.md#decision-judges).
+**After that, another model takes the same path,** an open decision model. [Three steps, agreed with the Codex session](#jev-steps). None is on that computer yet. Such a model can grow a graph with this code, but it [cannot read a tree yet](TECHNICAL-REFERENCE.md#decision-judges).
 
 **The code** is ready since 27 December, and no real model has grown anything with it. It grows a graph with [decision models](TECHNICAL-REFERENCE.md#decision-judges), and with [Qwen 4](TECHNICAL-REFERENCE.md#own-card) both a graph and [a tree](TECHNICAL-REFERENCE.md#own-card-tree). The number of example pictures can be held constant, and the final reading sets the simple choice and several random sets of that size beside the graph. [What is new in the graph](../HANDOFF.md#growth-with-other-models), [in the limits](../HANDOFF.md#own-card-limits) and [in the tree](../HANDOFF.md#own-card-tree).
 
@@ -237,8 +237,8 @@ First comes a free check on stored answers, as for the digits: do the doubts hol
 
 **What is missing:**
 
-- *A Jev that reads pictures,* on the computer with the cards. The Jev-Style and OpenJev files for LM Studio read text only. Jev-Style 2B reads pictures in PyTorch, which needs a server of its own there.
-- *Room for the pictures.* LM Studio takes eight in a request to a decision model. Level 0 fits with seven, hard cases do not. So for Jev the words may have to start right after level 0.
+- *A Jev that reads pictures,* on the computer with the cards. "Jev" stands here for the open decision model that takes part. Most files for LM Studio read text only. Two come with the part that reads pictures: [Clef 2](https://huggingface.co/ggml-org/Clef-2-GGUF) (34 GB, Apache 2.0) and [OpenJev 27B](https://huggingface.co/ggml-org/OpenJev-GGUF) (20 GB, for research only). Clef 2 is built on Qwen 4 35B A3B, the model that reads now. So it would show what a decision model does better or worse than a chat model on the same base. Neither has been tried in LM Studio. A single request with seven pictures settles it.
+- *Room for the pictures.* LM Studio takes eight in a request to a decision model. Level 0 fits with seven, hard cases do not. So for Jev the words may have to start right after level 0. Clef 2 [takes 32 on its maker's own servers](https://aiweekly.co/alerts/cloudflare-launches-clef-2-qwen4-decision-model-on-workers-ai), so a request with thirteen is worth a try.
 - *Code.* A decision model answers with probabilities and gives no reason. The second look, the lines and the tree's questions have to be asked that way, and the writer gets the probabilities in place of the reasons.
 - *The owner's word* on the writer's cost in steps 2 and 3. The $10 of 28 December are for Qwen 4.
 
