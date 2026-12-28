@@ -1,5 +1,6 @@
 """What the writer of a graph and a tree is asked for a pair of labels, what its reply may say, and what it may cost."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import json
 from threading import Barrier, Event
 
@@ -53,7 +54,7 @@ def test_the_writer_sees_the_mistakes_the_right_answers_and_what_is_there_alread
     rows = [part.get("text") or part["image_url"]["url"] for part in sent[1]["content"][1:]]
     assert rows == [
         "WRONG. The right label is 4. The model said 9.", "data:a0",
-        "WRONG. The right label is 4. The model said 9, because: A closed loop.", "data:a1",
+        "WRONG. The right label is 4. The model said 9.", "data:a1",
         "RIGHT. The right label is 4. The model said 4.", "data:b0",
         "RIGHT. The right label is 9. The model said 9.", "data:b1"]
     tree = Tree({"4|9 9 ": (QUESTION, "4", "9")})
@@ -80,6 +81,16 @@ def test_the_writer_sees_the_mistakes_the_right_answers_and_what_is_there_alread
 def test_a_text_that_cannot_be_used_is_refused_in_words_the_writer_can_act_on(form, text, why):
     found = writer.problem(text, _sheet(form), form, area=AREA)
     assert found is None if why is None else why in found
+
+
+def test_the_writer_sees_the_same_of_every_judge():
+    """A chat model gives a reason, a Decisions model a probability. One method for all of them can't use either."""
+    sheet, form = _sheet(Graph()), Graph()
+    seen = [[replace(case, **beside) for case in sheet.wrong] for beside in (
+        {"why": "A closed loop.", "sure": .9}, {"why": "", "sure": .62}, {"why": "", "sure": None})]
+    chat, decisions, plain = (_messages(sheet._replace(wrong=wrong), form) for wrong in seen)
+    assert chat == decisions == plain
+    assert "with the right label and with what it said." in plain[0]["content"]
 
 
 def test_what_was_tried_or_asked_on_the_way_is_not_asked_again():

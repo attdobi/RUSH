@@ -453,8 +453,8 @@
     },
     {
       "id": "mnist-qwen4-growth",
-      "title": "Digits: a graph and a tree grow from Qwen 4’s own mistakes",
-      "asks": "Can Qwen 4 improve by building a knowledge graph and a decision tree from its own mistakes? Both start empty, from the simple question, and nothing in them is written by hand. Qwen 4 has read every digit once and has looked again at those in doubt between two digits, beside six similar labeled ones. The mistakes that are left show which digits it still mixes up. There the graph learns lines on what tells the two apart, and the tree learns yes/no questions, from the same mistakes and the same writer. A change stays only if other digits get better by it. At the end the simple question, the similar digits alone, the graph and the tree read the same 4,000 digits that Haiku read in December.",
+      "title": "Digits: a graph and a tree grow from a model’s own mistakes, first with Qwen 4",
+      "asks": "Can a model improve by building a knowledge graph and a decision tree from its own mistakes, beyond what similar labeled digits bring by themselves? One fixed method for every model, and Qwen 4 goes first. Both start empty, from the simple question, and nothing in them is written by hand. The model has read every digit once and has looked again at those in doubt between two digits, beside six similar labeled ones. The mistakes that are left show which digits it still mixes up. There the graph learns lines on what tells the two apart, and the tree learns yes/no questions, from the same mistakes and the same writer. A change stays only if other digits get better by it. At the end the simple question, the similar digits alone, the graph and the tree read the same 4,000 digits that Haiku read in December.",
       "learner": "local/qwen4-35b-a3b",
       "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
       "estimate_usd": 10,

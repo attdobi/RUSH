@@ -1488,6 +1488,10 @@ def test_the_bigger_run_asks_nobody_twice_and_treats_both_forms_alike():
     assert final["policies"] == {"graph": "graph", "tree": "tree"} and final["grows_on"] == graph["grows_on"]
     # Their words stand beside the same similar digits alone, and beside no other pictures.
     assert final["options"] == ["--ways", "nearest"]
+    # One method for every model: a second one that grows this way takes the same steps, down to the limits.
+    other = ("id", "title", "models", "policy", "policies", "grows_on")
+    assert len({json.dumps([{k: v for k, v in step.items() if k not in other} for step in study["steps"]])
+                for study in studies.values() if any("grows_on" in step for step in study["steps"])}) == 1
     assert run_study._free(final) and not run_study._free(graph) and all(map(run_study._free, looks["steps"]))
     # These digits are fixed, and earlier studies have read them. The site says so.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))
