@@ -20,6 +20,7 @@ from pipeline.providers.kg_label import BRIEF, LABEL_ONLY
 from pipeline.providers.ontology import GENAI_ONTOLOGY, MNIST_ONTOLOGY
 from pipeline.providers.pricing import compute_call_cost
 from pipeline.providers.registry import build_client
+from pipeline.tree.answers import ImageGroup, ImageRef, Question, RegistryRouter
 from scripts import run_experiment as graph_cli
 from tests.test_equal_arms import grow  # noqa: F401 - fixture
 from tests.test_example_pictures import START, _grown
@@ -142,6 +143,33 @@ def test_an_image_that_is_read_alone_stands_between_the_examples_and_the_questio
         assert (answer.label, answer.confidence) == ("not_gen_ai", .7)
         assert answer.probabilities == {"gen_ai": .3, "not_gen_ai": .7}
         assert answer.cost_usd == (0 if model == LOCAL else pytest.approx(700 * .10 / 1e6))
+
+
+@pytest.mark.parametrize("model", [LUNA, GOOGLE, LOCAL])
+def test_a_tree_asks_its_own_question_behind_labeled_pictures(tmp_path, model):
+    image, four, nine = (request.image_path for request in _asked(tmp_path, model, 3))
+    name, text = "answer", "Is the top open?"
+
+    def reply(payload):
+        if model == GOOGLE:
+            return {"answers": {name: {"type": "noul", "noul": .3}}, "usage": {"total_input_tokens": 700}}
+        return {"answers": [{"type": "predicate", "name": name, "probability": .3}], "usage": {"input_tokens": 700}}
+
+    router = RegistryRouter(model, client=object())
+    router._label_client, sent = _labeler(model, reply)
+    call = router.ask_group(ImageGroup((ImageRef("a", image, "sha", (280, 280)),), pictures_first=True,
+                                       pictures=(("4", four), ("9", nine))), Question("q1", text))
+    (payload,), (member,) = sent, call.members
+    content = payload["input"] if model == GOOGLE else payload["input"][0]["content"]
+    # The pictures are labeled digits. What they are is no answer to the question.
+    assert _parts(content) == [
+        f"{decisions.INPUT_TEXT}\n\n{BEFORE_EXAMPLES}\n\nEXAMPLE, an image of label 4:", "picture",
+        "EXAMPLE, an image of label 9:", "picture", AFTER_EXAMPLES, "picture"]
+    (asked,) = payload["questions"].values() if model == GOOGLE else payload["questions"]
+    assert asked["instructions"] == f"{text}\n\nIf this does not apply to the image, the answer is no."
+    assert (member.answers, member.probabilities, member.error) == ({"q1": "no"}, {"q1": .3}, None)
+    # Only a question that comes with labeled pictures goes this way.
+    assert "unsupported router provider" in router.ask(ImageRef("a", image, "sha"), [Question("q1", text)]).error
 
 
 @pytest.mark.parametrize("model", [LUNA, GOOGLE, LOCAL])

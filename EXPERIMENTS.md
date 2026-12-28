@@ -370,6 +370,22 @@ Another agent ran this test outside this repository, on the owner's word, for $1
 
 This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds on.
 
+## Qwen 4 looks again beside similar labeled digits · 28 December 2026
+
+<a id="qwen-4-looks-again"></a>**On a second look beside six similar labeled digits Qwen 4 gets 98.8% of 4,600 training digits right, in place of 96.3%.** Study `study-20261228T040256-7b3e2d`, free, 80 minutes on our own cards. Only the 297 [digits in doubt](#only-in-doubt) were asked again. [All ways to ask, the rules fixed beforehand and what follows](docs/COORDINATION.md#small-test-result).
+
+| What Qwen 4 gets | Right of 4,600 | Repaired / spoiled |
+| --- | ---: | ---: |
+| The simple question | 4,432 | |
+| **Similar digits alone,** six labeled ones beside each digit in doubt | 4,546 | 114 / 0 against the question |
+| On top of them a graph with one level, written by hand | 4,535 | 1 / 12 against similar digits alone (p 0.003) |
+| On top of them six hard cases | 4,547 | 10 / 9 against similar digits alone (p 1.0) |
+
+- **Three contributions stay apart:** finding similar labeled digits, the rules that a graph learns from mistakes, and the questions of a tree. This test shows the first one only. A graph and a tree get credit for what they repair of the 54 mistakes that similar digits leave.
+- **29 of these 54 are in reach of words,** because the right label is one of the two in question. So a graph or a tree can add 0.6 points at most here.
+- **The words by hand say nothing about learned rules.** They were [a mistake in the design](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints).
+- **The limits.** These are training digits, read once by one model. Beside them the vote of the seven most similar digits, which asks no model again, gets 4,509 right.
+
 ## Baseline on 1,000 images · 22 December 2026
 
 **The simple question alone, on 1,000 fresh validation images per dataset.** The three judges answered it twice, the two Decisions models once. This is the score a graph or a tree has to beat, for the same reader. Study `study-20261222T184124-daeee0`, on the site under Run, "Agreed studies". Cost $3.29.

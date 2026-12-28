@@ -1,7 +1,8 @@
 """A Decisions model as the judge that a knowledge graph grows with.
 
 Such a model gives a probability for every label and no reason. The label is its answer, and the
-confidence is the probability of that label.
+confidence is the probability of that label. It also answers the yes/no questions of a tree, one image per
+question, behind the labeled pictures that go along with the image.
 
 A run asks in one of two forms and keeps to it, because the answers can differ between them.
 Changing it on the way would look like the work of a rule.
@@ -28,8 +29,10 @@ from pipeline.providers.base import (
 )
 from pipeline.providers.batch_results import image_alias, share, validate_group
 from pipeline.providers.decisions import (
-    INPUT_TEXT, NO, YES, DecisionResult, DecisionsClient, Part, safety_code, takes_several_images, zero_shot_question,
+    INPUT_TEXT, NO, YES, DecisionQuestion, DecisionResult, DecisionsClient, Part, safety_code, takes_several_images,
+    zero_shot_question,
 )
+from pipeline.providers.ontology import QUESTION_AREA
 from pipeline.providers.retries import wait_for_credit
 from pipeline.scoring.tasks import ScoringTask, task_for_area
 
@@ -41,13 +44,16 @@ def _picture(image: PreparedImage) -> tuple[bytes, str]:
     return image.bytes_, image.mime_type
 
 
-def _examples(first: LabelRequest, task: ScoringTask) -> list[Part]:
-    """The labeled pictures of a policy, each under its correct answer in the words of the question."""
+def _examples(first: LabelRequest, task: ScoringTask | None) -> list[Part]:
+    """The labeled pictures of a policy, each under its correct answer in the words of the question.
+
+    Without a task it is a tree's question, and the pictures have the labels of the area.
+    """
     if not first.examples:
         return []
     parts: list[Part] = [BEFORE_EXAMPLES]
     for label, path in first.examples:
-        if task.positive_class is None:
+        if task is None or task.positive_class is None:
             caption = kg_label.example_caption(label, first.area)
         else:
             caption = kg_label.example_caption(YES if label == task.positive_class else NO, "Tree_Question")
@@ -79,12 +85,15 @@ class DecisionsLabeler(LabelClient):
         validate_group(requests)
         if first.prompt_version not in (kg_label.BRIEF, kg_label.LABEL_ONLY):
             raise ValueError(f"{first.model_id} answers the brief judge prompts, not {first.prompt_version}")
-        task = task_for_area(first.area)
-        rules = kg_label.learned_rules(first.policy_markdown, first.area)
+        if first.area == QUESTION_AREA:     # It stands in the place of the policy.
+            task, rules = None, []
+            question = DecisionQuestion("answer", "yes_no", kg_label.question_for_each(first.policy_markdown, 1))
+        else:
+            task, rules = task_for_area(first.area), kg_label.learned_rules(first.policy_markdown, first.area)
+            question = zero_shot_question(task.classes, task.positive_class)
         images = [prepare_image_for_labeling(r.image_path, max_size=r.max_image_size, jpeg_quality=r.jpeg_quality)
                   for r in requests]
         examples = _examples(first, task)
-        question = zero_shot_question(task.classes, task.positive_class)
         text = kg_label.task_with_rules(question.instructions, rules)
         # Requests under the same policy begin alike. OpenAI keeps that part for all that come with this key.
         key = "rush:" + hashlib.sha256(f"{first.area}\n{first.policy_markdown}".encode()).hexdigest()[:32]
@@ -113,7 +122,7 @@ class DecisionsLabeler(LabelClient):
                 for n, (request, image, result) in enumerate(zip(requests, images, results, strict=True))]
 
     @staticmethod
-    def _response(request: LabelRequest, image: PreparedImage, result: DecisionResult, task: ScoringTask,
+    def _response(request: LabelRequest, image: PreparedImage, result: DecisionResult, task: ScoringTask | None,
                   n: int, size: int) -> LabelResponse:
         """The answer to one question. The request's tokens and cost are shared among its images."""
         usage = dict(
@@ -129,7 +138,7 @@ class DecisionsLabeler(LabelClient):
                 latency_ms=result.latency_ms, attempts=result.attempts, prepared=image,
                 raw_payload={**raw, "batch_parse_failure": result.error}, usage=usage)
         names = {}
-        if task.positive_class is not None:
+        if task is not None and task.positive_class is not None:
             (negative,) = (c for c in task.classes if c != task.positive_class)
             names = {YES: task.positive_class, NO: negative}
         probabilities = {names.get(answer, answer): p for answer, p in result.probabilities.items()}

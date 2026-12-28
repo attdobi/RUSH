@@ -49,7 +49,9 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
 from pipeline.providers.batch_results import NO_USABLE_ANSWER
-from pipeline.providers.decisions import DecisionQuestion, DecisionsClient, _distribution, zero_shot_question
+from pipeline.providers.decisions import (
+    DecisionQuestion, DecisionsClient, _distribution, is_decision_model, zero_shot_question,
+)
 from pipeline.providers.registry import on_our_own_card
 from pipeline.scoring.tasks import GENAI_BINARY, MNIST_MULTICLASS
 from pipeline.tree.model import NO, UNKNOWN, YES, normalize_answer
@@ -672,15 +674,18 @@ class RegistryRouter:
     message builder, API-parameter builder, retry predicates and usage
     extractors with the router ontology — the only difference from a
     knowledge-graph judge call is the prompt.
+
+    A Decisions model has the client of :mod:`pipeline.providers.decisions_labeler`. It answers
+    :meth:`ask_group`, where labeled pictures can go along with an image, and nothing else here.
     """
 
     def __init__(self, model_id: str, *, client: Any | None = None) -> None:
         from pipeline.providers.registry import MODEL_REGISTRY, build_client
 
-        if model_id not in MODEL_REGISTRY:
+        if model_id not in MODEL_REGISTRY and not is_decision_model(model_id):
             raise KeyError(f"unknown model_id: {model_id}")
         self.model_id = model_id
-        self.provider = MODEL_REGISTRY[model_id].provider
+        self.provider = "decisions" if is_decision_model(model_id) else MODEL_REGISTRY[model_id].provider
         self._label_client = build_client(model_id, client=client)
 
     # -- provider-shaped request/response plumbing --------------------------

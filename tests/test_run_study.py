@@ -1407,7 +1407,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-looks"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
@@ -1482,10 +1482,16 @@ def test_the_bigger_run_asks_nobody_twice_and_treats_both_forms_alike():
     graph, tree, final = growth["steps"]
     said = ("id", "kind", "title")
     assert [{k: v for k, v in one.items() if k not in said} for one in (graph, tree)] == [
-        dict(area="MNIST_Digits", plan=hard["plan"], models=hard["models"], at_once=4, per_request=1, max_usd=5,
-             grows_on="mnist-qwen4-looks/hard")] * 2
+        dict(area="MNIST_Digits", plan=nearest["plan"], models=nearest["models"], at_once=4, per_request=1, max_usd=5,
+             grows_on="mnist-qwen4-looks/nearest")] * 2
     assert graph["max_usd"] + tree["max_usd"] == growth["max_usd"] == growth["estimate_usd"] == 10
     assert final["policies"] == {"graph": "graph", "tree": "tree"} and final["grows_on"] == graph["grows_on"]
+    # Their words stand beside the same similar digits alone, and beside no other pictures.
+    assert final["options"] == ["--ways", "nearest"]
+    # One method for every model: a second one that grows this way takes the same steps, down to the limits.
+    other = ("id", "title", "models", "policy", "policies", "grows_on")
+    assert len({json.dumps([{k: v for k, v in step.items() if k not in other} for step in study["steps"]])
+                for study in studies.values() if any("grows_on" in step for step in study["steps"])}) == 1
     assert run_study._free(final) and not run_study._free(graph) and all(map(run_study._free, looks["steps"]))
     # These digits are fixed, and earlier studies have read them. The site says so.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))

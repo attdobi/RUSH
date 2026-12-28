@@ -6,6 +6,7 @@ import pytest
 
 from pipeline.experiment import look_again, pair_judge
 from pipeline.experiment.look_again import Alike, Part
+from pipeline.experiment.pair_growth import Graph, Tree
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.trace import load_traces
 from scripts import run_final_reading, run_pair_final, run_pair_growth as worker, run_study
@@ -361,6 +362,14 @@ def test_growth_needs_a_second_look_of_the_same_judge_at_the_same_images(study, 
     (study.plans / "other.json").write_text((study.plans / "p.json").read_text())
     study.study["steps"][step].update(change)
     with pytest.raises(ValueError, match="grows_on needs a second look of its judge at its images"):
+        study.check()
+
+
+def test_nothing_written_by_hand_gets_into_a_graph_or_a_tree(study):
+    assert (Graph().learned, Tree().learned) == ({}, {})
+    look = study.study["steps"][1]["look_again"]
+    look.update(way="told", words={label: "It is drawn in one stroke." for label in "0123456789"})
+    with pytest.raises(ValueError, match="it starts without words, and hard has some, written by hand"):
         study.check()
 
 

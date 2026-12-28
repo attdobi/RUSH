@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from pipeline.labeling import image_prep
+# Loaded before a test puts a stand-in into image_prep. Loaded later, it would keep that stand-in for all tests to come.
+from pipeline.providers import gemini_client  # noqa: F401
 from pipeline.providers.decisions import DecisionQuestion, DecisionsClient
 
 
