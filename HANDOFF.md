@@ -1934,13 +1934,15 @@ These three came after pull request 89, on the same branch.
 10. *Graph, list and tree use the same answers.* Every sentence is asked once and in one form. The three differ only in how they put the answers together, so a difference can only come from the structure.
 11. *A check comes before any new picture.* The growth is learned on the images that the writer may see, frozen, and used once on practice images that the writer never saw. New images are opened only if a gain is shown there. The plan names three outcomes: shown, ruled out, and not shown. The last one closes nothing.
 12. *The number of questions follows from how the model reads them.* Some decision models decide all questions of a request in one pass, others take a pass for each question ([vLLM's list](https://docs.vllm.ai/en/latest/models/structured_decisions_models/)). LM Studio reused nothing when our models were asked about the same picture again.
+13. *The free steps come before the writer.* The simple question alone shows how much a model sees, whether its doubt points at its mistakes, and how many mistakes a free correction leaves. A gain also has to be visible: a growth that fixes three mistakes for each right answer it breaks needs about 30 changed answers in the final test to show it in 8 of 10 cases. If too few mistakes are left for that, no growth starts with this model. The number that decides is fixed before the first answer.
 
-Points 8 to 11 are a proposal of both sessions. They count once the owner approves a growth that uses them.
+Points 8 to 11 are a proposal of both sessions, and point 13 is one of this session. They count once the owner approves a growth that uses them.
 
 **Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
 
 **Left.**
 
-- Three larger open decision models have read the simple question on the same training photos, for $0, with the owner's yes of 28 December. The Codex session ran them, and both sessions counted the answers with the same numbers. The results are with the owner, who decides what comes next.
-- A plan for a growth on AI photos is drafted and reviewed by both sessions. Nothing starts from it. The growth needs a paid writer, so it needs the owner's own word and a cost limit.
+- Three larger open decision models have read the simple question on the same training photos, for $0, with the owner's yes of 28 December. The Codex session ran them, and both sessions counted the answers with the same numbers. The results are with the owner.
+- **Photos are closed for now, without a growth.** The owner decided so on 28 December. A plan for one is drafted, reviewed by both sessions and on hold. It needs a paid writer, so it needs the owner's own word and a cost limit.
+- Two of these models now read the practice digits with the simple question, for $0, on the owner's word to the Codex session. The run asks whether a better reader is worth more than a grown structure on digits too, and whether enough mistakes are left there to learn from. The numbers that decide were written down before this session had seen an answer.
 - The commits under [the entry above](#decision-model-read) still wait for the next release.
