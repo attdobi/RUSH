@@ -11,11 +11,11 @@ It is input for the new growth method and not a method of its own: the Codex ses
 
 1. **The methods closest to ours change one named thing at a time and can take it away again.** GraphSkillAA, GRASP and RACE add, change or remove a single node, skill or rule, or a few that belong together, and look at what that repairs and spoils. That is what the owner asks for: each learned rule is a node, an edge or a split. RUSH judges all texts of a round together and never takes one away. Of the three questions that the tree kept that way, only one would have passed alone.
 2. **"Keep it if the score goes up" is still the most common check, and it lets chance in.** GEPA, VISTA and SkillOpt work this way, and ERGO keeps the best score at the end. In the tests of PACE, 30 to 42% of the changes kept like that were no real gain, and 72 to 100% where there was nothing to gain.
-3. **One paper fits our problem almost exactly: REUSE, from Purdue, September 2026.** One fixed set decides over many rounds, the writer hears only "kept" or "refused", and the test is the one RUSH already uses. What RUSH lacks is a stricter level for every further try. By our own arithmetic one change then needs 7 to 12 clean repairs instead of 5.
+3. **One paper fits our problem almost exactly: REUSE, from Purdue, September 2026.** One fixed set decides over many rounds, the writer hears only "kept" or "refused", and the test is the one RUSH already uses. What RUSH lacks is a stricter level for every further try. By our own arithmetic one change then needs 8 to 13 clean repairs instead of 5, and more once another change has been kept.
 4. **A new branch has to beat the old leaf without the question,** and that leaf goes on learning from its counts. J.P. Morgan grows trees this way. RUSH makes this comparison only at the very end. In the first run, turning the branches around without any question explains 16 of the 21 right answers that the tree added in validation.
 5. **Nobody starts where we start.** Beside six similar digits Qwen 4 is already right on 98.4% of the validation digits. GRASP started at 41%, GraphSkillAA with its main model at 28 to 68%. Of the studies that started at 93% or more, most gained about two points or less, and some lost. So a small gain is what one should expect.
 6. **Similar labeled examples are hard to beat.** The rules that ERGO learned and 20 plain examples both end at 85.6% on average. On Jev, the most similar examples brought 6 to 11 points in one study, while the best of six optimizers brought 5.3 in another. "Similar digits alone" is the right bar for the graph and the tree, and a high one.
-7. **A text can help without its content mattering.** In a study by AWS and HSBC, rule files drawn at random helped a code agent as much as well-chosen ones. Two lines of our graph said different things and changed the same four digits. A line that says nothing, read beside the others, would show the difference.
+7. **A gain alone does not show that the content of a text helped.** In a study by AWS and HSBC, rule files drawn at random helped a code agent as much as well-chosen ones. In a study on pictures the right note did best. Two lines of our graph said different things and changed the same four digits. A line that says nothing in particular, read beside the others, would show the difference.
 8. **Too few cases means "not settled", not "useless".** The eight lines that our graph tried changed 21 answers in all, fewer than three each on average. No careful test could have accepted one of them. What helps is more cases that a change can reach, and fewer changes at once. That would not have saved these eight, though: together they repaired 10 answers and spoiled 11.
 
 **Words on this page.** A *change* is one line in the graph or one question in the tree, or what stands for it elsewhere. It *repairs* an answer that was wrong without it and *spoils* one that was right. *Clean* repairs are repairs with nothing spoiled. A branch is *turned around* when it gets the other label because the model was mostly wrong there in training, which takes no question. What was measured and what we suggest are kept apart throughout.
@@ -65,16 +65,18 @@ It is input for the new growth method and not a method of its own: the Codex ses
 | Check | Clean repairs |
 | --- | ---: |
 | RUSH today, 5% for each try | 5 |
-| REUSE, one change in a round: rounds 1, 2, 3 | 7, 8, 9 |
-| REUSE, three changes in a round | 8, 10, 11 |
-| REUSE, eight changes in a round | 10, 11, 12 |
+| REUSE, one change in a round: rounds 1, 2, 3 | 8, 9, 10 |
+| REUSE, three changes in a round | 9, 11, 12 |
+| REUSE, eight changes in a round | 11, 12, 13 |
 | PACE | 8 |
-| SAGE, if a spoiled answer counts double | 8 |
+| SAGE at 5%, if a spoiled answer counts double | 8 |
 | Split test, first branch of a tree: 1, 3 or 10 candidates | 9, 11, 13 |
 | Split test, tenth branch on the level below | 18, 20, 22 |
 
-- **Spoiled answers cost extra.** At 5% a change with one spoiled answer needs 7 repairs and one with two needs 9. In the first round of REUSE with eight changes it is 13 and 15.
-- **In digits:** `docs/GROWTH-ALGORITHM.md` counts how many validation digits a good line needs at 5%. Judged alone in the first round of REUSE it needs 1.3 to 1.4 times as many, beside seven others about twice as many, and in round 3 beside seven others 2.3 to 2.6 times as many. That page counts 30,000 free digits to judge by, if half of QMNIST's writers are kept for the final test. That is enough for 0 and 6 in all of these cases, and for 2 and 7 only with a single change in the first round.
+- **REUSE is counted as published.** Half of its level decides. The other half pays for a lower limit on the gain of the whole run. Without that limit each of its numbers here is one lower.
+- **Every kept change makes the next one dearer in REUSE.** After a first one it asks for 11 and 13 clean repairs in rounds 2 and 3 with one change a round, and for 17 and 19 with eight.
+- **Spoiled answers cost extra.** At 5% a change with one spoiled answer needs 7 repairs and one with two needs 9. In the first round of REUSE with eight changes it is 14 and 16.
+- **In digits:** `docs/GROWTH-ALGORITHM.md` counts how many validation digits a good line needs at 5%. Judged alone in the first round of REUSE it needs 1.5 to 1.7 times as many, beside seven others 2.1 to 2.2 times, and in round 3 beside seven others 2.6 to 2.9 times. That page counts 30,000 free digits to judge by, if half of QMNIST's writers are kept for the final test. That is enough for 0 and 6 in all of these cases. For 2 and 7 it is not, even with a single change in the first round, which takes about 32,000. The 42,000 that are left if only one writer in five is kept would do for that.
 - **The first run by these rules:** against the old answers the tree's first question, on 0 and 6, repaired 14 and spoiled none. That passes every check in this table as a first change. Its other two, 5 to 1 and 4 to 1, pass none, and neither does any line of the graph.
 - **The same questions against their branch turned around,** which is how the split test would compare them: on 0 and 6 turning repairs 18 answers without any question and spoils 7. Where the two differ, the question is right 7 times and turning 4 times, and that passes no check. The question on 2 and 7 does better with 5 to 0, which is enough for today's check only. The one on 5 and 6 does no better than turning, with 0 to 1.
 
@@ -93,20 +95,20 @@ It is input for the new growth method and not a method of its own: the Codex ses
 <a id="neutral"></a>
 ## Does the text matter, or only that there is one?
 
-Two lines of the first run, both on 2 and 7, said different things and changed exactly the same four digits. That may be chance. But others have seen something like it, with a control that RUSH doesn't have: a text without useful content.
+Two lines of the first run, both on 2 and 7, said different things and changed exactly the same four digits. That may be chance. But others have seen something like it, with a control that RUSH doesn't have: another text in place of the right one.
 
-| Study | No text | A text without use | The right text |
+| Study | No text | Another text | The right text |
 | --- | ---: | ---: | ---: |
-| [FieldGuideRAG](https://arxiv.org/abs/2610.40971), birds in pictures, Qwen3-VL | 62.9% | 63.6% with an empty sentence, 59.5% with a note on another species | 65.1% |
+| [FieldGuideRAG](https://arxiv.org/abs/2610.40971), birds in pictures, Qwen3-VL | 62.9% | 63.6% with a general sentence about the same look-alikes, 59.5% with a note on another species | 65.1% |
 | [Rule files for a code agent](https://arxiv.org/abs/2604.11088), AWS and HSBC, May 2026, 58 tasks | 50.0% | 63.8% with files drawn at random | 63.8% |
-| [Hints for repairing code](https://arxiv.org/abs/2607.12962), Yıldız Technical University, July 2026, small models, 40 tasks | 7 solved | 12 solved | 10 solved |
+| [Hints for repairing code](https://arxiv.org/abs/2607.12962), Yıldız Technical University, July 2026, small models, 40 tasks | 7 solved | 12 solved with a hint of the same form without content | 10 solved |
 
-- **On pictures the content did matter.** The right note beat the empty sentence by 1.5 points. That was one model, and another gained nothing from the note.
+- **On pictures the content did count in this study.** The right note did best, and a note on another species did harm. Each was tested against no note at all. The 1.5 points between the right note and the general sentence were not tested, and a second model gained nothing from the right note.
 - **But a gain on pictures can have little to do with the picture.** In [VisionSI](https://arxiv.org/abs/2611.39061), University of British Columbia and others, November 2026, GEPA gained 7.3 points on average with three vision models. With blurred pictures 3.8 of them were still there. One of its prompts gave "metal" as an example answer, and the model kept saying that.
 - **The other two are small,** and no single difference in them is beyond chance. But all seven kinds of rule files did better than none, also shuffled ones and ones for another field. Of 18 rules tested one by one, the three that helped all said what *not* to do, and the four that did harm all said what to do.
 - **A loose check lets empty texts in.** In [a study of decision models](https://arxiv.org/abs/2611.39712), Jev among them, a check without a smallest gain passed 12 of 53 changes that had no content. Its author advises to compare every change with a text of the same length that says nothing.
 - **Whoever has to say yes or no sees gains where there are none.** Models were shown lucky runs of a code change that does nothing. All nine setups claimed a gain more often when they were told to improve the score and had to decide than when they could leave it open: Claude Opus 4.5 in 96 instead of 16% of the cases, Claude Opus 5 in 21 instead of 0% ([source](https://arxiv.org/abs/2612.02507)).
-- *Suggestion.* Read one empty line beside the picked ones, on the same digits. A line that does no better than that has taught the model nothing. For a question, the branch turned around is this control. And counts accept a change, never a model's opinion.
+- *Suggestion.* Read one line that says nothing in particular beside the picked ones, on the same digits. As long as a picked line is not clearly better than that, nobody can say that its content helped. For a question, the branch turned around is this control. And counts accept a change, never a model's opinion.
 
 <a id="strong-start"></a>
 ## When the start is already strong
@@ -131,7 +133,7 @@ Two lines of the first run, both on 2 and 7, said different things and changed e
 
 - **They test a change only where it can matter.** GRASP takes 36 cases, half of them wrong before. GraphSkillAA takes the cases that used the node. For RUSH this means that more digits help only through those in doubt, and the lookup finds them without asking a model twice.
 - **They let one rule cover more.** One of ERGO's rules repaired 25 test questions or more. Amazon writes rules only for the few pairs that hold 75% of the mistakes.
-- **They try fewer things.** Every further candidate makes an honest level stricter: with eight in a round instead of one, a change needs 10 clean repairs instead of 7.
+- **They try fewer things.** Every further candidate makes an honest level stricter: with eight in a round instead of one, a change needs 11 clean repairs instead of 8 by REUSE's rule.
 - **They leave it open.** SAGE and GraphSkillAA change nothing when the evidence is thin. PACE goes on reading until it is clear.
 
 <a id="questions"></a>
@@ -154,7 +156,7 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 
 - *Measured.* See [above](#reuse). REUSE kept no false change in 30 runs and ended as high as "keep if better".
 - *Suggestion.* One budget of 5% for the whole run, divided over rounds and texts before the start. Fewer texts, each with more cases, are worth more than many small ones. And the digits that decide should be ones that nobody has looked at.
-- *Open.* REUSE lets in at most one change a round. In RUSH the places don't share digits, so several could be judged at once, and the level for one place may only have to count the history of that place. The paper does not cover this. Somebody has to check it.
+- *Open.* REUSE lets in at most one change a round. In RUSH the places don't share digits, so several could perhaps be judged at once. The paper does not cover this. Until somebody has shown that it holds, all places share the one 5%, and none gets a level of its own.
 
 **4. What takes a change away again?**
 
@@ -240,9 +242,9 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 
 *Take over:* the refused texts with their results, which RUSH has. *Open:* the paper doesn't say how many runs that was, and ties count as success.
 
-**FieldGuideRAG and ReCoG** ([FieldGuideRAG](https://arxiv.org/abs/2610.40971), University of Memphis, October 2026; [ReCoG](https://arxiv.org/abs/2610.31282), Chung-Ang University, October 2026). Two graphs for telling similar pictures apart. FieldGuideRAG has a control that few others have: a note on what sets two species apart lifted Qwen3-VL from 62.9 to 65.1%. But a sentence that says nothing in particular already brought 63.6%, and a note about some other species pulled it down to 59.5%. Qwen2.5-VL gained nothing from the note. ReCoG got 85.0 of its 86.3% with edges to the two nearest neighbors only, in 26 calls instead of 190.
+**FieldGuideRAG and ReCoG** ([FieldGuideRAG](https://arxiv.org/abs/2610.40971), University of Memphis, October 2026; [ReCoG](https://arxiv.org/abs/2610.31282), Chung-Ang University, October 2026). Two graphs for telling similar pictures apart. FieldGuideRAG has a control that few others have: a note on what sets two species apart lifted Qwen3-VL from 62.9 to 65.1%. But a general sentence about the same look-alikes already brought 63.6%, and a note on another species pulled it down to 59.5%. All three were tested against no note, not against each other. Qwen2.5-VL gained nothing from the right note. ReCoG got 85.0 of its 86.3% with edges to the two nearest neighbors only, in 26 calls instead of 190.
 
-*Take over:* [an empty line](#neutral) as a control, if the owner wants it. Edges only where labels are really confused. RUSH drew 43 of the 45 pairs at once. *Open:* whether a second model gains from the same line.
+*Take over:* [a line that says nothing in particular](#neutral) as a control, if the owner wants it. Edges only where labels are really confused. RUSH drew 43 of the 45 pairs at once. *Open:* whether a second model gains from the same line.
 
 **A writer that sees many pictures** ([BLPO](https://arxiv.org/abs/2602.11340), Meta, February 2026, revised in August). Judges of generated images. A writer that gets more and more pictures at once writes worse prompts, so the pictures are first put into words, by a prompt that is tuned as well. With that, 10 to 15 mistakes at a time worked best. On unsafe images the score of a Qwen judge rose from 0.65 to 0.80.
 
@@ -264,7 +266,7 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 
 ### Accepting a change
 
-**REUSE** ([paper](https://arxiv.org/abs/2609.33180), September 2026). Two conditions: the set that decides had no part in the search, and nothing but the decision goes back to the writer. Then the level for one candidate is 5% divided by the round, by the number of changes kept before, and by all histories that could have led there. A plain correction for all tries kept everything safe too, but gained only 2.4 points instead of 7.0. It also gives a lower limit for the gain of the whole run.
+**REUSE** ([paper](https://arxiv.org/abs/2609.33180), September 2026). Two conditions: the set that decides had no part in the search, and nothing but the decision goes back to the writer. Then the level for one candidate is 5% divided by the round, by the number of changes kept before, and by all histories that could have led there. Half of it decides, and the other half pays for a lower limit on the gain of the whole run. A plain correction for all tries kept everything safe too, but gained only 2.4 points instead of 7.0.
 
 *Take over:* the level, and the rule about what goes back. *Open:* tested on programs for tables. The proposals came from a language model, but no language model was judged, so changing answers were no issue.
 

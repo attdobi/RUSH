@@ -1679,9 +1679,9 @@ These three came after pull request 89, on the same branch.
 **What weighs most for the new method:**
 
 - **One change at a time.** The closest methods judge a single node, skill or rule and can remove it again. RUSH judges all texts of a round together.
-- **A stricter level for every further try** on the same validation digits ([REUSE](https://arxiv.org/abs/2609.33180)). One change then needs 7 to 12 clean repairs instead of 5.
+- **A stricter level for every further try** on the same validation digits ([REUSE](https://arxiv.org/abs/2609.33180)). One change then needs 8 to 13 clean repairs instead of 5, and more once another one has been kept.
 - **A question has to beat its branch turned around,** at the decision and not only at the end. In the first run no question passes that with a strict check.
-- **A line without content as a control.** In two studies such texts helped as much as the right ones.
+- **A line that says nothing in particular as a control.** In two small studies other texts helped as much as the right ones. In one on pictures the right one did best.
 
 **The counts in it** ("our own arithmetic") are worked out from the numbers on the page about today's algorithm, which comes with pull request 93. If they change there, they change here too.
 
