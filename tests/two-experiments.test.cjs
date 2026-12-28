@@ -121,10 +121,10 @@ test('the line above the digits names the final test of the graph in front and l
   const study = { ...grew('MNIST_Digits', 'round-4', 3), started_at: '2026-12-23T09:41:13Z' };
   study.steps[0].records[0].id = 'exp-20261223T095940-d490fb';
   study.steps.push({ area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { verdicts: { 'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 } } } });
-  const line = async (search) => {
+  const line = async (search, records = [study]) => {
     const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener() {} };
     const parts = { labExperiment: host, policyEvolution: { dataset: { labMode: 'graph' }, addEventListener() {} } };
-    const window = { ...scoped(search, '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [study] }), rushActiveDemo: () => ({ policyGraph: { area: 'MNIST_Digits' } }) };
+    const window = { ...scoped(search, '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records }), rushActiveDemo: () => ({ policyGraph: { area: 'MNIST_Digits' } }) };
     const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] } };
     for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
     await new Promise((done) => setTimeout(done));
@@ -135,6 +135,11 @@ test('the line above the digits names the final test of the graph in front and l
   assert.equal(JSON.stringify(now.first), '{"graph":"exp-20261223T095940-d490fb","tree":"texp-20261223T095940-f4b462"}', 'Run, Judge and the traces show the same run');
   assert.match(then.html, /Example from an earlier run, Jul \d+:<\/b> 10 rules from an AI draft; the run added 3 and reworded 2\..*Newest run: 4,673 → 4,866 of 5,000 right <.*example=1#lab">Back to the newest graph </);
   assert.equal(then.first, undefined);
+  // A newer run takes the link. The result of the graph in front stays in front of it.
+  const newer = { ...grew('MNIST_Digits', 'qwen', 2), experiment: 'one method', learner: 'local/qwen4-35b-a3b' };
+  const { html } = await line('?demo=mnist', [newer, study]);
+  assert.match(html, /all learned by the run\.<\/span> <span data-made="graph">Final test: 4,673 → 4,866 of 5,000 right<\/span> <a data-made="graph" [^>]*now=1#lab">Newest run, qwen4-35b-a3b <.*13 rules </);
+  assert.equal(html.match(/Final test/g).length, 1, 'that study has no tree with a final test');
 });
 
 test('the example says in one line what the run learned and leads to the newest run', async () => {

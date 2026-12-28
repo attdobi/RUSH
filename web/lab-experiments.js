@@ -40,18 +40,18 @@
     // Between the graph in front and the larger one before it.
     const before = window.rushEarlierExample, there = before && (run === before.run ? ['1', 'Back to the newest graph'] : ['earlier', `The graph of ${day(before.run)}: ${before.rules} rules`]);
     const larger = there ? ` <a data-made="graph" href="?${window.rushAreaQuery(area)}&amp;example=${there[0]}#lab">${esc(there[1])} <span aria-hidden="true">→</span></a>` : '';
+    const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted), onShow = (r, kind) => runOf(step(r, kind)) === { graph: run, tree }[kind];
+    // A graph or tree that won its final test says so here.
+    const scoreOf = (r, kind) => { const won = verdictOn(step(r, 'final')?.final, kind); return won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : ''; };
     const newest = (records, kind) => {
-      const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
       const all = (records || []).filter((r) => !aside(r) && step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
-      // A graph or tree that won its final test says so here.
-      const won = verdictOn(record.steps.find((s) => s.area === area && s.kind === 'final')?.final, kind);
-      const score = won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : '';
-      // The run on show needs no other name than its result.
-      const own = runOf(now) === { graph: run, tree }[kind], name = own && score ? 'Final test' : `Newest run${record === all[0] ? '' : ' that learned something'}${oneMethod(record) ? `, ${readerName(record.learner).replace(/ \(.*\)$/, '')}` : ''}`;
-      return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">${name}${state || score} <span aria-hidden="true">→</span></a>`;
+      // The run on show needs no other name than its result. Once a newer run has the link, that result stays in front of it.
+      const own = onShow(record, kind), score = scoreOf(record, kind), mine = own ? '' : all.filter((r) => onShow(r, kind)).map((r) => scoreOf(r, kind))[0];
+      const name = own && score ? 'Final test' : `Newest run${record === all[0] ? '' : ' that learned something'}${oneMethod(record) ? `, ${readerName(record.learner).replace(/ \(.*\)$/, '')}` : ''}`;
+      return `${mine ? ` <span data-made="${kind}">Final test${mine}</span>` : ''} <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">${name}${state || (mine ? '' : score)} <span aria-hidden="true">→</span></a>`;
     };
     // Once the visitor has chosen the tree of another run (Details), the line names that one and leads back.
     let records = null, other = '';

@@ -1711,7 +1711,7 @@ These three came after pull request 89, on the same branch.
 
 - **A study can name the experiment it is part of:** `"experiment": "one method"` in `scripts/studies.json`, for the four studies of Qwen 4. The next model's studies need the same line. The server also adds it to any record that grew on a second look (`_part_of` in `pipeline/web/studies.py`). In the pages `oneMethod`, `agreed` and `aside` (`web/study-format.js`) tell the three kinds apart.
 - **Findings opens with "One method for every model",** one part for each model, above "The earlier experiment". The title says whether the graph or the tree beat similar digits alone. The first table holds [the four ways to ask](docs/web-app-guide.md#findings) on the same digits. All other comparisons wait behind one title. Before the final test the table shows how far things are.
-- **Run, the cost table, Prompt lab and the list of runs** follow the same order. Prompt lab counts a run of this method from what similar digits alone get, and a growth step says that number too (`second_look`).
+- **Run, the cost table, Prompt lab and the list of runs** follow the same order. Prompt lab counts a run of this method from what similar digits alone get, and a growth step says that number too (`second_look`). The drawings stay as they are. The line above them names the newest run with its model, and the final test of the graph on show stays beside it.
 - **The Overview** says it in one sentence on the card of the digits.
 - Studies with Sonnet and Opus stay side tests. The pages of the photos do not change.
 
