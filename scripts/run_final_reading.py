@@ -130,6 +130,7 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
     if record.startswith("texp-"):
         folder = tree_experiments_root(ROOT) / record
         state, tree = _read(folder / "experiment.json"), DecisionTree.load(folder / "tree.final.json")
+        grown_graph.must_suit_every_image(record, state)
         # The reader gets each question the way it did while the tree grew.
         config = state.get("config") or {}
         out = {"kind": "tree", "path": folder / "tree.final.json", "version": tree.version,

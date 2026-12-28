@@ -29,9 +29,16 @@ def must_have_ended(record: str, state: Mapping[str, Any], area: str) -> None:
         raise ValueError(f"{record} is not a finished run for {area}")
 
 
+def must_suit_every_image(record: str, state: Mapping[str, Any]) -> None:
+    """What has grown for pairs of labels is read on a second look, behind its labeled pictures (``pair_judge.py``)."""
+    if "grows" in state:
+        raise ValueError(f"{record} is only for images in doubt between two labels")
+
+
 def load(root: Path, record: str, area: str) -> GrownGraph:
     state = json.loads(exp.state_path(root, record).read_text(encoding="utf-8"))
     must_have_ended(record, state, area)
+    must_suit_every_image(record, state)
     folder = _version_dir(root, state["current_version"], area)
     policy = load_policy_markdown(folder)
     return GrownGraph(state, state["current_version"], folder, learned_rules(policy, area),

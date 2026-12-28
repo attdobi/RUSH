@@ -230,18 +230,61 @@ def test_a_study_looks_again_only_at_the_images_in_doubt_of_both_halves(looking)
     before = [path.read_bytes() for path in files]
     plan = run_study.load_split_plan(looking.plans / "p.json")
     looking._look_again(looking.study["steps"][6], {"training": plan["fit_ids"], "validation": plan["gate_ids"]},
-                        plan["fingerprint"], looking.plans / "m.jsonl", {})
+                        plan, looking.plans / "m.jsonl", {})
     assert [path.read_bytes() for path in files] == before
+
+
+def _change_plan(folder, name, **change):
+    plan = json.loads((folder / "p.json").read_text())
+    (folder / name).write_text(json.dumps(plan | change | dict(fingerprint=None)))
+
+
+def test_nothing_learns_from_the_validation_images_of_a_real_plan(looking, monkeypatch):
+    _change_plan(looking.plans, "p.json", fit_ids=HALVES["b"], gate_ids=HALVES["a"], leak_checks={})
+    pick, learned = look.pick, []
+
+    def noted(way, **options):
+        learned.append(tuple(sorted(options[key]) for key in ("again", "learn_from")))
+        return pick(way, **options)
+
+    monkeypatch.setattr(look, "pick", noted)
+    looking.check()
+    assert looking.run() == 0
+    one, other, checks = learned[:3]
+    # Each half of the training images learns from the other, and the validation images from both.
+    assert one == other[::-1] and one[0] and sorted(one[0] + one[1]) == sorted(HALVES["b"])
+    assert checks == (sorted(HALVES["a"]), sorted(HALVES["b"]))
+
+
+def test_several_steps_can_have_the_first_answers_together(looking):
+    _change_plan(looking.plans, "one.json", fit_ids=["a4", "a9"], gate_ids=["b4"])
+    _change_plan(looking.plans, "two.json", fit_ids=["a7", "a9-lost"], gate_ids=["b1", "b7", "b9"])
+    first, second = looking.study["steps"][:2]
+    second["look_again"]["after"] = ["one", "two"]
+    study = looking.study | {"steps": [first | dict(id=name, title=name, plan=f"{name}.json") for name in ("one", "two")]
+                             + [second]}
+
+    def job():
+        job = run_study.Runner(study, plans=looking.plans, live=True)
+        job._call, job._spent_today = looking._call, lambda: 0
+        job.check()
+        return job
+
+    whole = job()
+    assert whole.run() == 0 and _record(whole)["steps"][2]["look_again"]["images"] == {"2|7": 1, "4|9": 5}
+    # Without the second step five of the eight images have no first answer.
+    second["look_again"]["after"] = ["one"]
+    with pytest.raises(ValueError, match="5 of 8 images have no first answer"):
+        job().run()
 
 
 @pytest.mark.parametrize("change, fault", [
     ({"way": "best"}, "it needs one of the ways"), ({"way": "told"}, "needs words for every label"),
     ({"way": "told", "words": {"4": "Open at the top."}}, "needs words for every label"), ({"words": WORDS}, "needs words"),
      ({"after": "gone"}, None), ({"memory": "no.json"}, "no.json"),
-    ({"plan": "all.json"}, "is no practice plan")])
+    ({"memory": "p.json"}, "has the same first answers and labeled images")])
 def test_a_second_look_is_checked_before_anything_starts(looking, change, fault):
-    step = looking.study["steps"][1]
-    (step if "plan" in change else step["look_again"]).update(change)
+    looking.study["steps"][1]["look_again"].update(change)
     with pytest.raises((ValueError, StopIteration, FileNotFoundError), match=fault):
         looking.check()
 

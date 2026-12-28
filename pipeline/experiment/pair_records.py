@@ -17,7 +17,9 @@ from typing import Any
 
 from pipeline import experiment as exp
 from pipeline.experiment import pair_writer
-from pipeline.experiment.pair_growth import ROUNDS, Case, Draft, Graph, Round, Sheet, Tree, in_doubt_question
+from pipeline.experiment.pair_growth import (
+    CHECK, ROUNDS, TRAINING, VALIDATION, Case, Draft, Graph, Round, Sheet, Tree, in_doubt_question,
+)
 from pipeline.experiment.spend import graph_spend, tree_spend
 from pipeline.experiment.start_digits import ROOT, _node
 from pipeline.providers.kg_label import BY_EXAMPLE, with_examples
@@ -25,13 +27,15 @@ from pipeline.providers.pricing import compute_call_cost
 from pipeline.scoring.cost_ledger import build_cost_row
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import trace
-from pipeline.tree.answers import Answer, AnswerStore, ImageRef
-from pipeline.tree.crank import tree_experiments_root
+from pipeline.tree.answers import Answer, AnswerStore, ImageRef, RouterCall
+from pipeline.tree.crank import router_call_record, tree_experiments_root
 from pipeline.tree.model import NO, ROOT_ID, UNKNOWN, YES, DecisionTree, question_id
 
 TOKENS = ("input_tokens", "cached_input_tokens", "cache_creation_input_tokens", "output_tokens")
 GROWS = "pairs"     # What the state says under ``grows``. Such a graph is read with a second look, never as a whole.
 START = "v0.0"
+# What a tree's answers and calls say they were asked for, by stage. The site and the spending know these names.
+PHASES = {CHECK: "candidates", VALIDATION: "gate", TRAINING: "fit"}
 ALPHA = 0.05
 SECOND_LOOK = "An image in doubt between two labels is read again, next to labeled pictures of both."
 
@@ -238,6 +242,10 @@ class GraphRecord(Record):
     def spend(self) -> dict[str, Any]:
         return graph_spend(self.folder, self.root / "data" / "runs", {**self.state, "cost_usd_total": None})
 
+    def reading(self, run_id: str, stage: str, k: int) -> None:
+        self.state["passes"].append({"run_id": run_id, "step": k, "stage": stage})
+        self.save()
+
     def _book(self, k: int, n: int, reply: pair_writer.Reply) -> None:
         self.log("costs.jsonl", *({**build_cost_row(
             run_id=self.folder.name, batch_index=k, image_id=f"k{k}-drafter-{n}{at:02d}",
@@ -333,6 +341,11 @@ class TreeRecord(Record):
 
     def spend(self) -> dict[str, Any]:
         return tree_spend(self.folder, {**self.state, "cost_usd_total": None})
+
+    def answered(self, call: RouterCall, stage: str, k: int) -> None:
+        for member in call.members:
+            self.store.put_call(member, phase=PHASES[stage], k=k)
+        self.log("calls.jsonl", router_call_record(call, phase=PHASES[stage], k=k, stage=stage))
 
     def _book(self, k: int, n: int, reply: pair_writer.Reply) -> None:
         self.log("calls.jsonl", *({

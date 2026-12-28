@@ -4,11 +4,11 @@ import json
 from PIL import Image
 import pytest
 
-from pipeline.experiment import look_again
+from pipeline.experiment import look_again, pair_judge
 from pipeline.experiment.look_again import Alike, Part
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.trace import load_traces
-from scripts import run_pair_growth as worker
+from scripts import run_final_reading, run_pair_growth as worker, run_study
 from tests.test_pair_growth import BAR, OPEN, SWAPS, TAIL, USELESS
 
 AREA, QWEN = "MNIST_Digits", "local/qwen4-35b-a3b"
@@ -106,7 +106,7 @@ def world(tmp_path, monkeypatch):
         made.append(self)
 
     monkeypatch.setattr(worker.Growth, "__init__", init)
-    world.stop = lambda: made[0].stop()
+    world.stop = lambda: made[0].judge.stop()
 
     def ask(call, root, *, models, ids, into, parts, stage, per_request, **options):
         assert (models, per_request, options["paid"]) == ([QWEN], 1, ["--live", "--allow-spend"])
@@ -114,7 +114,7 @@ def world(tmp_path, monkeypatch):
         assert set(shown) == set(ids) and all(len(one.pictures) == 2 for one in shown.values())
         world.asked.append((stage, sorted(ids), {tuple(one.lines) for one in shown.values()}))
         into.run_ids = [f"read-{len(world.asked)}"]
-        monkeypatch.setattr(worker.subprocess, "Popen", lambda argv, cwd: Child())
+        monkeypatch.setattr(pair_judge.subprocess, "Popen", lambda argv, cwd: Child())
         world.event(stage)
         call(["label"])
         world.run(into.run_ids[0], {image: _says(image, one.lines) for image, one in shown.items()})
@@ -157,7 +157,7 @@ def world(tmp_path, monkeypatch):
 
     world.texts = ROUNDS
     monkeypatch.setattr(worker.judge_pass, "ask", ask)
-    monkeypatch.setattr(worker, "RegistryRouter", Router)
+    monkeypatch.setattr(pair_judge, "RegistryRouter", Router)
     monkeypatch.setattr(worker.pair_writer, "get_chat_callable", chat)
     # A line has to name one of its two labels. These short ones stand for such lines.
     monkeypatch.setattr(worker.pair_writer, "problem", lambda *_, **__: None)
@@ -176,6 +176,15 @@ def test_a_graph_and_a_tree_learn_what_the_judge_did_not_see(world, form):
     assert state["split_plan"]["gate_n"] == 48 and state["judge_models"] == [QWEN]
     writers = [row for row in state["spend"]["rows"] if row["role"] == "drafter"]
     assert [(row["step"], row["calls"]) for row in writers] == [(2, 2), (3, 2)] and state["cost_usd_total"] > 0
+
+
+@FORMS
+def test_an_ordinary_reading_refuses_what_is_only_for_images_in_doubt(world, form, monkeypatch):
+    world.grow(form)
+    (folder,) = world.root.glob("data/*experiments/*")
+    monkeypatch.setattr(run_final_reading, "ROOT", world.root)
+    with pytest.raises(ValueError, match=f"{folder.name} is only for images in doubt between two labels"):
+        run_final_reading.load_policy(form, folder.name, {"area": AREA})
 
 
 def test_a_graph_reads_each_pass_in_a_run_of_its_own(world):
@@ -212,13 +221,13 @@ def test_a_stop_ends_the_run_with_what_it_has(world, form):
     stage = "validation" if form == "graph" else "question"
     world.events.append(((stage, 1 if form == "graph" else 5), world.stop))
     if form == "tree":
-        router = worker.RegistryRouter.ask_group
+        router = pair_judge.RegistryRouter.ask_group
 
         def ask_group(self, group, question):
             world.event("question")
             return router(self, group, question)
 
-        worker.RegistryRouter.ask_group = ask_group
+        pair_judge.RegistryRouter.ask_group = ask_group
     assert world.grow(form) == 1
     state = world.state()
     assert (state["status"], state["stop_reason"]) == ("stopped", "canceled")
@@ -253,6 +262,46 @@ def test_nothing_grows_on_a_second_look_that_does_not_help(world, form):
     state = world.state()
     assert [c["status"] for c in state["cycles"]] == ["baseline", "skipped"] and not world.asked
     assert state["growth_stopped"].startswith("The second look did not pass") and state["cost_usd_total"] == 0
+
+
+@pytest.fixture
+def study(world, monkeypatch):
+    """A study that has read everything twice. Now a graph and a tree grow on its second look."""
+    step = dict(area=AREA, plan="p.json", models=[QWEN], per_request=1, at_once=4)
+    steps = [step | dict(kind=kind, id=name, title=name) for kind, name in (
+        ("judges", "first"), ("judges", "hard"), ("graph", "graph"), ("tree", "tree"))]
+    steps[1]["look_again"] = dict(after="first", way="hard", memory="p.json")
+    for one in steps[2:]:
+        one["grows_on"] = "hard"
+    monkeypatch.setattr(run_study, "ROOT", world.root)
+    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
+    job = run_study.Runner(dict(id="x", title="X", asks="?", learner=QWEN, steps=steps), plans=world.root, live=True)
+    job._spent_today = lambda: 0
+    job._call = lambda argv: worker.main(argv[3:])
+    job.folder.mkdir(parents=True)
+    (world.root / "alike.jsonl").rename(job.folder / "look-alikes.jsonl")
+    (world.root / "parts.jsonl").rename(job.folder / "parts-hard.jsonl")
+    return job
+
+
+def test_a_study_grows_a_graph_and_a_tree_on_its_second_look(study):
+    study.check()
+    for record, run in zip(study.state["steps"], ("first", "again")):
+        record.update(status="completed", records=[dict(kind="judges", id=run, reading=1, images="training")])
+    study.state["steps"][1]["look_again"] = dict(first_answers=["first"], parts="parts-hard.jsonl")
+    assert study.run() == 0
+    for step in study.state["steps"][2:]:
+        growth = step["growth"]
+        assert (growth["steps"], growth["kept"], step["cost_usd"] > 0) == (3, 3, True)
+        assert growth["before"][QWEN]["right"] == 18 and growth["after"][QWEN]["right"] == 48
+
+
+@pytest.mark.parametrize("change", [{"plan": "other.json"}, {"models": [f"{QWEN}-low"]}, {"grows_on": "first"}])
+def test_growth_needs_a_second_look_of_the_same_judge_at_the_same_images(study, change):
+    (study.plans / "other.json").write_text((study.plans / "p.json").read_text())
+    study.study["steps"][2].update(change)
+    with pytest.raises(ValueError, match="grows_on needs a second look of its judge at its images"):
+        study.check()
 
 
 @pytest.mark.parametrize("change, fault", [
