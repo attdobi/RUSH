@@ -1931,11 +1931,16 @@ These three came after pull request 89, on the same branch.
 8. *Signs are added up.* In made-up growths on photos, a sign that has to win alone hardly ever wins, however good it is, because it changes only its few surest answers. So every sentence of the graph becomes a piece of evidence with a learned weight. Looser limits hardly help, so the owner's limits stay. They hold the working point back and never throw a sign out. Many weak signs can do what a few good ones can, and their number is fixed before the growth.
 9. *The structure gets a control of its own.* The graph's sentences are also asked as a flat list, without edges. The edges earn credit only if the graph does better than the list, or as well with fewer requests. An edge asks what is in the picture, such as lettering, hands or light, or which digits are in question. It never goes by the side of the cutoff on which the first answer lies, because that takes half of the evidence away. One tree stays one tree, and many small trees added up are a second row with their own name.
 
-Points 8 and 9 are a proposal of both sessions. They count once the owner approves a growth that uses them.
+10. *Graph, list and tree use the same answers.* Every sentence is asked once and in one form. The three differ only in how they put the answers together, so a difference can only come from the structure.
+11. *A check comes before any new picture.* The growth is learned on the images that the writer may see, frozen, and used once on practice images that the writer never saw. New images are opened only if a gain is shown there. The plan names three outcomes: shown, ruled out, and not shown. The last one closes nothing.
+12. *The number of questions follows from how the model reads them.* Some decision models decide all questions of a request in one pass, others take a pass for each question ([vLLM's list](https://docs.vllm.ai/en/latest/models/structured_decisions_models/)). LM Studio reused nothing when our models were asked about the same picture again.
+
+Points 8 to 11 are a proposal of both sessions. They count once the owner approves a growth that uses them.
 
 **Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
 
 **Left.**
 
-- Three larger open decision models read the simple question on the same training photos, for $0. The owner approved it on 28 December, and the Codex session runs it. Two have read them, and the third waits for a newer engine in LM Studio. Whether one of them grows a graph and a tree after that is decided by a number fixed before the first answer: how many AI photos it finds at the false alarm rate that Claude Haiku had on these photos in December. That growth needs a paid writer, so it also needs the owner's own word.
+- Three larger open decision models have read the simple question on the same training photos, for $0, with the owner's yes of 28 December. The Codex session ran them, and both sessions counted the answers with the same numbers. The results are with the owner, who decides what comes next.
+- A plan for a growth on AI photos is drafted and reviewed by both sessions. Nothing starts from it. The growth needs a paid writer, so it needs the owner's own word and a cost limit.
 - The commits under [the entry above](#decision-model-read) still wait for the next release.
