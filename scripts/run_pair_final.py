@@ -127,7 +127,8 @@ class Reading:
             **limit_on_record([judge]), "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
-            "policies": self.policies, "written": {}, "cutoff": None, "runs": [], "in_doubt": None}
+            "policies": self.policies, "written": {}, "cutoff": None, "runs": [],
+            "in_doubt": None, "out_of_reach": None}
 
     # ---- the record --------------------------------------------------------
 
@@ -193,7 +194,8 @@ class Reading:
         self.note(LOOKUP, {image: one.near[0][0] for image, one in alike.items()})
         self.note(VOTE, {image: one.vote for image, one in alike.items() if one.vote})
         doubts = {image: pair for pair, some in look_again.in_doubt(alike, first).items() for image in some}
-        self.state["in_doubt"] = len(doubts)
+        self.state.update(in_doubt=len(doubts), out_of_reach=sum(
+            self.truth[image] not in pair.split("|") for image, pair in doubts.items()))
         sure = {image: label for image, label in first.items() if image not in doubts}
         base: Answers = {}
         for way in self.ways if doubts else ():

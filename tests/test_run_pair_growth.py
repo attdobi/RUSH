@@ -185,7 +185,7 @@ def test_a_graph_and_a_tree_learn_what_the_judge_did_not_see(world, form):
     assert [(c["k"], c["status"], c["validation_panel"]["correct"]) for c in state["cycles"]] == [
         (0, "baseline", 18), (1, "accepted", 30), (2, "accepted", 36), (3, "accepted", 48)]
     assert state["status"] == "completed" and state["dry_run"] is False
-    assert state["growth_stopped"] == "No pair of labels had enough mistakes left after round 2."
+    assert state["growth_stopped"] == "No pair of labels had enough mistakes left that words can repair, after round 2."
     assert state["notes"] == {"first_answers": ["first"], "looked_again": ["again"]}
     assert state["split_plan"]["gate_n"] == 48 and state["judge_models"] == [QWEN]
     writers = [row for row in state["spend"]["rows"] if row["role"] == "drafter"]

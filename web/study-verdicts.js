@@ -207,7 +207,7 @@
   }
   // What the second look does by itself, and what the graph's lines and the tree's questions add to it.
   function secondLook(step) {
-    const { against_second_look: words, against_overruled: turned, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, primary_reader: learner } = step.final;
+    const { against_second_look: words, against_overruled: turned, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
     const said = (rows) => rows.filter(([, v]) => v && heard(step, v)).map(([title, v]) => rowHtml(title, v)).join('');
     const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': 'its first answer, outvoted by the seven most similar digits',
       'second look, told only the two labels': 'a second question that only names the two labels', 'second look, six digits drawn by chance': 'six labeled digits drawn by chance' };
@@ -218,7 +218,7 @@
     if (!added && !itself) return '';
     const { n } = Object.values(words || alone).find((v) => v.n) || {};
     return `<h4>What the words add to the second look</h4>
-      <p>${esc(readerName(learner))} was asked again only about digits in doubt${doubts && n ? `, ${count(doubts)} of ${count(n)}` : ''}: those where the most similar labeled digit has another label than its answer. It then saw labeled digits of both kinds. That can repair answers without any graph or tree, so a line or a question counts only for what it adds.</p>
+      <p>${esc(readerName(learner))} was asked again only about digits in doubt${doubts && n ? `, ${count(doubts)} of ${count(n)}` : ''}: those where the most similar labeled digit has another label than its answer. It then saw labeled digits of both kinds. That can repair answers without any graph or tree, so a line or a question counts only for what it adds.${lost ? ` For ${count(lost)} of these digits the right answer is neither of the two labels in doubt, so no line or question about the two can repair them.` : ''}</p>
       ${added ? `<ul>${added}</ul>` : ''}${itself ? fold('look', step, 'What the second look does by itself', `<ul>${itself}</ul>`) : ''}`;
   }
   function verdict(step, [name, v, reader]) {

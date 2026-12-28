@@ -25,7 +25,7 @@ from pipeline.tree.model import BRANCHES, NO, ROOT_ID, YES, DecisionTree, child_
 ROUNDS = 3
 # Texts for a place in one round.
 TEXTS = 3
-# A place gets texts if the half that they are written from holds so many mistakes, and the other half one.
+# A place gets texts if the half that they are written from holds so many mistakes in reach, and the other half one.
 ENOUGH = 3
 # What the writer sees of a place: so many mistakes, and so many right answers of each of the two labels.
 WRONG, RIGHT = 8, 4
@@ -50,6 +50,11 @@ class Case:
     @property
     def right(self) -> bool:
         return self.said == self.truth
+
+    @property
+    def in_reach(self) -> bool:
+        """A mistake that a text about the two labels can repair, because one of them is right."""
+        return not self.right and self.truth in self.pair.split("|")
 
 
 class Said(NamedTuple):
@@ -85,7 +90,7 @@ class Sheet(NamedTuple):
 
     place: str
     pair: str
-    mistakes: int           # All of them in this half. ``wrong`` shows some.
+    mistakes: int           # All of them in this half that are in reach. ``wrong`` shows some.
     wrong: list[Case]
     right: list[Case]
     tried: list[Draft]      # Texts of earlier rounds that were not kept here.
@@ -252,13 +257,9 @@ def _at(cases: Iterable[Case]) -> dict[str, list[Case]]:
     return places
 
 
-def _mistakes(cases: Iterable[Case]) -> int:
-    return sum(not case.right for case in cases)
-
-
 def _sheets(writing: Sequence[Case], checking: Sequence[Case], tried: Mapping[str, list[Draft]], seed: str
             ) -> list[Sheet]:
-    """A sheet for every place that has enough mistakes, the one with the most first.
+    """A sheet for every place that has enough mistakes in reach, the one with the most first.
 
     The right answers come from all images of the pair, so that the writer sees both labels.
     """
@@ -267,8 +268,8 @@ def _sheets(writing: Sequence[Case], checking: Sequence[Case], tried: Mapping[st
         if case.right:
             known[case.pair, case.truth].append(case)
     for place, cases in _at(writing).items():
-        wrong = sorted((case for case in cases if not case.right), key=lambda case: case.image)
-        if len(wrong) < ENOUGH or not _mistakes(there.get(place, ())):
+        wrong = sorted((case for case in cases if case.in_reach), key=lambda case: case.image)
+        if len(wrong) < ENOUGH or not any(case.in_reach for case in there.get(place, ())):
             continue
         draw, pair = random.Random(f"{seed}:{place}"), cases[0].pair
         sheets.append(Sheet(

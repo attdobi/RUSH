@@ -92,6 +92,25 @@ def test_the_other_half_picks_the_text_and_the_validation_images_decide(form):
 
 
 @pytest.mark.parametrize("form", FORMS)
+def test_only_mistakes_that_a_text_about_the_two_labels_can_repair_count(form):
+    """In doubt between 4 and 9, some of these are an 8. The writer does not see them, whatever the judge says."""
+    form = form()
+    halves = [[replace(case, truth="8") if case.image.endswith(("open0", "open1", "two0")) else case
+               for case in _cases(form, half, kinds=("open", "plain", "two"))] for half in "ab"]
+    # Of the four mistakes in each half two are left, one too few.
+    assert sum(not case.right for case in halves[0] if case.pair == "4|9") == 4
+    assert not list(growth.grow(form, halves, [], write=None, ask=None, decide=None, seed="s"))
+    halves[0] += [replace(case, image=f"{case.image}-more") for case in halves[0]]
+    writer, judge = Writer({"4|9": [OPEN]}), Judge(form)
+    (one,) = growth.grow(form, halves, _cases(form, "v"), write=writer, ask=judge, decide=_net_gain, seed="s", rounds=1)
+    assert [(sheet.pair, sheet.mistakes, {case.truth for case in sheet.wrong}) for sheet in one.sheets] == [
+        ("4|9", 4, {"4"})]
+    # The other half has to hold one that can be repaired, too.
+    halves[1] = [replace(case, truth="8") for case in halves[1]]
+    assert not list(growth.grow(type(form)(), halves, [], write=None, ask=None, decide=None, seed="s"))
+
+
+@pytest.mark.parametrize("form", FORMS)
 def test_a_text_that_spoils_as_much_as_it_repairs_is_not_chosen(form):
     form = form()
     (one,), judge, _ = _grow(form, {"4|9": [SWAPS, USELESS], "2|7": [USELESS]})

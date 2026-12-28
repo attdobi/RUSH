@@ -90,6 +90,12 @@ def _gate(rule: Mapping[str, Any]) -> dict[str, Any]:
             "comparison": comparison, "rule": {key: value for key, value in rule.items() if key != "comparison"}}
 
 
+def _left(cases: Sequence[Case]) -> dict[str, int]:
+    """Of these images in doubt, how many are still wrong, and how many of those a text can repair."""
+    return {"images": len(cases), "wrong": sum(not case.right for case in cases),
+            "in_reach": sum(case.in_reach for case in cases)}
+
+
 def _labels(pair: str) -> tuple[str, str]:
     first, second = pair.split("|")
     return first, second
@@ -140,7 +146,7 @@ class Record:
         self.save()
         self.state["cycles"][-1].update(
             status=status, closed_at=exp.utcnow_iso(), cost_usd=round(self.paid - self._before, 6),
-            validation_panel=self.scores.panel(cases),
+            validation_panel=self.scores.panel(cases), **({"in_doubt": _left(cases)} if cases else {}),
             metrics={"test": self.scores.metrics(cases),
                      **({} if tried is None else {"test_candidate": self.scores.metrics(tried)})}, **more)
         self.save()

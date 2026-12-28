@@ -91,6 +91,9 @@ def test_every_step_says_what_it_did_to_the_validation_images_and_what_it_cost(t
     _, state = _grow(tmp_path, form(), *TEXTS)
     assert [(c["k"], c["status"], c["validation_panel"]["correct"]) for c in state["cycles"]] == [
         (0, "baseline", 15), (1, "accepted", 25), (2, "accepted", 30), (3, "accepted", 40)]
+    # Of the 40 images 30 are in doubt, and a text can repair each of the mistakes.
+    assert [c.get("in_doubt") for c in state["cycles"]] == [
+        None, *({"images": 30, "wrong": wrong, "in_reach": wrong} for wrong in (15, 10, 0))]
     assert state["status"] == "completed" and state["grows"] == "pairs" and state["gate_flip_alpha"] == 0.05
     assert state["phase"] == "completed: 3 of 3 steps kept" and state["k_max"] == 4 and state["finished_at"]
     # Two places in the first round, and as many in the second.

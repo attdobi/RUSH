@@ -53,7 +53,7 @@ def test_settings_table_matches_the_code():
         "Tree chance level": tree.chance_alpha,
         "Pairs: rounds": pair_growth.ROUNDS,
         "Pairs: texts for a place": pair_growth.TEXTS,
-        "Pairs: mistakes that a place needs": pair_growth.ENOUGH,
+        "Pairs: mistakes in reach that a place needs": pair_growth.ENOUGH,
         "Pairs: mistakes, right answers of each label shown": _joined((pair_growth.WRONG, pair_growth.RIGHT)),
         "Pairs: writer": pair_writer.MODEL,
         "Pairs: words in a text": pair_writer.MAX_WORDS,

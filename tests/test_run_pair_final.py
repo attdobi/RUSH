@@ -46,7 +46,7 @@ def _record(world, name="final.json"):  # noqa: F811
 def test_every_policy_is_read_once_and_compared_with_what_needs_less(grown):
     assert grown.read() == 0
     record = _record(grown)
-    assert (record["status"], record["live"], record["in_doubt"]) == ("completed", True, 42)
+    assert (record["status"], record["live"], record["in_doubt"], record["out_of_reach"]) == ("completed", True, 42, 0)
     right = {row["policy"]: row["right"] for row in record["results"]}
     # Of 48 images the first answer gets the 2s and 0s right, and every second look with pictures the 9s, too.
     assert right == {final.SIMPLE: 18, reader.LOOKUP: 36, reader.VOTE: 18, reader.LOOKS["named"]: 18,
@@ -81,15 +81,16 @@ def test_where_the_judge_is_mostly_wrong_in_training_a_count_overrules_it(grown)
 
 
 def test_an_image_without_a_first_answer_still_looks_like_a_labeled_one(grown, monkeypatch):
+    """And of a 2 that is called a 1 and looks like a 7, neither label is right."""
     monkeypatch.setattr(worker_tests, "_first", lambda image, first=worker_tests._first: (
-        None if image == "f-plain-0" else first(image)))
+        {"f-plain-0": None, "f-two-0": "1"}.get(image, first(image))))
     assert grown.read() == 0
     record, answers = _record(grown), _record(grown, "answers.json")
     at = answers["images"].index("f-plain-0")
     said = {column["policy"]: column["answers"][at] for column in answers["columns"]}
     # Without a first answer there is no doubt, so nobody looks again. The seven most similar ones do not agree here.
     assert {policy: label for policy, label in said.items() if label} == {reader.LOOKUP: "9"}
-    assert record["in_doubt"] == 41
+    assert (record["in_doubt"], record["out_of_reach"]) == (41, 1)
 
 
 def test_the_record_says_that_it_is_running_while_it_runs(grown):

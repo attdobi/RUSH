@@ -6,7 +6,7 @@ images in doubt between two labels (``look_again.py``). Both are earlier steps o
 their answers and asks nobody again. From there it goes on in rounds (``pair_growth.py``):
 
 1. A writer gets the mistakes of one half of the training images, pair by pair, and writes three texts for each place:
-   lines for a graph, yes/no questions for a tree.
+   lines for a graph, yes/no questions for a tree. It gets only those whose right label is one of the two.
 2. The judge reads the other half with them. For each place the best text is chosen, or none.
 3. The judge reads the validation images with all chosen texts together. They stay if recall and false alarms are
    better by more than chance, else none does.
@@ -179,7 +179,7 @@ class Growth:
             print(f"[grow] step {one.k + 1}: " + (one.rule["reason"] if one.rule else "no text helped"), flush=True)
         done = one.k if one else 0
         return (f"All {done} rounds are done." if done == pair_growth.ROUNDS else
-                f"No pair of labels had enough mistakes left after round {done}.")
+                f"No pair of labels had enough mistakes left that words can repair, after round {done}.")
 
 
 def main(argv: list[str] | None = None) -> int:
