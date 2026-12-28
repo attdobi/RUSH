@@ -28,7 +28,7 @@
   const SUREST = 'as many pictures: its surest mistakes';
   // A graph and a tree that grew on a second look (pipeline/experiment/pair_growth.py) share that look. Their
   // lines and questions count only for what they add to it.
-  const LOOKS = { against_second_look: 'the same second look without its words', against_overruled: 'overruling that look where it was mostly wrong' };
+  const LOOKS = { against_second_look: 'the same second look without its words', against_overruled: 'overruling that look where it was mostly wrong', against_vote: 'the vote of the seven most similar digits' };
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
@@ -207,14 +207,16 @@
   }
   // What the second look does by itself, and what the graph's lines and the tree's questions add to it.
   function secondLook(step) {
-    const { against_second_look: words, against_overruled: turned, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
+    const { against_second_look: words, against_overruled: turned, against_vote: vote, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
     const said = (rows) => rows.filter(([, v]) => v && heard(step, v)).map(([title, v]) => rowHtml(title, v)).join('');
-    const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': 'its first answer, outvoted by the seven most similar digits',
+    const VOTE = 'its first answer, outvoted by the seven most similar digits', HARD = 'second look, six similar digits and hard cases';
+    const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': VOTE,
       'second look, told only the two labels': 'a second question that only names the two labels', 'second look, six digits drawn by chance': 'six labeled digits drawn by chance' };
     const added = said([['The graph, against the same look without its lines', words?.graph], ['The tree, against the same look without its questions', words?.tree],
-      ['The graph, against overruling that look where it was mostly wrong in training', turned?.graph], ['The tree, against overruling that look where it was mostly wrong in training', turned?.tree]]);
+      ['The graph, against overruling that look where it was mostly wrong in training', turned?.graph], ['The tree, against overruling that look where it was mostly wrong in training', turned?.tree],
+      [`The graph, against ${VOTE}`, vote?.graph], [`The tree, against ${VOTE}`, vote?.tree]]);
     const itself = said([...Object.entries(ALONE).map(([name, title]) => [`Six similar digits, against ${title}`, alone?.[name]]),
-      ['Hard cases on top, against the six similar digits alone', beyond?.['second look, six similar digits and hard cases']]]);
+      ['Hard cases on top, against the six similar digits alone', beyond?.[HARD]], [`Hard cases on top, against ${VOTE}`, vote?.[HARD]]]);
     if (!added && !itself) return '';
     const { n } = Object.values(words || alone).find((v) => v.n) || {};
     return `<h4>What the words add to the second look</h4>

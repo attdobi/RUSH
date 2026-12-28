@@ -60,6 +60,8 @@ def test_every_policy_is_read_once_and_compared_with_what_needs_less(grown):
     assert {arm: (one["verdict"], one["fixed"], one["broken"]) for arm, one in against.items()} == {
         "graph": ("better", 18, 0), "tree": ("better", 18, 0)}
     assert {arm: one["fixed"] for arm, one in record["against_level_0"].items()} == {HARD: 0, "graph": 18, "tree": 18}
+    assert {arm: (one["fixed"], one["broken"]) for arm, one in record["against_vote"].items()} == {
+        HARD: (12, 0), "graph": (30, 0), "tree": (30, 0)}
     assert {other: (one["fixed"], one["broken"]) for other, one in record["level_0_against"].items()} == {
         reader.LOOKUP: (12, 18), reader.VOTE: (12, 0), reader.LOOKS["named"]: (12, 0), reader.LOOKS["random"]: (0, 0)}
 
@@ -72,9 +74,10 @@ def test_words_can_also_grow_on_the_most_similar_images_alone(grown):
     turned = reader.OVERRULED.format(LEVEL_0)
     assert len(right) == 11 and (right[HARD], right[turned], right["graph"], right["tree"]) == (30, 30, 48, 48)
     counts = {name: {arm: (one["right_before"], one["right_after"]) for arm, one in record[name].items()}
-              for name in ("against_second_look", "against_level_0")}
+              for name in ("against_second_look", "against_level_0", "against_vote")}
     assert counts["against_second_look"] == {"graph": (30, 48), "tree": (30, 48)}
     assert counts["against_level_0"] == counts["against_second_look"] | {HARD: (30, 30)}
+    assert counts["against_vote"] == {HARD: (18, 30), LEVEL_0: (18, 30), "graph": (18, 48), "tree": (18, 48)}
 
 
 def test_where_the_judge_is_mostly_wrong_in_training_a_count_overrules_it(grown):

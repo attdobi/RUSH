@@ -12,6 +12,9 @@ their answers and asks nobody again. From there it goes on in rounds (``pair_gro
    better by more than chance, else none does.
 4. The next round starts from the new answers, and the halves change their parts.
 
+``--max-cost-usd`` can't be passed. Before each request, also a repeated one, the writer sets aside what it can cost at
+most. If that is more than what is left, the growth ends with what it has kept, and the run counts as completed.
+
 A graph is read by ``run_bulk_labeling.py``, one run for each reading. A tree is read here, one question at a time. The
 requests are the same but for the text: the question, the labeled pictures of the second look, and the image. The
 record is ``data/experiments/exp-*`` for a graph and ``data/tree-experiments/texp-*`` for a tree.
@@ -25,6 +28,8 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import suppress
+from functools import partial
 import itertools
 import json
 from pathlib import Path
@@ -125,7 +130,12 @@ class Growth:
     # ---- asking ------------------------------------------------------------
 
     def write(self, k: int, sheets: list[Sheet]) -> dict[str, list[str]]:
-        """The texts for each place. Without a single usable reply the writer is asked again, after a pause."""
+        """The texts for each place. Without a single usable reply the writer is asked again, after a pause.
+
+        At the limit the places that are left get no text, and the round goes on with the others. It is the last one.
+        """
+        if self.writer.purse.empty or not self.writer.can_ask(sheets[0], self.args.max_cost_usd - self.record.paid):
+            raise pair_writer.LimitReached
         texts: dict[str, list[str]] = {}
 
         def done(sheet: Sheet, reply: pair_writer.Reply) -> None:
@@ -137,10 +147,13 @@ class Growth:
 
         self.record.open(k + 1, f"step {k + 1}: writing for {len(sheets)} places")
         for pause in (*judge_pass.PAUSES_S, None):
-            self.writer.all(sheets, done, self.judge.check)
+            self.writer.all(sheets, done, partial(self.judge.check, free=True),
+                            left=self.args.max_cost_usd - self.record.paid)
             if texts:
                 print(f"[grow] step {k + 1}: {sum(map(len, texts.values()))} texts for {len(texts)} places", flush=True)
                 return texts
+            if self.writer.purse.empty:
+                raise pair_writer.LimitReached
             if pause is None:
                 raise RuntimeError("The writer gave no usable text for any place.")
             judge_pass.wait(pause, lambda: self.judge.stopping)
@@ -172,12 +185,17 @@ class Growth:
         print(f"[grow] the second look: {look['reason']}", flush=True)
         if not look["pass"]:
             return "The second look did not pass on the validation images, so nothing grows on top of it."
-        one = None
-        for one in pair_growth.grow(self.form, self.halves, self.checks, write=self.write, ask=self.ask,
-                                    decide=self.scores.decide, seed=str(self.args.seed)):
-            self.record.round(one, self.form)
-            print(f"[grow] step {one.k + 1}: " + (one.rule["reason"] if one.rule else "no text helped"), flush=True)
-        done = one.k if one else 0
+        done, at_limit = 0, True
+        with suppress(pair_writer.LimitReached):
+            for one in pair_growth.grow(self.form, self.halves, self.checks, write=self.write, ask=self.ask,
+                                        decide=self.scores.decide, seed=str(self.args.seed)):
+                self.record.round(one, self.form)
+                done, came_of_it = one.k, one.rule["reason"] if one.rule else "no text helped"
+                print(f"[grow] step {one.k + 1}: {came_of_it}", flush=True)
+            at_limit = self.writer.purse.empty
+        if at_limit:
+            return (f"After round {done} another request to the writer could have gone beyond its limit of "
+                    f"${self.args.max_cost_usd:.2f}.")
         return (f"All {done} rounds are done." if done == pair_growth.ROUNDS else
                 f"No pair of labels had enough mistakes left that words can repair, after round {done}.")
 

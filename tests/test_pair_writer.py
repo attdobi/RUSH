@@ -1,5 +1,7 @@
-"""What the writer of a graph and a tree is asked for a pair of labels, and what its reply may say."""
+"""What the writer of a graph and a tree is asked for a pair of labels, what its reply may say, and what it may cost."""
+from concurrent.futures import ThreadPoolExecutor
 import json
+from threading import Barrier, Event
 
 from PIL import Image
 import pytest
@@ -143,7 +145,7 @@ def test_a_place_without_a_usable_reply_gets_no_text_and_the_others_go_on(tmp_pa
     monkeypatch.setattr(writer, "AT_ONCE", 1)
     chat = Chat(*["No."] * 3, _reply(LINE))
     one, sheet, got, asked = _writer(tmp_path, chat), _sheet(Graph()), [], []
-    one.all([sheet, sheet], lambda place, reply: got.append(reply), lambda: asked.append(1))
+    one.all([sheet, sheet], lambda place, reply: got.append(reply), lambda: asked.append(1), 9)
     assert got[0].texts == [] and got[0].error.startswith("ValueError") and len(got[0].usage) == 3
     assert [text.text for text in got[1].texts] == [LINE] and len(got[1].usage) == 1 and len(asked) == 2
 
@@ -157,5 +159,64 @@ def test_nobody_is_asked_once_a_run_has_to_stop(tmp_path):
 
     chat = Chat()
     with pytest.raises(Stop):
-        _writer(tmp_path, chat).all([_sheet(Graph())], lambda *_: None, check)
+        _writer(tmp_path, chat).all([_sheet(Graph())], lambda *_: None, check, 9)
     assert chat.sent == []
+
+
+def test_a_request_costs_at_most_its_longest_reply_and_generous_input():
+    sent = [{"role": "system", "content": "ab"}, {"role": "user", "content": [
+        {"type": "text", "text": "\u00e9"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}]
+    # Four bytes and a picture, all of it written to the cache, and 25,000 tokens of reply.
+    assert writer.highest_price(writer.MODEL, sent) == pytest.approx((1004 * 8 * 1.25 + 25_000 * 40) / 1e6)
+    assert writer.highest_price("local/qwen4-35b-a3b", sent) == 0
+
+
+def _bought(purse, row, *, most=1.0):
+    with purse.pays(most):
+        purse.usage.append(row)
+
+
+def test_nothing_is_asked_that_could_go_beyond_the_limit():
+    row = {"model_id": writer.MODEL, "input_tokens": 0, "output_tokens": 10_000}     # $0.40
+    purse = writer.Purse(2.0, [row] * 9)        # What came before does not count.
+    for _ in range(3):
+        _bought(purse, row)
+    assert not purse.empty
+    with pytest.raises(writer.LimitReached, match="could cost \\$1.00"):
+        _bought(purse, row)
+    assert purse.empty and len(purse.usage) == 12
+
+
+def test_a_request_waits_until_the_others_give_back_what_they_did_not_need(monkeypatch):
+    purse, both, go, asked = writer.Purse(2.5, []), Barrier(3), Event(), []
+
+    def ask(name):
+        with purse.pays(1.0):
+            asked.append(name)
+            both.wait(5)
+            go.wait(5)
+
+    with ThreadPoolExecutor(3) as pool:
+        first = [pool.submit(ask, n) for n in range(2)]
+        both.wait(5)
+        both.reset()
+        third = pool.submit(_bought, purse, {"model_id": "local/qwen4-35b-a3b"})
+        assert not third.done() and len(asked) == 2 and not purse.usage
+        go.set()
+        for one in (*first, third):
+            one.result(5)
+    assert len(purse.usage) == 1 and not purse.empty and purse.aside == []
+    # It does not wait forever. The writer then tries again after a pause.
+    monkeypatch.setattr(writer, "WAIT_S", 0.01)
+    with purse.pays(2.0), pytest.raises(TimeoutError):
+        _bought(purse, {}, most=1.0)
+    assert not purse.empty
+
+
+def test_a_repeated_request_counts_as_well(tmp_path, monkeypatch):
+    monkeypatch.setattr(writer, "highest_price", lambda *_: 0.001)
+    chat, got = Chat(*["No."] * 3), []
+    one = _writer(tmp_path, chat)
+    # Each reply costs $0.00028. The third request could go beyond the limit.
+    one.all([_sheet(Graph())], lambda _, reply: got.append(reply), lambda: None, 0.0014)
+    assert len(chat.sent) == 2 == len(got[0].usage) and got[0].error.startswith("LimitReached") and one.purse.empty

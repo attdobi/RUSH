@@ -8,7 +8,8 @@
   "used_before": {
     "MNIST-20000.fourth.final.json": 410,
     "MNIST-qwen4-1500.final.json": 1500,
-    "MNIST-qwen4-4000.final.json": 4000
+    "MNIST-qwen4-4000.final.json": 4000,
+    "MNIST-qwen4-growth.final.json": 4000
   },
   "growth_options": {
     "graph": ["--k-max", "60", "--writers", "12", "--pool-min-net", "3", "--draft-attempts", "3",
@@ -426,6 +427,51 @@
         {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-look-again.validation.json", "id": "random",
          "title": "It looks again, behind six digits of the two labels drawn by chance", "models": ["local/qwen4-35b-a3b"],
          "look_again": {"after": "first", "way": "random", "memory": "MNIST-20000.validation.json"}}
+      ]
+    },
+    {
+      "id": "mnist-qwen4-looks",
+      "title": "Digits: Qwen 4 reads December’s digits and looks again where it is in doubt",
+      "asks": "How many mistakes are left for a graph or a tree to repair? Qwen 4 reads every digit once. Digits in doubt between two labels get a second look, behind similar labeled digits and then with hard cases on top. A line or a question about two labels can repair a mistake only if the right label is one of the two. Their number says how many digits the growth needs.",
+      "learner": "local/qwen4-35b-a3b",
+      "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
+      "estimate_usd": 0,
+      "at_once": 4,
+      "per_request": 1,
+      "max_tokens": 2048,
+      "steps": [
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth-rest.validation.json", "id": "first",
+         "title": "Qwen 4 reads once, with the simple question, every digit that the small test has not read", "models": ["local/qwen4-35b-a3b"]},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "nearest",
+         "title": "It looks again at the digits in doubt, behind the six labeled digits of the two labels that look most like each", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": ["first", "mnist-qwen4-look-again/first"], "way": "nearest", "memory": "MNIST-20000.validation.json"}},
+        {"kind": "judges", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "hard",
+         "title": "It looks again, with up to six hard cases of the same two labels on top", "models": ["local/qwen4-35b-a3b"],
+         "look_again": {"after": ["first", "mnist-qwen4-look-again/first"], "way": "hard", "memory": "MNIST-20000.validation.json"}}
+      ]
+    },
+    {
+      "id": "mnist-qwen4-growth",
+      "title": "Digits: a graph and a tree grow with Qwen 4",
+      "asks": "What do words add to a second look? Qwen 4 has read every digit once and has looked again at those in doubt between two labels, behind similar labeled digits and hard cases. On top of that a graph learns lines and a tree learns yes/no questions, for all pairs of labels at once, from the same mistakes and the same writer. Which of the two repairs more of the mistakes that are left, on digits that nothing has learned from?",
+      "waits_for": "enough mistakes that words can repair. The first half, mnist-qwen4-looks, counts them, and the rule for the number of digits stood before it began. The writer’s cost is settled: the owner’s word of 28 December 2026, at most $10",
+      "learner": "local/qwen4-35b-a3b",
+      "fewer_labelers": "The owner’s word, 27 December 2026: only the model changes. Qwen 4 on our own cards takes Haiku’s place.",
+      "estimate_usd": 10,
+      "max_usd": 10,
+      "at_once": 4,
+      "per_request": 1,
+      "max_tokens": 2048,
+      "steps": [
+        {"kind": "graph", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "graph", "max_usd": 5,
+         "title": "A graph learns lines for each two labels, on top of the hard cases", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/hard"},
+        {"kind": "tree", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.validation.json", "id": "tree", "max_usd": 5,
+         "title": "A tree learns yes/no questions for each two labels, on top of the same hard cases", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/hard"},
+        {"kind": "final", "area": "MNIST_Digits", "plan": "MNIST-qwen4-growth.final.json", "id": "final",
+         "title": "The graph, the tree and every second look are compared on the final digits", "models": ["local/qwen4-35b-a3b"],
+         "grows_on": "mnist-qwen4-looks/hard", "policies": {"graph": "graph", "tree": "tree"}}
       ]
     }
   ]

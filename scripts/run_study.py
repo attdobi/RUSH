@@ -40,7 +40,9 @@ Then the study says so under ``fewer_labelers``, and its record repeats it.
 only a study without one says it. If it is not one of the usual cheap models, the site lists the
 study as a side test.
 
-``max_usd`` is what the owner allows for the whole study, on top of the limit for the day.
+``max_usd`` is what the owner allows for the whole study, on top of the limit for the day. A step can have its own
+``max_usd`` too, so that a graph and a tree may cost the same. A step that asks only models on our own cards costs
+nothing, and no limit on money ends it.
 
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
@@ -128,8 +130,8 @@ FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
                 "against_control", "controls_against_simple",
                 "against_surest_pictures", "against_random_pictures", "picture_sets",
-                "in_doubt", "out_of_reach", "against_second_look", "against_overruled", "against_level_0",
-                "level_0_against")
+                "in_doubt", "out_of_reach", "against_second_look", "against_overruled", "against_vote",
+                "against_level_0", "level_0_against")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
@@ -241,6 +243,12 @@ def _names(steps: str | list[str]) -> list[str]:
 
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
+
+
+def _free(step: dict) -> bool:
+    """Whether a step asks only models on our own cards."""
+    return (step["kind"] == "judges" or step["kind"] == "final" and "grows_on" in step) and all(
+        map(registry.on_our_own_card, _readers(step)))
 
 
 def left_out(study: dict) -> list[str]:
@@ -509,7 +517,7 @@ class Runner:
         self.study, self.plans, self.live, self.archives = study, plans, live, list(archives)
         self.children: set[subprocess.Popen] = set()
         self.lock = threading.RLock()
-        self.stopping = self.at_limit = False
+        self.stopping = self.at_limit = self.paying = False
         study_id = (resume
                     or f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}")
         self.folder = ROOT / "data" / "studies" / study_id
@@ -611,7 +619,7 @@ class Runner:
         return spent_since(ROOT / "data", midnight).split_usd
 
     def _watch(self, ended: threading.Event) -> None:
-        """Stop the running step once the day's limit is reached, whichever run spent the money.
+        """Stop a running step that costs money once the day's limit is reached, whichever run spent it.
 
         A log can be unreadable for a moment while another run writes it. If the day
         cannot be added up ``WATCH_TRIES`` times in a row, the step stops as well.
@@ -619,7 +627,7 @@ class Runner:
         failed = 0
         while not ended.wait(WATCH_S):
             try:
-                self.at_limit = self.at_limit or self._spent_today() >= self._limit()
+                self.at_limit = self.at_limit or self.paying and self._spent_today() >= self._limit()
                 failed = 0
             except Exception as exc:  # noqa: BLE001 - a thread that dies here would lift the limit
                 failed += 1
@@ -1032,10 +1040,12 @@ class Runner:
                 left_over = [i for i in group if self.state["steps"][i]["status"] != "completed"]
                 if not left_over:
                     continue
-                left = self._left()
-                if self.live and left < MIN_STEP_USD:
+                steps, left = [self.study["steps"][i] for i in left_over], self._left()
+                self.paying = not all(map(_free, steps))
+                if self.live and left < MIN_STEP_USD and self.paying:
                     raise StudyStopped("cost_cap")
-                side_by_side([partial(self._step, i, left) for i in left_over])
+                side_by_side([partial(self._step, i, max(MIN_STEP_USD, min(left, step.get("max_usd", left))))
+                              for i, step in zip(left_over, steps)])
             self.state["status"] = "completed"
         except StudyStopped as exc:
             self.state.update(status="stopped", stop_reason=str(exc))

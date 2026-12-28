@@ -16,7 +16,8 @@ two labels (``pipeline/experiment/look_again.py``). These are the policies, in t
 A second look by itself repairs mistakes, because it finds similar labeled images well. So the graph and the tree are
 compared with the simple question, and also with the second look alone (``against_second_look``). Only what goes beyond
 that comes from their words. A tree also gives other labels where the judge is mostly wrong, and what goes beyond that
-comes from its questions (``against_overruled``). Level 0 is the second look behind the most similar images, before
+comes from its questions (``against_overruled``). The vote of the most similar images costs no request, so what has
+learned has to beat that, too (``against_vote``). Level 0 is the second look behind the most similar images, before
 anything was learned. It stands beside what comes after it (``against_level_0``) and beside what needs less than it
 (``level_0_against``).
 
@@ -173,6 +174,7 @@ class Reading:
         for name, pairs in (
                 ("against_second_look", {arm: (base, arm) for arm in grown}),
                 ("against_overruled", {arm: (OVERRULED.format(base), arm) for arm in grown}),
+                ("against_vote", {arm: (VOTE, arm) for arm in dict.fromkeys((LOOKS["hard"], base, *grown))}),
                 ("against_level_0", {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
                 ("level_0_against", {other: (other, level_0) for other in (
                     LOOKUP, VOTE, LOOKS["named"], LOOKS["random"])})):

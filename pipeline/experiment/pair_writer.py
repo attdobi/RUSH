@@ -6,11 +6,14 @@ line and a question have to look like. An area adds no more than what its judges
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import re
+from threading import Condition
 from typing import Any, NamedTuple
 
 from pipeline.experiment.pair_growth import TEXTS, Case, Form, Sheet
@@ -20,6 +23,8 @@ from pipeline.labeling.image_prep import prepare_image
 from pipeline.policy_diff import DRAFT_RETRIES, call_and_parse_with_reask
 from pipeline.providers.base import strip_image_bytes
 from pipeline.providers.kg_label import task_of
+from pipeline.providers.openai_chat import _DEFAULT_MAX_COMPLETION_TOKENS as REPLY_TOKENS
+from pipeline.providers.pricing import compute_call_cost
 from pipeline.providers.registry import get_chat_callable
 from pipeline.scoring.tasks import task_for_area
 from pipeline.tree.drafter import MAX_QUESTION_CHARS, _loads_object, label_leak_reason
@@ -28,6 +33,10 @@ from pipeline.tree.model import normalize_question
 MODEL, EFFORT = "openai/gpt-6.3-astra-medium", "high"
 AT_ONCE = 6
 MAX_WORDS = 60
+# A digit has 81 patches of 32 pixels, and no model counts a patch as more than about two and a half tokens.
+PICTURE_TOKENS = 1_000
+WAIT_S = 240.0
+TOKENS = ("input_tokens", "cached_input_tokens", "cache_creation_input_tokens", "output_tokens")
 SYSTEM = (
     "You help a vision model that labels images. This is all it is told: {task}\n\n"
     "Some images are in doubt between two labels. The model looks at them again, next to labeled example pictures "
@@ -135,6 +144,58 @@ def parse(raw: str, sheet: Sheet, form: Form, *, area: str) -> list[Written]:
     return good[:TEXTS]
 
 
+class LimitReached(RuntimeError):
+    """The next request could cost more than is left."""
+
+
+def price(row: Mapping[str, Any]) -> float | None:
+    """What one request has cost, in US dollars."""
+    return compute_call_cost(row["model_id"], image_count=0, **{key: row.get(key) for key in TOKENS})
+
+
+def highest_price(model: str, messages: Iterable[Mapping[str, Any]]) -> float:
+    """What a request can cost at most, in US dollars, with the longest reply. A token has at least one byte."""
+    tokens = 0
+    for message in messages:
+        said = message["content"]
+        for part in [{"type": "text", "text": said}] if isinstance(said, str) else said:
+            tokens += len(part["text"].encode()) if part["type"] == "text" else PICTURE_TOKENS
+    return compute_call_cost(model, tokens, REPLY_TOKENS, image_count=0, cache_creation_input_tokens=tokens) or 0.0
+
+
+class Purse:
+    """What the writer may still spend.
+
+    Every request sets its highest price aside before it is sent, a repeated one as well. One that does not fit waits
+    while others are open, because they give back what they did not need.
+    """
+
+    def __init__(self, left: float, usage: Sequence[Mapping[str, Any]]) -> None:
+        self.left, self.usage, self.since = left, usage, len(usage)
+        self.aside: list[float] = []
+        self.changed, self.empty = Condition(), False
+
+    def _fits(self, most: float) -> bool:
+        spent = sum(price(row) or 0.0 for row in self.usage[self.since:])
+        return spent + sum(self.aside) + most <= self.left
+
+    @contextmanager
+    def pays(self, most: float) -> Iterator[None]:
+        with self.changed:
+            if not self.changed.wait_for(lambda: self._fits(most) or not self.aside, WAIT_S):
+                raise TimeoutError("The other requests to the writer took too long.")
+            if not self._fits(most):
+                self.empty = True
+                raise LimitReached(f"This request could cost ${most:.2f}, and less is left.")
+            self.aside.append(most)
+        try:
+            yield
+        finally:
+            with self.changed:
+                self.aside.remove(most)
+                self.changed.notify_all()
+
+
 class Writer:
     """Asks one model for the texts of all places of a round, several places at the same time."""
 
@@ -143,6 +204,16 @@ class Writer:
         self.area, self.form, self.files, self.model = area, form, files, model
         self.usage = UsageLog()
         self.chat = chat or get_chat_callable(model, usage_sink=self.usage)
+        self.purse = Purse(float("inf"), self.usage)
+
+    def can_ask(self, sheet: Sheet, left: float) -> bool:
+        """Whether a request for this place is sure to cost no more than ``left``."""
+        asked = messages(sheet, self.form, area=self.area, pictures=defaultdict(str))
+        return highest_price(self.model, asked) <= left
+
+    def _ask(self, asked: list[dict[str, Any]], **about: Any) -> str:
+        with self.purse.pays(highest_price(self.model, asked)):
+            return self.chat(asked, **about)
 
     def one(self, sheet: Sheet) -> Reply:
         """The texts for one place. Without a usable reply the place gets none in this round."""
@@ -151,15 +222,21 @@ class Writer:
             case.image: prepare_image(self.files[case.image]).to_data_url() for case in (*sheet.wrong, *sheet.right)})
         try:
             raw, texts, sent = call_and_parse_with_reask(
-                self.chat, sent, parse=lambda raw: parse(raw, sheet, self.form, area=self.area), model_id=self.model,
+                self._ask, sent, parse=lambda raw: parse(raw, sheet, self.form, area=self.area), model_id=self.model,
                 reasoning_effort=EFFORT, reasoning_effort_override=EFFORT, timeout_s=300.0, retries=DRAFT_RETRIES,
                 backoff_s=2.0)
         except Exception as exc:  # noqa: BLE001 - the other places go on
             error = f"{type(exc).__name__}: {exc}"[:400]
         return Reply(texts, used(), strip_image_bytes(sent), raw, error)
 
-    def all(self, sheets: Sequence[Sheet], done: Callable[[Sheet, Reply], None], check: Callable[[], None]) -> None:
-        """``check`` raises when no more may be asked. ``done`` gets each reply as soon as it is there."""
+    def all(self, sheets: Sequence[Sheet], done: Callable[[Sheet, Reply], None], check: Callable[[], None],
+            left: float) -> None:
+        """``check`` raises when no more may be asked. ``done`` gets each reply as soon as it is there.
+
+        All of them together cost no more than ``left``. ``purse.empty`` says whether that was too little.
+        """
+        self.purse = Purse(left, self.usage)
+
         def ask(sheet: Sheet) -> None:
             check()
             done(sheet, self.one(sheet))

@@ -21,10 +21,10 @@ from pipeline.experiment import pair_writer
 from pipeline.experiment.pair_growth import (
     CHECK, ROUNDS, TRAINING, VALIDATION, Case, Draft, Graph, Round, Said, Sheet, Tree, in_doubt_question,
 )
+from pipeline.experiment.pair_writer import TOKENS
 from pipeline.experiment.spend import graph_spend, tree_spend
 from pipeline.experiment.start_digits import ROOT, _node
 from pipeline.providers.kg_label import BY_EXAMPLE, with_examples
-from pipeline.providers.pricing import compute_call_cost
 from pipeline.scoring.cost_ledger import build_cost_row
 from pipeline.scoring.run_scoring import run_scoring
 from pipeline.scoring.tasks import ScoringTask
@@ -33,7 +33,6 @@ from pipeline.tree.answers import Answer, AnswerStore, ImageRef, RouterCall
 from pipeline.tree.crank import router_call_record, tree_experiments_root
 from pipeline.tree.model import BRANCHES, NO, ROOT_ID, UNKNOWN, YES, DecisionTree, child_id, question_id
 
-TOKENS = ("input_tokens", "cached_input_tokens", "cache_creation_input_tokens", "output_tokens")
 GROWS = "pairs"     # What the state says under ``grows``. Such a graph is read with a second look, never as a whole.
 START = "v0.0"
 # What a tree's answers and calls say they were asked for, by stage. The site and the spending know these names.
@@ -421,7 +420,7 @@ class TreeRecord(Record):
         self.log("calls.jsonl", *({
             "role": "drafter", "phase": "drafter", "stage": "training", "k": k, "tag": f"k{k}-writer-{n}", "n_calls": 1,
             **{key: row.get(key) for key in ("model_id", "reasoning_effort", *TOKENS)},
-            "cost_usd": compute_call_cost(row["model_id"], image_count=0, **{key: row.get(key) for key in TOKENS}),
+            "cost_usd": pair_writer.price(row),
             "error": None, "recorded_at": exp.utcnow_iso()} for row in reply.usage))
 
     def _put(self, image: str, question: str | None, answer: str, source: str, sure: float | None,

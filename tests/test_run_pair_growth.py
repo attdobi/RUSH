@@ -250,12 +250,21 @@ def test_a_stop_ends_the_run_with_what_it_has(world, form):
 
 
 @FORMS
-def test_the_limit_ends_the_writing_and_not_the_reading_on_our_own_card(world, form):
-    assert world.grow(form, "--max-cost-usd", "0.004") == 1
+@pytest.mark.parametrize("limit, rounds, spent, without", [
+    ("0.035", 1, 0.024, 0),     # Two requests a round. The first of the second round could go beyond the limit.
+    ("0.052", 2, 0.036, 1),     # Here the second of that round could. Its place gets no text, and the round goes on.
+])
+def test_the_growth_ends_with_what_it_has_before_the_writer_can_pass_its_limit(
+        world, form, limit, rounds, spent, without, monkeypatch):
+    monkeypatch.setattr(worker.pair_writer, "highest_price", lambda *_: 0.02)
+    assert world.grow(form, "--max-cost-usd", limit) == 0
     state = world.state()
-    # What the first round wrote was read by the judge, which costs nothing. The second round wrote nothing.
-    assert state["stop_reason"] == "cost_cap" and [c["status"] for c in state["cycles"]] == [
-        "baseline", "accepted", "accepted", "stopped"]
+    assert (state["status"], state["stop_reason"]) == ("completed", None)
+    assert state["growth_stopped"].startswith(f"After round {rounds} another request to the writer")
+    assert [c["status"] for c in state["cycles"]] == ["baseline", "accepted", *["accepted"] * rounds]
+    assert state["cost_usd_total"] == pytest.approx(spent) and spent < float(limit)
+    sheets = [sheet for cycle in state["cycles"] for sheet in cycle.get("pool", {}).get("sheets", ())]
+    assert [str(sheet["error"]).split(":")[0] for sheet in sheets].count("LimitReached") == without
 
 
 @FORMS
