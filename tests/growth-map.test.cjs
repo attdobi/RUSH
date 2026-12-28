@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 
 const window = { rushAudit: { ruleWords: (text) => `Said: ${text}` } };
 runInNewContext(readFileSync(join(__dirname, '..', 'web', 'growth-map.js'), 'utf8'), { window });
-const { graphSteps, treeSteps, draftList, layout, dial } = window.rushGrowthMap;
+const { graphSteps, treeSteps, draftList, layout, dial, SMALLEST } = window.rushGrowthMap;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const draft = (title, pass, reason) => ({ learned: [{ title, rule: `${title} rule` }], pass, reason });
 
@@ -165,4 +165,9 @@ test('every dot stays on the stage and apart from the others, on a phone and wit
     dots.forEach((a, i) => dots.slice(i + 1).forEach((b) => { closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y)); }));
     assert.ok(closest >= least && closest > size, `${width} x ${height}, ${each} drafts: ${closest.toFixed(1)} apart, radius ${size.toFixed(1)}`);
   }
+});
+
+test('even on the smallest stage that it draws on, every dot has a place', () => {
+  const steps = Array.from({ length: 3 }, (_, i) => ({ k: i + 1, drafts: Array.from({ length: 24 }, () => ({ text: 'x' })) }));
+  assert.equal(layout(steps, 20, SMALLEST, 400).dots.length, 72);
 });

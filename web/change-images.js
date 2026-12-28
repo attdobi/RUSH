@@ -5,7 +5,7 @@
 (() => {
   'use strict';
   const { esc, count, label, pictureUrl } = window.rushStudyFormat;
-  const FIRST = 12;
+  const FIRST = 12, LISTED = 8;
   const loaded = new Map(); // address -> its answer, or null when it could not be read
   const shown = new Map(); // `${run} ${k} ${image}` -> what the page knows of an image that it shows
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
@@ -59,6 +59,8 @@
     if (draft?.by_example && labeled.length) {
       return { title: `The change is ${these(labeled.length, 'labeled image')}`, note: 'The model had misread them. Now it sees them, with their right answers, before every image.', cards: cards(labeled) };
     }
+    // A step of the program itself, such as the second look of a pair growth, says what it did.
+    if (!anchors.length && c.note) return { title: 'No model wrote this change', note: c.note, cards: [] };
     const beside = parts.reduce((n, part) => n + (part.aligned_anchors || []).length, 0);
     const kept = beside ? ` The writer also saw ${count(beside)} that were read right.` : '';
     return {
@@ -89,6 +91,13 @@
       ${group('right', 'good', `turned right${by}`)}${group('wrong', 'risk', `turned wrong${by}`)}${alone}`;
   }
 
+  // What changed, one rule under the other. Of a long list the first ones, and the rest in a fold.
+  function changes(rules, chip) {
+    const list = (some) => `<ul class="change-rules">${some.map((rule) => `<li>${chip(rule.change)}<b>${esc(rule.title)}</b></li>`).join('')}</ul>`;
+    if (rules.length <= LISTED + 4) return list(rules);
+    return `${list(rules.slice(0, LISTED))}<details class="photo-more"><summary>${count(rules.length - LISTED)} more</summary>${list(rules.slice(LISTED))}</details>`;
+  }
+
   // The block of the view "How it learned". `kept`: [{c, parts, rules: [{title, change}], facts}], `facts` in html.
   function block({ exp, kept, chip, selectedK }) {
     if (!kept.length) return '';
@@ -98,7 +107,7 @@
       const step = loaded.has(address) ? steps?.find((one) => one.k === c.k) || null : undefined;
       return `<article class="change-card${c.k === selectedK ? ' is-current' : ''}">
         <header><span class="ui-kicker">Kept in iteration ${esc(c.k)}</span>${facts ? `<span class="change-facts">${facts}</span>` : ''}
-          <ul class="change-rules">${rules.map((rule) => `<li>${chip(rule.change)}<b>${esc(rule.title)}</b></li>`).join('')}</ul></header>
+          ${changes(rules, chip)}</header>
         <div class="change-pair">
           <div><h6>${esc(from.title)}</h6><p class="photo-note">${esc(from.note)}${rules.length > 1 && from.cards.length ? ` The record ties them to the ${rules.length} changes together, not to one of them.` : ''}</p>${row(from.cards)}
             ${from.also ? `<h6>${esc(from.also.title)}</h6>${row(from.also.cards)}` : ''}</div>

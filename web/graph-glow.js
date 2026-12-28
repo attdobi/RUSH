@@ -132,8 +132,8 @@
     }
     // Written on the shape itself: a paint named in a style sheet is not found by every browser.
     v.nodes.selectAll('g.policy-node').each(function each(d) {
-      // The steps, digits and answers of a digit graph (digit-web.js) have paints of their own.
-      if (['labeled', 'change'].includes(d.kind)) { this.querySelector('.policy-node-shape').style.fill = ''; return; }
+      // The steps, digits, pairs and lines of a digit graph (digit-web.js, pair-web.js) have paints of their own.
+      if (['labeled', 'change', 'pair', 'line'].includes(d.kind)) { this.querySelector('.policy-node-shape').style.fill = ''; return; }
       const kind = d.kind === 'answer' ? 'positive' : BALLS[d.kind] ? d.kind : 'other';
       this.querySelector('.policy-node-shape').style.fill = `url(#glow-${kind})`;
       this.querySelector('.policy-node-glow').style.fill = `url(#glow-${d.learned === 'added' ? 'learned' : kind}-halo)`;
@@ -152,7 +152,7 @@
   function moved() {
     if (!view?.model) return;
     fit();
-    links = [...view.svgNode.querySelectorAll('path.policy-link:not(.is-filtered)')].map((path, i) => {
+    links = [...view.svgNode.querySelectorAll('path.policy-link:not(.is-filtered,.is-bare)')].map((path, i) => {
       const points = pointsOf(path), d = window.d3.select(path).datum(), kind = Object.keys(LIGHTS).find((k) => path.classList.contains(k));
       if (!points || !d || !kind) return null;
       // From the main question outward.

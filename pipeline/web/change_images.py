@@ -234,10 +234,11 @@ def _rules(repo_root: Path, run_id: str, version: str, _changed_ns: int) -> dict
             evidence = [image for image in part.get("anchors") or [] if image.get("repo_rel_path")]
             for edit in part.get("edit_summary") or []:
                 rule = str(edit.get("path") or "").removesuffix(".md")
+                # A step can keep the lines of several writers. Then each image says for which of them it was.
                 out.setdefault(rule, {})["from"] = {"k": part["k"], "change": edit.get("change"), "images": [
                     {"id": image["image_id"], "src": image["repo_rel_path"], "truth": image.get("sme_truth"),
                      "votes": [[vote.get("model"), vote.get("label"), vote.get("confidence")] for vote in image.get("votes") or []]}
-                    for image in evidence]}
+                    for image in evidence if image.get("written_for", rule) == rule]}
         at, reading = cycle["k"], _reading(repo_root, after)
         if version == (cycle.get("new_version") if cycle["k"] else state.get("base_version")):
             break

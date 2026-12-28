@@ -408,6 +408,9 @@ class SpendCount:
                     total.include(self._calls(log, fresh, _tree_rows))
         for run, fresh in self._runs("zero-shot", "zs-"):
             total.include(self._calls(run / "calls.jsonl", fresh, _direct_rows))
+        # Most final readings only use runs of their own. One of pairs asks the questions of its tree itself.
+        for run, fresh in self._runs("final-readings", "final-"):
+            total.include(self._calls(run / "calls.jsonl", fresh, _tree_rows))
         return total
 
     def _runs(self, folder: str, prefix: str = "") -> Iterator[tuple[Path, bool]]:

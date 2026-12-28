@@ -129,9 +129,10 @@ def with_lines(policy: str, lines: Iterable[str]) -> str:
 
 
 def example_caption(answer: str, area: str) -> str:
-    """What stands above an example picture."""
-    return (f"EXAMPLE, the correct answer is {answer}:" if area == "Tree_Question"
-            else f"EXAMPLE, correct label {answer}:")
+    """What stands above an example picture. With a tree's question, ``answer`` can also be a label of the area."""
+    if area != "Tree_Question":
+        return f"EXAMPLE, correct label {answer}:"
+    return f"EXAMPLE, {'the correct answer is' if answer in ('yes', 'no') else 'an image of label'} {answer}:"
 
 
 def question_for_each(question: str, images: int) -> str:

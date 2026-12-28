@@ -323,6 +323,33 @@ def test_a_study_can_have_a_limit_of_its_own(runner):
     assert _record(job)["max_usd"] == 2.6
 
 
+def test_a_step_can_have_a_limit_of_its_own_and_the_study_can_leave_less(runner):
+    study = {**runner.study, "max_usd": 3}
+    for step in study["steps"]:
+        step["max_usd"] = 2.55
+    job = _stand_in(run_study.Runner(study, plans=runner.plans, live=True), run_study.ROOT)
+    assert job.run() == 0
+    assert [argv[argv.index("--max-cost-usd") + 1] for argv in job.commands] == ["2.5500", "0.5000"]
+
+
+def test_a_step_on_our_own_card_goes_on_when_the_money_is_used_up(runner, monkeypatch):
+    """The day's limit is about money, and this costs none."""
+    monkeypatch.setattr(run_study, "WATCH_S", .01)
+    ours, free = "local/qwen4-35b-a3b", dict(kind="judges", area=AREA, plan="p.json", title="free")
+    study = {**runner.study, "steps": [free | dict(models=[ours]), free | dict(models=[ours, PANEL[0]])]}
+    job, budgets = run_study.Runner(study, plans=runner.plans, live=True), []
+    job._spent_today = lambda: 9.0
+
+    def judges(step, budget, record):
+        time.sleep(.1)      # Long enough for the watch to look at the day.
+        budgets.append(budget)
+
+    job._judges = judges
+    assert job.run() == 1 and budgets == [run_study.MIN_STEP_USD]
+    state = _record(job)
+    assert state["stop_reason"] == "cost_cap" and [s["status"] for s in state["steps"]] == ["completed", "waiting"]
+
+
 def test_the_limit_of_the_day_stops_a_step_that_runs(runner, monkeypatch):
     """Another study can use up what was left when this step began."""
     monkeypatch.setattr(run_study, "WATCH_S", .01)
@@ -401,9 +428,12 @@ def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
     save(tmp_path / "tree-experiments/texp-20261222T100000-dd/calls.jsonl",
          dict(phase="fit", k=1, model_id="r", cost_usd=.25))
     save(tmp_path / "zero-shot/zs-20261222T110000-ee/calls.jsonl", dict(api="z", cost_usd=.125))
+    # A final reading asks the questions of a tree for pairs by itself.
+    save(tmp_path / "final-readings/final-20261222T120000-ff/calls.jsonl",
+         dict(phase="gate", stage="final", k=0, model_id="r", cost_usd=.0625))
     midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
     spend = spent_since(tmp_path, midnight)
-    assert spend.split_usd == 1.875
+    assert spend.split_usd == 1.9375
     assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
 
 
@@ -462,7 +492,8 @@ def test_a_run_over_midnight_counts_each_call_on_its_own_day(tmp_path):
             "experiments/exp-20261222T010000-bb/costs.jsonl": dict(image_id="k1-drafter-1", model_id="d"),
             "tree-experiments/texp-20261222T020000-cc/calls.jsonl": tree,
             "tree-forests/fexp-20261222T020000-dd/trees/t1/calls.jsonl": tree,
-            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z")}
+            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z"),
+            "final-readings/final-20261222T020000-ff/calls.jsonl": tree}
     for name, call in logs.items():
         path, at = tmp_path / name, "at" if "api" in call else "recorded_at"
         path.parent.mkdir(parents=True)
@@ -1121,9 +1152,9 @@ def test_every_listed_study_is_runnable():
     """Each step's settings parse in its worker, and refer to earlier steps only."""
     from scripts import run_experiment, run_final_reading, run_tree_experiment
     for study in _listed():
-        # What our own graphics cards answer costs nothing on record.
-        ours = all(registry.on_our_own_card(model) for step in study["steps"] for model in step.get("models", ["hosted"]))
-        assert (study["estimate_usd"] == 0) == ours and "cap_usd" not in study
+        # What our own graphics cards answer costs nothing on record. The writer of a graph or a tree does.
+        free = all(map(run_study._free, study["steps"]))
+        assert (study["estimate_usd"] == 0) == free and "cap_usd" not in study
         assert "order" not in study or (study["per_request"] == 1 and study["order"] in (
             "rules, image, question", "question, rules, image"))
         earlier, files, common = {}, (Path("p"), Path("m")), dict(budget=1, live=True)
@@ -1140,6 +1171,8 @@ def test_every_listed_study_is_runnable():
                 assert source["plan"].split(".")[0] == step["plan"].split(".")[0]
             assert step["plan"].endswith(".final.json" if step["kind"] == "final" else ".validation.json")
             earlier[step.get("id")] = step
+            if "grows_on" in step:      # See the test of the bigger run.
+                continue
             if step["kind"] == "graph":
                 argv = run_study.graph_command(step, *files, key="k", archives=[], **common)
                 assert run_experiment.parse_args(argv[3:]).max_cost_usd == 1
@@ -1374,7 +1407,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-look-again"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-looks"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
@@ -1430,6 +1463,33 @@ def test_the_second_look_compares_its_ways_on_the_same_digits():
     # What it is told about the digits keeps to what a writer of rules may say.
     words = next(step["look_again"]["words"] for step in again if step["id"] == "told")
     assert not any(start_empty.wording_problem(one) or len(one.split()) > 60 for one in words.values())
+
+
+def test_the_bigger_run_asks_nobody_twice_and_treats_both_forms_alike():
+    studies = {study["id"]: study for study in _listed()}
+    small, looks, growth = (studies[f"mnist-qwen4-{name}"] for name in ("look-again", "looks", "growth"))
+    settings = ("learner", "at_once", "per_request", "max_tokens")
+    assert len({json.dumps([study[key] for key in settings]) for study in (small, looks, growth)}) == 1
+    # The small test's first answers count. Its digits are left out of the plan that is read once more.
+    first, nearest, hard = looks["steps"]
+    assert first["plan"] == "MNIST-qwen4-growth-rest.validation.json" and "look_again" not in first
+    assert [(step["id"], step["look_again"]["way"]) for step in (nearest, hard)] == [("nearest",) * 2, ("hard",) * 2]
+    before = {step["id"]: step for step in small["steps"]}
+    for step in (nearest, hard):
+        assert step["look_again"]["after"] == ["first", "mnist-qwen4-look-again/first"]
+        assert step["look_again"]["memory"] == before[step["id"]]["look_again"]["memory"]
+    # Graph and tree differ in nothing but their form, down to what their writer may cost.
+    graph, tree, final = growth["steps"]
+    said = ("id", "kind", "title")
+    assert [{k: v for k, v in one.items() if k not in said} for one in (graph, tree)] == [
+        dict(area="MNIST_Digits", plan=hard["plan"], models=hard["models"], at_once=4, per_request=1, max_usd=5,
+             grows_on="mnist-qwen4-looks/hard")] * 2
+    assert graph["max_usd"] + tree["max_usd"] == growth["max_usd"] == growth["estimate_usd"] == 10
+    assert final["policies"] == {"graph": "graph", "tree": "tree"} and final["grows_on"] == graph["grows_on"]
+    assert run_study._free(final) and not run_study._free(graph) and all(map(run_study._free, looks["steps"]))
+    # These digits are fixed, and earlier studies have read them. The site says so.
+    listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))
+    assert listed["used_before"][final["plan"]] == listed["used_before"]["MNIST-qwen4-4000.final.json"] == 4000
 
 
 def test_a_study_names_its_learner_until_a_final_reading_does():

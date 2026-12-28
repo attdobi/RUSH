@@ -1205,7 +1205,7 @@
   function nodeCard(id) {
     const g = graph();
     const node = g.byId.get(id);
-    if (g.model.web && id !== g.rootId) return window.rushDigitWeb.tip(node);
+    if (g.model.web && id !== g.rootId) return g.model.web.view.tip(node);
     const raw = g.raw.get(id) || {};
     const links = linksOf(id, { recorded: true });
     const byKind = new Map();

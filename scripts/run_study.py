@@ -40,7 +40,9 @@ Then the study says so under ``fewer_labelers``, and its record repeats it.
 only a study without one says it. If it is not one of the usual cheap models, the site lists the
 study as a side test.
 
-``max_usd`` is what the owner allows for the whole study, on top of the limit for the day.
+``max_usd`` is what the owner allows for the whole study, on top of the limit for the day. A step can have its own
+``max_usd`` too, so that a graph and a tree may cost the same. A step that asks only models on our own cards costs
+nothing, and no limit on money ends it.
 
 ``per_request`` is how many images a judge gets in one request, ten if a study does not say.
 It holds for the simple question and for a graph, from the first reading to the final one.
@@ -51,10 +53,16 @@ one at a time without it, because its server may have no more room. ``max_tokens
 answer of such a model may be, its thinking included.
 
 A ``judges`` step with ``look_again`` asks a second time about the images whose first answer is in doubt between two
-labels (``pipeline/experiment/look_again.py``). ``after`` names the step with the first answers, ``memory`` a plan
-whose labeled training images it compares them with, ``way`` says what goes along with each, and ``words`` is what the
-way ``told`` says about each label. It takes a practice plan (``scripts/build_practice_plan.py``): each half learns
-from the other.
+labels (``pipeline/experiment/look_again.py``). ``after`` names the step with the first answers, or several that have
+them together, ``memory`` a plan whose labeled training images it compares them with, ``way`` says what goes along with
+each, and ``words`` is what the way ``told`` says about each label. The training images learn from each other, one half
+from the other. The validation images learn from all of them, and nothing learns from the validation images. In a
+practice plan (``scripts/build_practice_plan.py``) both sets are training images, and each learns from the other.
+
+A ``graph`` or ``tree`` step with ``grows_on`` grows for all pairs of labels at once, on top of such a second look
+(``scripts/run_pair_growth.py``). ``grows_on`` names the step with that look. A ``final`` step with the same
+``grows_on`` reads the final images with what has grown there, and with every second look alone
+(``scripts/run_pair_final.py``).
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -76,7 +84,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from functools import partial
 import hashlib
-import itertools
 import json
 import os
 from pathlib import Path
@@ -104,6 +111,7 @@ from pipeline.manifest import load_records  # noqa: E402
 from pipeline.providers import anthropic_files, kg_label, registry  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id, tree_experiments_root  # noqa: E402
+from pipeline.tree.question_pool import half_to_look_at  # noqa: E402
 from pipeline.web import study as standard  # noqa: E402
 
 SCHEMA = "rush.study/1"
@@ -121,7 +129,9 @@ DIRECT_UNANSWERED = 6
 FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts", "cutoff",
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
                 "against_control", "controls_against_simple",
-                "against_surest_pictures", "against_random_pictures", "picture_sets")
+                "against_surest_pictures", "against_random_pictures", "picture_sets",
+                "in_doubt", "out_of_reach", "against_second_look", "against_overruled", "against_vote",
+                "against_level_0", "level_0_against")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
@@ -170,7 +180,7 @@ def load_study(key: str, path: Path = STUDIES) -> dict:
     for study in listed["studies"]:
         if study["id"] == key:
             for step in study["steps"]:
-                if step["kind"] in ("graph", "tree") and "id" in step:
+                if step["kind"] in ("graph", "tree") and "id" in step and "grows_on" not in step:
                     step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
                 step.update({key: study[key] for key in ("at_once", "per_request") if key in study})
             return study
@@ -226,8 +236,19 @@ def learner(study: dict) -> str | None:
     return dict(zip(options, options[1:])).get("--primary", study.get("learner"))
 
 
+def _names(steps: str | list[str]) -> list[str]:
+    """One step's id, or several."""
+    return [steps] if isinstance(steps, str) else steps
+
+
 def _readers(step: dict) -> list[str]:
     return step.get("models") or list(standard.PANEL)
+
+
+def _free(step: dict) -> bool:
+    """Whether a step asks only models on our own cards."""
+    return (step["kind"] == "judges" or step["kind"] == "final" and "grows_on" in step) and all(
+        map(registry.on_our_own_card, _readers(step)))
 
 
 def left_out(study: dict) -> list[str]:
@@ -238,8 +259,8 @@ def left_out(study: dict) -> list[str]:
         named = dict(zip(options, options[1:])).get("--judges")
         if step["kind"] == "final" and named is not None:
             asked.append(named.split(","))
-        elif step["kind"] not in ("final", "direct"):    # Every other final reading asks the whole panel.
-            asked.append(_readers(step))
+        elif step["kind"] not in ("final", "direct") or "grows_on" in step:
+            asked.append(_readers(step))    # Every other final reading asks the whole panel.
     return [judge for judge in standard.PANEL if any(judge not in readers for readers in asked)]
 
 
@@ -296,6 +317,34 @@ def tree_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: fl
         argv += ["--root-answers-again", *map(str, paths)]
     if policy:
         argv += ["--start-policy", policy]
+    return argv + step.get("options", []) + _paid(live)
+
+
+def pairs_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: float, live: bool, archives: list[Path],
+                  folder: Path, look: dict, again: list[Path]) -> list[str]:
+    """Growth for all pairs at once. ``folder`` belongs to the study with the second look, ``look`` is what that step
+    has on record, and ``again`` are its runs."""
+    argv = [*_worker("run_pair_growth.py", step, plan, manifest), "--form", step["kind"],
+            "--models", ",".join(_readers(step)), "--experiment-id", key, "--concurrency", str(_at_once(step)),
+            "--max-cost-usd", f"{budget:.4f}",
+            "--look-alikes", str(folder / "look-alikes.jsonl"), "--parts", str(folder / look["parts"]),
+            "--first-answers", *(str(ROOT / "data" / "runs" / run) for run in look["first_answers"]),
+            "--looked-again", *map(str, again)]
+    for other in archives:
+        argv += ["--count-runs-in", str(other)]
+    return argv + step.get("options", []) + _paid(live)
+
+
+def pair_final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str], budget: float,
+                       live: bool, folder: Path, look: dict, again: list[Path], memory: Path) -> list[str]:
+    """The final images with what has grown for all pairs. ``folder``, ``look`` and ``again`` are as in
+    :func:`pairs_command`."""
+    argv = [*_worker("run_pair_final.py", step, plan, manifest), "--models", ",".join(_readers(step)),
+            "--reading-id", key, "--concurrency", str(_at_once(step)), "--max-cost-usd", f"{budget:.4f}",
+            "--look-alikes", str(folder / "look-alikes.jsonl"), "--looked-again", *map(str, again),
+            "--memory", str(memory), "--grew-on", look["way"]]
+    for name, run in policies.items():
+        argv += ["--policy", f"{name}={run}"]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -450,7 +499,7 @@ def _reader_of(folder: Path) -> str:
 # What says that a stored step is the step the study still lists.
 STEP_IDENTITY = ("title", "kind", "area", "plan")
 # Where a step names another one whose answers it uses. ``study/step`` is a step of an earlier study.
-USES_ANSWERS = ("start", "second_reader", "tune", "answers_from")
+USES_ANSWERS = ("start", "second_reader", "tune", "answers_from", "grows_on")
 
 
 def side_by_side(jobs: list[Callable[[], object]]) -> list:
@@ -468,7 +517,7 @@ class Runner:
         self.study, self.plans, self.live, self.archives = study, plans, live, list(archives)
         self.children: set[subprocess.Popen] = set()
         self.lock = threading.RLock()
-        self.stopping = self.at_limit = False
+        self.stopping = self.at_limit = self.paying = False
         study_id = (resume
                     or f"study-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}")
         self.folder = ROOT / "data" / "studies" / study_id
@@ -570,7 +619,7 @@ class Runner:
         return spent_since(ROOT / "data", midnight).split_usd
 
     def _watch(self, ended: threading.Event) -> None:
-        """Stop the running step once the day's limit is reached, whichever run spent the money.
+        """Stop a running step that costs money once the day's limit is reached, whichever run spent it.
 
         A log can be unreadable for a moment while another run writes it. If the day
         cannot be added up ``WATCH_TRIES`` times in a row, the step stops as well.
@@ -578,7 +627,7 @@ class Runner:
         failed = 0
         while not ended.wait(WATCH_S):
             try:
-                self.at_limit = self.at_limit or self._spent_today() >= self._limit()
+                self.at_limit = self.at_limit or self.paying and self._spent_today() >= self._limit()
                 failed = 0
             except Exception as exc:  # noqa: BLE001 - a thread that dies here would lift the limit
                 failed += 1
@@ -675,30 +724,42 @@ class Runner:
             for use in USES_ANSWERS:
                 if earlier := earlier_step(step.get(use, ""), live=self.live):
                     # A final reading checks for itself that the images are the same.
-                    if use in ("start", "second_reader") and any(earlier[k] != v for k, v in images.items()):
+                    if step["kind"] != "final" and any(earlier[k] != v for k, v in images.items()):
                         raise ValueError(f"{step[use]} answered about other images than {plan.name}")
                     record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
             if "policy" in step:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
+            if name := step.get("grows_on"):
+                look, same = self._listed(name), ("area", "models", *["plan"] * (step["kind"] != "final"))
+                if "look_again" not in look or any(step[k] != look[k] for k in same):
+                    raise ValueError(f"{step['title']}: grows_on needs a second look of its judge at its images")
             if look := step.get("look_again"):
-                self._record_of(look["after"])
+                for name in _names(look["after"]):
+                    self._record_of(name)
                 load_split_plan(self.plans / look["memory"])
+                if any(one["look_again"][k] != look[k] for one in self.study["steps"] if "look_again" in one
+                       for k in ("after", "memory")):
+                    raise ValueError("every second look of a study has the same first answers and labeled images")
                 if look["way"] not in look_again.WAYS or _per_request(step) != 1:
                     raise ValueError(f"{step['title']}: it needs one of the ways {', '.join(look_again.WAYS)} "
                                      "and one image per request")
-                if {*look.get("words", ())} != {*(task_for_area(step["area"]).classes if look["way"] == "told" else ())}:
+                labels = task_for_area(step["area"]).classes if look["way"] == "told" else ()
+                if {*look.get("words", ())} != {*labels}:
                     raise ValueError(f"{step['title']}: the way told, and no other, needs words for every label")
-                if not doc.get("leak_checks", {}).get("practice_on_training_images"):
-                    raise ValueError(f"{step['title']}: {plan.name} is no practice plan. Nothing learns from validation images")
             if step.get("half_price") and any(not judge.startswith("anthropic/") for judge in _readers(step)):
                 raise ValueError(f"{step['title']}: only Claude answers in batches")
             for source in step.get("policies", {}).values():
                 if (path := earlier_run(source)) and not path.is_file():
                     raise ValueError(f"{source} is not here")
-                if source.startswith("exp-"):
+                if source.startswith("exp-") and "grows_on" not in step:
                     grown_graph.load(ROOT, source, step["area"])
 
     # ---- one method per kind of step ---------------------------------------
+
+    def _listed(self, name: str) -> dict:
+        """The step with this id as ``studies.json`` has it, or a step of an earlier study."""
+        key, _, wanted = name.rpartition("/")
+        return next(s for s in (load_study(key) if key else self.study)["steps"] if s.get("id") == wanted)
 
     def _record_of(self, name: str) -> dict:
         """The finished step another step builds on, by its id in ``studies.json``. See :func:`earlier_step`."""
@@ -762,7 +823,7 @@ class Runner:
         images = {"training": sorted(doc["fit_ids"]), "validation": sorted(doc["gate_ids"])}
         parts = None
         if "look_again" in step:
-            parts, images = self._look_again(step, images, doc["fingerprint"], manifest, record)
+            parts, images = self._look_again(step, images, doc, manifest, record)
         version = grown_graph.load_start(ROOT, step["policy"], step["area"]).version if "policy" in step else "v0.0"
         readings, in_batches = step.get("readings", 1), bool(step.get("half_price"))
         if in_batches and self.live and judge_pass.half_price_usd(
@@ -814,30 +875,51 @@ class Runner:
             self.state["looks"] = look_results.in_short(look_results.compare(looks))
         self._add_results(step, look_rows(step, looks, ways))
 
-    def _look_again(self, step: dict, halves: dict[str, list[str]], seed: str, manifest: Path, record: dict
+    def _look_again(self, step: dict, images: dict[str, list[str]], plan: dict, manifest: Path, record: dict
                     ) -> tuple[Path, dict[str, list[str]]]:
-        """A file with what goes along with each image in doubt, and these images in each half.
+        """A file with what goes along with each image in doubt, and these images in each set.
 
         They follow from the first answers alone, so a step that goes on after a stop shows the same ones.
         """
-        look = step["look_again"]
-        runs = [path.parent for half in halves for path in self._first_answers(look["after"], half)[0]]
-        first = look_again.answers(runs, task_for_area(step["area"]).classes)
+        look, (training, validation) = step["look_again"], images.values()
+        runs = [path.parent for name in _names(look["after"]) for path in self._first_answers(name)[0]]
+        said, wanted = look_again.answers(runs, task_for_area(step["area"]).classes), [*training, *validation]
+        first = {image: said[image] for image in wanted if image in said}
+        if (lost := len(wanted) - len(first)) > exp.allowed_unanswered(len(wanted)):
+            raise ValueError(f"{step['title']}: {lost} of {len(wanted)} images have no first answer")
         records = {r.sample_id: r for r in load_records(manifest)}
         memory = load_split_plan(self.plans / look["memory"])["fit_ids"]
         alike, shown = look_again.look_alikes(first, memory, records), {}
-        for half, other in itertools.permutations(halves.values()):
-            shown |= look_again.pick(look["way"], alike=alike, records=records, again=half, learn_from=other,
-                                     memory=memory, seed=seed, words=look.get("words"))
+        if plan.get("leak_checks", {}).get("practice_on_training_images"):
+            learns = [(training, validation), (validation, training)]
+        else:
+            half = half_to_look_at(training, per_request=1)
+            other = {*training} - half
+            learns = [(half, other), (other, half), (validation, training)]
+        for again, others in learns:
+            shown |= look_again.pick(look["way"], alike=alike, records=records, again=again, learn_from=others,
+                                     memory=memory, seed=plan["fingerprint"], words=look.get("words"))
         if not shown:
             raise ValueError(f"{step['title']}: no image is in doubt")
         path = self.folder / f"parts-{step['id']}.jsonl"
         look_again.write(path, shown)
         look_again.write_alikes(self.folder / "look-alikes.jsonl", alike)
         with self.lock:
+            pairs = look_again.in_doubt(alike, first)
             record["look_again"] = {**look, "first_answers": [run.name for run in runs], "parts": path.name,
-                                    "images": {pair: len(some) for pair, some in look_again.in_doubt(alike, first).items()}}
-        return path, {name: some for name, half in halves.items() if (some := [i for i in half if i in shown])}
+                                    "images": {pair: len(some) for pair, some in pairs.items()}}
+        return path, {name: some for name, ids in images.items() if (some := [i for i in ids if i in shown])}
+
+    def _looked(self, step: dict) -> dict:
+        """What a step with ``grows_on`` needs of the second look: the folder of its study, its record and its runs."""
+        look = self._record_of(step["grows_on"])
+        return {"folder": self.folder.with_name(look.get("study_id", self.folder.name)), "look": look["look_again"],
+                "again": [path.parent for path in self._first_answers(step["grows_on"])[0]]}
+
+    def _pairs(self, step: dict, key: str, budget: float) -> list[str]:
+        """The command that grows for all pairs."""
+        return pairs_command(step, *self._files(step), key=key, budget=budget, live=self.live,
+                             archives=self.archives, **self._looked(step))
 
     def _named(self, record: dict, key: str) -> str:
         """The run is on the record before it starts, so the site can follow it."""
@@ -848,8 +930,8 @@ class Runner:
     def _graph(self, step: dict, budget: float, record: dict) -> int:
         key = self._named(record, exp.mint_experiment_id())
         start = self._first_answers(step["start"]) if "start" in step else []
-        code = self._call(graph_command(step, *self._files(step), key=key, budget=budget,
-                                        live=self.live, archives=self.archives, start=start))
+        code = self._call(self._pairs(step, key, budget) if "grows_on" in step else graph_command(
+            step, *self._files(step), key=key, budget=budget, live=self.live, archives=self.archives, start=start))
         state = self._grown(step, record, key)
         if state is None:
             return code or 1
@@ -867,7 +949,7 @@ class Runner:
             policy = self._record_of(name).get("policy")
         if name := step.get("second_reader"):
             second, *_ = self._first_answers(name)
-        code = self._call(tree_command(
+        code = self._call(self._pairs(step, key, budget) if "grows_on" in step else tree_command(
             step, *self._files(step), key=key, budget=budget, live=self.live,
             evidence=evidence, start=start, again=again, policy=policy, second=second))
         return code if self._grown(step, record, key) else code or 1
@@ -893,11 +975,13 @@ class Runner:
         policies = {name: source if earlier_run(source) else self._record_of(source)["records"][0]["id"]
                     for name, source in step["policies"].items()}
         tries = [run["id"] for one in record.get("earlier_tries", []) for run in one["records"]]
-        code = self._call(final_command(
-            step, *self._files(step), key=key, policies=policies, stopped=tries[-1] if tries else None,
+        about = dict(key=key, policies=policies, budget=budget, live=self.live)
+        code = self._call(pair_final_command(
+            step, *self._files(step), **about, **(looked := self._looked(step)),
+            memory=self.plans / looked["look"]["memory"]) if "grows_on" in step else final_command(
+            step, *self._files(step), **about, stopped=tries[-1] if tries else None,
             tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
-            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None,
-            budget=budget, live=self.live))
+            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None))
         state = self._ended("final", key, self._early())
         if state is None:
             return code or 1
@@ -956,10 +1040,12 @@ class Runner:
                 left_over = [i for i in group if self.state["steps"][i]["status"] != "completed"]
                 if not left_over:
                     continue
-                left = self._left()
-                if self.live and left < MIN_STEP_USD:
+                steps, left = [self.study["steps"][i] for i in left_over], self._left()
+                self.paying = not all(map(_free, steps))
+                if self.live and left < MIN_STEP_USD and self.paying:
                     raise StudyStopped("cost_cap")
-                side_by_side([partial(self._step, i, left) for i in left_over])
+                side_by_side([partial(self._step, i, max(MIN_STEP_USD, min(left, step.get("max_usd", left))))
+                              for i, step in zip(left_over, steps)])
             self.state["status"] = "completed"
         except StudyStopped as exc:
             self.state.update(status="stopped", stop_reason=str(exc))

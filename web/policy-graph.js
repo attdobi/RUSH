@@ -345,7 +345,7 @@
     if (!model || !currentVersion) return '';
     const list = playList(), at = list.indexOf(currentVersion), last = at === list.length - 1;
     const trace = model.growth ? ` <button type="button" class="grow-trace" data-trace="${esc(model.growth.k)}" title="Open the images, votes, edit and checks behind this change">Trace this change <span aria-hidden="true">→</span></button>` : '';
-    if (model.web) return window.rushDigitWeb.note(model, list, at) + window.rushDigitWeb.exampleLink(model) + trace;
+    if (model.web) return model.web.view.note(model, list, at) + model.web.view.exampleLink(model) + trace;
     const name = `<b>${esc(versionName(currentVersion))}.</b>`;
     const count = (n, words) => `${n} ${words}${n === 1 ? '' : 's'}`;
     const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
@@ -609,7 +609,7 @@
   function rulesHtml() {
     const nodes = currentPayload.nodes;
     const root = nodes.find(node => node.id === policyGraphRootId());
-    if (view?.model?.web) return window.rushDigitWeb.panel(view.model, root?.title);
+    if (view?.model?.web) return view.model.web.view.panel(view.model, root?.title);
     const rules = nodes.filter(node => node !== root);
     const fresh = growth.get(currentPayload.version)?.added || new Set();
     return `<div class="policy-rules">
@@ -657,7 +657,7 @@
   }
 
   function panelHint() {
-    if (isLearned(currentPayload)) return rulesHtml();
+    if (isLearned(currentPayload) || view?.model?.web) return rulesHtml();
     const rootId = policyGraphRootId();
     const hasRoot = (currentPayload?.nodes || []).some(node => node.id === rootId);
     // Where a run is on record, the rules that it added and reworded so far come first.
@@ -754,11 +754,11 @@
       ? body.slice(heading[0].length) : body) + picturesOf(node.markdown);
   }
 
-  // A digit web has cards of its own. The list of records shows a rule's whole record, and its card leads there.
+  // A web of digits or of pairs has cards of its own. The list of records shows a rule's whole record, and its card leads there.
   async function openPanel(node, { whole = window.rushGraphExplorer?.mode === 'records' } = {}) {
     const panel = qs('#policyGraphPanel');
     if (!panel || !node) return;
-    const own = whole && !node.extra ? null : window.rushDigitWeb?.card(view?.model, node.id);
+    const own = whole && !node.extra ? null : view?.model?.web?.view.card(view.model, node.id);
     if (own) {
       panel.innerHTML = `<header class="policy-panel-head"><div class="policy-panel-topline"><span class="policy-node-kicker web-kind ${own.tone}">${own.name}</span>${CLEAR}</div></header>${own.html}`;
       panel.scrollTop = 0;
@@ -879,6 +879,16 @@
     return null;
   }
 
+  // A digit graph that learned from labeled digits is drawn by a file of its own: with what it learned between
+  // two digits (pair-web.js), or with every labeled digit as a node (digit-web.js).
+  function webOf(payload) {
+    for (const own of [window.rushPairWeb, window.rushDigitWeb]) {
+      const woven = own?.weave(payload, playList());
+      if (woven) return { ...woven, view: own };
+    }
+    return null;
+  }
+
   function buildModel(payload, width) {
     // A phone has room for the names of two learned rules. More get the numbers of the list below.
     const compact = width < COMPACT_BELOW && !(isLearned(payload) && payload.nodes.length <= NAMED);
@@ -904,8 +914,7 @@
 
     // Edges that join the same two nodes in the same way are drawn once.
     const linkMap = new Map();
-    // Labeled digits that a run learned from are nodes of their own (digit-web.js).
-    const web = window.rushDigitWeb?.weave(payload, playList()) || null;
+    const web = webOf(payload);
     (Array.isArray(payload.edges) ? payload.edges : []).forEach(edge => {
       const from = edgeSource(edge);
       const to = edgeTarget(edge);
@@ -915,11 +924,11 @@
       const key = `${a}\u2194${b}\u2194${kind}`;
       if (!linkMap.has(key)) linkMap.set(key, { key, pair: `${a}\u2194${b}`, sourceId: a, targetId: b, kind });
     });
-    if (web) window.rushDigitWeb.extend({ nodes }, web, policyGraphRootId(), (from, to, kind, tone) => {
+    if (web) web.view.extend({ nodes, links: linkMap }, web, policyGraphRootId(), (from, to, kind, tone) => {
       const pair = [from, to].sort(naturalCompare).join('\u2194'), key = `${pair}\u2194${kind}`;
       if (!linkMap.has(key)) linkMap.set(key, { key, pair, sourceId: from, targetId: to, kind, tone });
     });
-    const order = new Map([...(web ? window.rushDigitWeb.LINKS : []), ...LINK_KINDS.map(([kind]) => kind)].map((kind, index) => [kind, index]));
+    const order = new Map([...(web ? web.view.LINKS : []), ...LINK_KINDS.map(([kind]) => kind)].map((kind, index) => [kind, index]));
     const links = [...linkMap.values()].sort((a, b) => order.get(a.kind) - order.get(b.kind));
     const pairCount = new Map();
     links.forEach(link => {
@@ -1024,7 +1033,7 @@
   // adds one. The layout is a pure function of the node ids and the canvas size: the same
   // version always lands in the same place.
   function computeLayout(model, width, height) {
-    if (model.web) return window.rushDigitWeb.layout(model, width, height, policyGraphRootId());
+    if (model.web) return model.web.view.layout(model, width, height, policyGraphRootId());
     const { nodes, links, compact } = model;
     const byId = new Map(nodes.map(node => [node.id, node]));
     const root = byId.get(policyGraphRootId()) || nodes.find(node => node.kind === 'root') || null;
@@ -1323,7 +1332,7 @@
           </div>
           <div id="policyGraphGrow"></div>
           <p class="grow-note" id="policyGraphNote" role="status"></p>
-          <p class="web-keys" hidden>${window.rushDigitWeb?.KEYS || ''}</p>
+          <p class="web-keys" hidden></p>
           <details class="policy-graph-key">
             <summary>What the shapes mean</summary>
             <div class="policy-graph-legend" role="group" aria-label="Graph legend"></div>
@@ -1537,6 +1546,10 @@
     const v = view;
     renderBar();
     v.keys.hidden = !model.web;
+    if (model.web && v.keysOf !== model.web.view) {
+      v.keysOf = model.web.view;
+      v.keys.innerHTML = model.web.view.KEYS;
+    }
     // A guideline title can still contain its seed version after several edits.
     qs('#policyGraphTitle').textContent = { MNIST_Digits: 'MNIST digit rules', Flagged_Digits: 'Rules for flagging digits' }[policyGraphArea()] || 'GenAI image rules';
     // The hint about node keys only applies where the nodes show keys instead of titles.
@@ -1575,7 +1588,7 @@
       ? `<button type="button" class="policy-legend-item is-new is-solo" data-legend-new aria-pressed="${v.newOnly}" title="Dim everything that was there before"><i aria-hidden="true"></i>new here</button>`
       : '';
     const filtered = v.hiddenKinds.size || v.hiddenLinks.size || v.newOnly;
-    const small = isLearned(payload);
+    const small = isLearned(payload) || Boolean(model.web);
     v.wrap.classList.toggle('is-small', small);
     const legend = small ? '' : `${learnedLegend(model)}<div class="policy-legend-group"><span class="ui-kicker">Nodes</span>${nodeItems}${newItem}</div>
       ${lineItems ? `<div class="policy-legend-group"><span class="ui-kicker">Links</span>${lineItems}</div>` : ''}
@@ -1631,7 +1644,7 @@
   function nodeAria(node, model) {
     const fresh = node.grown === 'edited' ? `, edited in iteration ${model.growth?.k}`
       : node.isNew && model.baseline ? `, new since ${model.baseline}` : '';
-    if (node.extra) return node.title;
+    if (node.extra || node.spoken) return node.spoken || node.title;
     const shows = node.pictures.length ? `, with ${node.pictures.length} labeled pictures` : '';
     return `${node.title} (${node.id}), ${kindLabel(node.kind)}${shows}${fresh}`;
   }
@@ -1693,7 +1706,7 @@
       link.d = linkPath(link, byId.get(link.sourceId), byId.get(link.targetId), layout);
     });
 
-    v.svg.attr('viewBox', `0 0 ${v.width} ${v.height}`).classed('is-compact', model.compact).classed('is-web', Boolean(model.web));
+    v.svg.attr('viewBox', `0 0 ${v.width} ${v.height}`).classed('is-compact', model.compact).classed('is-web', Boolean(model.web)).attr('data-web', model.web?.view.name || null);
     v.zoom.extent([[0, 0], [v.width, v.height]])
       .translateExtent([[-v.width * 0.6, -v.height * 0.6], [v.width * 1.6, v.height * 1.6]]);
     if (!v.userZoomed) {
@@ -1804,7 +1817,7 @@
       group.select('.policy-map-id').text(d.inside);
       group.select('.policy-node-new').attr('r', d.isNew ? 4.5 : 0).attr('cx', reach * 0.74).attr('cy', -reach * 0.74);
       drawPictures(group.select('.policy-node-pictures'), d);
-      if (model.web) window.rushDigitWeb.paint(group, d);
+      if (model.web) model.web.view.paint(group, d);
       const label = group.select('.policy-node-label');
       const text = label.select('text');
       const place = d.at.label;
@@ -1862,10 +1875,10 @@
     const descendants = id ? descendantSet(id, nodes) : new Set();
     const near = id ? model.neighbors.get(id) : new Set();
     // With the change of a digit graph, the answers of its digits stay lit too.
-    const [along, there] = model.web ? window.rushDigitWeb.reach(model, id) : [new Set(), []];
+    const [along, there] = model.web ? model.web.view.reach(model, id) : [new Set(), []];
     const related = new Set([...(id ? [id] : []), ...ancestors, ...descendants, ...near, ...there]);
     const lit = v.hoverId && model.neighbors.has(v.hoverId) ? v.hoverId : (v.keyId && model.neighbors.has(v.keyId) ? v.keyId : null);
-    const [litLinks, litThere] = model.web ? window.rushDigitWeb.reach(model, lit) : [new Set(), []];
+    const [litLinks, litThere] = model.web ? model.web.view.reach(model, lit) : [new Set(), []];
     const litSet = lit ? new Set([...model.neighbors.get(lit), ...litThere]) : new Set();
     // Search and the legend switches only change what is lit. The layout stays put.
     const hits = searchHits(model, v.query);

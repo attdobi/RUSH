@@ -51,6 +51,19 @@ test('a kept change keeps apart the images it was written from and those whose a
   assert.match(block(images, PHOTOS, {rules:[{title:'A',change:'added'},{title:'B',change:'modified'}]}), /ties them to the 2 changes together, not to one of them/);
 });
 
+test('a step that no model wrote says what it did, and a long list of changes is folded', async () => {
+  const {images, load} = page({'/api/experiments/exp-1/images':PHOTO_STEPS});
+  await load(PHOTOS);
+  const own = {...PHOTOS, cycles:[{k:0}, {k:2, status:'accepted', note:'An image in doubt is read again.', anchors:[]}]};
+  assert.match(block(images, own), /<h6>No model wrote this change<\/h6><p class="photo-note">An image in doubt is read again\.<\/p>\s*<\/div>/);
+  const silent = {...own, cycles:[{k:0}, {k:2, status:'accepted', anchors:[]}]};
+  assert.match(block(images, silent), /The record names no images for this change/, 'without a note the gap stays visible');
+  const changes = n => Array.from({length:n}, (_, i)=>({title:`Pair ${i}`, change:'added'}));
+  assert.doesNotMatch(block(images, own, {rules:changes(12)}), /more<\/summary>/);
+  const [first, rest] = block(images, own, {rules:changes(43)}).split('<summary>35 more</summary>');
+  assert.ok(first.includes('Pair 7<') && !first.includes('Pair 8<') && rest.includes('Pair 8<') && rest.includes('Pair 42<'));
+});
+
 test('a run without stored answers says so, and one that kept nothing shows nothing', async () => {
   const {images, load} = page({'/api/experiments/exp-1/images':{steps:[{k:2, n:0}]}});
   await load(PHOTOS);

@@ -23,7 +23,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -93,14 +93,26 @@ def _part(text: str, name: str) -> str | None:
 
 
 PARTS = ("label", "conf_score", "reasoning")
+# By this word a part is known when it comes under another name, such as predicted_label or confidence_score.
+STEMS = {"label": "label", "conf_score": "conf", "reasoning": "reason"}
+
+
+def _named_as_asked(said: Mapping[str, Any]) -> dict[str, Any]:
+    """A part that is missing is taken from the one field whose name holds its stem. Two such fields stay unclear."""
+    said = dict(said)
+    for name in PARTS:
+        others = [key for key in said if STEMS[name] in str(key).lower()]
+        if name not in said and len(others) == 1:
+            said[name] = said.pop(others[0])
+    return said
 
 
 def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] | None:
     """What such a server's model says about the one image of a request, in the form that was asked for.
 
     Anthropic and Google hold a model to that form, LM Studio does not. Without thinking Qwen 4 missed it in one
-    of five replies about a digit: no frame around the item, another name for the image, the confidence in
-    quotes. A tree's question it often answered with the bare word. With one image all of that is clear.
+    of five replies about a digit: no frame around the item, another name for the image or for a part, the confidence
+    in quotes. A tree's question it often answered with the bare word. With one image all of that is clear.
     Where a brace or a comma is missing or too many, each field is looked up by its name.
     An answer that lacks a part, or a reply with two answers, stays none.
     """
@@ -115,7 +127,7 @@ def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] 
         frame, said = said, said["items"]
         if isinstance(said, list):
             said = said[0] if len(said) == 1 else None
-    if not isinstance(said, dict) or "label" not in said:
+    if not isinstance(said, dict) or "label" not in (said := _named_as_asked(said)):
         return None
     if any(name in frame and frame[name] != said.get(name) for name in PARTS):
         return None    # Beside the list stands something else than in it.

@@ -111,14 +111,18 @@
       </div></article>`;
   }
 
+  // Judges read two sets of images, each in a record of its own.
+  const SETS = { training: 'training images', validation: 'validation images' };
+  const HALVES = { training: 'first half', validation: 'second half' };
+
   // Where each kind of record opens. A stopped graph step has no results page, only its answers so far.
-  // Judges that left images out were asked again in a record of its own, `again`.
-  function linkHtml({ kind, id, reader, reading: turn }, again, { area, study, stopped, done }) {
+  // Judges that left images out were asked again in one more record, `again`.
+  function linkHtml({ kind, id, reader, reading: turn }, { again, set }, { area, study, stopped, done }) {
     const answers = (text) => `<button type="button" class="ui-btn ui-btn--sm" data-reading="${esc(id)}" data-study-id="${esc(study)}"${
       stopped ? ' data-stopped' : ''} aria-expanded="${reading?.id === id}">${esc(text)}</button>`;
     const to = (key) => `?${window.rushAreaQuery(area)}&${key}=${encodeURIComponent(id)}`;
     if (kind === 'direct') return answers(`Every answer: ${readerName(reader).split(' · ')[0]}`);
-    if (kind === 'judges') return answers(`${again ? 'What was asked again' : 'Every answer'}${turn ? `, reading ${turn}` : ''}`);
+    if (kind === 'judges') return answers([again ? 'What was asked again' : 'Every answer', set, turn && `reading ${turn}`].filter(Boolean).join(', '));
     // The server opens final images only once their reading is complete.
     if (kind === 'final') return done ? answers('Every image and reader') : '';
     if (kind === 'tree') return `<a href="${to('tree')}#policy-tree">Tree and its questions</a>`;
@@ -127,7 +131,10 @@
 
   function stepHtml(step, study, waiting, told, nothing) {
     const word = nothing && step.kind === 'final' ? 'Not needed, nothing grew' : { completed: 'Done', running: 'Running', waiting, stopped: 'Stopped' }[step.status] || step.status;
-    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, all.slice(0, at).some((r) => r.reading === record.reading), { area: step.area, study, stopped, done: !stopped && part.status !== 'running' })).join('');
+    const linksOf = (part, stopped) => (part.records || []).map((record, at, all) => linkHtml(record, {
+      again: all.slice(0, at).some((r) => r.reading === record.reading && r.images === record.images),
+      set: all.some((r) => r.images !== record.images) && (step.halves ? HALVES : SETS)[record.images]
+    }, { area: step.area, study, stopped, done: !stopped && part.status !== 'running' })).join('');
     const links = linksOf(step, step.status === 'stopped');
     const earlier = (step.earlier_tries || []).map((part) => `<div class="study-earlier"><span>An earlier try stopped · ${
       window.rushSpend.money(part.cost_usd || 0, 1)}</span>${linksOf(part, true)}</div>`).join('');
@@ -160,7 +167,7 @@
     const tests = window.rushStudyVerdicts.joined(steps), beside = window.rushStudyVerdicts.beside(tests);
     const inner = `${tests.map((s) => window.rushStudyVerdicts[beside.includes(s) ? 'besideHtml' : 'final'](s, record.results)).join('')}
       ${steps.map((s) => window.rushStudyVerdicts.carried(s, record.results)).join('')}
-      ${window.rushStudyVerdicts.tables(results, here, record.steps)}
+      ${window.rushStudyVerdicts.tables(results, here, record.steps)}${group ? '' : window.rushStudyVerdicts.looks(record)}
       <div class="study-steps"><h4>What ran</h4><ol>${steps.map((s) => stepHtml(s, record.study_id, waiting, steps.some((one) => one.final), window.rushStudyVerdicts.nothingToTest(record))).join('')}</ol></div>`;
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });

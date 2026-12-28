@@ -150,6 +150,8 @@ def test_the_order_is_for_single_images_and_leaves_the_questions_of_a_tree_alone
 
 def test_a_question_of_a_tree_names_the_correct_answer():
     assert kg_label.example_caption("yes", QUESTION_AREA) == "EXAMPLE, the correct answer is yes:"
+    # The pictures of a second look are labeled digits. What they are is no answer to the question.
+    assert kg_label.example_caption("4", QUESTION_AREA) == "EXAMPLE, an image of label 4:"
 
 
 @pytest.mark.parametrize("change", [{"examples": (("8", None),)}, {"pictures_first": True}])

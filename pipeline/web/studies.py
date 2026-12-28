@@ -262,17 +262,23 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
             if item.get("accepted") and item.get("rule"):
                 pictures = shown.get(cycle["k"])
                 out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
-                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {})})
+                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
+                    **({"between": [item["between"]]} if item.get("between") else {})})
     return out
 
 
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
-    """The questions a tree learned, oldest first. One question can sit in several of its branches."""
+    """The questions a tree learned, oldest first. One question can sit in several of its branches. One that
+    grew on a second look also names the two labels in doubt that it was written for."""
     found: dict[str, dict[str, Any]] = {}
     for node in _json(folder / "trees" / f"{tree.get('version')}.json").get("nodes", []):
-        k = (node.get("provenance") or {}).get("cycle")
-        if node["kind"] == "question" and k is not None:
-            found.setdefault(node["question"], {"k": k, "text": node["question"], "branches": 0})["branches"] += 1
+        origin = node.get("provenance") or {}
+        if node["kind"] == "question" and origin.get("cycle") is not None:
+            one = found.setdefault(node["question"], {"k": origin["cycle"], "text": node["question"], "branches": 0})
+            one["branches"] += 1
+            pair = str(origin.get("place", "")).split(" ")[0].split("|")
+            if len(pair) == 2 and pair not in one.setdefault("between", []):
+                one["between"].append(pair)
     return sorted(found.values(), key=lambda item: item["k"])
 
 
@@ -311,6 +317,19 @@ def _mark_read_before(found: list[dict[str, Any]], used: dict[str, int]) -> None
                 step["read_before"] = bool(earlier)
                 step["tested_before"] = [name for one in earlier for name in _tested_again(one.get("final") or {}, step.get("final") or {})]
                 before.append((state["study_id"], step))
+
+
+@lru_cache(maxsize=64)
+def _in_halves(plan: Path, _mtime_ns: int) -> bool:
+    return bool(_json(plan).get("leak_checks", {}).get("practice_on_training_images"))
+
+
+def _mark_halves(found: list[dict[str, Any]]) -> None:
+    """A practice plan has two halves of training images where others have training and validation images: ``halves``."""
+    for step in (step for state in found for step in state["steps"] if step["kind"] == "judges" and step.get("plan")):
+        plan = standard.PLAN.parent / step["plan"]
+        if plan.is_file() and _in_halves(plan, plan.stat().st_mtime_ns):
+            step["halves"] = True
 
 
 def _tested_again(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
@@ -374,6 +393,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         if state["status"] == "running":
             _follow(Path(repo_root), state)
     _mark_read_before(found, _agreed().get("used_before", {}))
+    _mark_halves(found)
     return {
         "running": bool(jobs),
         "day": today(repo_root),

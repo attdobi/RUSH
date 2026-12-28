@@ -1,0 +1,43 @@
+/* A digit graph that grew on a second look (pair-web.js): the ten digits in a ring, and between two of them the
+   labeled digits and the lines in words that the model gets for this pair. */
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link {stroke:#a99cff;stroke-dasharray:none;stroke-width:1;stroke-opacity:.34}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.is-bare {display:none}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-0 {stroke-opacity:.14}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-1 {stroke-width:1.4}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-2 {stroke-width:2.6}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-3 {stroke-width:4}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-4 {stroke-width:5.6}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link.flow-5 {stroke-width:7.5}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link:is(.trace,.hover-trace) {stroke:#d5ccff;stroke-opacity:.8}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .policy-link:is(.dimmed,.hover-dim):not(.trace,.hover-trace) {stroke-opacity:.07}
+
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] :is(.kind-pair,.kind-line,.kind-answer) :is(.policy-node-glow,.policy-node-new,.policy-node-learned,.policy-node-grow) {display:none}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-pair .policy-node-shape {fill:rgba(23,21,52,.82);stroke:rgba(169,156,255,.3);stroke-width:1}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-pair.has-news .policy-node-shape {stroke:var(--web-3);stroke-width:2}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-pair:is(.selected,.is-lit) .policy-node-shape {stroke:#fff;stroke-width:2.5}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-pair .policy-map-title {font-size:12px;font-weight:560;stroke-width:3}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .pair-dots {fill:none;stroke-linecap:round;pointer-events:none}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .side-0 {stroke:var(--web-1)}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .side-1 {stroke:var(--web-4)}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-line .policy-node-shape {fill:#fff3d6;stroke:#14132c;stroke-width:1.5}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-line.is-new .policy-node-shape {fill:var(--web-3)}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .kind-line:is(.selected,.is-lit) .policy-node-shape {stroke:#fff;stroke-width:2.5}
+#policyGraphSvgWrap #policyGraphSvg[data-web=pairs] .pair-text {fill:none;stroke:#4d3a12;stroke-width:1.3;pointer-events:none}
+
+.web-keys i.is-case {width:9px;height:9px;border:0;border-radius:50%;background:var(--web-1);box-shadow:7px 0 0 var(--web-4);margin-right:7px}
+.web-keys i.is-page {width:11px;height:14px;border:0;border-radius:2px;background:linear-gradient(#4d3a12,#4d3a12) 50% 30%/7px 1.5px no-repeat,linear-gradient(#4d3a12,#4d3a12) 50% 62%/7px 1.5px no-repeat,var(--web-3)}
+
+/* The side panel: a pair with its lines and digits, and the list of the pairs. */
+#policyGraphPanel .web-card h4 {margin:16px 0 8px;font-size:15px;line-height:1.35}
+#policyGraphPanel .pair-tiles {grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px;margin-bottom:10px}
+#policyGraphPanel .pair-tiles img {display:block;width:100%;height:auto;aspect-ratio:1;border-radius:5px}
+#policyGraphPanel .pair-more {margin:0 0 12px}
+#policyGraphPanel .pair-more > summary {cursor:pointer;padding:6px 0;font-size:14.5px;font-weight:600;color:var(--nav-ink)}
+#policyGraphPanel .pair-lines {margin:0 0 12px;padding-left:20px}
+#policyGraphPanel .pair-lines li {margin:0 0 8px;font-size:15.5px;line-height:1.5}
+#policyGraphPanel .web-card .pair-list {margin:0 0 8px;padding:0;list-style:none}
+#policyGraphPanel .web-card .pair-list li {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:0;padding:4px 0;border-top:1px solid var(--line)}
+#policyGraphPanel .web-card .policy-rules-question {margin-bottom:10px}
+#policyGraphPanel .web-card .pair-list button {min-height:0;margin:0;padding:3px 0;border:0;background:none;box-shadow:none;font:650 15.5px/1.4 var(--font-sans);color:var(--nav-ink)}
+#policyGraphPanel .web-card .pair-list button:hover {text-decoration:underline;text-underline-offset:3px}
+#policyGraphPanel .pair-list span {font-size:14px;color:var(--muted)}

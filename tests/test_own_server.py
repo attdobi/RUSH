@@ -229,6 +229,9 @@ def judge(tmp_path, monkeypatch):
     f'{{"image_id": "img001", "label": "5", {CUE}}}', f'{{"label": "5", {CUE}}}',
     f'{{"items": [{{"image_id": "IMAGE 1", "label": "5", {CUE}}}]}}', f'{{"items": {{"label": 5, {CUE}}}}}',
     A_FIVE.replace("0.9", '"0.9"'),
+    # One field has another name.
+    f'{{"predicted_label": "5", {CUE}}}', A_FIVE.replace("label", "predicted_label"),
+    A_FIVE.replace("conf_score", "confidence_score"), A_FIVE.replace("reasoning", "reason"),
     # The JSON itself is damaged: a brace is missing or one too many, a comma, the quotes.
     A_FIVE[:-2], A_FIVE[:-3], A_FIVE + "}", A_FIVE.replace('."}', '.",}'), A_FIVE.replace(', "conf_score"', ' "conf_score"'),
     A_FIVE.replace('"', "'"), A_FIVE.replace('"label"', "label"), "```json\n" + A_FIVE[:-3] + "\n```"])
@@ -277,7 +280,8 @@ def test_the_words_are_kept_when_there_is_more_than_the_answer(judge, reply, as_
 
 
 @pytest.mark.parametrize("reply", [
-    "5", "It is a 5.", "[]", '{"items": []}', '{"items": [5]}', f'{{"predicted_label": "5", {CUE}}}',
+    "5", "It is a 5.", "[]", '{"items": []}', '{"items": [5]}', f'{{"digit": "5", {CUE}}}',
+    f'{{"first_label": "5", "second_label": "6", {CUE}}}', f'{{"other_labels": ["5", "6"], {CUE}}}',
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]', f'{{"items": [{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]}}',
     f'{{"label": "5", "label": "6", {CUE}}}', '{"label": "5", "reasoning": "A flat top."}',
     # It says two things: beside the list and in it, or in one field.

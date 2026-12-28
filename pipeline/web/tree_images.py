@@ -37,8 +37,10 @@ def sample(rows: Sequence[Row]) -> dict[str, Any]:
     for at in order:
         for step in rows[at]["path"]:
             here.setdefault(step["node"], {}).setdefault(str(step["answer"]), []).append(at)
-        verdict = "right" if rows[at]["label"] == rows[at]["truth"] else "wrong"
-        here.setdefault(rows[at]["leaf"], {}).setdefault(verdict, []).append(at)
+        # An image without an answer ends at that question, and stands there already.
+        if rows[at]["leaf"] not in {step["node"] for step in rows[at]["path"]}:
+            verdict = "right" if rows[at]["label"] == rows[at]["truth"] else "wrong"
+            here.setdefault(rows[at]["leaf"], {}).setdefault(verdict, []).append(at)
     nodes = {node: {side: group(chosen) for side, chosen in sides.items()} for node, sides in here.items()}
     return {"rows": out, "nodes": nodes, "answers": len(rows), "judges": len({row["judge"] for row in rows})}
 
@@ -82,8 +84,8 @@ def _behind(run_dir: Path, state: Mapping[str, Any], node: Mapping[str, Any],
 
 def _written_from(run_dir: Path, node: Mapping[str, Any], steps: set[Any],
                   source: Callable[[str], str | None]) -> list[dict[str, Any]]:
-    """The training images in front of the drafter that wrote this question, as its stored message names
-    them. Several drafters can write side by side, so the answer with the question tells which one it was."""
+    """The training images in front of the drafter that wrote this question, as its record or the message in it
+    names them. Several drafters can write side by side, so the answer with the question tells which one it was."""
     question = json.dumps(node["question"])[1:-1], json.dumps(node["question"], ensure_ascii=False)[1:-1]
     for step in sorted(step for step in steps if isinstance(step, int)):
         for path in sorted((run_dir / "agents").glob(f"k{step}-*.json")):
@@ -91,9 +93,10 @@ def _written_from(run_dir: Path, node: Mapping[str, Any], steps: set[Any],
                 call = json.loads(path.read_text(encoding="utf-8"))
                 if not any(text in str(call.get("raw_response") or "") for text in question):
                     continue
-                said = call["messages"][-1]["content"]
-                said = said if isinstance(said, str) else next(part["text"] for part in said if part.get("type") == "text")
-                examples = json.loads(said)["examples"]
+                if (examples := call.get("examples")) is None:
+                    said = call["messages"][-1]["content"]
+                    said = said if isinstance(said, str) else next(part["text"] for part in said if part.get("type") == "text")
+                    examples = json.loads(said)["examples"]
             except (OSError, ValueError, KeyError, IndexError, TypeError, StopIteration):
                 continue
             return [{"id": one["image_id"], "src": source(one["image_id"]), "truth": one.get("truth")}

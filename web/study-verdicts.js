@@ -26,6 +26,9 @@
   // also stands beside as many that were chosen more simply.
   const PICTURES = { against_surest_pictures: 'as many pictures of its surest mistakes', against_random_pictures: 'as many pictures drawn by chance' };
   const SUREST = 'as many pictures: its surest mistakes';
+  // A graph and a tree that grew on a second look (pipeline/experiment/pair_growth.py) share that look. Their
+  // lines and questions count only for what they add to it.
+  const LOOKS = { against_second_look: 'the same second look without its words', against_overruled: 'overruling that look where it was mostly wrong', against_vote: 'the vote of the seven most similar digits' };
   const points = (n) => {
     const value = Number((n * 100).toFixed(1));
     return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`;
@@ -81,7 +84,7 @@
   }
   const isTable = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   const bothOf = (first, later) => Object.fromEntries(Object.entries({ ...first, ...later }).map(([key, value]) => [key,
-    ['verdicts', 'comparisons', 'controls_against_simple', 'against_control', 'against_tuned_cutoff', 'against_asked_twice', 'against_best_start', ...Object.keys(PICTURES)].includes(key) && isTable(value) && isTable(first[key]) ? { ...value, ...first[key] } : value ?? first[key]]));
+    ['verdicts', 'comparisons', 'controls_against_simple', 'against_control', 'against_tuned_cutoff', 'against_asked_twice', 'against_best_start', 'against_level_0', 'level_0_against', ...Object.keys(PICTURES), ...Object.keys(LOOKS)].includes(key) && isTable(value) && isTable(first[key]) ? { ...value, ...first[key] } : value ?? first[key]]));
   // A study can read a second set of final images, such as photos of other generators. The first
   // final test gives the verdict. Those after it stand beside it and change nothing.
   const beside = (steps) => steps.filter((s, at) => s.kind === 'final' && steps.slice(0, at).some((o) => o.kind === 'final' && o.area === s.area && (o.group || '') === (s.group || '')));
@@ -142,7 +145,7 @@
       : verdict === 'better, not proven' && !rival.verdict.startsWith('better') && gained);
     return [
       ...Object.keys(CONTROLS).filter((control) => explains(rivals(final, control)[arm], final.controls_against_simple?.[control]?.verdict?.startsWith('better'))).map((control) => CONTROLS[control]),
-      ...Object.keys(PICTURES).filter((key) => explains(final[key]?.[arm], final[key]?.[arm]?.right_before > simple)).map((key) => PICTURES[key])];
+      ...Object.entries({ ...PICTURES, ...LOOKS }).filter(([key]) => explains(final[key]?.[arm], final[key]?.[arm]?.right_before > simple)).map(([, name]) => name)];
   }
 
   // "graph against simple question" → "Graph against the simple question"
@@ -201,6 +204,47 @@
         drawn.length > 1 ? `${count(drawn.length)} sets` : 'one set'} drawn by chance. A graph is worth growing only if it beats both.</p>
       <ul>${rows.map(([title, v]) => rowHtml(title, v)).join('')}</ul>${
         shown.length ? fold('pictures', step, 'The pictures it saw instead', shown.map(([title, one]) => picturesHtml(one, `${title}, each with its right answer`)).join('')) : ''}`;
+  }
+  // What the second look does by itself, and what the graph's lines and the tree's questions add to it.
+  function secondLook(step) {
+    const { against_second_look: words, against_overruled: turned, against_vote: vote, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
+    const said = (rows) => rows.filter(([, v]) => v && heard(step, v)).map(([title, v]) => rowHtml(title, v)).join('');
+    const VOTE = 'its first answer, outvoted by the seven most similar digits', HARD = 'second look, six similar digits and hard cases';
+    const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': VOTE,
+      'second look, told only the two labels': 'a second question that only names the two labels', 'second look, six digits drawn by chance': 'six labeled digits drawn by chance' };
+    const added = said([['The graph, against the same look without its lines', words?.graph], ['The tree, against the same look without its questions', words?.tree],
+      ['The graph, against overruling that look where it was mostly wrong in training', turned?.graph], ['The tree, against overruling that look where it was mostly wrong in training', turned?.tree],
+      [`The graph, against ${VOTE}`, vote?.graph], [`The tree, against ${VOTE}`, vote?.tree]]);
+    const itself = said([...Object.entries(ALONE).map(([name, title]) => [`Six similar digits, against ${title}`, alone?.[name]]),
+      ['Hard cases on top, against the six similar digits alone', beyond?.[HARD]], [`Hard cases on top, against ${VOTE}`, vote?.[HARD]]]);
+    if (!added && !itself) return '';
+    const { n } = Object.values(words || alone).find((v) => v.n) || {};
+    return `<h4>What the words add to the second look</h4>
+      <p>${esc(readerName(learner))} was asked again only about digits in doubt${doubts && n ? `, ${count(doubts)} of ${count(n)}` : ''}: those where the most similar labeled digit has another label than its answer. It then saw labeled digits of both kinds. That can repair answers without any graph or tree, so a line or a question counts only for what it adds.${lost ? ` For ${count(lost)} of these digits the right answer is neither of the two labels in doubt, so no line or question about the two can repair them.` : ''}</p>
+      ${added ? `<ul>${added}</ul>` : ''}${itself ? fold('look', step, 'What the second look does by itself', `<ul>${itself}</ul>`) : ''}`;
+  }
+  // A study that only looks again has no final test. It says how each way did where the first answer was in doubt
+  // (pipeline/experiment/look_results.py), and how each does beside the way that graph and tree start from.
+  const WAYS = { lookup: 'the most similar labeled digit, without a model', vote: 'the first answer, outvoted by the seven most similar digits', nearest: 'six similar digits',
+    named: 'told only the two labels', told: 'six similar digits and words', hard: 'six similar digits and hard cases', more: 'twelve similar digits', random: 'six digits drawn by chance' };
+  function looks({ looks: found }) {
+    if (!found?.first.in_doubt) return '';
+    const { first, ways, against } = found, named = Object.keys(ways), LEVEL_0 = 'nearest';
+    const row = (way, [before, after, fixed, lost, p], more = '') => `<tr><th scope="row">${esc(capital(WAYS[way] || way))}${more && `<small>${more}</small>`}</th><td>${count(before)} → ${count(after)}</td><td>${
+      count(fixed)} / ${count(lost)}</td><td>${p < 0.001 ? '&lt; 0.001' : p.toFixed(p < 0.1 ? 3 : 2)}</td></tr>`;
+    const right = (v) => [v.images - v.wrong_before, v.images - v.wrong_after, v.repaired, v.spoiled, v.p];
+    // The record holds each two ways once, the later one in place of the earlier.
+    const beside = (way) => {
+      if (against[`${way} in place of ${LEVEL_0}`]) return right(against[`${way} in place of ${LEVEL_0}`]);
+      const [before, after, fixed, lost, p] = right(against[`${LEVEL_0} in place of ${way}`]);
+      return [after, before, lost, fixed, p];
+    };
+    const table = (caption, head, rows, note = '') => `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">${head}</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th></tr></thead><tbody>${rows.join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
+    return `<h4>What a second look changes</h4>
+      <p>${count(first.in_doubt)} of ${count(first.images)} digits were in doubt: the labeled digit that looks most like each has another label than the first answer. They hold ${count(first.wrong_in_doubt)} of the ${plural(first.wrong, 'mistake')}. For ${count(first.in_reach)} of these the right answer is one of the two labels in doubt. A line of a graph or a question of a tree about the two can repair no others.</p>
+      ${table(`The ${count(first.in_doubt)} digits in doubt`, 'In place of the first answer', named.map((way) => row(way, right(ways[way]), `${count(ways[way].in_reach)} left for words, ${pct(ways[way].in_reach / first.in_doubt)}`)),
+        'Left for words: mistakes that are left where the right answer is one of the two labels, and their share of the digits in doubt.')}
+      ${named.includes(LEVEL_0) && named.length > 1 ? table('The same digits, against the second look with six similar digits', 'In place of the six', named.filter((way) => way !== LEVEL_0).map((way) => row(way, beside(way)))) : ''}`;
   }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
@@ -294,14 +338,16 @@
     const checked = checks(step);
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${samePictures(step)}${bestStart(step)}
+      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${secondLook(step)}${samePictures(step)}${bestStart(step)}
       ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step, results)}</div>`;
   }
 
+  // The two labels in doubt that a line or a question was written for, where it is about two of them.
+  const inDoubt = (between) => (between?.length ? `<b>${esc(between.map((pair) => pair.map((one) => window.rushStudyFormat.label(one)).join(' or ')).join(', '))}:</b> ` : '');
   // What a growth step kept, or has kept so far, in the drafter's words.
   const words = (step, shown = Infinity) => {
     const { learned = [] } = step.growth || step.progress || {};
-    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples }) => `<li><q>${esc(examples && title ? `${titled(title)}. ${inWords(text)}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
+    return learned.length ? `<ul class="study-words">${learned.slice(0, shown).map(({ text, title, branches, examples, between }) => `<li>${inDoubt(between)}<q>${esc(examples && title ? `${titled(title)}. ${inWords(text)}` : text)}</q>${branches > 1 ? ` Asked in ${count(branches)} branches.` : ''}${picturesHtml(examples)}</li>`).join('')}</ul>${
       learned.length > shown ? `<p>And ${count(learned.length - shown)} more.</p>` : ''}` : '';
   };
 
@@ -379,5 +425,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, looks, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

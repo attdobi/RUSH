@@ -298,6 +298,22 @@ def test_a_few_images_stand_for_every_place_of_the_tree(tmp_path: Path) -> None:
     assert len({row["id"] for row in body["rows"]}) == len(body["rows"])
 
 
+def test_an_image_without_an_answer_stands_once_at_the_question_it_got(tmp_path: Path) -> None:
+    run = _write_tree_run(tmp_path, "texp-lost", area="Flagged_Digits")
+    folder = tmp_path / "data/images/mnist-classification/hidden-rule-simple"
+    folder.mkdir(parents=True)
+    names = [f"hr1_validation_{number:03d}" for number in range(2)]
+    for name in names:
+        (folder / f"{name}.png").write_bytes(b"png")
+    (run / "traces").mkdir()
+    lost, read = (_image_row(name, "y", truth="flag") for name in names)
+    lost.update(leaf_id="r", label=None, path=[{**lost["path"][0], "answer": "unknown"}])
+    (run / "traces/gate-t1.jsonl").write_text(json.dumps(lost) + "\n" + json.dumps(read) + "\n", encoding="utf-8")
+    _, body = handlers_tree.handle_get_tree_images(tmp_path, "texp-lost", "t1", some=True)
+    assert {side: (group["n"], group["wrong"]) for side, group in body["nodes"]["r"].items()} == {
+        "unknown": (1, 1), "yes": (1, 0)}
+
+
 def test_a_learned_question_names_the_images_behind_it(tmp_path: Path) -> None:
     run = _write_tree_run(tmp_path, "texp-behind", area="Flagged_Digits")
     folder = tmp_path / "data/images/mnist-classification/hidden-rule-simple"

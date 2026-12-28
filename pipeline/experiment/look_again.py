@@ -28,7 +28,7 @@ import itertools
 import json
 from pathlib import Path
 import random
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from pipeline.manifest import SampleRecord
 from pipeline.scoring import _common
@@ -62,19 +62,24 @@ class Alike(NamedTuple):
 
     @property
     def vote(self) -> str:
-        """An answer that costs no second request: the label of the most similar ones if all agree, else what it said."""
+        """An answer without a second request: the label of the most similar ones if all agree, else what it said."""
         labels = {label for label, _ in self.near}
         return labels.pop() if len(labels) == 1 else self.said
 
 
-def answers(runs: Iterable[Path], labels: Iterable[str]) -> dict[str, str]:
+def votes(runs: Iterable[Path], labels: Iterable[str]) -> dict[str, dict[str, Any]]:
     """What a model said about each image in the runs of one reading. The first usable answer counts."""
     labels, said = frozenset(labels), {}
-    for run in runs:
-        for vote in _common.load_label_votes(run / "label_votes.jsonl") if (run / "label_votes.jsonl").is_file() else ():
+    for path in (run / "label_votes.jsonl" for run in runs):
+        for vote in _common.load_label_votes(path) if path.is_file() else ():
             if vote["label"] in labels:
-                said.setdefault(str(vote["image_id"]), vote["label"])
+                said.setdefault(str(vote["image_id"]), vote)
     return said
+
+
+def answers(runs: Iterable[Path], labels: Iterable[str]) -> dict[str, str]:
+    """The labels alone."""
+    return {image: vote["label"] for image, vote in votes(runs, labels).items()}
 
 
 def _ranked(images: Iterable[str], memory: Iterable[str], records: Records) -> Iterator[tuple[str, Iterator[Labeled]]]:
@@ -197,15 +202,19 @@ def write(path: Path, shown: Mapping[str, Part]) -> None:
                             for image, part in sorted(shown.items())), encoding="utf-8")
 
 
+def listed(path: Path) -> dict[str, Part]:
+    """What such a file says, the pictures by label and image id."""
+    rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
+    return {row["image_id"]: Part([tuple(one) for one in row["pictures"]], row["lines"]) for row in rows}
+
+
 def read(path: Path, records: Iterable[SampleRecord], images: Iterable[str]) -> dict[str, Part]:
     """What goes along with these images, the pictures as files. It refuses to show what nobody may see."""
-    by_id = {record.sample_id: record for record in records}
-    listed = {row["image_id"]: row for row in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
-    found = {}
+    by_id, parts, found = {record.sample_id: record for record in records}, listed(path), {}
     for image in images:
-        if image not in listed:
+        if image not in parts:
             raise ValueError(f"{path.name} says nothing about {image}")
-        for label, shown in listed[image]["pictures"]:
+        for label, shown in parts[image].pictures:
             record = by_id.get(shown)
             if record is None or record.sme_label != label or record.split != "dev_golden":
                 raise ValueError(f"{path.name}: {shown} is no training image with the label {label}")
@@ -213,6 +222,6 @@ def read(path: Path, records: Iterable[SampleRecord], images: Iterable[str]) -> 
                 raise ValueError(f"{path.name}: {image} would see itself")
             if not record.exists():
                 raise FileNotFoundError(f"{path.name}: the picture {shown} is missing")
-        found[image] = Part(tuple((label, by_id[shown].absolute_path) for label, shown in listed[image]["pictures"]),
-                            tuple(listed[image]["lines"]))
+        found[image] = Part(tuple((label, by_id[shown].absolute_path) for label, shown in parts[image].pictures),
+                            tuple(parts[image].lines))
     return found
