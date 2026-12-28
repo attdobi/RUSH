@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from pipeline import runner as labeling
-from pipeline.experiment import look_again as look
+from pipeline.experiment import look_again as look, look_results
 from pipeline.manifest import SampleRecord
 from pipeline.providers import kg_label
 from pipeline.providers.base import LabelResponse
@@ -276,6 +276,22 @@ def test_several_steps_can_have_the_first_answers_together(looking):
     second["look_again"]["after"] = ["one"]
     with pytest.raises(ValueError, match="5 of 8 images have no first answer"):
         job().run()
+
+
+def test_the_record_says_what_each_second_look_has_changed(looking):
+    looking.run()
+    study = _record(looking)
+    found = compare_looks.compare(study, run_study.ROOT / "data", looking.plans)
+    assert study["looks"]["ways"].keys() == found["ways"].keys() and study["looks"] == look_results.in_short(found)
+    # The site shows these rows as they are. What needs no second look comes first and stands there once.
+    rows = {row["policy"]: row for row in study["results"]}
+    assert list(rows) == [look_results.NAMES[way] for way in ("first", "lookup", "vote", *look.WAYS)]
+    assert len(study["results"]) == 9 and [row["step"] for row in study["results"]] == [1, 1, 1, 1, 2, 3, 4, 5, 6]
+    assert rows["simple question"]["right"] == 2 and {
+        way: rows[look_results.NAMES[way]]["right"] for way in found["ways"]} == {
+        way: one["right_of_all"] for way, one in found["ways"].items()}
+    for row in rows.values():
+        assert (row["images"], row["n"], row["unanswered"], row["reader"]) == ("training", 8, 1, QWEN)
 
 
 @pytest.mark.parametrize("change, fault", [
