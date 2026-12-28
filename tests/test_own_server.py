@@ -15,7 +15,7 @@ from pipeline.providers.ontology import get_ontology
 from pipeline.providers.openai_client import only_json
 from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, limit_on_record, list_models
 from pipeline.providers.retries import OwnServer
-from pipeline.stored_answers import cut_off
+from pipeline.stored_answers import CUT_OFF, UNREADABLE, given_up
 from pipeline.tree import answers
 from scripts import run_bulk_labeling
 from scripts import run_experiment as graph_cli
@@ -154,15 +154,15 @@ def thinker(tmp_path, monkeypatch):
 def test_an_answer_that_was_cut_off_is_not_asked_again_on_our_own_card(thinker):
     file, votes, limits = thinker(QWEN)
     assert len(limits) == 7 and len(votes) == 6
-    (cut,) = cut_off(file.parent)
-    assert cut[0] == QWEN and cut[1] not in {v["image_id"] for v in votes}
+    ((cut, why),) = given_up(file.parent).items()
+    assert cut[0] == QWEN and cut[1] not in {v["image_id"] for v in votes} and why == CUT_OFF
     # Every vote says how long the model had thought.
     assert [v["reasoning_tokens"] for v in votes] == [100, 300, 400, 500, 600, 700]
     (row,) = [json.loads(line) for line in (file.parent / "errors.jsonl").read_text().splitlines()]
     assert (row["reason"], row["record"]["batch_parse_failure"], row["attempts"]) == ("parse_failed", "max_tokens", 1)
     # A hosted model gets its second try, as ever. Its limit is no choice between time and answers.
     file, votes, limits = thinker(LUNA)
-    assert len(limits) == 8 and len(votes) == 7 and cut_off(file.parent) == set()
+    assert len(limits) == 8 and len(votes) == 7 and given_up(file.parent) == {}
 
 
 def test_a_run_keeps_the_words_of_our_own_model_when_no_answer_is_found_in_them(tmp_path, monkeypatch):
@@ -185,6 +185,13 @@ def test_a_run_keeps_the_words_of_our_own_model_when_no_answer_is_found_in_them(
                            client_factory=lambda _: build_client(model, client=service))
         rows = [json.loads(line) for line in (file.parent / "errors.jsonl").read_text().splitlines()]
         assert len(votes) == 1 and len(rows) == 6 and {row["attempts"] for row in rows} == {2}
+        # After the one retry nobody asks our own model again, not even in a later run that takes these answers over.
+        lost = {(QWEN, row["image_id"]): UNREADABLE for row in rows}
+        assert given_up(file.parent) == (lost if model == QWEN else {})
+        if model == QWEN:
+            again, _ = _run(tmp_path, [model], batch_size=1, dry_run=False, stored_answers=[file],
+                            client_factory=lambda _: pytest.fail("It asked again"))
+            assert given_up(again.parent) == lost
         return rows[0]["reason"], (rows[0].get("record") or {}).get("reply")
 
     assert said(QWEN, words) == ("parse_failed", words) and said(QWEN, other) == ("invalid_batch_label", other)
@@ -261,15 +268,21 @@ def test_the_older_way_to_ask_a_tree_question_takes_the_bare_word_too(tmp_path, 
     assert ask(LUNA, "Yes.", question) == (["unknown"], "parse_failed")
 
 
-def test_an_answer_in_the_right_form_is_taken_as_it_is(judge):
-    (vote,) = judge(QWEN, A_FIVE)
-    assert vote.label == "5" and vote.raw_provider_payload["put_in_order"] is False
+@pytest.mark.parametrize("reply, as_asked", [
+    (A_FIVE, True), (f"```json\n{A_FIVE}\n```", True), (f"<think>A 6? No.</think>\n{A_FIVE}", True),
+    (f"Here it is:\n{A_FIVE}", False), (f"{A_FIVE}\nIt could be a 6.", False), (A_FIVE.replace("{", '{"label": "5", ', 1), False)])
+def test_the_words_are_kept_when_there_is_more_than_the_answer(judge, reply, as_asked):
+    (vote,) = judge(QWEN, reply)
+    assert (vote.label, vote.error) == ("5", None) and vote.raw_provider_payload["put_in_order"] is not as_asked
 
 
 @pytest.mark.parametrize("reply", [
     "5", "It is a 5.", "[]", '{"items": []}', '{"items": [5]}', f'{{"predicted_label": "5", {CUE}}}',
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]', f'{{"items": [{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}]}}',
     f'{{"label": "5", "label": "6", {CUE}}}', '{"label": "5", "reasoning": "A flat top."}',
+    # It says two things: beside the list and in it, or in one field.
+    A_FIVE.replace("{", '{"label": "6", ', 1), A_FIVE.replace("{", '{"conf_score": 0.2, ', 1),
+    *(A_FIVE.replace('"5"', both) for both in ("5 or 6", "5/6", '"5" or "6"', '"5", "6"', '"5"/"6"', '"5 or 6"', '["5", "6"]')),
     A_FIVE.replace("0.9", '"high"'), A_FIVE.replace("0.9", '"90"'), A_FIVE.replace("0.9", '"nan"'),
     f'{{"label": "five", {CUE}}}', f'{{"label": null, {CUE}}}',
     f'[{{"label": "5", {CUE}}}, {{"label": "6", {CUE}}}', '{"label": "5", "conf_score": 0.9', "The label: 5, I would say."])
@@ -318,7 +331,7 @@ def test_a_run_keeps_the_words_of_an_answer_that_it_had_to_put_in_order(tmp_path
 def test_a_later_run_takes_over_what_was_cut_off_and_asks_nothing(thinker, monkeypatch):
     first, votes, _ = thinker(QWEN)
     again, taken, limits = thinker(QWEN, stored_answers=[first])
-    assert limits == [] and cut_off(again.parent) == cut_off(first.parent) != set()
+    assert limits == [] and given_up(again.parent) == given_up(first.parent) != {}
     assert [(v["image_id"], v["label"], v["reasoning_tokens"]) for v in taken] == [
         (v["image_id"], v["label"], v["reasoning_tokens"]) for v in votes]
     manifest = json.loads((again.parent / "run_manifest.json").read_text())

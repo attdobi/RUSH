@@ -25,7 +25,7 @@ from typing import Any
 from pipeline.providers.kg_label import BRIEF
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
-from pipeline.stored_answers import cut_off
+from pipeline.stored_answers import given_up
 from pipeline.tree.first_answer import SecondReader
 from pipeline.tree.model import NO, UNKNOWN, YES
 
@@ -63,11 +63,11 @@ def read_votes(paths: Iterable[Path], *, live: bool, version: str = SIMPLE) -> l
 
 
 def cut_digits(paths: Iterable[Path], task: ScoringTask) -> set[tuple[str, str]]:
-    """``(judge, image)`` for the digits in these passes that were ``cut_off``. They are wrong and not missing.
+    """``(judge, image)`` for the digits in these passes that were ``given_up``. They are wrong and not missing.
 
     So any number of them may be, as when a graph grows. On a yes/no task they stay missing.
     """
-    return cut_off(*(Path(path).parent for path in paths)) if task.positive_class is None else set()
+    return set(given_up(*(Path(path).parent for path in paths))) if task.positive_class is None else set()
 
 
 def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str],

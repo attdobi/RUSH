@@ -12,7 +12,7 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | Planned, as the study owner asked on 27 December. The Codex session has reviewed the plan and supports it. The study owner agreed to the first part at 20:34 UTC that day, and it starts as soon as the code is merged | The first part, 2,500 digits in at most 3 GPU hours. **Nobody else loads or calls a model on the two cards** until it has ended. See [the plan](#qwen-4-on-decembers-path) below. |
+| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | The first part ended on 27 December at 22:30 UTC. Qwen 4 gets [96.0% of 2,500 digits right](../EXPERIMENTS.md#qwen-4-first-part) with the question alone. On 28 December the small free test of [the growth method](#branch-growth) uses both cards for about 80 minutes | [One growth method for the bigger run](#branch-growth). Its writer costs about $10 and waits for the study owner's word. The Codex session has the method for review. |
 | **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
@@ -41,7 +41,7 @@ GPT-6 Luna read the same images with the question alone, with four versions of a
 
 This graph was written in four fixed steps, and no check could refuse any of them. So a graph that grows is the next test.
 
-### 2. Next: Qwen 4 on December's path
+### 2. Qwen 4 on December's path: the first part is done
 
 <a id="qwen-4-on-decembers-path"></a>**The study owner asked for this on 27 December: the standard experiment of [December](../EXPERIMENTS.md#the-answer--22-and-23-december-2026), with one change, the model.** The simple question alone is the baseline. From its own mistakes Qwen 4 then grows a graph and a tree, both with the same steps and the same checks. When both are finished, it reads the final digits with each of them, and the comparison is with its own simple question on the same digits. **The owner agreed to the first part on 27 December. The run itself needs the owner's word again.** All of it goes through the website, which the owner has made the official place for these tests. So each run shows there from its start. The tests on these cards so far are pilots: their example pictures and their tree came out of fixed steps, not out of this growth.
 
@@ -53,12 +53,19 @@ This graph was written in four fixed steps, and no check could refuse any of the
 | What is kept | What corrects more training digits than it spoils, and then more validation digits. Either recall or false alarms may slip by up to 0.03 | The same |
 | Thinking | Set to low, but no thinking on record. 67 tokens per digit, the answer included | Without thinking, which is closest to that. Low thinking takes about 200 tokens, and the first part measures it too |
 | An answer that gets too long | Asked once more | [Wrong, with one try](TECHNICAL-REFERENCE.md#cut-off) |
-| Form of the answer | Anthropic held Haiku to it | LM Studio leaves it to the model. [A clear answer counts](TECHNICAL-REFERENCE.md#own-card-form), also when its form is off |
+| Form of the answer | Anthropic held Haiku to it | LM Studio leaves it to the model. [A clear answer counts](TECHNICAL-REFERENCE.md#own-card-form), also when its form is off. If none can be read, [one retry](TECHNICAL-REFERENCE.md#own-card-tries), then it is wrong. The first part still asked up to four times, in rare cases six |
 | Digits for training, validation and the final reading | 20,000, 10,000 and 5,000 | As many as the first part shows to be needed |
 | Final digits | Fresh | 1,500 or 4,000 of the same 5,000, [fixed already](#qwen-4-final-digits). Qwen 4 has read none of them, but others have. So this repeats a comparison on a known set, and it is no fresh test |
 | Other models | GPT-6 Luna read the final digits with Haiku's graph and tree, both Decisions APIs with the tree | None. Their stored answers and Haiku's stand beside Qwen 4's |
 
-**Speed decides the size.** December's round took about 974,000 answers from Haiku. In LM Studio Qwen 4 writes about 95 tokens per second in all, and four requests at once don't write more than one. So the same size would take about 11 days without thinking and about a month with low thinking.
+<a id="qwen-4-first-part-result"></a>**What came out, 27 December.** [All numbers](../EXPERIMENTS.md#qwen-4-first-part). The rules below, fixed before the start, decide:
+
+- **Without thinking.** It gets 96.0% right that way, and 90% was asked. Low thinking lost 44 of 500 answers to the limit and takes almost five times as long.
+- **The final set is the 4,000 digits,** because the question alone leaves 4.0% mistakes, and the line was 5%.
+- **One reading is enough to learn from.** 94% of the mistakes of one reading came back in at least two of three.
+- **All of December's validation digits are needed.** 3.8% of the digits are wrong in a way that lasts. 250 such mistakes take about 6,600 validation digits, and 8,210 are still unread by Qwen 4.
+
+**Speed decides the size.** December's round took about 974,000 answers from Haiku. Qwen 4 took 0.54 seconds per digit in the first part. So the same number would take six days even if each answer were as quick as one to the question alone, and four weeks with low thinking.
 
 **First part, at most 3 GPU hours, no paid call.** It is the study [`mnist-qwen4-first`](TECHNICAL-REFERENCE.md#studies). Its 2,500 digits come from December's training and validation digits, 1,250 from each, with every digit equally often. Haiku has read them all with the same question. Qwen 4 has read none of them: the digits of its pilot tests are left out, and so are the example pictures in Haiku's graph.
 
@@ -86,7 +93,7 @@ If the check by hand shows that this would take more than 3 GPU hours, the study
 
 The 500 digits also show whether the run needs three readings of each digit, as December had. If the answers hardly move, one reading leaves room for three times as many digits. That would be a change to December's steps, so it is for the owner to decide.
 
-One night in LM Studio is enough for about 2,000 digits, training and validation together. So it can show a first step at best.
+December's own method takes every rule and every picture along with every digit. For the bigger run that would take about 73 hours or more at this speed. So it needs [another method](#branch-growth).
 
 <a id="qwen-4-final-digits"></a>**The final digits are fixed already,** so that nobody can choose them by their answers. They are December's 5,000 without the 1,000 that served as practice digits on 26 December. That leaves 400 of each digit. The smaller set has 150 of each, drawn from these. The record of the final reading names its digits by their SHA-256 (`gate_ids_sha256`), and it has to be one of the two:
 
@@ -95,7 +102,7 @@ One night in LM Studio is enough for about 2,000 digits, training and validation
 
 For these digits December's stored answers are complete, except for three of Gemini Decision 2. On the 4,000 Haiku got 93.5% right with the question alone, 97.4% with its graph and 96.1% with its tree, about as on all 5,000. The prompts differ in small ways, and so do the limits for an answer. So a difference between two models on these digits is not down to the model alone.
 
-**A faster server.** [vLLM](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B) reads many requests side by side, and one report has [763 tokens per second on two RTX 3090s](https://www.contextstudios.ai/local-ai/lulakien--qwen4-35b-w4a16-vllm-mtp-2x-rtx-3090.md), eight times as many as here. At that speed December's full size takes about a day without thinking. We have not tried it. It has to be set up on that computer by hand.
+**A faster server.** [vLLM](https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B) reads many requests side by side, and one report has [763 tokens per second on two RTX 3090s](https://www.contextstudios.ai/local-ai/lulakien--qwen4-35b-w4a16-vllm-mtp-2x-rtx-3090.md), about four times as many as Qwen 4 writes here for RUSH (180 to 200). That counts only the writing. Reading the pictures takes most of the time, and the report says nothing about it. We have not tried it. It has to be set up on that computer by hand.
 
 **Cost.** Electricity at 14 cents per kWh and 250 watts for both cards, the owner's estimate until an average is measured: about 2 cents per 1,000 digits with the question alone and 3 with twelve example pictures, with low thinking. Haiku took 11 cents with the question, 10 with its graph and 26 with its tree. So a night costs about 45 cents. The model that writes the rules is paid: $11 in December, and between $5 and $11 here, depending on the number of rounds. The price of the computer is not included.
 
@@ -108,11 +115,105 @@ For these digits December's stored answers are complete, except for three of Gem
 - [`--clusters 8`](TECHNICAL-REFERENCE.md#clusters), which keeps up to eight rules in one step, each for another kind of mistake. It is built, and no run has used it. It needs about 1.8 times as many answers. Haiku's mistakes on digits fell into [14 or 15 clusters, those on the older photos into 3 to 5](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026).
 - 45,000 QMNIST digits that nobody has read, enough for several fresh final readings. 5,000 of them are set aside for one with the models on the 3090s, on the owner's own word.
 
-### 3. Later: each image gets only its part of the graph
+### 3. Proposed: ask again only in doubt, and let every pair of labels grow at once
 
-Until now the whole graph goes along with every image. So [every new rule makes all answers dearer and can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026), which limits how large a graph can get. The links could change that. The first answer, for example a 6, selects the confusions linked to it, and only their examples go along when the question is asked again.
+<a id="branch-growth"></a>**One method for the bigger run, for the graph and the tree alike, first with Qwen 4 and then with Jev.** It is a new method. So December's graph and tree stay history beside it, and models are compared only with this method on the same digits. The Codex session agreed to its first version. The change of 27 December, a second request only for digits in doubt, is with it for review. **Nothing of it has run with a real model. It needs the study owner's word, first for a small test and then for the run itself.**
 
-The nearest result: Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read. The test needs two controls: as many random examples, and the plain question asked twice.
+**What held the graph back until now**
+
+- **Reading.** The whole graph goes along with every image. So each new rule has to be read with all digits again, and it [can spoil answers that were right](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026). December's graph got 4 checks in 132 minutes. The tree got 109 in 105 minutes, because a question concerns one branch only. On our own cards it is worse: with 27 example pictures a digit takes more than five times as long as without any.
+- **One change at a time.** Good drafts waited for a check that never came, and most of them would have repaired the same few mistakes.
+- **The pictures helped, but not the way they were chosen.** As many labeled digits drawn by chance brought about half of the gain.
+- **The best result was never followed up.** Haiku got [9,822 instead of 9,708 of 10,000 training digits right](../EXPERIMENTS.md#examples-chosen-for-each-digit) when its graph came with the six labeled digits most like the one to read.
+
+**How it works**
+
+1. **Every digit gets the simple question once.** Then comes a lookup: which labeled digit looks most like it? If both have the same label, the answer stands. In [the first part](../EXPERIMENTS.md#only-in-doubt) this left 7% of the digits in doubt, with 94 of the 101 mistakes. For Haiku's answers of December it was 9.5% with 615 of 668.
+2. **A digit in doubt stands between two labels,** say 2 and 7. It is asked again, behind the three labeled digits of each of the two that look most like it. <a id="level-0"></a>**This is level 0, the same for the graph and the tree.** Nothing has been learned in it.
+3. **Level 1 is the same for both, too: hard cases.** On top of these six come up to six more, digits that were in doubt between the same two labels in training. That is the first thing learned from Qwen 4's own mistakes.
+4. **From level 2 on, words, and here the two forms part.** GPT-6.3 Astra looks at the mistakes that are left in one half of the training digits and writes three texts for each place. In the graph a place is a pair of labels and a text is a line on how to tell them apart. All lines of a pair go along together. In the tree a place is a branch, that is a pair and the answers so far, and a text is a yes/no question. Its answer leads to the next branch. The other half of the training digits picks the best of the three, or none. <a id="yes-and-no"></a>For a question it also settles which of the two labels yes and no stand for. So the answer always matters, and a question cannot be kept for repeating what the branch says anyway.
+5. **All places grow at once.** Each digit in doubt belongs to one of them. So one pass over the doubts tries out one text everywhere.
+6. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No place is dropped because of its validation digits. What each one repaired and spoiled is shown.
+7. **The next level starts from the new answers,** as in boosted trees. <a id="three-rounds"></a>There are up to three rounds of texts, and the two halves change their parts after each. If a level does not pass, all its texts are dropped, and the next round writes others from the other half. Growth ends early only when no place has enough mistakes left, three in the half that is written from.
+
+**On top, not in place.** [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) show why nothing is taken away again. Its finished graph in place of the six most similar digits did no better than these alone (76 better, 93 worse of 10,000). On top of them it did (90 better, 22 worse).
+
+**So the graph can become large.** All 20,000 labeled training digits are in it, each linked to the ones it looks like. Beside them stand the ten digits, up to 45 pairs of digits that get mixed up, the hard cases of each pair and its lines. That makes four kinds of nodes (digit, pair, line, labeled picture) and four kinds of links (mistaken for, tells apart, shows, looks like). A request carries only the part of its pair, so it stays short however many nodes there are. More labels help twice: fewer digits are in doubt, and there are more cases to learn from. The labeled digits are the graph's memory. What it learns are the hard cases and the lines.
+
+**A gain counts for the graph or the tree only if they have learned it.** Finding the most similar of so many labeled digits reads MNIST well by itself. In the first part this lookup got 2,393 of the 2,500 digits right without any model, and Qwen 4 got 2,399. So a second look can help because of the lookup, or because the model is asked twice. In [a study of picture examples](https://arxiv.org/abs/2404.15736), showing a model the most similar labeled ones was no better than a vote among them. So the final digits get all of these, from the same first answers and with the same doubts:
+
+| What is compared | What it shows |
+| --- | --- |
+| The simple question alone | Where the model starts |
+| The lookup alone: the label of the most similar digit, without a model | How far likeness gets by itself |
+| The free vote: where the seven most similar digits all have another label than the answer, take theirs | What the lookup adds without a second request |
+| A second request that only names the two labels | What asking again adds |
+| A second request with six labeled digits of the two labels, drawn by chance for every digit | What any labeled pictures add |
+| **Level 0:** a second request with the six most similar ones | Where the graph and the tree start |
+| As many similar digits as level 1 shows | Whether hard cases help, or only more pictures |
+| **Level 1:** the six most similar ones and the hard cases | What the hard cases add |
+| Level 1, turned around: where it was wrong more often than right for a pair and an answer in training, the other label counts | What these counts add without any words. A question can win by them alone, because its yes and no get their labels from the same counts |
+| The graph and the tree | What their lines and questions add, and which form does more with them |
+
+The result names the gain over levels 0 and 1 next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing. The graph and the tree show the same pictures. So what differs between them is the form of the words.
+
+**What the final digits can show.** About 290 of the 4,000 will be in doubt. If the graph repairs 10% of these that level 0 gets wrong and spoils 4%, that is 0.4 points, and we would see it three times out of four. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would make it about 650 doubts. Then a smaller gain shows too: 8% against 4%, 0.3 points, four times out of five. They take about 1.5 hours more and need the owner's own word.
+
+**What stays the same for every model:** the question, the size of the image, one digit per request, the digits and their halves, the labeled digits it looks up, levels 0 and 1, who writes and how many drafts, the limits, the end. Only the model and its own mistakes differ. One thing is open for Jev: LM Studio takes eight pictures in a request to a decision model, so there is room for level 0 and hardly any for hard cases.
+
+**How many digits, how long, what it costs**
+
+| Step | Digits | Hours, both cards |
+| --- | --- | ---: |
+| **The small test,** nothing paid | 4,600 training digits, about 330 of them in doubt | 1.3 |
+| First answers for the bigger run | 13,500 more training digits, 8,200 validation digits | 3.3 |
+| Levels 0 and 1 | About 650 doubts in each half of training, 590 in validation | 1.4 |
+| Three rounds of lines and three of questions, about 9,000 requests | The same doubts, fewer in each round | 4 |
+| The final digits in all ways of the table above | [4,000](#qwen-4-final-digits), about 290 in doubt | 1.4 |
+
+So the bigger run takes about 10 hours, one night. Electricity costs about 35 cents, and the model that writes about $10. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
+
+<a id="in-reach"></a>**More digits help the words most, and how many it takes hangs on one number.** A line or a question about two labels can repair a mistake only if the right label is one of the two. In the first part it was for 166 of the 180 digits in doubt. The other 14 are out of reach, and they become a larger part of what is left with every level that repairs the rest. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) show how little that may be. After the graph's pictures and the six nearest, 124 of its 953 digits in doubt were still wrong, and only 57 to 124 of these are in reach, 6 to 13%. After the six nearest alone it was 13 to 20%.
+
+A simulation of the three rounds says how often at least one of them is kept. With good texts one in three repairs 45% of what is in reach in its place, with weak ones only 25%. Useless texts get through less than once in 1,000.
+
+| Digits in doubt that are wrong and in reach when the words begin | Good texts, December's digits | 1.4 times as many | 2.5 times as many | Weak texts, December's digits | 1.4 times as many | 2.5 times as many |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13% | 96% | nearly always | always | 51% | 77% | 98% |
+| 10% | 75% | 95% | always | 22% | 42% | 78% |
+| 8% | 43% | 75% | 99% | 6% | 18% | 47% |
+| 6% | 16% | 38% | 81% | 2% | 5% | 15% |
+
+A single round is kept less often, at 13% and with December's digits 72% of the good ones. That is why a refused round does not end the growth.
+
+**The small test measures this number, and the size of the bigger run follows from it.** Good texts should be kept four times out of five. For that December's digits will do from 11% on, 1.4 times as many from 9% and 2.5 times as many from 6%. If less is left after the hard cases, the words start from level 0, where more is left, and level 1 stands beside them.
+
+1.4 times is all that MNIST has left without December's final digits, which stay closed for learning. The last column adds [extra digits of QMNIST](../HANDOFF.md#unread-images) to December's: 40,000 of the 50,000 are neither used nor set aside. That would take about 23 hours, or about half of it with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
+
+**First the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), about 80 minutes and at most 3 GPU hours. On 28 December, 03:55 UTC, the study owner asked to keep the tests going, also past a day's time limit. So it starts then, and it may run to its end if it needs a little longer. It reads training digits only, 4,600 that Qwen 4 has not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt are then asked again in six ways:
+
+1. behind the six most similar digits (level 0),
+2. with the two labels only named,
+3. behind the same six, and told in words what the two digits look like, one sentence or two for each of the ten digits, written beforehand,
+4. behind the same six and up to six hard cases (level 1),
+5. behind twelve similar digits,
+6. behind six digits of the two labels drawn by chance.
+
+The lookup alone and the free vote need no request. For each way it also counts the mistakes left that are [in reach](#in-reach) of words. It is built and rehearsed without a model. **Fixed before it starts:**
+
+- The bigger run uses this method only if level 0 repairs more than it spoils (two-sided, 0.05) and leaves fewer mistakes than the lookup alone and the free vote.
+- If only naming the two labels leaves as few mistakes as the best pictures, pictures are not what helps, and the method has to change.
+- Level 0 gets twelve similar digits only if they leave fewer mistakes than six by more than chance (two-sided, 0.05). Otherwise it stays at six, which Jev can take too.
+- Hard cases stay level 1 unless they leave more mistakes than the six similar digits alone. The twelve similar ones show whether they do better than as many other pictures.
+- If words on top of the six digits do not leave fewer mistakes than the six alone, lines have little chance with Qwen 4. Then nobody is paid to write any before we know why.
+- If the doubts hold fewer than 80% of the mistakes on these new digits, the rule for a doubt has not held up, and it has to change first.
+
+<a id="look-again-on-photos"></a>**Photos need another lookup.** Pixels can be compared because digits are centered, of one size and have no background. Between two photos the distance of the pixels says next to nothing about the label. So two parts of the method have to change there, and neither is built:
+
+- **The sign of a doubt.** A small open image model can find the most similar labeled photo by what is in the picture. For AI photos such a lookup is [a good detector by itself, also for generators it has not seen](https://arxiv.org/abs/2302.10174). If it finds no doubts, two readings, two models or the model's own confidence may.
+- **What grows at once.** Photos have one pair of labels, real and AI. Kinds of photos that get mixed up would take the place of the pairs of digits.
+
+First comes a free check on stored answers, as for the digits: do the doubts hold most of the mistakes? The lookup alone stands beside the graph and the tree there too. Until then a result on digits says nothing about photos.
 
 ### 4. The tree as the comparison
 

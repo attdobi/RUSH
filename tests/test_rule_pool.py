@@ -499,7 +499,7 @@ def test_growth_does_not_start_with_a_limit_that_cuts_off_most_answers(wide, cap
     wide["endless"].update(sorted(truth)[::2], sorted(truth)[1::4])
     state, steps, told = wide["go"]("Half one", options=["--models", QWEN, "--batch-size", "1"], ends=1)
     assert state["status"] == "failed" and steps == told == []
-    assert "Its limit is too low (max_tokens)." in capsys.readouterr().err
+    assert "gave no answer for 375 of 500 images: 375 cut off at the limit (max_tokens)" in capsys.readouterr().err
 
 
 def test_a_graph_never_shows_more_pictures_than_it_may(wide):

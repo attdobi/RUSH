@@ -143,6 +143,11 @@
       "additionalProperties": false,
       "description": "Earlier runs whose answers to the same question this run could take over at no cost, and how many it took (pipeline/stored_answers.py)."
     },
+    "parts": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The sha256 of parts.jsonl in this run's folder: the labeled pictures and the lines that went along with each image (pipeline/experiment/look_again.py)."
+    },
     "max_tokens": {
       "type": "integer",
       "minimum": 1,

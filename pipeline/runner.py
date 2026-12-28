@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
 import re
+import shutil
 from itertools import zip_longest
 import threading
 from pathlib import Path
@@ -78,6 +79,7 @@ from .manifest import (
     select_samples,
 )
 from .policy_render import compress_policy_markdown
+from .experiment import look_again
 from .scoring.tasks import task_for_area
 from .stored_answers import StoredAnswers
 from .web.demo_area import DIGIT_IMAGE_AREAS, area_from_policy_version
@@ -93,7 +95,7 @@ DEFAULT_PROMPT_VERSION = "v0.1"
 
 # What a run must have in common with an earlier one to take its answers over.
 ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run",
-               "max_tokens")
+               "max_tokens", "parts")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -868,6 +870,7 @@ def run_labeling(
     batch_size_overrides: dict[str, int] | None = None,
     stored_answers: Iterable[Path] = (),
     half_price: dict | None = None,
+    parts: Path | None = None,
 ) -> RunSummary:
     """Execute one labeling run.
 
@@ -894,6 +897,9 @@ def run_labeling(
 
     ``half_price``: what the manifest says about the batches that the clients of this run have their answers from
     (:mod:`pipeline.providers.anthropic_batches`).
+
+    ``parts``: a file that says which labeled pictures and lines go along with each image, behind those of the
+    policy (:mod:`pipeline.experiment.look_again`). The run keeps a copy.
     """
     run_area = normalize_policy_area(area) if area is not None else area_from_policy_version(policy_graph_version)
     digit_brief = run_area in DIGIT_IMAGE_AREAS and prompt_version in (kg_label.BRIEF, kg_label.LABEL_ONLY)
@@ -944,6 +950,13 @@ def run_labeling(
     policy_dir = policy_graph_dir or DEFAULT_POLICY_GRAPH_DIR
     policy_markdown = load_policy_markdown(policy_dir)
     policy_examples = _policy_examples(policy_markdown, prompt_version)
+    part_of: dict[str, look_again.Part] = {}
+    nothing = look_again.Part()
+    if parts is not None:
+        if batch_size != 1 or batch_size_overrides or prompt_version not in (kg_label.BRIEF, kg_label.LABEL_ONLY):
+            raise ValueError("a part of its own for each image needs one image per request and a brief judge prompt")
+        part_of = look_again.read(parts, records, [r.sample_id for r in selected])
+        shutil.copyfile(parts, paths.root / "parts.jsonl")
     if digit_brief:
         if compressed_models:
             raise ValueError("MNIST brief judgments require the original digit boundary text")
@@ -1055,6 +1068,8 @@ def run_labeling(
             if compressed_ids else None
         ),
     )
+    if parts is not None:
+        manifest["parts"] = hashlib.sha256(parts.read_bytes()).hexdigest()
     stored: StoredAnswers | None = None
     if stored_answers := list(stored_answers):
         if batch_size != 1 or overrides or prompt_version not in kg_label.VERSIONS:
@@ -1260,6 +1275,9 @@ def run_labeling(
             cost_usd=response.cost_usd,
         )
         cost_row["error"] = response.error or "discarded"
+        # The words of our own model, as in errors.jsonl. That file has only its last reply about an image.
+        if said := (response.raw_provider_payload or {}).get("own_reply"):
+            cost_row["reply"] = said
         with write_lock:
             persistence.append_cost_row(paths, cost_row)
             cost_rows.append(cost_row)
@@ -1357,11 +1375,11 @@ def run_labeling(
             _build_request(
                 sample,
                 model_spec,
-                policy_markdown=batch_policy,
+                policy_markdown=kg_label.with_lines(batch_policy, part_of.get(sample.sample_id, nothing).lines),
                 policy_graph_version=policy_graph_version,
                 prompt_version=prompt_version,
                 area=run_area,
-                examples=policy_examples,
+                examples=(*policy_examples, *part_of.get(sample.sample_id, nothing).pictures),
                 pictures_first=picture_first(_model_batch_size(spec.model_id, batch_size, overrides),
                                              prompt_version, run_area, spec.model_id),
             )

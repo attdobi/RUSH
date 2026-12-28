@@ -176,6 +176,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="A label_votes.jsonl of an earlier run with the same policy, prompt and one image "
                              "per request. Its answers are taken over at no cost, and only the other images "
                              "are asked. Can be given more than once (pipeline/stored_answers.py).")
+    parser.add_argument("--parts", type=Path, metavar="FILE",
+                        help="Labeled training pictures and lines for each image, in its request alone. Needs one "
+                             "image per request (pipeline/experiment/look_again.py).")
     parser.add_argument("--half-price", action="store_true",
                         help="Claude only, with a brief prompt: send all requests in batches and wait for the "
                              "answers. That costs half and takes up to an hour, rarely a day "
@@ -502,6 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         compressed_models=parse_compressed_models(args.compressed_models),
         label_cache=args.label_cache,
         stored_answers=args.stored_answers,
+        parts=args.parts,
     )
     if args.half_price:
         from pipeline.experiment.judge_pass import REFUSED_FOR_MONEY

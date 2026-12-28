@@ -78,10 +78,21 @@ def bare_word(text: str, labels: Sequence[str]) -> str | None:
     return word if word in labels else None
 
 
+def _bare(text: str) -> str:
+    """A reply without the thoughts before it and the code block around it."""
+    return re.sub(r"^```\w*|```$", "", text.rpartition("</think>")[2].strip()).strip()
+
+
 def _part(text: str, name: str) -> str | None:
-    """The value of one field, wherever it stands. None if the field is missing or comes twice."""
-    found = re.findall(rf"""["']?\b{name}["']?\s*[:=]\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([\w.]+))""", text)
-    return next(filter(None, found[0]), None) if len(found) == 1 else None
+    """The value of one field, wherever it stands. None if the field is missing, comes twice or says "5 or 6"."""
+    value = r"""(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([\w.]+))"""
+    next_field_or_end = r"""(?=\s*,?\s*(?:[}\]]|$|["']?\w+["']?\s*[:=]))"""
+    names = re.findall(rf"""\b{name}["']?\s*[:=]""", text)
+    found = re.search(rf"""\b{name}["']?\s*[:=]\s*{value}{next_field_or_end}""", text)
+    return next(filter(None, found.groups()), None) if found and len(names) == 1 else None
+
+
+PARTS = ("label", "conf_score", "reasoning")
 
 
 def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] | None:
@@ -98,14 +109,16 @@ def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] 
     try:
         said = kg_label.load(only_json(text))
     except ValueError:
-        rest = text.rpartition("</think>")[2]
-        said = {name: part for name in ("label", "conf_score", "reasoning") if (part := _part(rest, name)) is not None}
+        said = {name: part for name in PARTS if (part := _part(_bare(text), name)) is not None}
+    frame: dict[str, Any] = {}
     if isinstance(said, dict) and "items" in said:
-        said = said["items"]
+        frame, said = said, said["items"]
         if isinstance(said, list):
             said = said[0] if len(said) == 1 else None
     if not isinstance(said, dict) or "label" not in said:
         return None
+    if any(name in frame and frame[name] != said.get(name) for name in PARTS):
+        return None    # Beside the list stands something else than in it.
     item = {"image_id": image_alias(1), "label": str(said["label"]).strip().lower()}
     if version == kg_label.BRIEF:
         score = said.get("conf_score")
@@ -115,6 +128,14 @@ def only_item(text: str, labels: Sequence[str], version: str) -> dict[str, Any] 
             return None
         item["reasoning"] = said.get("reasoning")
     return item
+
+
+def as_asked(text: str, item: dict[str, Any]) -> bool:
+    """Whether the reply is the JSON that was asked for and nothing else. Thoughts and a code block do not count."""
+    try:
+        return kg_label.load(_bare(text)) == {"items": [item]}
+    except ValueError:
+        return False
 
 
 def reasoning_tokens(response: Any) -> int | None:
@@ -652,8 +673,9 @@ class OpenAIClient(LabelClient):
             parsed = None
         items = parsed.get("items") if isinstance(parsed, dict) else None
         if own and len(requests) == 1:
-            item = only_item(raw_payload["own_reply"], ontology.l1_classes, first.prompt_version)
-            raw_payload["put_in_order"] = item is not None and [item] != items
+            said = raw_payload["own_reply"]
+            item = only_item(said, ontology.l1_classes, first.prompt_version)
+            raw_payload["put_in_order"] = item is not None and not as_asked(said, item)
             items = None if item is None else [item]
         return batch_results(requests, prepared_images, ontology, items, raw_payload,
                              elapsed=elapsed, attempts=attempts_holder["n"],

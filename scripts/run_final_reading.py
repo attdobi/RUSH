@@ -91,7 +91,7 @@ from pipeline.providers.registry import limit_on_record, on_our_own_card  # noqa
 from pipeline.runner import reads_alone  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
-from pipeline.stored_answers import cut_off  # noqa: E402
+from pipeline.stored_answers import given_up  # noqa: E402
 from pipeline.tree import first_answer  # noqa: E402
 from pipeline.tree.crank import (  # noqa: E402
     BY_BRANCH, QUESTION_SHAPES, mint_tree_experiment_id, tree_experiments_root,
@@ -413,9 +413,9 @@ class Reading:
             if run.get("broke_off") or (whole and run["policy"] not in both):
                 continue
             answers = self._answers_of(run["kind"], run["ids"])
-            cut = cut_off(*(ROOT / "data" / "runs" / key for key in run["ids"]))
+            lost = given_up(*(ROOT / "data" / "runs" / key for key in run["ids"]))
             for reader in run["readers"]:
-                left_out = [i for i in self.ids if i not in answers.get(reader, {}) and (reader, i) not in cut]
+                left_out = [i for i in self.ids if i not in answers.get(reader, {}) and (reader, i) not in lost]
                 parts = self.finished[run["policy"], reader]
                 # A stopped reading may itself have taken these over.
                 if not judge_pass.too_many({reader: left_out}, self.ids) and all(

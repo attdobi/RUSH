@@ -331,7 +331,7 @@ def test_on_our_own_card_any_number_of_digits_may_be_cut_off(monkeypatch, tmp_pa
     if accepted:
         driver._check_live_votes(result, args, task=task, gate_basis=basis)
         cut(args["sample_ids"][:56])    # Four are missing for another reason. Three may be.
-    said = {PANEL[0]: "invalid judge votes$"}.get(model, f", {56 if accepted else 60} of them cut off at the limit")
+    said = {PANEL[0]: "invalid judge votes$"}.get(model, f"Of these {56 if accepted else 60} cut off at the limit")
     with pytest.raises(driver.LabelPassFailed, match=said):
         driver._check_live_votes(result, args, task=task, gate_basis=basis)
 

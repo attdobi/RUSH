@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from pipeline.experiment import daily_limit, judge_pass, spend as spend_module
+from pipeline.experiment import daily_limit, judge_pass, spend as spend_module, start_empty
 from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.experiment.spend import Spend, SpendCount, direct_runs, spent_since
 from pipeline.experiment.verdict import rate_range
@@ -1374,7 +1374,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-first"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-look-again"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
@@ -1416,6 +1416,20 @@ def test_the_first_part_with_qwen_reads_as_december_did_and_grows_nothing():
     assert studies["mnist-graph-tree-4"]["steps"][0]["policy"] == round_four
     # The three ways of asking are compared on the same digits, and these are read three times in all.
     assert len({step["plan"] for step in first["steps"][1:]}) == 1 and first["steps"][0]["plan"] != first["steps"][1]["plan"]
+
+
+def test_the_second_look_compares_its_ways_on_the_same_digits():
+    study = {study["id"]: study for study in _listed()}["mnist-qwen4-look-again"]
+    first, *again = study["steps"]
+    assert "owner’s word" in study["fewer_labelers"] and (study["per_request"], study["max_tokens"]) == (1, 2048)
+    assert [step["look_again"]["way"] for step in again] == list(run_study.look_again.WAYS)
+    assert {step["look_again"]["after"] for step in again} == {first["id"]} and "look_again" not in first
+    # Only the pictures differ: one plan, one model, one reading, one memory.
+    assert len({json.dumps([s["plan"], s["models"], s["look_again"]["memory"], s.get("readings", 1)]) for s in again}) == 1
+    assert (first["plan"], first["models"]) == (again[0]["plan"], again[0]["models"])
+    # What it is told about the digits keeps to what a writer of rules may say.
+    words = next(step["look_again"]["words"] for step in again if step["id"] == "told")
+    assert not any(start_empty.wording_problem(one) or len(one.split()) > 60 for one in words.values())
 
 
 def test_a_study_names_its_learner_until_a_final_reading_does():
