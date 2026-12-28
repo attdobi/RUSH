@@ -228,8 +228,8 @@
   function looks({ looks: found }) {
     if (!found?.first.in_doubt) return '';
     const { first, ways, against } = found, named = Object.keys(ways), LEVEL_0 = 'nearest';
-    const row = (way, [before, after, fixed, lost, p], more = '') => `<tr><th scope="row">${esc(capital(WAYS[way] || way))}</th><td>${count(before)} → ${count(after)}</td><td>${
-      count(fixed)} / ${count(lost)}</td><td>${p < 0.001 ? '&lt; 0.001' : p.toFixed(p < 0.1 ? 3 : 2)}</td>${more}</tr>`;
+    const row = (way, [before, after, fixed, lost, p], more = '') => `<tr><th scope="row">${esc(capital(WAYS[way] || way))}${more && `<small>${more}</small>`}</th><td>${count(before)} → ${count(after)}</td><td>${
+      count(fixed)} / ${count(lost)}</td><td>${p < 0.001 ? '&lt; 0.001' : p.toFixed(p < 0.1 ? 3 : 2)}</td></tr>`;
     const right = (v) => [v.images - v.wrong_before, v.images - v.wrong_after, v.repaired, v.spoiled, v.p];
     // The record holds each two ways once, the later one in place of the earlier.
     const beside = (way) => {
@@ -237,12 +237,11 @@
       const [before, after, fixed, lost, p] = right(against[`${LEVEL_0} in place of ${way}`]);
       return [after, before, lost, fixed, p];
     };
-    const table = (caption, head, rows, last = '', note = '') => `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">${head}</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th>${
-      last ? `<th scope="col">${last}</th>` : ''}</tr></thead><tbody>${rows.join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
+    const table = (caption, head, rows, note = '') => `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">${head}</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th></tr></thead><tbody>${rows.join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
     return `<h4>What a second look changes</h4>
       <p>${count(first.in_doubt)} of ${count(first.images)} digits were in doubt: the labeled digit that looks most like each has another label than the first answer. They hold ${count(first.wrong_in_doubt)} of the ${plural(first.wrong, 'mistake')}. For ${count(first.in_reach)} of these the right answer is one of the two labels in doubt. A line of a graph or a question of a tree about the two can repair no others.</p>
-      ${table(`The ${count(first.in_doubt)} digits in doubt`, 'In place of the first answer', named.map((way) => row(way, right(ways[way]), `<td>${count(ways[way].in_reach)}<small>${pct(ways[way].in_reach / first.in_doubt)}</small></td>`)),
-        'Left for words', 'Left for words: the mistakes that are left where the right answer is one of the two labels, and their share of the digits in doubt.')}
+      ${table(`The ${count(first.in_doubt)} digits in doubt`, 'In place of the first answer', named.map((way) => row(way, right(ways[way]), `${count(ways[way].in_reach)} left for words, ${pct(ways[way].in_reach / first.in_doubt)}`)),
+        'Left for words: mistakes that are left where the right answer is one of the two labels, and their share of the digits in doubt.')}
       ${named.includes(LEVEL_0) && named.length > 1 ? table('The same digits, against the second look with six similar digits', 'In place of the six', named.filter((way) => way !== LEVEL_0).map((way) => row(way, beside(way)))) : ''}`;
   }
   function verdict(step, [name, v, reader]) {

@@ -329,8 +329,8 @@ test('a study that looks again says what each way changed where the first answer
   const [first, second] = (await html(found)).split('What a second look changes')[1].split('The same digits, against the second look with six similar digits');
   assert.match(first, /330 of 4,600 digits were in doubt.* They hold 173 of the 186 mistakes\. For 152 of these the right answer is one of the two labels/s);
   const rows = (part) => [...part.matchAll(/<tr><th scope="row">(.*?)<\/tr>/gs)].map(([, row]) => row.replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim());
-  assert.deepEqual(rows(first), ['The most similar labeled digit, without a model 157 → 179 160 / 138 0.23 130 39.4%',
-    'Six similar digits 157 → 260 120 / 17 &lt; 0.001 49 14.8%', 'Six similar digits and hard cases 157 → 275 130 / 12 &lt; 0.001 34 10.3%']);
+  assert.deepEqual(rows(first), ['The most similar labeled digit, without a model 130 left for words, 39.4% 157 → 179 160 / 138 0.23',
+    'Six similar digits 49 left for words, 14.8% 157 → 260 120 / 17 &lt; 0.001', 'Six similar digits and hard cases 34 left for words, 10.3% 157 → 275 130 / 12 &lt; 0.001']);
   // The record holds the lookup the other way around: what the six repaired in its place, the lookup loses.
   assert.deepEqual(rows(second), ['The most similar labeled digit, without a model 260 → 179 19 / 100 &lt; 0.001', 'Six similar digits and hard cases 260 → 275 28 / 13 0.028']);
   assert.doesNotMatch(await html({ ...found, first: { ...found.first, in_doubt: 0 } }), /What a second look changes/);
