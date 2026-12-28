@@ -1743,6 +1743,6 @@ These three came after pull request 89, on the same branch.
 - **A new [rule 8](docs/COORDINATION.md#experiment-rules)** for every experiment: labels come from models on our own cards. Any other paid request needs the owner's own word first.
 - **Dropped:** Haiku with the one method. **Waiting:** a group of paid labelers and half-price readings ([what is left](#what-is-left)), and any paid test of escalation on photos.
 - **Not affected:** the growth with Qwen 4 that runs. Its writer stays within the $10 that the owner had approved before.
-- **The plan for Jev** [can do without a paid call](docs/COORDINATION.md#cheaper-writer) if Qwen 4 also writes. This is a proposal. Nobody has approved it.
+- **The plan for Jev** now names [two ways](docs/COORDINATION.md#cheaper-writer): the paid writer as before, or a free one on our own cards with one more run as its control. The owner decides, nothing of it is approved.
 
 **Left.** As in [the entry above](#first-half-done).

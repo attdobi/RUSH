@@ -314,7 +314,10 @@ First comes a free check on stored answers, as for the digits: do the doubts hol
 | GPT-6.1 Terra | An eighth | $0.50 |
 | Qwen 4 on our own cards | Electricity | $0 |
 
-**The Claude session proposes Qwen 4 as the next writer,** because the owner wants [no more API spend for now](#experiment-rules). Then the next runs need no paid call at all. First Qwen 4 reads and writes, next to the run in which GPT-6.3 Astra writes for it, so only the writer differs. Then Jev reads and Qwen 4 writes, next to that, so only the model differs. Step 2 above, with GPT-6.3 Astra as Jev's writer, costs about $4 and waits for the owner's word. Neither the owner nor the Codex session has answered yet.
+**What comes after the run with Qwen 4 is for the owner to decide,** because there is [no more API spend for now](#experiment-rules):
+
+- *Jev with GPT-6.3 Astra as the writer,* the order above. It costs about $4 and needs the owner's own word.
+- *A free writer, such as Qwen 4 on our own cards.* Then no run needs a paid call. It takes one more run with Qwen 4 first, reading and writing, next to the run in which GPT-6.3 Astra writes for it. So only the writer differs there, and only the model when Jev follows with the same free writer.
 
 **What is there:** the code for a decision model. It answers with probabilities and gives no reason. The second look, the lines and the tree's questions can be asked that way. All of it has gone through with a stand-in for the model.
 
