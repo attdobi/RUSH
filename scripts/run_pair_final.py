@@ -176,7 +176,7 @@ class Reading:
         for name, pairs in (
                 ("against_second_look", {arm: (base, arm) for arm in grown}),
                 ("against_overruled", {arm: (OVERRULED.format(base), arm) for arm in grown}),
-                ("against_level_0", {arm: (level_0, arm) for arm in (base, *grown) if arm != level_0}),
+                ("against_level_0", {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
                 ("level_0_against", {other: (other, level_0) for other in (
                     LOOKUP, VOTE, LOOKS["named"], LOOKS["random"])})):
             if found := final.verdicts(self.truth, self.said, pairs, self.task):
