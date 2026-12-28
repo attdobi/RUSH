@@ -1928,10 +1928,14 @@ These three came after pull request 89, on the same branch.
 5. *With two classes, a cutoff is one point on a curve.* Moving it trades misses for false alarms. A gain means that both rates get better, or more recall at the same false alarm rate.
 6. *Every ending has a name and a next step.* It wins, it helps but doesn't win, it doesn't help, or there are too few mistakes to tell.
 7. *A filter that throws out signs reports each one.* A search for single words can also hit a harmless sentence, and a sign that was never tried isn't a sign that failed.
+8. *Signs are added up.* In made-up growths on photos, a sign that has to win alone hardly ever wins, however good it is, because it changes only its few surest answers. So every sentence of the graph becomes a piece of evidence with a learned weight. Looser limits hardly help, so the owner's limits stay.
+9. *The structure gets a control of its own.* The graph's sentences are also asked as a flat list, without edges. The edges earn credit only if the graph does better than the list, or as well with fewer requests. One tree stays one tree, and many small trees added up are a second row with their own name.
+
+Points 8 and 9 are a proposal. The Codex session has reviewed it and has not confirmed the last version yet.
 
 **Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
 
 **Left.**
 
-- Three larger open decision models read the simple question on the same training photos next, for $0. The owner approved it on 28 December, and the Codex session runs it. Whether one of them grows a graph and a tree after that is decided by a number fixed before the first answer: how many AI photos it finds at the false alarm rate that Claude Haiku had on these photos in December. That growth needs a paid writer, so it also needs the owner's own word.
+- Three larger open decision models read the simple question on the same training photos, for $0. The owner approved it on 28 December, and the Codex session runs it. Two have read them, and the third waits for a newer engine in LM Studio. Whether one of them grows a graph and a tree after that is decided by a number fixed before the first answer: how many AI photos it finds at the false alarm rate that Claude Haiku had on these photos in December. That growth needs a paid writer, so it also needs the owner's own word.
 - The commits under [the entry above](#decision-model-read) still wait for the next release.
