@@ -1687,7 +1687,7 @@ These three came after pull request 89, on the same branch.
 
 **The counts in it** ("our own arithmetic") are worked out from the numbers on the page about today's algorithm, which comes with pull request 93. If they change there, they change here too.
 
-**Left.** The Codex session keeps its remarks on this in private notes. It drafts the method, and the owner settles it. When pull request 93 is on `main`, the link to `docs/GROWTH-ALGORITHM.md` can point to the file itself.
+**Left.** The Codex session keeps its remarks on this in private notes. It drafts the method, and the owner settles it. The page and [the one on today's algorithm](docs/GROWTH-ALGORITHM.md) link to each other since pull request 93.
 
 ### 28 December 2026 · Handover: the Codex session leads, with one method for every model
 
@@ -1827,3 +1827,27 @@ These three came after pull request 89, on the same branch.
 - Three small things on the pages, for the release after this one: a table on Findings says 8,209 validation images, because one digit never got an answer. On a phone the block for the one method stands 14 pixels further in than the rest. The Prompt lab names the newest run after its rules, also when it kept questions only.
 - The rehearsal is not on the site yet.
 - Everything under [the entry above](#both-forms-count) that waits for the owner.
+
+### 28 December 2026 · Why a control has to be read twice, and what runs next
+
+<a id="read-the-control-twice"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only, no run by this thread.
+
+**The owner's word, 28 December.**
+
+- 14:47 UTC: find out why the new form of the question moved answers, read the digits in doubt again for free, and finish the code for the test. Experiments and what we learn from them come first, a site release and work on the pages wait.
+- 14:50 UTC: $5 is a lot for growing one graph, so it has to be worth it.
+- 14:52 UTC: GPT-6.2 Sol at high effort is [the next writer to compare](docs/COORDINATION.md#cheaper-writer). This approves no run.
+
+**What was found.** A reading that chooses where a change applies cannot also be the one that the change is compared with. At such a place stand the digits with one particular answer, many of them mistakes, and some mistakes come right when the model is simply asked again.
+
+- **How often Qwen 4 changes its answer by itself:** the small test and the free first half read the same 297 digits in doubt, with the same question beside the same six pictures in another order. 25 answers differ: 8 repaired, 13 spoiled, and 4 went from one wrong digit to another. With exactly the same request and the simple question, about 3 in 100 answers differ.
+- **At the two branches with the most mistakes** 6 of 34 mistakes came right in the other reading, and none of 16 right answers broke. So a change that says nothing would repair more than it spoils there most of the time.
+- **What follows:** a second, separate reading of the start is the control. It costs time on our own cards and no money. The Codex session has taken this over for the new method.
+- **The first growth had the same fault** in its tree ([weak point 15](docs/GROWTH-ALGORITHM.md#same-reading)). What its three questions add beyond asking twice is open. Its graph is hardly affected, because a line goes to all digits in doubt of its pair, whatever the model had said.
+
+**Also new:** [the industry review](docs/INDUSTRY-REVIEW.md) is on `main` since 14:50 UTC (pull request 94), and this branch holds it too.
+
+**Left.**
+
+- The Codex session reads and grows, this thread counts. Results go to the owner first.
+- Everything under [the entry above](#small-rehearsal).

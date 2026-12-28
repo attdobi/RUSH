@@ -2,7 +2,7 @@
 
 **Version 1, as it ran for the first time on 28 December 2026,** with Qwen 4 on digits: the code of commit `71c205c1`, plus [the guards](COORDINATION.md#guards-before-the-start) for failed requests. This page describes it step by step, for the graph and the tree together. It says what the code does today and proposes nothing. Where the method is known to be weak, that is marked, and [all weak points](#weak-points) stand in one list.
 
-**The method is under review. Nothing grows until the owner has settled the next one.** Its place is [at the end of this page](#new-method), and it is still empty. How other groups grow and accept rules is in an industry review of its own, `docs/INDUSTRY-REVIEW.md` ([pull request 94](https://github.com/attdobi/RUSH/pull/94)).
+**The method is under review. Nothing grows until the owner has settled the next one.** Its place is [at the end of this page](#new-method), and it is still empty. How other groups grow and accept rules is in [an industry review of its own](INDUSTRY-REVIEW.md).
 
 [In short](#in-short) · [What goes in](#inputs) · [Before anything is learned](#before) · [One round](#round) · [Nodes, edges and splits](#nodes) · [Where the two differ](#differences) · [When growth stops](#stopping) · [The final digits](#final) · [The first run](#first-run) · [Weak points](#weak-points) · [How many validation digits one change needs](#validation-size) · [The new method](#new-method) · [In the code](#code)
 
@@ -261,7 +261,7 @@ The second look had brought the validation digits from 7,845 to 8,081 right of 8
 <a id="weak-points"></a>
 ## Weak points
 
-Known on 28 December, from the code and from the first run.
+Known on 28 December, from the code, from the first run and from digits that were read twice.
 
 1. **All picked texts of a round stand or fall together.** A good line can be dropped because of bad ones beside it, and a useless question can stay because of good ones. Of the tree's three kept questions, repaired and spoiled 14 / 0, 5 / 1 and 4 / 1, only the first would pass the same check alone. The other two are not proven, which does not mean that they are useless.
 2. **A single text changes too few validation digits to be judged.** The eight picked lines of the graph turned 21 answers in all, ten to right and eleven to wrong. [What it would take](#validation-size).
@@ -277,6 +277,7 @@ Known on 28 December, from the code and from the first run.
 12. **A question that does not apply still decides.** The model is told to answer no then, and for two of the four picked questions no stands for the other label, not for the one the branch had. So such a digit does not keep its answer.
 13. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
 14. **It does not aim at the two goals.** More recall and fewer false alarms are only a limit on two averages, too wide to matter, and never looked at for a single digit ([the figures](#rates)).
+15. <a id="same-reading"></a>**The reading that makes a branch is also the one that its question is compared with.** A branch of the tree holds the digits for which the second look gave one particular answer. Some of these answers are mistakes that come right when Qwen 4 is simply asked again. So a question can seem to help there without telling the model anything. Two studies have read the same 297 digits in doubt beside the same six pictures. At the two branches with the most mistakes 6 of 34 mistakes came right in the other reading, and none of 16 right answers broke. How much of the tree's gain this explains is open. A second, separate reading of the second look would show it. A line of the graph goes to all digits in doubt of its pair, whatever the model had said, so there it evens out.
 
 <a id="validation-size"></a>
 ## How many validation digits one change needs
@@ -328,7 +329,7 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 <a id="new-method"></a>
 ## The new method: open
 
-> **Empty until it is settled.** The Codex session writes the core of version 2, the Claude session reviews it, and the owner decides. On 28 December the owner approved one small rehearsal on training digits, with at most $1 for the model that writes, and [it has run](../HANDOFF.md#small-rehearsal). The test itself, and the next model, need the owner's own yes.
+> **Empty until it is settled.** The Codex session writes the core of version 2, the Claude session reviews it, and the owner decides. On 28 December the owner approved one small rehearsal on training digits, with at most $1 for the model that writes, and [it has run](../HANDOFF.md#small-rehearsal). The same day the owner agreed to read the digits in doubt again for free, in the form of the new method, and to finish the code. The test itself, and the next model, need the owner's own yes.
 
 **What the owner has asked for so far,** 28 December 2026:
 
@@ -354,6 +355,7 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 5. What is a split compared with? The same split without its question can win too.
 6. When does growth stop?
 7. Which fresh digits prove the result in the end, and who wrote them?
+8. What is a change compared with? Not with the reading that has chosen its place ([weak point 15](#same-reading)). It takes a second, separate reading of the start, in exactly the same form of the question.
 
 When it is settled, version 2 goes here, and version 1 stays above as the record of the first run.
 
