@@ -51,9 +51,9 @@ def _grow(tmp_path, form, *texts, refuse=(), stop_in=None):
 
     def write(k, sheets):
         record.open(k + 1, f"round {k}")
-        for at, sheet in enumerate(sheets):
+        for sheet in sheets:
             wanted = [Written(text, f"Why: {text}") for text in texts[k - 1][sheet.pair]]
-            record.written(k + 1, sheet, at, Reply(wanted, [USED], [{"role": "user", "content": "..."}], "raw", None))
+            record.written(k + 1, sheet, Reply(wanted, [USED], [{"role": "user", "content": "..."}], "raw", None))
         if k == stop_in:
             raise KeyboardInterrupt
         return {sheet.place: texts[k - 1][sheet.pair] for sheet in sheets}

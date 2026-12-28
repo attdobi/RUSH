@@ -137,27 +137,30 @@ class Record:
         self.open(0, "the simple question")
         self._close("baseline", (), kind="baseline")
 
-    def written(self, k: int, sheet: Sheet, at: int, reply: pair_writer.Reply) -> None:
-        """What the writer got and gave for one place, and what that cost."""
-        (first, second), name = _labels(sheet.pair), f"k{k}-writer-{at + 1}"
+    def written(self, k: int, sheet: Sheet, reply: pair_writer.Reply) -> None:
+        """What the writer got and gave for one place, and what that cost. Several can come in at the same time."""
+        with self.lock:
+            self._written(k, sheet, reply)
+
+    def _written(self, k: int, sheet: Sheet, reply: pair_writer.Reply) -> None:
+        pool = self.state["cycles"][-1].setdefault("pool", {self.texts: 0, "sheets": []})
+        (first, second), n = _labels(sheet.pair), len(pool["sheets"]) + 1
         (self.folder / "agents").mkdir(exist_ok=True)
-        (self.folder / "agents" / f"{name}.json").write_text(json.dumps({
+        (self.folder / "agents" / f"k{k}-writer-{n}.json").write_text(json.dumps({
             "k": k, "place": sheet.place, "messages": reply.messages, "raw_response": reply.raw, "error": reply.error,
             "examples": [{"image_id": case.image, "truth": case.truth, "said": case.said}
                          for case in (*sheet.wrong, *sheet.right)]}, indent=1, ensure_ascii=False) + "\n",
             encoding="utf-8")
-        with self.lock:
-            self.why.update({(sheet.place, one.text): one.why for one in reply.texts})
-            self._book(k, name, reply)
-            pool = self.state["cycles"][-1].setdefault("pool", {self.texts: 0, "sheets": []})
-            pool[self.texts] += len(reply.texts)
-            pool["sheets"].append({
-                "writer": at + 1, "place": sheet.place, "label": first, "true": second, "error": reply.error,
-                "n_mistakes": sheet.mistakes, "wrong_ids": [case.image for case in sheet.wrong],
-                "right_ids": [case.image for case in sheet.right], "texts": [one.text for one in reply.texts]})
-            self.save()
+        self.why.update({(sheet.place, one.text): one.why for one in reply.texts})
+        self._book(k, n, reply)
+        pool[self.texts] += len(reply.texts)
+        pool["sheets"].append({
+            "writer": n, "place": sheet.place, "label": first, "true": second, "error": reply.error,
+            "n_mistakes": sheet.mistakes, "wrong_ids": [case.image for case in sheet.wrong],
+            "right_ids": [case.image for case in sheet.right], "texts": [one.text for one in reply.texts]})
+        self.save()
 
-    def _book(self, k: int, name: str, reply: pair_writer.Reply) -> None:
+    def _book(self, k: int, n: int, reply: pair_writer.Reply) -> None:
         raise NotImplementedError
 
     @staticmethod
@@ -235,12 +238,12 @@ class GraphRecord(Record):
     def spend(self) -> dict[str, Any]:
         return graph_spend(self.folder, self.root / "data" / "runs", {**self.state, "cost_usd_total": None})
 
-    def _book(self, k: int, name: str, reply: pair_writer.Reply) -> None:
+    def _book(self, k: int, n: int, reply: pair_writer.Reply) -> None:
         self.log("costs.jsonl", *({**build_cost_row(
-            run_id=self.folder.name, batch_index=k, image_id=f"k{k}-drafter-{name.rpartition('-')[2]}{n:02d}",
+            run_id=self.folder.name, batch_index=k, image_id=f"k{k}-drafter-{n}{at:02d}",
             model_id=row["model_id"], recorded_at=exp.utcnow_iso(), image_count=0,
             **{key: row.get(key) for key in TOKENS}),
-            "reasoning_effort": row.get("reasoning_effort")} for n, row in enumerate(reply.usage)))
+            "reasoning_effort": row.get("reasoning_effort")} for at, row in enumerate(reply.usage)))
 
     def _keep(self, k: int, learned: Mapping[str, Sequence[str]]) -> dict[str, str]:
         version = f"v{self.state['run_number']}.{k}"
@@ -322,18 +325,18 @@ class TreeRecord(Record):
             gate_mode="metric", traces=[], ledger_total={}, n_accepted=0, **about)
         self.store = AnswerStore(self.folder / "answers.jsonl")
         self.state["config"] = {
-            "area": area, "ask_scope": "path", "models": [scores.judge], "dry_run": False, **{
-                key: self.state[key] for key in ("seed", "k_max", "drafter_model", "max_cost_usd", "gate_mode",
-                                                 "gate_objective", "gate_basis", "gate_flip_alpha", "gate_recall_tol",
-                                                 "gate_fpr_tol")}}
+            "area": area, "ask_scope": "path", "models": [scores.judge], **{
+                key: self.state[key] for key in ("dry_run", "seed", "k_max", "drafter_model", "max_cost_usd",
+                                                 "gate_mode", "gate_objective", "gate_basis", "gate_flip_alpha",
+                                                 "gate_recall_tol", "gate_fpr_tol")}}
         self.state["splits"] = {"test_ids": sorted(scores.truth), "pool_split": "dev_golden", "validation_locked": True}
 
     def spend(self) -> dict[str, Any]:
         return tree_spend(self.folder, {**self.state, "cost_usd_total": None})
 
-    def _book(self, k: int, name: str, reply: pair_writer.Reply) -> None:
+    def _book(self, k: int, n: int, reply: pair_writer.Reply) -> None:
         self.log("calls.jsonl", *({
-            "role": "drafter", "phase": "drafter", "stage": "training", "k": k, "tag": name, "n_calls": 1,
+            "role": "drafter", "phase": "drafter", "stage": "training", "k": k, "tag": f"k{k}-writer-{n}", "n_calls": 1,
             **{key: row.get(key) for key in ("model_id", "reasoning_effort", *TOKENS)},
             "cost_usd": compute_call_cost(row["model_id"], image_count=0, **{key: row.get(key) for key in TOKENS}),
             "error": None, "recorded_at": exp.utcnow_iso()} for row in reply.usage))

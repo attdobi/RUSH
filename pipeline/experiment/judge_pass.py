@@ -105,10 +105,10 @@ def billing_refusals(folder: Path) -> list[str]:
 def must_answer_most(lost: Mapping[tuple[str, str], str], images: int) -> None:
     """Without an answer for more than half of a whole reading, the limit is too low or the server is at fault.
 
-    The images are not that hard. ``lost`` is what ``given_up`` returns.
+    The images are not that hard. A reading of a few images proves nothing. ``lost`` is what ``given_up`` returns.
     """
     for model, n in Counter(model for model, _ in lost).items():
-        if 2 * n > images:
+        if 2 * n > images and n > exp.allowed_unanswered(images):
             raise ValueError(f"{model} gave no answer for {n} of {images} images: "
                              + in_words({key: why for key, why in lost.items() if key[0] == model}))
 

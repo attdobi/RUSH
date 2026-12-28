@@ -142,8 +142,8 @@ def test_an_unusable_reply_is_asked_for_once_more_and_the_pictures_are_not_kept(
 def test_a_place_without_a_usable_reply_gets_no_text_and_the_others_go_on(tmp_path, monkeypatch):
     monkeypatch.setattr(writer, "AT_ONCE", 1)
     chat = Chat(*["No."] * 3, _reply(LINE))
-    one, sheet, got, asked = _writer(tmp_path, chat), _sheet(Graph()), {}, []
-    one.all([sheet, sheet], got.__setitem__, lambda: asked.append(1))
+    one, sheet, got, asked = _writer(tmp_path, chat), _sheet(Graph()), [], []
+    one.all([sheet, sheet], lambda place, reply: got.append(reply), lambda: asked.append(1))
     assert got[0].texts == [] and got[0].error.startswith("ValueError") and len(got[0].usage) == 3
     assert [text.text for text in got[1].texts] == [LINE] and len(got[1].usage) == 1 and len(asked) == 2
 

@@ -158,12 +158,12 @@ class Writer:
             error = f"{type(exc).__name__}: {exc}"[:400]
         return Reply(texts, used(), strip_image_bytes(sent), raw, error)
 
-    def all(self, sheets: Sequence[Sheet], done: Callable[[int, Reply], None], check: Callable[[], None]) -> None:
+    def all(self, sheets: Sequence[Sheet], done: Callable[[Sheet, Reply], None], check: Callable[[], None]) -> None:
         """``check`` raises when no more may be asked. ``done`` gets each reply as soon as it is there."""
-        def ask(at: int) -> None:
+        def ask(sheet: Sheet) -> None:
             check()
-            done(at, self.one(sheets[at]))
+            done(sheet, self.one(sheet))
 
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            for asked in [pool.submit(ask, at) for at in range(len(sheets))]:
+            for asked in [pool.submit(ask, sheet) for sheet in sheets]:
                 asked.result()
