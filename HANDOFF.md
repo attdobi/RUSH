@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 27 December: [Qwen 4 on our own cards gets 96.0% of 2,500 digits right](#qwen-4-first-part-done), and its mistakes sit where the most similar labeled digit has another label. Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Next, if the owner agrees: [one growth method for graph and tree](docs/COORDINATION.md#branch-growth), and before it a small free test. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 27 December: [Qwen 4 on our own cards gets 96.0% of 2,500 digits right](#qwen-4-first-part-done), and its mistakes sit where the most similar labeled digit has another label. Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). On 28 December: a small free test of [one growth method for graph and tree](docs/COORDINATION.md#branch-growth), on the two RTX 3090s. Next, if the owner agrees: the growth itself. Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1640,4 +1640,6 @@ These three came after pull request 89, on the same branch.
 
 **Checked** with tests, and by running the whole study on a copy of the site against a stand-in that is no model. On the first part's stored answers the code finds the same 180 doubts as the count by hand.
 
-**Left.** The owner's word on the test. The code that grows a graph and a tree this way was written on 28 December: a line or a question for each pair, the checks for all pairs at once, the final reading and the pages. It has run with stand-ins only and gets a pull request of its own after this one, so please don't build it a second time.
+**It starts on 28 December.** At 03:55 UTC the owner asked to keep the tests going, also past a day's time limit. Once it has ended, its entry in `studies.json` gets a `waits_for` again, so that nobody starts it twice.
+
+**Left.** The result of the test, and then the owner's word on what costs money. The code that grows a graph and a tree this way was written on 28 December: a line or a question for each pair, the checks for all pairs at once, the final reading and the pages. It has run with stand-ins only and gets a pull request of its own after this one, so please don't build it a second time.
