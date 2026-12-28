@@ -1685,7 +1685,7 @@ These three came after pull request 89, on the same branch.
 
 **The counts in it** ("our own arithmetic") are worked out from the numbers on the page about today's algorithm, which comes with pull request 93. If they change there, they change here too.
 
-**Left.** The section for the Codex session is empty on purpose. It drafts the method, and the owner settles it. When pull request 93 is on `main`, the link to `docs/GROWTH-ALGORITHM.md` can point to the file itself.
+**Left.** The Codex session keeps its remarks on this in private notes. It drafts the method, and the owner settles it. When pull request 93 is on `main`, the link to `docs/GROWTH-ALGORITHM.md` can point to the file itself.
 
 ### 28 December 2026 · Handover: the Codex session leads, with one method for every model
 

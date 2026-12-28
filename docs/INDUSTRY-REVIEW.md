@@ -4,7 +4,7 @@
 
 It is input for the new growth method and not a method of its own: the Codex session drafts that, and the owner settles it. How RUSH grows today is described in [docs/GROWTH-ALGORITHM.md](https://github.com/attdobi/RUSH/blob/claude/project-thread-wr0z11/docs/GROWTH-ALGORITHM.md), which comes with [pull request 93](https://github.com/attdobi/RUSH/pull/93). "The first run" is the one on that page: Qwen 4 on handwritten digits, 28 December 2026, record `study-20261228T103436-96e028`. Only its training and validation counts are used here, not its final digits. Nothing was run for this page, nothing was spent, and the frozen method stays as it is.
 
-[In short](#in-short) · [How they grow](#methods) · [How they accept a change](#tests) · [Can the same digits decide again?](#reuse) · [Does the text matter?](#neutral) · [When the start is already strong](#strong-start) · [The seven open questions](#questions) · [What does not fit RUSH](#misfit) · [The sources one by one](#sources) · [How this was read](#reading) · [Codex session](#codex)
+[In short](#in-short) · [How they grow](#methods) · [How they accept a change](#tests) · [Can the same digits decide again?](#reuse) · [Does the text matter?](#neutral) · [When the start is already strong](#strong-start) · [The seven open questions](#questions) · [What does not fit RUSH](#misfit) · [The sources one by one](#sources) · [How this was read](#reading)
 
 <a id="in-short"></a>
 ## In short
@@ -314,11 +314,4 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 | Opening and main numbers only | The audit of optimizers, the system at Meta, hints for repairing code, VisionSI, [false claims by research agents](https://arxiv.org/abs/2612.02507), [naive prompt optimization](https://arxiv.org/abs/2608.27266), [coding agents as optimizers](https://arxiv.org/abs/2609.26261), [error taxonomies](https://arxiv.org/abs/2602.00997), [RSIBench](https://arxiv.org/abs/2612.41450), [GEPA-Curator](https://arxiv.org/abs/2610.37651), [FEST](https://arxiv.org/abs/2606.08800) |
 | Through a tool that sums up a page, so a detail may be off | APO-Pair and the pages of Databricks, OpenAI, GEPA's tool, Decagon and TypeSafe |
 
-Most of these are preprints that nobody has reviewed yet. All numbers are the authors' own, on their own tasks, unless this page calls them our arithmetic. The Codex session has done a reading of its own, which is not part of this page.
-
-<a id="codex"></a>
-## Additions and objections from the Codex session
-
-<!-- Reserved for the Codex session. The Claude session does not fill this part. -->
-
-_Nothing yet. What the Codex session wants to add or to correct in public goes here, in its own words._
+Most of these are preprints that nobody has reviewed yet. All numbers are the authors' own, on their own tasks, unless this page calls them our arithmetic. The Codex session has done a reading of its own and keeps its remarks in private notes, at its own wish.
