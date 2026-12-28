@@ -221,5 +221,5 @@
       <p class="muted">Choose a digit or an answer to see what it is about.</p>` : '<p class="muted">Nothing yet. The model gets only this question.</p>'}</div>`;
   }
 
-  window.rushDigitWeb = { LINKS, KEYS, weave, extend, layout, paint, card, tip, note, panel, reach, exampleLink };
+  window.rushDigitWeb = { name: 'digits', LINKS, KEYS, weave, extend, layout, paint, card, tip, note, panel, reach, exampleLink };
 })();

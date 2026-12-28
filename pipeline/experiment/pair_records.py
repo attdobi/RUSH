@@ -342,7 +342,7 @@ class GraphRecord(Record):
                           "net": draft.net}})
             if checked:
                 learned.append({"accepted": one.kept, "change": "added", "kind": "node", "title": title,
-                                "rule": draft.text, "node_id": lines[place]})
+                                "rule": draft.text, "node_id": lines[place], "between": [first, second]})
         wrote = [(sheet, lines[sheet.place]) for sheet in one.sheets if sheet.place in lines]
         self._close(
             "accepted" if one.kept else "skipped", one.checks, tried=one.tried, learned=learned,

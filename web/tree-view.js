@@ -208,6 +208,17 @@
     return out;
   }
 
+  // Some questions the model is never asked. In a tree that grew on a second look (pair_growth.py), the
+  // labeled image that looks most like the new one settles whether the model's answer is in doubt.
+  const isSettled = node => node?.kind === 'question' && Boolean(node.provenance?.settled_by);
+  const isAsked = node => node?.kind === 'question' && !isSettled(node);
+  // How the drawing, the lists and the cards call a question: by its number, or by the other answer in doubt.
+  function nameOf(node) {
+    if (!isSettled(node)) return `Q${state.qNumber.get(node.id) || ''}`;
+    const [, a, b] = /between (.+) and (.+)\?$/.exec(node.question) || [];
+    return a ? `or ${shortLabel(a === node.label ? b : a)}?` : 'in doubt?';
+  }
+
   function normalizeTree(raw) {
     const nodes = new Map();
     (Array.isArray(raw?.nodes) ? raw.nodes : []).forEach(item => {
@@ -290,22 +301,24 @@
       hasFlow: !!root?.flow && root.kind === 'question',
       leaves: list.filter(node => node.kind === 'leaf').length,
       questions: list.filter(node => node.kind === 'question').length,
-      // One question can be asked in several branches.
-      different: new Set(list.filter(node => node.kind === 'question').map(node => node.question)).size,
+      // One question can be asked in several branches, and some the model is never asked.
+      different: new Set(list.filter(isAsked).map(node => node.question)).size,
+      places: list.filter(isAsked).length,
       depth: list.reduce((max, node) => Math.max(max, node.depth), 0)
     };
   }
 
   // A question keeps its number wherever a tree asks it, in the order the run added them. Kept
-  // versions count without gaps, and dropped questions follow.
+  // versions count without gaps, and dropped questions follow. The first question stays the first one, also
+  // where the run changed its wording.
   function numberQuestions(versions) {
-    const numbers = new Map();
+    const numbers = new Map(versions.filter(version => version.tree.root?.options).map(version => [version.tree.root.question, 1]));
     const when = node => node.provenance?.cycle ?? 0;
     const at = node => node.id.replace(/y/g, 'a');      // Yes comes before no, and digits count up.
-    const asked = version => [...version.tree.nodes.values()].filter(node => node.kind === 'question')
+    const asked = version => [...version.tree.nodes.values()].filter(isAsked)
       .sort((a, b) => when(a) - when(b) || a.depth - b.depth || (at(a) < at(b) ? -1 : 1));
     [...versions.filter(v => !v.working), ...versions.filter(v => v.working)].forEach(version =>
-      asked(version).forEach(({ question }) => { if (!numbers.has(question)) numbers.set(question, numbers.size + 1); }));
+      asked(version).forEach(({ question }) => { if (!numbers.has(question)) numbers.set(question, Math.max(0, ...numbers.values()) + 1); }));
     versions.forEach(version => { version.numbers = new Map(asked(version).map(node => [node.id, numbers.get(node.question)])); });
     state.numberOf = numbers;
     state.qNumber = current().numbers;
@@ -994,7 +1007,7 @@
   }
 
   function treeSize(tree) {
-    return `${plural(tree.different, 'question')}${tree.questions > tree.different ? ` in ${tree.questions} places` : ''} · ${plural(tree.leaves, 'path')} · depth ${tree.depth}`;
+    return `${plural(tree.different, 'question')}${tree.places > tree.different ? ` in ${tree.places} places` : ''} · ${plural(tree.leaves, 'path')} · depth ${tree.depth}`;
   }
 
   // Only the saved all-image panel includes ties. Older system scores
@@ -1033,10 +1046,20 @@
       ? `Recall ${pct(gate.recall_before)} → ${pct(gate.recall_after)}, FPR ${pct(gate.fpr_before)} → ${pct(gate.fpr_after)}.` : '';
   }
 
-  // A question by its number, the way the drawing names it.
+  // What a step added: a question by its number, the way the drawing names it, or how many at once.
   const added = (version, places) => {
+    const step = `Step ${state.versions.indexOf(version)} of ${state.versions.length - 1}.`;
+    // A question stands where the tree before it had an answer.
+    const before = state.versions[state.versions.indexOf(version) - 1]?.tree.nodes;
+    const fresh = [...version.tree.nodes.values()].filter(node => node.kind === 'question' && before?.get(node.id)?.kind !== 'question'), asked = fresh.filter(isAsked);
+    const all = [...new Map(asked.map(node => [node.question, node])).values()].sort((a, b) => state.qNumber.get(a.id) - state.qNumber.get(b.id));
+    if (all.length > 1) {
+      const known = new Set([...before?.values() || []].map(node => node.question)), first = all.find(node => !known.has(node.question)) || all[0];
+      return [step, `Added ${plural(all.length, 'question')}${asked.length > all.length ? ` in ${asked.length} branches` : ''}. ${nameOf(first)} asks: “${first.question}”`];
+    }
+    if (!all.length && fresh.some(isSettled)) return [step, `An answer in doubt gets a branch of its own, for ${plural(fresh.filter(isSettled).length, 'doubt')}. There the model is asked again, behind labeled images that look like the new one.`];
     const node = version.tree.nodes.get(version.split), number = state.qNumber.get(version.split);
-    return node?.question && number ? [`Step ${state.versions.indexOf(version)} of ${state.versions.length - 1}.`, `Added Q${number}${places > 1 ? ` in ${places} branches` : ''}: “${node.question}”`] : null;
+    return node?.question && number ? [step, `Added Q${number}${places > 1 ? ` in ${places} branches` : ''}: “${node.question}”`] : null;
   };
   const startNote = (version) => [`The start: ${plural(version.tree.different, 'question')}.`, version.tree.different === 1 ? `“${version.tree.root.question}”` : ''];
 
@@ -1112,7 +1135,7 @@
           const parent = tree.nodes.get(parentId(leaf.id));
           const answer = answerName(branchOf(leaf.id));
           return `<button type="button" class="tv-route" data-tv-node="${esc(leaf.id)}" aria-controls="tvPanel">
-            <b>Path ${i + 1} · Q${state.qNumber.get(parent.id)} · ${answer}</b>
+            <b>Path ${i + 1} · ${nameOf(parent)} · ${answer}</b>
             <span>${esc(parent.question)}</span><small>Show full path →</small></button>`;
         }).join('')}</details>`
     ).join('');
@@ -1280,7 +1303,7 @@
   }
 
   function nodeText(node) {
-    return node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : shortLabel(node.label);
+    return node.kind === 'question' ? nameOf(node) : shortLabel(node.label);
   }
 
   // At depth one the entire rule fits in its own node. A question number
@@ -1829,7 +1852,7 @@
     if (node.kind === 'leaf') {
       return `<button type="button" class="tv-ol-leaf${fresh}" data-tv-node="${esc(node.id)}">${badge}<span class="tv-ol-arrow" aria-hidden="true">→</span><b>${esc(fullLabel(node.label))}</b></button>`;
     }
-    return `<button type="button" class="tv-ol-q${fresh}" data-tv-node="${esc(node.id)}">${badge}<b>Q${state.qNumber.get(node.id) || ''}</b><span class="tv-ol-question">${esc(node.question)}</span></button>
+    return `<button type="button" class="tv-ol-q${fresh}" data-tv-node="${esc(node.id)}">${badge}<b>${nameOf(node)}</b><span class="tv-ol-question">${esc(node.question)}</span></button>
       <ul>
         ${node.children.map(child => `<li>${outlineNode(child, version, branchOf(child.id))}</li>`).join('')}
       </ul>`;
@@ -1898,7 +1921,7 @@
   }
 
   function childChip(node, branch) {
-    const what = node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : fullLabel(node.label);
+    const what = node.kind === 'question' ? nameOf(node) : fullLabel(node.label);
     const kind = node.kind === 'question' ? 'question' : 'prediction';
     const via = branch === what ? '' : `<span class="tv-next-branch">${answerName(branch)} →</span>`;
     return `<button type="button" class="tv-next is-${branch}" data-tv-node="${esc(node.id)}">${via}<span class="ui-sr">${kind}</span><b>${esc(what)}</b></button>`;
@@ -1916,7 +1939,7 @@
       const node = tree.nodes.get(at);
       const next = pathTo(id)[position + 1];
       const answer = answerName(branchOf(next));
-      return `<li><button type="button" class="tv-step" data-tv-node="${esc(at)}"><b>Q${state.qNumber.get(at) || ''}</b><span>${esc(node?.question || '')}</span></button><span class="tv-answer is-${answer.toLowerCase()}">${answer}</span></li>`;
+      return `<li><button type="button" class="tv-step" data-tv-node="${esc(at)}"><b>${node ? nameOf(node) : 'Q'}</b><span>${esc(node?.question || '')}</span></button><span class="tv-answer is-${answer.toLowerCase()}">${answer}</span></li>`;
     });
     return steps.length ? `<ol class="tv-path">${steps.join('')}</ol>` : '';
   }
@@ -2001,8 +2024,8 @@
       return;
     }
     const parent = parentId(node.id);
-    const via = parent ? `Q${state.qNumber.get(parent)} · ${answerName(branchOf(node.id))} → ` : '';
-    const top = `<div class="tv-panel-top"><span class="tv-kicker kind-${node.kind}">${via}${node.kind === 'question' ? `Q${state.qNumber.get(node.id) || ''}` : 'Prediction'}</span>
+    const via = parent ? `${nameOf(tree.nodes.get(parent))} · ${answerName(branchOf(node.id))} → ` : '';
+    const top = `<div class="tv-panel-top"><span class="tv-kicker kind-${node.kind}">${via}${node.kind === 'question' ? nameOf(node) : 'Prediction'}</span>
       <button type="button" class="tv-clear" data-tv-action="clear">${ICONS.close}<span>Clear</span></button></div>`;
     const evidence = `<details class="tv-evidence"><summary>Node details${node.flow ? ' and training answers' : ''}</summary>
         ${provenance(node)}${classMix(node)}</details>`;
@@ -2014,7 +2037,8 @@
         ${nextChoices(node)}
         ${images.block(node.id)}
         ${!els.canvas.hidden ? `<div class="tv-fold-row"><button type="button" class="tv-quiet" data-tv-action="fold" aria-pressed="${state.folded.has(node.id)}">${state.folded.has(node.id) ? `Open this branch (${plural(node.below.leaves, 'leaf', 'leaves')})` : 'Fold this branch'}</button></div>` : ''}
-        ${node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
+        ${isSettled(node) ? '<p class="tv-fine">The model is not asked this. The labeled image that looks most like the new one settles it: if that has another label than the model’s answer, the answer is in doubt.</p>'
+          : node.defaultBranch ? `<p class="tv-fine">When a router gives no usable answer, the tree follows the <b>${esc(node.defaultBranch)}</b> branch.</p>` : ''}
         ${story ? `<p class="tv-fine">Added in iteration ${esc(story[0])}. ${esc(story[1])}</p>` : ''}
         ${forestRuleNote(node)}
         ${node.depth ? `<details class="tv-evidence"><summary>How an image gets here</summary>${pathList(node.id)}</details>` : ''}

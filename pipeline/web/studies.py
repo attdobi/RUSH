@@ -262,17 +262,23 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
             if item.get("accepted") and item.get("rule"):
                 pictures = shown.get(cycle["k"])
                 out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
-                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {})})
+                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
+                    **({"between": [item["between"]]} if item.get("between") else {})})
     return out
 
 
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
-    """The questions a tree learned, oldest first. One question can sit in several of its branches."""
+    """The questions a tree learned, oldest first. One question can sit in several of its branches. One that
+    grew on a second look also names the two labels in doubt that it was written for."""
     found: dict[str, dict[str, Any]] = {}
     for node in _json(folder / "trees" / f"{tree.get('version')}.json").get("nodes", []):
-        k = (node.get("provenance") or {}).get("cycle")
-        if node["kind"] == "question" and k is not None:
-            found.setdefault(node["question"], {"k": k, "text": node["question"], "branches": 0})["branches"] += 1
+        origin = node.get("provenance") or {}
+        if node["kind"] == "question" and origin.get("cycle") is not None:
+            one = found.setdefault(node["question"], {"k": origin["cycle"], "text": node["question"], "branches": 0})
+            one["branches"] += 1
+            pair = str(origin.get("place", "")).split(" ")[0].split("|")
+            if len(pair) == 2 and pair not in one.setdefault("between", []):
+                one["between"].append(pair)
     return sorted(found.values(), key=lambda item: item["k"])
 
 

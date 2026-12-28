@@ -14,7 +14,7 @@ from pipeline.scoring.tasks import task_for_area
 from pipeline.tree.answers import Answer, ImageRef
 from pipeline.tree.model import YES, DecisionTree, question_id
 from pipeline.tree.trace import load_traces
-from pipeline.web import change_images, handlers_experiment, handlers_policy, handlers_tree, policy_origins
+from pipeline.web import change_images, handlers_experiment, handlers_policy, handlers_tree, policy_origins, studies
 from tests.test_pair_growth import BAR, FIRST, OPEN, SWAPS, TAIL, USELESS, Judge, _cases
 
 AREA, JUDGE, WRITER = "MNIST_Digits", "local/qwen4-35b-a3b", "openai/gpt-6.3-astra-medium"
@@ -204,6 +204,10 @@ def test_the_site_shows_what_a_line_was_written_from_and_which_answers_a_step_tu
     # Nobody was asked for these copies, so they cost nothing and are in no list of runs.
     assert {row["role"] for row in state["spend"]["rows"]} == {"drafter"}
     assert not list(tmp_path.glob("data/runs/*/run_manifest.json"))
+    # The page of the study names the two digits that each line is for.
+    record = tmp_path / "data/experiments" / key / "experiment.json"
+    assert [(one["text"], one["between"]) for one in studies._kept_words(record, 0)] == [
+        (OPEN, [["4", "9"]]), (BAR, [["2", "7"]]), (TAIL, [["4", "9"]])]
     # The step without words says what it is.
     assert cycles[1]["note"] == SECOND_LOOK and "learned" not in cycles[1]
     assert [edit["path"] for edit in cycles[1]["edit_summary"]] == ["MD.boundary.2_vs_7.md", "MD.boundary.4_vs_9.md"]
@@ -229,6 +233,10 @@ def test_every_version_of_a_tree_leads_each_validation_image_where_the_run_count
     assert [(step["node_id"], step["answer"]) for step in path["path"]] == [
         ("r", "9"), ("r.9", YES), ("r.9.y", "no"), ("r.9.y.n", YES)] and path["label"] == "4"
     assert path["path"][0]["reason"] == "Look 2."
+    # The page of the study names the two digits that each question is for, and none that the lookup settles.
+    asked = studies._questions(record.folder, state["current_tree"])
+    assert sorted((one["text"], one["between"], one["branches"]) for one in asked) == sorted(
+        (text, [["4", "9"] if text != BAR else ["2", "7"]], 1) for text in (OPEN, TAIL, BAR))
 
 
 def test_the_site_shows_what_a_question_was_written_from_and_what_it_turned(tmp_path, monkeypatch):

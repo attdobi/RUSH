@@ -40,6 +40,7 @@ body[data-rush-demo="mnist"] .photo-row {grid-template-columns:repeat(auto-fill,
 #keptImages .change-rules li {display:flex;align-items:baseline;gap:10px;min-width:0}
 #keptImages .change-rules b {min-width:0;font-size:16.5px;font-weight:620;line-height:1.35;color:var(--text)}
 #keptImages .change-rules .ui-chip {flex:none}
+#keptImages header > .photo-more {flex:1 0 100%;margin:0}
 #keptImages .change-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;padding-top:16px;border-top:1px solid var(--hairline)}
 #keptImages .change-card h6 {margin:0 0 4px;font-size:16px;font-weight:620;line-height:1.35;letter-spacing:0;text-transform:none;color:var(--text)}
 #keptImages .photo-count {display:flex;flex-wrap:wrap;align-items:baseline;gap:0 7px;margin:0 0 8px;font-size:15.5px;color:var(--text)}

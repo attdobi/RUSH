@@ -168,6 +168,32 @@ test('a question asked in several branches has one number and says where else it
   assert.doesNotMatch(ids['#tvPanel'].innerHTML,/Asked in/);
 });
 
+test('a tree that grew on a second look names its doubts, and counts only what the model is asked',async()=>{
+  const doubt=(id,label,other)=>({node_id:id,kind:'question',label,question:`Is it in doubt between ${[label,other].sort().join(' and ')}?`,default_branch:'no',provenance:{settled_by:'look-alike'}});
+  const ask=(id,label,text,k,place)=>({node_id:id,kind:'question',label,question:text,default_branch:'no',provenance:{cycle:k,place}});
+  const tree=(version,...own)=>{ const t=snapshot(); t.version=version; if (own.length) t.nodes[0]={...t.nodes[0],question:`${question} An image in doubt is read again.`};
+    t.nodes=t.nodes.filter(n=>!own.some(one=>one.node_id===n.node_id)); t.nodes.push(...own); return t; };
+  const second=[doubt('r.3','3','5'),leaf('r.3.y','3'),doubt('r.3.n','3','8'),leaf('r.3.n.y','8'),leaf('r.3.n.n','3'),doubt('r.9','9','4'),leaf('r.9.y','9'),leaf('r.9.n','9')];
+  const third=[...second.filter(n=>!['r.3.y','r.9.y'].includes(n.node_id)),ask('r.3.y','3','Is the top flat?',2,'3|5 3 '),leaf('r.3.y.y','5'),leaf('r.3.y.n','3'),ask('r.9.y','9','Is it open?',2,'4|9 9 '),leaf('r.9.y.y','4'),leaf('r.9.y.n','9')];
+  const detail={experiment:{...summary,n_accepted:2,cycles:[{k:0},{k:1,splits:[{status:'accepted',leaf_id:'r.3',new_version:'t1'}]},{k:2,splits:[{status:'accepted',leaf_id:'r.3.y',new_version:'t2'},{status:'accepted',leaf_id:'r.9.y',new_version:'t2'}]}]},
+    trees:{t0:tree('t0'),t1:tree('t1',...second),t2:tree('t2',...third)}};
+  const {view,ids}=await fixture({rows:[summary],detail});
+  const {numbers,tree:grown}=view.state.versions[2];
+  assert.equal(['r','r.3.y','r.9.y','r.3'].map(id=>numbers.get(id)).join(' '),'1 2 3 ','the first question keeps its number when its wording changes');
+  assert.equal([grown.questions,grown.places,grown.different].join(' '),'6 3 3');
+  assert.match(ids['#tvDepth'].textContent,/^3 questions · 15 paths · depth 3/);
+  assert.equal(view.learnedCount(),2);
+  const note=(i)=>{ view.showVersion(i); return ids['#tvVersions'].innerHTML; };
+  assert.match(note(0),/The start: 1 question\./);
+  assert.match(note(1),/Step 1 of 2\.<\/b> An answer in doubt gets a branch of its own, for 3 doubts\. There the model is asked again, /);
+  assert.match(note(2),/Step 2 of 2\.<\/b> Added 2 questions\. Q2 asks: “Is the top flat\?”/);
+  const pick=id=>{ const target={dataset:{tvNode:id},closest(){return this;}}; Object.setPrototypeOf(target,Object.getPrototypeOf(ids['#tvPanel'])); ids['#tvPanel'].listeners.click({target}); return ids['#tvPanel'].innerHTML; };
+  assert.match(pick('r.9'),/Q1 · 9 → or 4\?.*The model is not asked this\. The labeled image that looks most like the new one settles it/s);
+  assert.doesNotMatch(pick('r.9.y'),/The model is not asked this/);
+  assert.match(pick('r.9.y'),/or 4\? · Yes → Q3.*When a router gives no usable answer/s);
+  assert.match(pick('r.3'),/<b>or 8\?<\/b>/,'the next doubt has its name too');
+});
+
 test('a run that judges several questions together shows each addition and each check',async()=>{
   const {view,ids}=await fixture({rows:[summary],detail:stacked()});
   const versions=view.state.versions;

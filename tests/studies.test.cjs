@@ -457,6 +457,26 @@ test('a graph with pictures stands beside as many that were chosen more simply',
   assert.match(await said('confidence'), /once the images it got wrong while it was most sure, and /);
 });
 
+test('a graph and a tree that grew on a second look answer for what their words add to it', async () => {
+  const learner = 'local/qwen4-35b-a3b', p = { p_adjusted: 0.0004 };
+  const v = (before, after, verdict) => ({ n: 4000, right_before: before, right_after: after, fixed: 90, broken: 60, verdict, ...p });
+  const shown = async (final, learned) => (await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ title: 'Grow a graph', kind: 'graph', area: 'MNIST_Digits', status: 'completed', records: [], growth: { steps: 3, kept: 2, learned } },
+    { title: 'Final reading', kind: 'final', area: 'MNIST_Digits', status: 'completed', records: [], final: { primary_reader: learner, verdicts: { 'graph against simple question': v(3814, 3943, 'better'), 'tree against simple question': v(3814, 3900, 'better') }, ...final } }] }] }, { demo: 'mnist' })).host.innerHTML;
+  const html = await shown({ in_doubt: 278, against_second_look: { graph: v(3877, 3943, 'better'), tree: v(3877, 3900, 'no answer') }, against_overruled: { graph: v(3912, 3943, 'better'), tree: v(3912, 3900, 'no answer') },
+    against_level_0: { 'second look, six similar digits and hard cases': v(3870, 3877, 'no answer'), graph: v(3870, 3943, 'better') }, level_0_against: { 'most similar digit, without a model': v(3850, 3870, 'no answer'), 'second look, six digits drawn by chance': v(3820, 3870, 'better') } },
+  [{ k: 2, text: 'A 4 can be open.', title: '4 or 9', between: [['4', '9']] }, { k: 2, text: 'Is it round?', branches: 2, between: [['3', '5'], ['4', '9']] }, { k: 3, text: 'Look twice.' }]);
+  assert.match(html, /What the words add to the second look<\/h4>.*asked again only about digits in doubt, 278 of 4,000: those where the most similar labeled digit has another label than its answer\./s);
+  assert.match(html, /The graph, against the same look without its lines<\/b><span class="ui-chip ui-chip--good">Better<.*3,877 → 3,943.*The tree, against the same look without its questions<\/b><span class="ui-chip">No clear answer</s);
+  assert.match(html, /What the second look does by itself<\/summary>.*Six similar digits, against the most similar labeled digit, without a model<.*3,850 → 3,870.*Six similar digits, against six labeled digits drawn by chance<.*Hard cases on top, against the six similar digits alone<.*3,870 → 3,877/s);
+  assert.doesNotMatch(html, /against a second question that only names/, 'a comparison that was not made is not named');
+  // The tree beat the simple question, but not the look that it stands on.
+  const [graph, tree] = html.split('Tree against the simple question');
+  assert.doesNotMatch(graph, /did not surely beat/);
+  assert.match(tree, /It did not surely beat the same second look without its words or overruling that look where it was mostly wrong, so that may explain the gain\./);
+  assert.match(html, /<li><b>4 or 9:<\/b> <q>A 4 can be open\.<\/q>.*<li><b>3 or 5, 4 or 9:<\/b> <q>Is it round\?<\/q> Asked in 2 branches\..*<li><q>Look twice\.<\/q>/s);
+  assert.doesNotMatch(await shown({}), /second look/);
+});
+
 test('a model on a computer of our own is not called an API', async () => {
   const result = { ...record.results[2], reader: 'decisions/local/jev-2b' };
   const { host } = await page({ running: false, studies: [], records: [{ ...record, results: [result] }] });

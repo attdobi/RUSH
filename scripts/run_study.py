@@ -126,7 +126,7 @@ FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
                 "against_control", "controls_against_simple",
                 "against_surest_pictures", "against_random_pictures", "picture_sets",
-                "against_second_look", "against_overruled", "against_level_0", "level_0_against")
+                "in_doubt", "against_second_look", "against_overruled", "against_level_0", "level_0_against")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
