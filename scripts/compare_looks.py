@@ -9,6 +9,9 @@ first answers, so a difference between two of them comes from what goes along. A
 Two answers without a second request stand beside them. ``lookup`` takes the label of the most similar labeled image,
 so no model has a say. ``vote`` takes the label of the seven most similar ones where all agree, else the first answer.
 A second look that does no better is not worth its time.
+
+What is learned about two labels can repair a mistake only if the right label is one of them. ``in_reach`` says how many
+mistakes like that a way leaves.
 """
 from __future__ import annotations
 
@@ -49,6 +52,7 @@ def compare(study: Mapping, data: Path, plans: Path) -> dict[str, dict]:
     alike = look_again.read_alikes(data / "studies" / study["study_id"] / "look-alikes.jsonl")
     pairs = look_again.in_doubt(alike, images)
     doubt = [image for some in pairs.values() for image in some]
+    reach = [image for pair, some in pairs.items() for image in some if truth[image] in pair.split("|")]
 
     second = {"lookup": {image: one.near[0][0] for image, one in alike.items()},
               "vote": {image: one.vote for image, one in alike.items()}}
@@ -57,11 +61,12 @@ def compare(study: Mapping, data: Path, plans: Path) -> dict[str, dict]:
         second[step["look_again"]["way"]] = look_again.answers(runs, labels)
     mistakes = [image for image in images if first.get(image) != truth[image]]
     found = {"first": {"images": len(images), "wrong": len(mistakes), "in_doubt": len(doubt),
-                       "wrong_in_doubt": len(set(mistakes) & set(doubt))},
+                       "wrong_in_doubt": len(set(mistakes) & set(doubt)), "in_reach": len(set(mistakes) & set(reach))},
              "ways": {}, "against": {}}
     for way, again in second.items():
         one = changes(first, again, truth, doubt)
         found["ways"][way] = {**one, "right_of_all": len(images) - len(mistakes) + one["repaired"] - one["spoiled"],
+                              "in_reach": changes(first, again, truth, reach)["wrong_after"],
                               "pairs": {pair: changes(first, again, truth, some) for pair, some in pairs.items()}}
     for a, b in itertools.combinations(second, 2):
         found["against"][f"{b} in place of {a}"] = changes(second[a], second[b], truth, doubt)
@@ -86,10 +91,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"{row['repaired']} repaired, {row['spoiled']} spoiled, p {row['p']:.3f}")
 
     first = found["first"]
-    print(f"{first['images']} images, {first['wrong']} of them wrong at the first answer. In doubt are {first['in_doubt']}, "
-          f"with {first['wrong_in_doubt']} of the mistakes.")
+    print(f"{first['images']} images, {first['wrong']} of them wrong at the first answer. "
+          f"In doubt are {first['in_doubt']}, with {first['wrong_in_doubt']} of the mistakes. "
+          f"For {first['in_reach']} of these the right label is one of the two.")
     for way, one in found["ways"].items():
-        print(f"\n{line(way, one)}. Right of all: {one['right_of_all']}")
+        print(f"\n{line(way, one)}. Right of all: {one['right_of_all']}. Mistakes left in reach of words: "
+              f"{one['in_reach']}, {one['in_reach'] / one['images']:.1%} of the images in doubt")
         for pair, row in sorted(one["pairs"].items(), key=lambda item: -item[1]["images"]):
             if row["images"] >= 10:     # --json has all of them.
                 print(f"  {line(pair, row)}")

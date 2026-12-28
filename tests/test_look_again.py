@@ -251,20 +251,21 @@ def test_the_comparison_counts_what_was_repaired_and_what_was_spoiled(looking, c
     study, data = _record(looking), run_study.ROOT / "data"
     found = compare_looks.compare(study, data, looking.plans)
     # Wrong are a4, b4, b9, b1, b7 and the one without an answer, which is not in doubt.
-    assert found["first"] == dict(images=8, wrong=6, in_doubt=6, wrong_in_doubt=5)
+    # Of the five in doubt, b1 is neither a 4 nor a 9. What is learned about these two cannot repair it.
+    assert found["first"] == dict(images=8, wrong=6, in_doubt=6, wrong_in_doubt=5, in_reach=4)
     ways, before = found["ways"], dict(images=6, wrong_before=5)
     assert list(ways) == ["lookup", "vote", *look.WAYS]
     # Hard cases repair both 4s and spoil the 9. The lookup reads all but that 9 and the 1. Seven 7s outvote the 2.
-    for way, row in (("hard", dict(wrong_after=4, repaired=2, spoiled=1, p=1.0, right_of_all=3)),
-                     ("lookup", dict(wrong_after=2, repaired=4, spoiled=1, p=0.375, right_of_all=5)),
-                     ("vote", dict(wrong_after=4, repaired=1, spoiled=0, p=1.0, right_of_all=3)),
-                     ("named", dict(wrong_after=5, repaired=0, spoiled=0, p=1.0, right_of_all=2))):
+    for way, row in (("hard", dict(wrong_after=4, repaired=2, spoiled=1, p=1.0, right_of_all=3, in_reach=3)),
+                     ("lookup", dict(wrong_after=2, repaired=4, spoiled=1, p=0.375, right_of_all=5, in_reach=1)),
+                     ("vote", dict(wrong_after=4, repaired=1, spoiled=0, p=1.0, right_of_all=3, in_reach=3)),
+                     ("named", dict(wrong_after=5, repaired=0, spoiled=0, p=1.0, right_of_all=2, in_reach=4))):
         pairs = ways[way].pop("pairs")
         assert ways[way] == before | row and {pair: one["images"] for pair, one in pairs.items()} == {"2|7": 1, "4|9": 5}
     assert found["against"]["hard in place of vote"] == before | dict(wrong_before=4, wrong_after=4, repaired=2, spoiled=2, p=1.0)
     assert compare_looks.main([study["study_id"], "--plans", str(looking.plans), "--data", str(data)]) == 0
     told = capsys.readouterr().out
-    assert "8 images, 6 of them wrong at the first answer. In doubt are 6, with 5 of the mistakes." in told
-    assert "hard: 6 images, wrong 5 before and 4 after, 2 repaired, 1 spoiled, p 1.000. Right of all: 3" in told
+    assert "8 images, 6 of them wrong at the first answer. In doubt are 6, with 5 of the mistakes. For 4 of these " in told
+    assert "hard: 6 images, wrong 5 before and 4 after, 2 repaired, 1 spoiled, p 1.000. Right of all: 3. Mistakes left in reach of words: 3, 50.0% of" in told
     with pytest.raises(ValueError, match="looks at no image again"):
         compare_looks.compare({**study, "steps": study["steps"][:1]}, data, looking.plans)
