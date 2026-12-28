@@ -319,6 +319,19 @@ def _mark_read_before(found: list[dict[str, Any]], used: dict[str, int]) -> None
                 before.append((state["study_id"], step))
 
 
+@lru_cache(maxsize=64)
+def _in_halves(plan: Path, _mtime_ns: int) -> bool:
+    return bool(_json(plan).get("leak_checks", {}).get("practice_on_training_images"))
+
+
+def _mark_halves(found: list[dict[str, Any]]) -> None:
+    """A practice plan has two halves of training images where others have training and validation images: ``halves``."""
+    for step in (step for state in found for step in state["steps"] if step["kind"] == "judges" and step.get("plan")):
+        plan = standard.PLAN.parent / step["plan"]
+        if plan.is_file() and _in_halves(plan, plan.stat().st_mtime_ns):
+            step["halves"] = True
+
+
 def _tested_again(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     """The policies of ``new`` that ``old`` had tested. If only the new one held them against the
     best model without any learning, the old one gets that comparison, marked as a later one."""
@@ -380,6 +393,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         if state["status"] == "running":
             _follow(Path(repo_root), state)
     _mark_read_before(found, _agreed().get("used_before", {}))
+    _mark_halves(found)
     return {
         "running": bool(jobs),
         "day": today(repo_root),

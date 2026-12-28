@@ -221,6 +221,30 @@
       <p>${esc(readerName(learner))} was asked again only about digits in doubt${doubts && n ? `, ${count(doubts)} of ${count(n)}` : ''}: those where the most similar labeled digit has another label than its answer. It then saw labeled digits of both kinds. That can repair answers without any graph or tree, so a line or a question counts only for what it adds.${lost ? ` For ${count(lost)} of these digits the right answer is neither of the two labels in doubt, so no line or question about the two can repair them.` : ''}</p>
       ${added ? `<ul>${added}</ul>` : ''}${itself ? fold('look', step, 'What the second look does by itself', `<ul>${itself}</ul>`) : ''}`;
   }
+  // A study that only looks again has no final test. It says how each way did where the first answer was in doubt
+  // (pipeline/experiment/look_results.py), and how each does beside the way that graph and tree start from.
+  const WAYS = { lookup: 'the most similar labeled digit, without a model', vote: 'the first answer, outvoted by the seven most similar digits', nearest: 'six similar digits',
+    named: 'told only the two labels', told: 'six similar digits and words', hard: 'six similar digits and hard cases', more: 'twelve similar digits', random: 'six digits drawn by chance' };
+  function looks({ looks: found }) {
+    if (!found?.first.in_doubt) return '';
+    const { first, ways, against } = found, named = Object.keys(ways), LEVEL_0 = 'nearest';
+    const row = (way, [before, after, fixed, lost, p], more = '') => `<tr><th scope="row">${esc(capital(WAYS[way] || way))}</th><td>${count(before)} → ${count(after)}</td><td>${
+      count(fixed)} / ${count(lost)}</td><td>${p < 0.001 ? '&lt; 0.001' : p.toFixed(p < 0.1 ? 3 : 2)}</td>${more}</tr>`;
+    const right = (v) => [v.images - v.wrong_before, v.images - v.wrong_after, v.repaired, v.spoiled, v.p];
+    // The record holds each two ways once, the later one in place of the earlier.
+    const beside = (way) => {
+      if (against[`${way} in place of ${LEVEL_0}`]) return right(against[`${way} in place of ${LEVEL_0}`]);
+      const [before, after, fixed, lost, p] = right(against[`${LEVEL_0} in place of ${way}`]);
+      return [after, before, lost, fixed, p];
+    };
+    const table = (caption, rows, last = '', note = '') => `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">Second look</th><th scope="col">Right</th><th scope="col">Fixed / lost</th><th scope="col">p</th>${
+      last ? `<th scope="col">${last}</th>` : ''}</tr></thead><tbody>${rows.join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
+    return `<h4>What a second look changes</h4>
+      <p>${count(first.in_doubt)} of ${count(first.images)} digits were in doubt: the labeled digit that looks most like each has another label than the first answer. They hold ${count(first.wrong_in_doubt)} of the ${plural(first.wrong, 'mistake')}. For ${count(first.in_reach)} of these the right answer is one of the two labels in doubt. A line of a graph or a question of a tree about the two can repair no others.</p>
+      ${table(`The ${count(first.in_doubt)} digits in doubt, against the first answers`, named.map((way) => row(way, right(ways[way]), `<td>${count(ways[way].in_reach)}<small>${pct(ways[way].in_reach / first.in_doubt)}</small></td>`)),
+        'Left for words', 'Left for words: the mistakes that are left where the right answer is one of the two labels, and their share of the digits in doubt.')}
+      ${named.includes(LEVEL_0) && named.length > 1 ? table('The same digits, each way in place of six similar digits', named.filter((way) => way !== LEVEL_0).map((way) => row(way, beside(way)))) : ''}`;
+  }
   function verdict(step, [name, v, reader]) {
     const arm = name.endsWith(SIMPLE) && name.slice(0, -SIMPLE.length);
     const doubt = arm ? doubts(step, arm) : [];
@@ -400,5 +424,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, looks, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

@@ -306,6 +306,19 @@ const growth = { ...record, status: 'completed', stop_reason: null, steps: [
   results: [['Rule 1', 'simple question', 102], ['Rule 1', 'graph', 197], ['Rule 2', 'simple question', 99]].map(([group, policy, right]) => ({
     area: 'Flagged_Digits', policy, reader: luna, reading: 1, n: 200, right, recall: 0.04, fpr: 0.02, changed: null, unanswered: 0, images: 'final', group })) };
 
+test('the answers to two sets of images are named after them, and only the same set was asked again', async () => {
+  const run = (id, images, reading = 1) => ({ kind: 'judges', id, reading, images });
+  const step = { kind: 'judges', area: 'MNIST_Digits', title: 'Read them', status: 'completed', records: [
+    run('run-1', 'training'), run('run-2', 'validation'), run('run-3', 'training'), run('run-4', 'validation', 2)] };
+  const names = async (change) => [...(await page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ ...step, ...change }] }] }, { demo: 'mnist' }))
+    .host.innerHTML.matchAll(/data-reading="run-\d"[^>]*>([^<]*)</g)].map(([, name]) => name);
+  assert.deepEqual(await names({}), ['Every answer, training images, reading 1', 'Every answer, validation images, reading 1',
+    'What was asked again, training images, reading 1', 'Every answer, validation images, reading 2']);
+  // Both halves of a practice plan are training images.
+  assert.deepEqual((await names({ halves: true })).slice(0, 2), ['Every answer, first half, reading 1', 'Every answer, second half, reading 1']);
+  assert.deepEqual(await names({ records: [run('run-1', 'training')] }), ['Every answer, reading 1']);
+});
+
 test('a growth step says how far it is while it runs, and how deep the tree got when it is done', async () => {
   const at = (step) => page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ kind: 'tree', area: 'MNIST_Digits', title: 'Grow a tree', records: [], ...step }] }] }, { demo: 'mnist' });
   const running = (await at({ status: 'running', progress: { id: 'texp-1', done: 7, of: 20, depth: 5, learned: [{ text: 'Is it a <6>?' }, { text: 'Is it round?' }] } })).host.innerHTML;

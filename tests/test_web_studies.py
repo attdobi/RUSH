@@ -350,6 +350,15 @@ def test_a_final_set_with_images_that_another_step_had_used_says_how_many(web_se
     assert [step.get("used_before") for step in study["steps"]] == [410, None, None]
 
 
+def test_a_step_with_a_practice_plan_says_that_it_reads_two_halves(web_server, plans, tmp_path):  # noqa: F811
+    read = lambda plan, kind="judges": dict(title="Read", kind=kind, area="MNIST_Digits", status="completed", plan=plan, records=[])
+    practice, other = "MNIST-qwen4-first.validation.json", "MNIST-20000.validation.json"
+    (plans / practice).write_text(json.dumps(dict(development_only=True, manifest="m.jsonl", leak_checks={"practice_on_training_images": True})))
+    _record(tmp_path, 1, steps=[read(practice), read(other), read("gone.json"), read(practice, "final")])
+    [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
+    assert [step.get("halves") for step in study["steps"]] == [True, None, None, None]
+
+
 def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811
     def read(images, policies, **final):
         return dict(title="Read", kind="final", area="Generative_AI", status="completed", split_fingerprint=images, records=[dict(kind="final", id="f")],
