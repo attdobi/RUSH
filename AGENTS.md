@@ -14,6 +14,8 @@ A person who burns a hand on a stove does not learn "blue rings cause pain". The
 
 **Before you design, change, start or report an experiment, read the [rules for every experiment](docs/COORDINATION.md#experiment-rules).** They are the owner's. In short: the start and the baseline are the simple, generic question of the use case, the same for every model, with nothing written by hand. One method for every model, fixed before any result. A graph and a tree get credit only for what they repair beyond similar labeled examples. No side test without the owner's word, not even a free one. Labels come from models on our own cards, no paid ones for now.
 
+**How a graph and a tree grow, step by step,** is in [docs/GROWTH-ALGORITHM.md](docs/GROWTH-ALGORITHM.md), with what is known to be weak and an open place for the next method. The method is under review. Do not change it or its code before the owner has settled the next one, and then change that page in the same change.
+
 ## Split work by responsibility
 
 | Specialist | Files to own | Check before handoff |

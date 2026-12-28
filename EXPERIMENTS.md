@@ -397,7 +397,7 @@ This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds
 | On top of them six hard cases | 25,940, 98.7% | 739 / 9 |
 
 - **378 mistakes are left, and a line or a question can repair at most 225 of them,** 151 in training and 74 in validation. There the right label is one of the two in question. Another 93 are in doubt between two wrong labels, and 60 are never in doubt.
-- **So December's digits are enough.** The 225 are 12.3% of the digits in doubt (95% range 10.8 to 13.9), and [the rule fixed before the run](docs/COORDINATION.md#in-reach) asks for more digits only below 11%. That holds for every model alike.
+- **So December's digits are enough.** The 225 are 12.3% of the digits in doubt (95% range 10.8 to 13.9), and [the rule fixed before the run](docs/COORDINATION.md#in-reach) asks for more digits only below 11%. That holds for every model alike. *Corrected later that day:* the rule looked at a whole round of growth. To judge a single line or question they are [not enough](docs/GROWTH-ALGORITHM.md#validation-size).
 - **Most of them go one way.** Qwen 4 says 6 for 52 zeros, 16 eights and 15 fives, and 2 for 35 sevens. These four make up more than half of the 225.
 - **Hard cases help a little after all.** They get 87 digits right that similar digits alone get wrong, and lose 47 (p 0.0007). In the small test it was 10 and 9. [The method](docs/COORDINATION.md#frozen-method) was frozen without them before this was known, and it stays that way for every model.
 - **Three digits have no first answer** and count as wrong. No request was lost.

@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). **Before the next model, the way to grow is being settled:** [how it works today, step by step, and what is weak in it](docs/GROWTH-ALGORITHM.md). Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -1746,3 +1746,19 @@ These three came after pull request 89, on the same branch.
 - **The plan for Jev** now names [two ways](docs/COORDINATION.md#cheaper-writer): the paid writer as before, or a free one on our own cards with one more run as its control. The owner decides, nothing of it is approved.
 
 **Left.** As in [the entry above](#first-half-done).
+
+### 28 December 2026 · How the graph and the tree grow, on one page
+
+<a id="growth-algorithm"></a>Same thread and branch. Docs and one small test, no run.
+
+**The owner's word, 28 December, 11:39 and 11:43 UTC.** The way to grow is settled before the next model. It has to be one standard algorithm. Every learned rule is one change of the graph: a node, an edge, or a split into a new node. A validation set that is big enough has to judge it, for the graph and for the tree. And the technical details of the algorithm belong in a file of their own.
+
+- **The file is [docs/GROWTH-ALGORITHM.md](docs/GROWTH-ALGORITHM.md).** It describes the method exactly as it ran on 28 December: the steps, what creates a node, an edge and a split, how texts are written, chosen and accepted, the sizes, limits and stops, and where the graph and the tree differ. It lists twelve weak points and has [an open place for the new method](docs/GROWTH-ALGORITHM.md#new-method). `tests/test_growth_algorithm.py` compares its numbers with the code.
+- **Correction: December's validation digits were not enough.** [The size check](docs/COORDINATION.md#first-half-result) had asked how often a whole round is kept, and never whether one line or one question can be judged by itself. The Codex session found this. Counted from the free first half, one good line needs about 8,300 validation digits for 0 and 6, 19,000 for 2 and 7, and 30,000 to 57,000 for the next four pairs. With all free digits, single changes can be judged for four pairs of digits ([the table](docs/GROWTH-ALGORITHM.md#validation-size)).
+- **Good to know:** the nodes and edges of the graph have no effect on any answer. Only the words of a kept line would reach the model, and none was kept.
+- **Who does what.** The Codex session drafts the new method and counts the graph's eight lines one by one. This thread checks that count against the raw answers and reads the draft for fairness. An industry review, how others grow and accept rules, is being written in `docs/INDUSTRY-REVIEW.md` on a branch of its own.
+
+**Left.**
+
+- The final reading is still running. After it, this thread counts the final digits once more, and the result goes into [EXPERIMENTS.md](EXPERIMENTS.md).
+- The count of the eight lines and the review of the draft. Then the owner settles the method. Until then there is no run, no code for a new method and no next model.
