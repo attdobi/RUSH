@@ -1728,7 +1728,7 @@ These three came after pull request 89, on the same branch.
 - **Result:** on 26,278 digits the simple question gets 25,210 right, and with a second look beside six similar labeled digits it is 25,900. 378 mistakes are left, 225 of them in reach of a line or a question. [All numbers](EXPERIMENTS.md#qwen-4-decembers-digits).
 - **Size:** that is 12.3% of the digits in doubt, and [the rule](docs/COORDINATION.md#first-half-result) asks for more digits only below 11%. So the growth takes December's 18,068 training and 8,210 validation digits, for every model alike.
 - **Counted three times:** with `python -m scripts.compare_looks`, on the machine from the stored answers, and once more in this thread from the raw answers with a lookup of its own. All agree.
-- **The growth runs since 10:34 UTC,** started by the Codex session, one time: `mnist-qwen4-growth`, record `study-20261228T103436-96e028`, at most $10. Both cards are its own until it has ended. This thread has read what differs from commit `71c205c1`: [only what happens when something fails](docs/COORDINATION.md#guards-before-the-start). The comparison stays fair, and this thread touches nothing.
+- **The growth ran from 10:34 UTC** ([it has ended](#both-forms-count)), started by the Codex session, one time: `mnist-qwen4-growth`, record `study-20261228T103436-96e028`, at most $10. Both cards are its own until it has ended. This thread has read what differs from commit `71c205c1`: [only what happens when something fails](docs/COORDINATION.md#guards-before-the-start). The comparison stays fair, and this thread touches nothing.
 
 **Left.**
 
@@ -1760,5 +1760,27 @@ These three came after pull request 89, on the same branch.
 
 **Left.**
 
-- The final reading is still running. After it, this thread counts the final digits once more, and the result goes into [EXPERIMENTS.md](EXPERIMENTS.md).
-- The count of the eight lines and the review of the draft. Then the owner settles the method. Until then there is no run, no code for a new method and no next model.
+- Both counts are done, and [the next steps](#both-forms-count) stand below.
+
+### 28 December 2026 · The first growth has ended, and the pages count both forms
+
+<a id="both-forms-count"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Page and counting code, no run. **Not live:** it needs a site release, and each release needs the owner's yes.
+
+**Where the experiment stands.** The growth with Qwen 4 (`study-20261228T103436-96e028`) and its final reading have ended, for $1.09 of $10. The graph kept no line, the tree kept three questions ([the rounds](docs/GROWTH-ALGORITHM.md#first-run)). Both sessions have counted the final answers from the raw records. **The scores on the final digits stay out of the repository until the owner has reviewed them.**
+
+**What was wrong on the pages,** found when the graph came back empty:
+
+- **The tree's p was half of what it should be.** The graph and the tree are tested together, so both comparisons count in the correction. A form that had kept nothing was not read and was left out. Now it counts with p = 1, in new readings (`scripts/run_pair_final.py`) and in the ones on record (`_count_both_forms` in `pipeline/web/studies.py`).
+- **An empty graph was shown as one kept rule.** What it had kept is the second look it grew on, and that is no rule. The pages say now that it kept no rule and answers like similar labeled digits alone, with that score in its row.
+- **"Beat" and "did not beat" were too short.** Without proof the headline says "did not surely beat similar digits alone".
+
+**Checked:** page tests for a study in which one form or both kept nothing, Python tests for the correction, and the owner's record on a copy of the site.
+
+**What comes next.** The owner has said more about [the next way to grow](docs/GROWTH-ALGORITHM.md#new-method), and allowed the code and a one-page plan for the next test on 28 December, 13:36 UTC. The Codex session writes the core of the method. This thread builds what connects it to RUSH: asking the models, the record, the start from the Run page and the pages, first with stand-ins only. That goes into a pull request of its own.
+
+**Left.**
+
+- The owner's review of the final result. Then it goes into [EXPERIMENTS.md](EXPERIMENTS.md) and [the table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence).
+- The owner's yes for a release of these pages. The build that was prepared before (`07da536`) is replaced and must not go live.
+- The guards for failed requests have to come to `main`. They are the Codex session's work.
+

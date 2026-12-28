@@ -2,7 +2,7 @@
 
 **Version 1, as it ran for the first time on 28 December 2026,** with Qwen 4 on digits: the code of commit `71c205c1`, plus [the guards](COORDINATION.md#guards-before-the-start) for failed requests. This page describes it step by step, for the graph and the tree together. It says what the code does today and proposes nothing. Where the method is known to be weak, that is marked, and [all weak points](#weak-points) stand in one list.
 
-**The method is under review. Nothing grows until the owner has settled the next one.** Its place is [at the end of this page](#new-method), and it is still empty. How other groups grow and accept rules is the subject of an industry review of its own, `docs/INDUSTRY-REVIEW.md`, which is being written.
+**The method is under review. Nothing grows until the owner has settled the next one.** Its place is [at the end of this page](#new-method), and it is still empty. How other groups grow and accept rules is in an industry review of its own, `docs/INDUSTRY-REVIEW.md` ([pull request 94](https://github.com/attdobi/RUSH/pull/94)).
 
 [In short](#in-short) · [What goes in](#inputs) · [Before anything is learned](#before) · [One round](#round) · [Nodes, edges and splits](#nodes) · [Where the two differ](#differences) · [When growth stops](#stopping) · [The final digits](#final) · [The first run](#first-run) · [Weak points](#weak-points) · [How many validation digits one change needs](#validation-size) · [The new method](#new-method) · [In the code](#code)
 
@@ -10,6 +10,10 @@
 ## In short
 
 A model answers the simple question about every digit. A lookup without a model finds the answers that may be wrong. The model looks at those digits again, beside six similar labeled ones. What it still gets wrong is what the graph and the tree learn from. A second model, the writer, sees such mistakes from one half of the training digits. For every two digits that get mixed up it writes three texts: lines for the graph, yes/no questions for the tree. The other half of the training digits picks the best text for each two digits, or none. Then the validation digits decide once, on all the picked texts together.
+
+**What grows are the texts that stay, and nothing else.** The code also writes nodes and edges for all pairs that were ever in doubt. That is an index, made by the program itself. The model never reads it, nobody checks it, and it is not growth. In the first run no line stayed, so **the learned graph has no node and no edge,** and the tree has three learned questions.
+
+**Recall and false alarms do not steer it.** They are the owner's two goals, for the graph and for the tree. But a text is picked and kept because it repairs more than it spoils. The two rates are only a limit on the side, as averages over the ten digits, and [the limit is too wide to matter](#rates).
 
 ```mermaid
 flowchart TD
@@ -32,6 +36,8 @@ flowchart TD
 - **In reach.** A wrong answer whose right label is one of the pair. A text about the two is not made for any other mistake. With a line in the graph the model may still name any digit, so it could repair one by luck. In the first run that happened in none of 66 such readings.
 - **Repaired and spoiled.** Wrong answers that turn right, and right ones that turn wrong. A wrong answer that turns into another wrong one counts as neither.
 - **Place.** Where a text applies. In the graph it is a pair, in the tree a branch.
+
+The design of the next version is being written with the owner. It says *drafter* for the writer, *rule* for a text that stays, and *swap* for turning the answers of a branch around.
 
 <a id="inputs"></a>
 ## What goes in
@@ -106,7 +112,7 @@ It never gets a reason, a confidence, a file name or the six similar digits that
 <a id="choosing"></a>
 ### Choosing, on the other training half
 
-The model reads the digits in doubt of the other half once with every text. The best text of a place is the one with the highest number of repaired minus spoiled answers. That number has to be above zero. Of two equal texts the one that spoils less wins, then the first. There is no test for chance here.
+The model reads the digits in doubt of the other half once with every text. The best text of a place is the one with the highest number of repaired minus spoiled answers. That number has to be above zero. Recall and false alarms are not looked at here. Of two equal texts the one that spoils less wins, then the first. There is no test for chance here.
 
 **For a question this also settles what yes and no stand for:** one label of the pair each, whichever way around gets more of these digits right. If both ways are equal, no keeps the label that the branch had.
 
@@ -119,7 +125,7 @@ The validation digits are read once, with all picked texts of the round at the s
 2. **Against the step before,** over all 8,210 digits: recall and the rate of false alarms, each as the average over the ten digits, may get worse by at most 0.03, or by one digit if that is more. At least one of the two has to get better.
 3. **Against the simple question** the same tolerance holds, and not both may be worse.
 
-In practice only the first point decides on digits, because 0.03 of the recall is about 250 of them. This is the least that passes it:
+In practice only the first point decides on digits ([why](#rates)). This is the least that passes it:
 
 | Spoiled | Repaired, at least | p |
 | ---: | ---: | ---: |
@@ -132,6 +138,35 @@ In practice only the first point decides on digits, because 0.03 of the recall i
 
 What every single text repaired and spoiled is on record. It has no say in the decision.
 
+<a id="rates"></a>
+### Recall and false alarms, digit by digit
+
+**The two rates never decided anything, for the graph or for the tree.**
+
+- **0.03 is far too wide for digits.** It is 246 missed digits, or 2,217 false alarms. After the second look only 129 validation digits were still wrong, and only the 597 in doubt could change at all.
+- **The limit from the start is measured from the wrong place.** It compares with the simple question, 236 right answers below the point where growth begins.
+- **Only the averages count.** Nobody looks at a single digit, and nothing is recorded for one.
+
+For most changes the averages say the same as repaired minus spoiled. A repaired digit is one miss less for its own label and one false alarm less for the label it had been given. With as many digits of each kind, both averages move together. For one digit they part, and on photos, where one label is far more common, the averages part as well.
+
+Counted from the stored answers to the 8,210 validation digits, 821 of each. *Turned* means that the answers of four branches are turned around without a question ([weak point 11](#weak-points)):
+
+| Digit | Missed: simple question | Second look | Tree | Turned | False alarms: simple question | Second look | Tree | Turned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 51 | 25 | 11 | 7 | 9 | 0 | 0 | 7 |
+| 1 | 24 | 4 | 4 | 4 | 7 | 5 | 5 | 5 |
+| 2 | 17 | 8 | 9 | 14 | 134 | 22 | 17 | 17 |
+| 3 | 8 | 7 | 7 | 7 | 35 | 10 | 10 | 10 |
+| 4 | 10 | 3 | 3 | 3 | 30 | 16 | 16 | 16 |
+| 5 | 30 | 14 | 10 | 9 | 8 | 8 | 10 | 10 |
+| 6 | 19 | 3 | 4 | 12 | 85 | 40 | 21 | 12 |
+| 7 | 99 | 9 | 4 | 4 | 21 | 7 | 8 | 13 |
+| 8 | 77 | 35 | 35 | 32 | 8 | 8 | 8 | 10 |
+| 9 | 30 | 21 | 21 | 21 | 27 | 12 | 12 | 12 |
+| Average rate | 4.45% | 1.57% | 1.32% | 1.38% | 0.493% | 0.173% | 0.145% | 0.152% |
+
+The graph kept no line, so it stands at the second look. Turning the answers around shows what the averages hide: both get better, and still the 6 is missed 12 times instead of 3, and the 2 14 times instead of 8.
+
 <a id="next-round"></a>
 ### What the next round starts from
 
@@ -139,6 +174,8 @@ If the texts stay, the new answers count from now on, on validation and on both 
 
 <a id="nodes"></a>
 ## Nodes, edges and splits
+
+**What the code calls nodes and edges is mostly not learned.** Only a kept line or a kept question is. The rest is an index that the program writes down by itself:
 
 | When | Graph | Tree |
 | --- | --- | --- |
@@ -149,9 +186,9 @@ If the texts stay, the new answers count from now on, on validation and on both 
 | A node is split | Never. There is no such step | Every kept question is a split |
 | Something is changed or taken away | Never | Never |
 
-**No node and no edge changes an answer by itself.** The pair of a digit comes from its answer and the lookup. The six labeled digits beside it come from the lookup too, and the training digits that a pair's node lists are not the ones the model sees. Only the words of a kept line would reach the model. So the size of the graph says where the model gets mixed up, and nothing about what it has learned.
+**No node and no edge of the index changes an answer.** The pair of a digit comes from its answer and the lookup. The six labeled digits beside it come from the lookup too, and the training digits that a pair's node lists are not the ones the model sees. Only the words of a kept line would reach the model. So the size of the index says which pairs were ever in doubt, also where the model's answer had been right, and nothing about what it has learned.
 
-After the first run the graph has 54 nodes and 96 edges: the question, ten digits, 43 of the 45 pairs, and no line. The tree has 23 nodes and 22 edges, and three of its splits are learned questions.
+**After the first run the learned graph is empty: no node and no edge.** The index has 54 nodes and 96 edges: the question, ten digits, 43 of the 45 pairs. The site still shows it as the graph. The tree has 23 nodes and 22 edges, and three of its splits are learned questions. The others only say which two digits are in doubt.
 
 <a id="differences"></a>
 ## Where the two differ
@@ -203,12 +240,12 @@ They are read once, when the graph and the tree have both ended. The model answe
 
 The two main comparisons are the graph and the tree, each against similar digits alone, digit by digit with the exact two-sided test. A form that has kept no text is not read. Its answers are those of similar digits alone.
 
-**They are always corrected for two comparisons (Holm), also when one form has kept no text.** That one then counts with p = 1, so the p of the other doubles. The Codex session's own count does it this way, fixed before the start, and it is the one that decides. The site corrects only over the forms it has read. So with an empty graph it shows half of that p for the tree.
+**They are always corrected for two comparisons (Holm), also when one form has kept no text.** That one then counts with p = 1, so the p of the other doubles. This was fixed before the start. The final reading and the site count both forms since 28 December. Until then an empty graph was left out, and the tree showed half of its p.
 
 <a id="first-run"></a>
 ## The first run
 
-Qwen 4, 28 December 2026, `study-20261228T103436-96e028`. These are the rounds of growth. The final digits are not in here: the result goes into [EXPERIMENTS.md](../EXPERIMENTS.md) once the study has ended and has been counted twice.
+Qwen 4, 28 December 2026, `study-20261228T103436-96e028`. These are the rounds of growth. The final digits are not in here. The study has ended and has been counted twice, and its result goes into [EXPERIMENTS.md](../EXPERIMENTS.md) after the owner's review.
 
 | Round | Places with texts | Texts | Picked in training | Validation digits asked | Repaired / spoiled | Decision |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -228,7 +265,7 @@ Known on 28 December, from the code and from the first run.
 
 1. **All picked texts of a round stand or fall together.** A good line can be dropped because of bad ones beside it, and a useless question can stay because of good ones. Of the tree's three kept questions, repaired and spoiled 14 / 0, 5 / 1 and 4 / 1, only the first would pass the same check alone. The other two are not proven, which does not mean that they are useless.
 2. **A single text changes too few validation digits to be judged.** The eight picked lines of the graph turned 21 answers in all, ten to right and eleven to wrong. [What it would take](#validation-size).
-3. **Nodes and edges come without a check, and they do nothing.** The 43 pairs were added at once. Three validation digits are in doubt between two labels that have no node, and they got their second look like all others.
+3. **The index looks like a graph and is none.** Its nodes and edges come without a check, no answer depends on them, and the model never reads them. The 43 pairs were added at once. Three validation digits are in doubt between two labels that have no node, and they got their second look like all others.
 4. **The graph knows one kind of learned change, a line.** It cannot split a node, and an edge cannot carry anything learned.
 5. **Nothing is ever taken away again.** A text that turns out to do harm later stays.
 6. **The same digits decide again and again.** Each form may be tested up to four times on the same 8,210 validation digits, for the second look and three rounds, each time at 0.05 and without a correction. In training the writer sees how its refused texts did, and in round 3 the half that chose in round 1 chooses again. Within a round writing and choosing are strictly apart. Over three rounds they are not.
@@ -236,9 +273,10 @@ Known on 28 December, from the code and from the first run.
 8. **Each digit is read once with a text.** Some answers change from one reading to the next without a reason, and that counts as the text's doing.
 9. **The same few digits come back.** Over its three rounds the graph's ten repaired answers were seven different digits, and its eleven spoiled ones six.
 10. **Most pairs never get a text.** Only five to seven of the 45 had enough mistakes in a round of the graph, and three to five branches in a round of the tree.
-11. **A question can win without being a good question.** Its yes and no get their labels from counts. So in a branch that is mostly wrong, even a question that means nothing can win, by turning the answer around. Counted on all training digits and without any question, that repairs 31 validation digits and spoils 15, at four branches. Repaired minus spoiled, the question against turning alone: 14 against 11 at 0 and 6, 4 against -1 at 2 and 7, 3 against 4 at 5 and 6, 2 against 2 at 6 and 8. So two of the four picked questions added nothing.
+11. **A question can win without being a good question.** Its yes and no get their labels from counts. So in a branch that is mostly wrong, even a question that means nothing can win, by turning the answer around. Counted on all training digits and without any question, that repairs 31 validation digits and spoils 15, at four branches. Repaired minus spoiled, the question against turning alone: 14 against 11 at 0 and 6, 4 against -1 at 2 and 7, 3 against 4 at 5 and 6, 2 against 2 at 6 and 8. So two of the four picked questions added nothing. The information gain says the same: how many bits less uncertain the right label is once the answers to a question are known, for all digits of its branch together. It is 11.0 at 0 and 6, 7.0 at 2 and 7, 0.5 at 5 and 6 and 0.0 at 6 and 8. For the graph's eight picked lines, counted the same way from the model's answer without and with the line, it is -2.2 in all. Turning a whole branch around always gains zero.
 12. **A question that does not apply still decides.** The model is told to answer no then, and for two of the four picked questions no stands for the other label, not for the one the branch had. So such a digit does not keep its answer.
 13. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
+14. **It does not aim at the two goals.** More recall and fewer false alarms are only a limit on two averages, too wide to matter, and never looked at for a single digit ([the figures](#rates)).
 
 <a id="validation-size"></a>
 ## How many validation digits one change needs
@@ -294,8 +332,16 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 
 **What the owner has asked for so far,** 28 December 2026:
 
+- More recall and fewer false alarms, both at once and said openly, for the graph and for the tree. That was the goal from the beginning.
 - One standard algorithm, the same for every model and every use case.
+- The nodes and the relationships of the graph are its rules. What the program adds by itself is not part of the graph.
 - Every learned rule is one change of the graph: a node, an edge, or a split into a new node.
+- The tree learns simple yes/no questions that lead to a fixed outcome. The document has to cover both, with pros and cons, and with the information gain of each.
+- Terms with one clear meaning, and a review of the whole design before anything runs.
+- The graph is more than repairs. It also learns what tells two labels apart where the model is right already. It builds on the simple question and has to help.
+- The natural groups of a task are its headings. For digits these are the ten digits and what lies between them, for AI photos themes such as medical exceptions.
+- What a change may cost is a fixed number of images in 1,000, not a share. Its size is open.
+- An agent may plan the changes. It proposes and never approves.
 - What each change repairs and what it spoils is looked at by itself.
 - A validation set that is big enough for that, for the graph and for the tree.
 
