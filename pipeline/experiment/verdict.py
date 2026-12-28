@@ -148,6 +148,17 @@ def compare(truth: Mapping[str, str], before: Sequence[Answers], after: Sequence
     return out
 
 
+def unchanged(row: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``compare`` says of a policy that answers like the first one in ``row``, on the same digits.
+
+    A policy that learned nothing is not read again, but its comparison was planned and counts in its family.
+    """
+    change, low, high = paired_interval([[0]] * row["n"])
+    return {**{key: row[key] for key in ("n", "readings", "right_before", "missing_before", "requests")},
+            "right_after": row["right_before"], "missing_after": row["missing_before"], "fixed": 0, "broken": 0,
+            "gain": 0.0, "p": 1.0, "accuracy": {"change": change, "low": round(low, 6), "high": round(high, 6)}}
+
+
 def holm(p_values: Sequence[float]) -> list[float]:
     """Holm's adjusted p values, in the order given."""
     order = sorted(range(len(p_values)), key=lambda i: p_values[i])
@@ -235,4 +246,4 @@ def decide(comparisons: Mapping[str, Mapping[str, Any]], *, alpha: float = ALPHA
 
 
 __all__ = ["ALPHA", "MAX_LOSS", "BETTER", "MAYBE_BETTER", "MAYBE_WORSE", "WORSE", "NO_ANSWER",
-           "compare", "decide", "flip_p", "holm", "paired_interval", "rate_range"]
+           "compare", "decide", "flip_p", "holm", "paired_interval", "rate_range", "unchanged"]

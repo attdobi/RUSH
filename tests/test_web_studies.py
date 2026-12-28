@@ -390,6 +390,29 @@ def test_a_step_with_a_practice_plan_says_that_it_reads_two_halves(web_server, p
     assert [step.get("halves") for step in study["steps"]] == [True, None, None, None]
 
 
+def test_a_form_that_kept_nothing_counts_as_a_comparison_in_older_readings(web_server, plans, tmp_path):  # noqa: F811
+    row = dict(n=4000, readings=1, requests=4000, right_before=3800, right_after=3809, missing_before=0, missing_after=1,
+               fixed=13, broken=4, gain=9.0, p=0.049042, p_adjusted=0.049042, verdict="better", why="more images right",
+               accuracy=dict(change=0.00225, low=0.0002, high=0.0043))
+    other = "second look, six similar digits and hard cases"
+    read = lambda learned, rows: dict(title="Read", kind="final", area="MNIST_Digits", status="completed", records=[
+        dict(kind="final", id="final-1")], final=dict(policies=[dict(name=name, learned=n) for name, n in learned.items()],
+                                                      against_second_look=rows, against_level_0=rows, against_vote=rows))
+    _record(tmp_path, 1, steps=[read({"graph": 0, "tree": 3}, {"tree": row}), read({"graph": 2, "tree": 3}, {"tree": row}),
+                                read({"graph": 0, "tree": 3}, {"tree": row, other: row}), read({"graph": 0, "tree": 0}, {})])
+    found = [step["final"] for step in _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]]
+    for name in ("against_second_look", "against_level_0"):
+        tree, graph = (found[0][name][arm] for arm in ("tree", "graph"))
+        assert (tree["verdict"], tree["p_adjusted"], tree["fixed"]) == ("no answer", 0.098084, 13)
+        assert (graph["right_before"], graph["right_after"], graph["fixed"], graph["p"]) == (3800, 3800, 0, 1)
+        # A graph that kept rules and was not read yet is no comparison, nor is one that may have grown on another look.
+        assert found[1][name] == {"tree": row} and found[2][name] == {"tree": row, other: row} and not found[3][name]
+    # What was compared besides stays as the reading wrote it, and so does its file.
+    assert found[0]["against_vote"] == {"tree": row}
+    assert json.loads(next(tmp_path.glob("data/studies/*/study.json")).read_text())["steps"][0]["final"][
+        "against_second_look"] == {"tree": row}
+
+
 def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811
     def read(images, policies, **final):
         return dict(title="Read", kind="final", area="Generative_AI", status="completed", split_fingerprint=images, records=[dict(kind="final", id="f")],

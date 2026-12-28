@@ -21,8 +21,10 @@ learned has to beat that, too (``against_vote``). Level 0 is the second look beh
 anything was learned. It stands beside what comes after it (``against_level_0``) and beside what needs less than it
 (``level_0_against``).
 
-A graph or tree that kept no words is not read. The record is ``data/final-readings/<id>/final.json``, as for any final
-reading (``run_final_reading.py``), with every answer in ``answers.json``.
+A graph or tree that kept no words is not read: its answers are those of the second look alone. Its comparison with that
+look and with level 0 still counts when these are corrected for several tests, because both were planned before anything
+grew. Otherwise the other form would pass at half of its p value. The record is ``data/final-readings/<id>/final.json``,
+as for any final reading (``run_final_reading.py``), with every answer in ``answers.json``.
 
     python scripts/run_pair_final.py --area MNIST_Digits --split-plan FINAL-PLAN --manifest MANIFEST \\
         --models local/qwen4-35b-a3b --policy graph=exp-... --policy tree=texp-... --memory PLAN \\
@@ -171,14 +173,18 @@ class Reading:
             primary=self.judge.name, grew={one["name"]: one["learned"] > 0 for one in self.policies}))
         level_0, base = LOOKS[LEVEL_0], LOOKS[self.args.grew_on]
         grown = [one["name"] for one in self.policies]
-        for name, pairs in (
-                ("against_second_look", {arm: (base, arm) for arm in grown}),
-                ("against_overruled", {arm: (OVERRULED.format(base), arm) for arm in grown}),
-                ("against_vote", {arm: (VOTE, arm) for arm in dict.fromkeys((LOOKS["hard"], base, *grown))}),
-                ("against_level_0", {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
-                ("level_0_against", {other: (other, level_0) for other in (
+        # Both forms count in the two main comparisons, whatever they kept.
+        same = {one["name"]: self.said[base] for one in self.policies if not one["learned"] and base in self.said}
+        both = same | self.said
+        for name, said, pairs in (
+                ("against_second_look", both, {arm: (base, arm) for arm in grown}),
+                ("against_overruled", self.said, {arm: (OVERRULED.format(base), arm) for arm in grown}),
+                ("against_vote", self.said, {arm: (VOTE, arm) for arm in dict.fromkeys((LOOKS["hard"], base, *grown))}),
+                ("against_level_0", both,
+                 {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
+                ("level_0_against", self.said, {other: (other, level_0) for other in (
                     LOOKUP, VOTE, LOOKS["named"], LOOKS["random"])})):
-            if found := final.verdicts(self.truth, self.said, pairs, self.task):
+            if found := final.verdicts(self.truth, said, pairs, self.task):
                 self.state[name] = found
         self.save()
 

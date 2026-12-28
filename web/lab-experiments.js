@@ -110,13 +110,16 @@
     if (!step) return null;
     if (step.status !== 'completed') return { state: { running: 'growing', waiting: 'waiting' }[step.status] || 'stopped', learned: step.progress?.learned };
     if (!step.growth?.kept) return { state: 'nothing' };
-    if (Number.isInteger(v?.right_before)) return { state: 'grew', before: v.right_before, after: v.right_after, n: v.n, reader: one.final.primary_reader, verdict: v.verdict, fresh: true };
+    // What grows on a second look keeps that look first. It has a graph or tree to draw, also when no text was kept.
+    const bare = Boolean(step.growth.second_look) && step.growth.learned?.length === 0;
+    if (Number.isInteger(v?.right_before)) return { state: 'grew', bare, before: v.right_before, after: v.right_after, n: v.n, reader: one.final.primary_reader, verdict: v.verdict, fresh: true };
     const reader = one.final?.primary_reader || Object.keys(step.growth.before || {})[0];
     const [a, b] = [step.growth.before?.[reader], step.growth.after?.[reader]];
-    return a && b ? { state: 'grew', before: step.growth.second_look ?? a.right, after: b.right, n: a.n, reader } : { state: 'grew' };
+    return a && b ? { state: 'grew', bare, before: step.growth.second_look ?? a.right, after: b.right, n: a.n, reader } : { state: 'grew', bare };
   }
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
+  const taught = (r) => visible(r) && !r.bare;
   // The lab opens on one of these, and on any other run only when there is none.
   const worthOpening = (one, kind) => ['grew', 'growing', 'waiting'].includes(result(one, kind)?.state);
   const learnerOf = (one) => one?.record.learner;
@@ -133,7 +136,7 @@
   function score(one) {
     const [graph, tree] = [one.borrowed ? null : result(one, 'graph'), result(one, 'tree')];
     if ([graph, tree].some((r) => r?.state === 'growing')) return 'growing now';
-    const best = [graph, tree].filter((r) => r?.n).sort((a, b) => b.after - a.after)[0];
+    const best = [graph, tree].filter((r) => r?.n && !r.bare).sort((a, b) => b.after - a.after)[0];
     if (best) return `${count(best.before)} → ${count(best.after)} of ${count(best.n)} right${graph?.n && tree?.n && graph.after !== tree.after ? ` with the ${best === graph ? 'graph' : 'tree'}` : ''}`;
     if (one.graph || one.tree) return one.record.status === 'running' ? 'running now' : [graph, tree].some((r) => r?.state === 'stopped') ? 'stopped early' : one.borrowed ? 'the tree learned nothing' : 'nothing learned';
     // The learner's own score, as in the experiments that grew something.
@@ -150,6 +153,7 @@
     if (r.state === 'waiting') return `<b>${name}:</b> waiting to start.`;
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
     if (r.state === 'nothing') return `<b>${name}:</b> learned nothing.`;
+    if (r.bare) return `<b>${name}:</b> kept no ${kind === 'tree' ? 'question' : 'rule'}, so it answers like similar labeled digits alone.`;
     const duel = r.fresh && window.rushStudyVerdicts.duel?.({ final: one.final }), beaten = duel && duel.ahead === kind && !one[duel.behind] ? ` It beat the ${duel.behind} of an earlier study, which got ${count(duel.other)}.` : '';
     return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${!r.fresh ? 'validation' : one.method ? 'final' : 'new'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.${beaten}` : '';
   }
@@ -164,7 +168,7 @@
     return `?${window.rushAreaQuery(one.area)}${graph ? `&run=${encodeURIComponent(graph)}#lab` : tree ? `&tree=${encodeURIComponent(tree)}#policy-tree` : '&now=1#lab'}`;
   };
   const rulesOf = (one) => { const n = one.graph.growth?.learned?.length; return n ? `${count(n)} rule${n === 1 ? '' : 's'}` : 'rules'; };
-  const learnedSomething = (one) => ['graph', 'tree'].some((kind) => visible(result(one, kind)));
+  const learnedSomething = (one) => ['graph', 'tree'].some((kind) => taught(result(one, kind)));
 
   function render() {
     const mine = all.filter((one) => one.area === here);
@@ -237,7 +241,7 @@
     lab.toggleAttribute('data-tree-nothing', tried);
     if (!missing) return;
     const mine = all.filter((one) => one.area === here && one !== shown);
-    const has = (one, what) => visible(result(one, what)) && !(what === 'graph' && one.borrowed);
+    const has = (one, what) => taught(result(one, what)) && !(what === 'graph' && one.borrowed);
     const other = mine.find((one) => has(one, kind)) || mine.find(learnedSomething);
     const name = other && (other.rule ? title(other).replace(/^./, (c) => c.toLowerCase()) : learnedBy(other));
     const see = other ? `<a class="ui-btn ui-btn--primary" href="${esc(linkTo(other))}" data-lab-open="${esc(other.id)}">See a learned ${has(other, kind) ? kind : has(other, 'graph') ? 'graph' : 'tree'}${name ? `: ${esc(name)}` : `, ${shortDay(other.record.started_at)}`}</a>` : '';

@@ -213,24 +213,28 @@
   const FOUR = { 'simple question': ['The simple question', 'the baseline'], [ALIKE]: ['Six similar labeled digits alone', 'what a graph or a tree has to beat'], graph: ['The graph on top'], tree: ['The tree on top'] };
   // rows: [way, its right answers, how it does against the control, a note].
   function waysTable(caption, n, rows, below) {
-    const against = rows.some(([, , v]) => v), note = against ? 'Fixed / lost: digits that became right or wrong against similar digits alone. p: how likely chance alone is to do that.' : below;
+    const tried = rows.filter(([, , v]) => v).length, against = tried > 0;
+    const note = against ? `Fixed / lost: digits that became right or wrong against similar digits alone. p: how likely chance alone is to do that${tried > 1 ? ', corrected for two comparisons, the graph’s and the tree’s' : ''}.` : below;
     return `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">Way to ask</th><th scope="col">Right</th>${against ? '<th scope="col">Fixed / lost</th><th scope="col">p</th>' : ''}</tr></thead><tbody>${
       rows.map(([way, right, v, said = FOUR[way][1]]) => `<tr><th scope="row">${FOUR[way][0]}${v ? ` ${chip(v.verdict)}` : ''}<small>${said}</small></th><td>${Number.isInteger(right) ? `${count(right)}<small>${pct(right / n)}</small>` : '—'}</td>${
         !against ? '' : v ? `<td>${count(v.fixed)} / ${count(v.broken)}</td><td>${chance(v.p_adjusted ?? v.p).replace(/^p =? ?/, '')}</td>` : '<td></td><td></td>'}</tr>`).join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
   }
-  // The graph and the tree of such a comparison, and whether each beat similar digits alone.
+  // The graph and the tree of such a comparison, and whether each beat similar digits alone. One that kept nothing is
+  // not read. It answers like them, and its comparison counts in the correction all the same.
   const grownOf = ({ final: { policies, against_level_0: beside } }) => ['graph', 'tree'].map((arm) => policies?.find?.(({ name }) => name === arm)).filter(Boolean)
     .map(({ name, learned }) => ({ arm: name, learned, v: beside?.[name] }));
+  const WORD = { graph: 'rule', tree: 'question' };
   // What needs no words can explain a gain just as well.
   const unsure = ({ final }, arm) => ['against_overruled', 'against_vote'].filter((key) => final[key]?.[arm] && final[key][arm].verdict !== 'better')
     .map((key) => `${LOOKS[key]} (${count(final[key][arm].right_before)} right)`);
   function fourWays(step) {
     const { comparisons } = step.final, base = comparisons?.[ALIKE + SIMPLE];
     if (!step.final.level_0_against || !base) return '';
-    const grew = grownOf(step), word = { graph: 'rule', tree: 'question' }, open = grew.filter(({ arm, v }) => v?.verdict === 'better' && unsure(step, arm).length);
+    const grew = grownOf(step), open = grew.filter(({ arm, v }) => v?.verdict === 'better' && unsure(step, arm).length);
     const rivals = [...new Set(open.map(({ arm }) => list(unsure(step, arm))))];
     return `${waysTable(`Four ways to ask about the same ${count(base.n)} digits`, base.n, [['simple question', base.right_before], [ALIKE, base.right_after],
-      ...grew.map(({ arm, learned, v }) => [arm, v?.right_after, v, !learned ? 'it kept nothing, so there was nothing to read' : `${plural(step.kept?.[arm] || learned, word[arm])} kept${v ? '' : ', not read yet'}`])])}${
+      ...grew.map(({ arm, learned, v }) => (learned ? [arm, v?.right_after, v, `${plural(step.kept?.[arm] || learned, WORD[arm])} kept${v ? '' : ', not read yet'}`]
+        : [arm, base.right_after, v && { ...v, verdict: 'did not grow' }, `it kept no ${WORD[arm]}, so it answers like similar digits alone`]))])}${
       rivals.map((rival) => [rival, open.filter(({ arm }) => list(unsure(step, arm)) === rival)]).map(([rival, some]) => `<p>The ${some.map(({ arm }) => arm).join(' and the ')} did not surely beat ${rival}, so that may explain ${some.length > 1 ? 'both gains' : 'the gain'}.</p>`).join('')}`;
   }
   // What that says about one model, in one sentence.
@@ -239,8 +243,9 @@
     const the = (some, word = 'the') => some.map(({ arm }) => `${word} ${arm}`).join(' and ');
     if (unfinished(step)) return `${who} the final test is not finished`;
     if (won.length) return `${who} ${won.length < grew.length ? 'only ' : ''}${the(won)} beat similar digits alone${won.every(({ arm }) => unsure(step, arm).length) ? ', but a simpler change may explain it' : ''}`;
-    if (!kept.length) return `${who} ${the(grew, 'no')} grew`;
-    return `${who} ${kept.length > 1 ? 'neither the graph nor the tree beat' : `${the(kept)} did not beat`} similar digits alone${kept.length < grew.length ? `, and ${the(grew.filter((one) => !kept.includes(one)), 'no')} grew` : ''}`;
+    const none = grew.filter((one) => !kept.includes(one)).map(({ arm }) => `the ${arm} kept no ${WORD[arm]}`).join(' and ');
+    if (!kept.length) return `${who} ${none}`;
+    return `${who} ${kept.length > 1 ? 'neither the graph nor the tree surely beat' : `${the(kept)} did not surely beat`} similar digits alone${none ? `, and ${none}` : ''}`;
   }
   // Before the final test there are the digits that a graph and a tree learn from and are checked on. `record` is the
   // study that grows them, once it has begun.
@@ -259,10 +264,12 @@
   function secondLook(step) {
     const { against_second_look: words, against_overruled: turned, against_vote: vote, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
     const said = (rows) => rows.filter(([, v]) => v && heard(step, v)).map(([title, v]) => rowHtml(title, v)).join('');
+    // A graph or tree that kept nothing has no words. Its comparison is there only for the correction.
+    const own = (arm) => (step.final.policies?.find?.(({ name }) => name === arm)?.learned === 0 ? null : words?.[arm]);
     const VOTE = 'its first answer, outvoted by the seven most similar digits', HARD = 'second look, six similar digits and hard cases';
     const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': VOTE,
       'second look, told only the two labels': 'a second question that only names the two labels', 'second look, six digits drawn by chance': 'six labeled digits drawn by chance' };
-    const added = said([['The graph, against the same look without its lines', words?.graph], ['The tree, against the same look without its questions', words?.tree],
+    const added = said([['The graph, against the same look without its lines', own('graph')], ['The tree, against the same look without its questions', own('tree')],
       ['The graph, against overruling that look where it was mostly wrong in training', turned?.graph], ['The tree, against overruling that look where it was mostly wrong in training', turned?.tree],
       [`The graph, against ${VOTE}`, vote?.graph], [`The tree, against ${VOTE}`, vote?.tree]]);
     const itself = said([...Object.entries(ALONE).map(([name, title]) => [`Six similar digits, against ${title}`, alone?.[name]]),
@@ -407,8 +414,9 @@
     const { steps, kept: nodes, learned, before, after, depth, grown, second_look: alike } = step.growth || {};
     if (!steps) return words(step);
     const word = step.kind === 'tree' ? 'question' : 'rule';
-    // One question can sit in several branches of a tree, and counts once.
-    const kept = learned?.length || nodes;
+    // One question can sit in several branches of a tree, and counts once. What grows on a second look keeps that look
+    // first, which is no rule.
+    const kept = learned?.length || (alike && learned ? 0 : nodes);
     const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
       grown?.kept > nodes ? ` The largest tree on the way had ${plural(grown.questions || grown.kept, 'question')}${grown.depth ? ` and was ${grown.depth} deep` : ''}. ${kept ? 'The rest was not' : 'None of it was'} confirmed on validation images.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {

@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from pipeline import experiment as exp
-from pipeline.experiment import daily_limit
+from pipeline.experiment import daily_limit, verdict
 from pipeline.experiment.spend import Spend, SpendCount
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
@@ -372,6 +372,20 @@ def _best_start_readings(state: dict[str, Any]) -> None:
                 row.get("step"), row["reader"], row["policy"], row.get("reading")) == (index, best, "simple question", 1)), None)
 
 
+def _count_both_forms(final: dict[str, Any]) -> None:
+    """A graph and a tree are tested together, so both comparisons count in the correction, also that of a form that
+    kept nothing. It answers like the similar digits it grew on. Readings until 28 December 2026 left it out, which
+    gives the other form half of its p value (scripts/run_pair_final.py)."""
+    learned = {one["name"]: one.get("learned") for one in final.get("policies") or []}
+    for name in ("against_second_look", "against_level_0"):
+        rows = final.get(name) or {}
+        left_out = [arm for arm, kept in learned.items() if kept == 0 and arm not in rows]
+        # With another second look among the rows, the two may have grown on that one.
+        if left_out and rows and {*rows} <= {*learned}:
+            same = verdict.unchanged(next(iter(rows.values())))
+            final[name] = verdict.decide({**rows, **dict.fromkeys(left_out, same)})
+
+
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
     """Add what each graph or tree learned, and the remark written about its run after it ended.
     The remark also stands beside the final reading of the same rule."""
@@ -391,6 +405,7 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
             if run in remarks:
                 about[step["kind"]] = remarks[run]
         if step["kind"] == "final" and step["records"]:
+            _count_both_forms(step.get("final") or {})
             path = repo_root / "data/final-readings" / step["records"][-1]["id"] / "final.json"
             due, step["reads"] = _final_facts(path, path.stat().st_mtime_ns) if path.is_file() else (None, [])
             # One that stopped counts once the model that learns has read everything as often as agreed.

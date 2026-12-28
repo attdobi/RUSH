@@ -509,6 +509,11 @@ test('a graph and a tree that grew on a second look answer for what their words 
   assert.match(tree, /It did not surely beat the same second look without its words or overruling that look where it was mostly wrong, so that may explain the gain\./);
   assert.match(html, /<li><b>4 or 9:<\/b> <q>A 4 can be open\.<\/q>.*<li><b>3 or 5, 4 or 9:<\/b> <q>Is it round\?<\/q> Asked in 2 branches\..*<li><q>Look twice\.<\/q>/s);
   assert.doesNotMatch(await shown({}), /second look/);
+  // A graph that kept nothing has no words to compare. What it kept is the second look, which is no rule.
+  const none = await shown({ policies: [{ name: 'graph', learned: 0 }, { name: 'tree', learned: 1 }],
+    against_second_look: { graph: v(3877, 3877, 'no answer'), tree: v(3877, 3900, 'better') } }, []);
+  assert.doesNotMatch(none, /The graph, against the same look without its lines/);
+  assert.match(none, /The tree, against the same look without its questions<\/b><span class="ui-chip ui-chip--good">Better</);
 });
 
 test('a model on a computer of our own is not called an API', async () => {
@@ -594,6 +599,9 @@ test('the one method for every model stands first and apart, and never under the
   assert.match(host.innerHTML, /What a graph or a tree learned counts only for what it adds to similar labeled digits alone\./);
   assert.match(host.innerHTML, /claude-opus-5-6-low labels in place of the cheap models\./, 'only the larger model is a side test');
   assert.match(host.innerHTML, /7,792 → 8,014 of 8,210 validation images right.*<p>Similar labeled digits alone, without what was learned, got 7,947 of them right\.<\/p>/s);
+  const empty = step('graph', 3, { growth: { ...grew.growth, learned: [], after: { [qwen]: { right: 7947, n: 8210 } } } });
+  assert.match((await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies, records: [ran('grow', qwen, [empty], method)] }, { demo: 'mnist' })).host.innerHTML,
+    /Kept no rule in 4 iterations\.<\/p>.*7,792 of 8,210 validation images right.*Similar labeled digits alone, without what was learned, got 7,947 of them right\./s);
   assert.match(host.innerHTML, /One method for every model<\/th><\/tr><tr><th scope="row">Growing graphs<\/th><td>\$0(?:\.00)?<\/td><td>\$3(?:\.00)?<.*The earlier experiment<\/th><\/tr><tr><th scope="row">Growing graphs<\/th><td>\$0(?:\.00)?<\/td><td>\$2(?:\.00)?</s);
   // The other dataset has no such study, and keeps the names it had.
   assert.match((await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [], records: records.slice(1) }, { demo: 'mnist' })).host.innerHTML, /<h2 class="study-results">Results<\/h2>/);

@@ -483,10 +483,11 @@ test('the headline of the one method claims no more than the comparison with sim
   const flat = (after) => held('no answer', 3869, after, 9, 4);
   for (const [study, said, more] of [
     [method({ graph: flat(3874) }), 'With qwen4-35b-a3b only the tree beat similar digits alone'],
-    [method({ graph: flat(3874), tree: held('worse', 3869, 3800, 1, 70) }), 'With qwen4-35b-a3b neither the graph nor the tree beat similar digits alone'],
-    [method({ graph: flat(3874), tree: null, learned: [2, 0] }), 'With qwen4-35b-a3b the graph did not beat similar digits alone, and no tree grew', /The tree on top<small>it kept nothing, so there was nothing to read<\/small><\/th><td>—<\/td><td><\/td>/],
+    [method({ graph: flat(3874), tree: held('worse', 3869, 3800, 1, 70) }), 'With qwen4-35b-a3b neither the graph nor the tree surely beat similar digits alone'],
+    [method({ graph: flat(3874), tree: null, learned: [2, 0] }), 'With qwen4-35b-a3b the graph did not surely beat similar digits alone, and the tree kept no question',
+      /The tree on top<small>it kept no question, so it answers like similar digits alone<\/small><\/th><td>3,869<small>96\.7%<\/small><\/td><td><\/td><td><\/td>/],
     [method({ tree: null, learned: [2, 0] }), 'With qwen4-35b-a3b only the graph beat similar digits alone'],
-    [method({ graph: null, tree: null, learned: [0, 0] }), 'With qwen4-35b-a3b no graph and no tree grew'],
+    [method({ graph: null, tree: null, learned: [0, 0] }), 'With qwen4-35b-a3b the graph kept no rule and the tree kept no question'],
     [method({ vote: 'no answer' }), 'With qwen4-35b-a3b the graph and the tree beat similar digits alone, but a simpler change may explain it',
       /<p>The graph and the tree did not surely beat the vote of the seven most similar digits \(3,936 right\), so that may explain both gains\.<\/p>/]]) {
     const { top, card } = await page([study, baseline]);
@@ -498,6 +499,17 @@ test('the headline of the one method claims no more than the comparison with sim
   stopped.steps[2].status = 'stopped';
   Object.assign(stopped.steps[2].final, { readings_due: 1, verdicts: {} });
   assert.match((await page([stopped, baseline])).top.innerHTML, /<h3>With qwen4-35b-a3b the final test is not finished<\/h3>.*This test is not finished\./s);
+});
+
+test('a graph that kept nothing stands in the table as what it is: similar digits alone, without a verdict', async () => {
+  // The server adds its comparison, because both were planned and the correction counts both.
+  const empty = { ...held('no answer', 3869, 3869, 0, 0), p: 1, p_adjusted: 1 };
+  const { top } = await page([method({ graph: empty, tree: held('better, not proven', 3869, 3880, 14, 3), learned: [0, 3] }), baseline]);
+  assert.match(top.innerHTML, /The graph on top <span class="ui-chip">Did not grow<\/span><small>it kept no rule, so it answers like similar digits alone<\/small><\/th><td>3,869<small>96\.7%<\/small><\/td><td>0 \/ 0<\/td><td>1\.000<\/td>/);
+  assert.match(top.innerHTML, /p: how likely chance alone is to do that, corrected for two comparisons, the graph’s and the tree’s\.<\/p>/);
+  assert.match(top.innerHTML, /<h3>With qwen4-35b-a3b the tree did not surely beat similar digits alone, and the graph kept no rule<\/h3>/);
+  // One comparison needs no correction, and the note claims none.
+  assert.doesNotMatch((await page([method({ tree: null, learned: [2, 0] }), baseline])).top.innerHTML, /corrected for two comparisons/);
 });
 
 test('until its final test the one method shows what similar digits alone get, and what has grown so far', async () => {

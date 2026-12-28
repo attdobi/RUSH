@@ -354,6 +354,24 @@ test('the lab counts a run of the one method from what similar digits alone get,
   assert.equal(window.rushLabNames('exp-method').side, false);
 });
 
+test('a graph that kept only the second look it grew on is not said to have learned anything', async () => {
+  const qwen = 'local/qwen4-35b-a3b', beside = (right_after, verdict) => ({ right_before: 3869, right_after, n: 4000, verdict });
+  const one = { ...grew('MNIST_Digits', 'method', 1), learner: qwen, experiment: 'one method', started_at: '2026-12-28T19:00:00Z' };
+  const rates = { second_look: 7947, before: { [qwen]: { right: 7792, n: 8210 } }, after: { [qwen]: { right: 7947, n: 8210 } } };
+  Object.assign(one.steps[0].growth, rates, { learned: [] });
+  const more = { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (said) => said, unfinished: () => false } } };
+  const alone = await lab([one, baseline], { studies: learners, more });
+  assert.match(alone.host.innerHTML, /<b>Graph:<\/b> kept no rule, so it answers like similar labeled digits alone\./);
+  assert.match(alone.host.innerHTML, /selected>qwen4-35b-a3b’s rules · Dec 28 · nothing learned</);
+  // Its tree did learn. The score in the list is the tree's, and never names the empty graph as the better one.
+  one.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-method' }],
+    growth: { steps: 4, kept: 4, ...rates, after: { [qwen]: { right: 7968, n: 8210 } }, learned: [{ k: 2, text: 'Is it round?' }] } });
+  one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { primary_reader: qwen, against_level_0: { graph: beside(3869, 'no answer'), tree: beside(3880, 'better') } } });
+  const both = (await lab([one, baseline], { studies: learners, more })).host.innerHTML;
+  assert.match(both, /3,869 → 3,880 of 4,000 right with the tree</);
+  assert.match(both, /<b>Graph:<\/b> kept no rule, so it answers like similar labeled digits alone\..*<b>Tree:<\/b> qwen4-35b-a3b went from 3,869 to 3,880 of 4,000 final digits right \(better\)\./s);
+});
+
 test('a graph that learned nothing says so in place of a diagram', async () => {
   const { card, parts } = await lab([grew('MNIST_Digits', 'digits', 0, { remarks: { graph: 'Each rule broke as much as it fixed.' } }), baseline]);
   assert.match(card.innerHTML, /This graph learned nothing.*Each rule broke as much as it fixed\. So the judges still get only this question:/s);
