@@ -29,7 +29,7 @@ flowchart TD
 **Four words that this page uses:**
 
 - **In doubt.** The model's answer and the label of the most similar labeled digit differ. The two labels are the digit's *pair*, such as 2 and 7.
-- **In reach.** A wrong answer whose right label is one of the pair. No text about the two can repair any other mistake.
+- **In reach.** A wrong answer whose right label is one of the pair. A text about the two is not made for any other mistake. With a line in the graph the model may still name any digit, so it could repair one by luck. In the first run that happened in none of 66 such readings.
 - **Repaired and spoiled.** Wrong answers that turn right, and right ones that turn wrong. A wrong answer that turns into another wrong one counts as neither.
 - **Place.** Where a text applies. In the graph it is a pair, in the tree a branch.
 
@@ -41,11 +41,12 @@ flowchart TD
 | Labeled digits to look things up in | The most similar ones are found here. All of December's training digits | 20,000 |
 | Training | Mistakes to learn from, in two halves of 9,034 each. They are part of the 20,000 | 18,068 |
 | Validation | They decide on every round | 8,210 |
-| Final | Read once, after the graph and the tree have both finished growing | 4,000 |
+| Final | Every model reads them once, after its graph and its tree have both finished growing | 4,000 |
 
 - **The model that learns** reads one digit in each request, at 280 x 280 pixels. In the first run it is Qwen 4 35B A3B on our own cards, without thinking, at temperature 0.1 and with at most 2,048 tokens for an answer. A reply in which no answer can be read is asked for once more, one that was cut off at the limit is not. Then it counts as wrong. Nobody asks again because an answer is wrong.
 - **The writer** is GPT-6.3 Astra at high effort. It writes and never labels.
-- **For the next model only the model changes.** The digits, their halves, the lookup, the writer, the texts it gets, the checks, the limits and the seed (42) stay.
+- **The final digits are known.** Haiku read these 4,000 in December. That is why models can be compared on them, and why they are not a fresh test.
+- **For the next model only the model changes.** The digits, their halves, the lookup, the writer and its instructions, the checks, the limits and the seed (42) stay. The texts are new: each model gets those that were written from its own mistakes.
 
 <a id="before"></a>
 ## Before anything is learned
@@ -100,7 +101,7 @@ It never gets a reason, a confidence, a file name or the six similar digits that
 
 **What it gives:** three texts, each about another visible difference, and for each one sentence on its cause. The cause goes on record and no model reads it.
 
-**What is refused:** a text of more than 60 words or more than one line, one that names a single image, a file, a size or a format, and one that was told or tried there before. A line has to name at least one of the two digits. A question ends with a question mark, has at most 300 characters and may not ask for the label itself ("Is this a 7?"). If none of the three can be used, the writer hears why and tries once more.
+**What is refused:** a text of more than 60 words or more than one line, one that names a single image, a file, a size or a format, and one that was told or tried there before. A line has to name at least one of the two digits. A question ends with a question mark, has at most 300 characters and may not ask for the label itself ("Is this a 7?"). If none of the three can be used, the writer hears why and tries once more. With [the guards](COORDINATION.md#guards-before-the-start) that is the last try, and a failed connection uses up one of the two. A round without any usable text then passes without one. On `main`, where the guards are still missing, such a round is tried two more times, and then the run stops.
 
 <a id="choosing"></a>
 ### Choosing, on the other training half
@@ -161,19 +162,28 @@ After the first run the graph has 54 nodes and 96 edges: the question, ten digit
 | A text is | A line that tells the two apart | A yes/no question |
 | The model gets | The six similar digits, the simple question and all lines of the pair | The six similar digits and one question. Neither the simple question nor the questions before go along. If the question does not apply, the answer is no |
 | Who names the digit | The model, and it may name any | The branch. What yes and no stand for was counted on training digits |
-| It reaches | Every digit in doubt between the two, also the many that are right | Only those for which the second look gave one of the two labels |
+| It reaches | Every digit in doubt between the two, also the many that are right | Only one branch: those for which the second look gave one certain answer. That can also be a third digit, as it was for 27 of the 1,831 in doubt |
 | It can win without words | No | Yes. Where the model is mostly wrong, turning its answer around helps without any question. That is why the final digits have [a control](#final) for it |
 | No answer can be read | Wrong. The next kept line asks again | Wrong, and lost for all questions below |
 
-An example from the first run. In doubt between 0 and 6 are 50 validation digits, 31 of them right after the second look and 19 wrong and in reach. A line reaches all 50. A question for those that the model calls 6 reaches 25, and 18 of these are wrong.
+An example from the first run. In doubt between 0 and 6 are 50 validation digits, 31 of them right after the second look and 19 wrong and in reach. A line reaches all 50. A question for those that the model calls 6 reaches 25, and 18 of these are wrong. So the two were not asked the same thing: the line has 31 right answers to leave alone, the question seven.
+
+**A line moved the model less than a question did.** On the validation digits of all rounds:
+
+| | Mistakes in reach, repaired | Right answers, spoiled |
+| --- | ---: | ---: |
+| The eight picked lines | 10 of 38 (26%) | 11 of 352 (3%) |
+| The four picked questions | 26 of 31 (84%) | 3 of 15 (20%) |
+
+The answer to a question decides the label. A line is one more sentence beside six pictures, and the model still names the digit itself.
 
 <a id="stopping"></a>
 ## When growth stops
 
 - After three rounds, or earlier if no place has enough mistakes left.
 - When the second look has not passed. Then it does not start.
-- **At the writer's limit,** $5 for the graph and $5 for the tree. Before every request, also a repeated one, the writer sets aside what it could cost at most. If that is more than what is left, the growth ends with what it has kept ([how](COORDINATION.md#writer-limit)).
-- **When something is broken:** more than 2% of a reading's answers got lost, or no answer can be read for more than half of the digits. Then the run stops, and somebody has to look at it.
+- **At the writer's limit,** $5 for the graph and $5 for the tree. Before every request, also a repeated one, the writer sets aside what it could cost at most. If that is more than what is left, no more texts are written ([how](COORDINATION.md#writer-limit)). The round goes on with those it has, validation included, and is the last one.
+- **When something is broken:** more than 2% of a reading's answers got lost, and more than three, or no answer can be read for more than half of the digits. Then the run stops, and somebody has to look at it.
 
 Only digits in doubt are read, and only where a place has a text. A round reads those of one training half three times and those of validation once. If it is kept, it also reads those of the other half once.
 
@@ -186,12 +196,14 @@ They are read once, when the graph and the tree have both ended. The model answe
 | --- | --- | --- |
 | The simple question | | Where the model starts |
 | The label of the most similar digit | No | How far the lookup gets by itself |
-| The vote: where the seven most similar digits all have another label than the answer, theirs counts | No | What the lookup adds for free |
+| The vote: where the seven most similar digits all have the same label, and it is not the answer, theirs counts | No | What the lookup adds for free |
 | **Similar digits alone,** the second look | Yes | **The bar for the graph and the tree** |
-| The same, turned around: where the model was wrong more often than right in training, for the same pair and the same answer and at least three times, the other label counts | No | What a tree gains by counting alone, without its questions |
+| The same, turned around: if in training, for the same pair and the same answer, the other label was right more often than the answer, and at least three times, the other label counts | No | What a tree gains by counting alone, without its questions |
 | The graph and the tree | Yes | What their words add |
 
-The two main comparisons are the graph and the tree, each against similar digits alone, digit by digit with the exact two-sided test, corrected for two comparisons (Holm). A form that has kept no text is not read. Its answers are those of similar digits alone.
+The two main comparisons are the graph and the tree, each against similar digits alone, digit by digit with the exact two-sided test. A form that has kept no text is not read. Its answers are those of similar digits alone.
+
+**They are always corrected for two comparisons (Holm), also when one form has kept no text.** That one then counts with p = 1, so the p of the other doubles. The Codex session's own count does it this way, fixed before the start, and it is the one that decides. The site corrects only over the forms it has read. So with an empty graph it shows half of that p for the tree.
 
 <a id="first-run"></a>
 ## The first run
@@ -214,7 +226,7 @@ The second look had brought the validation digits from 7,845 to 8,081 right of 8
 
 Known on 28 December, from the code and from the first run.
 
-1. **All picked texts of a round stand or fall together.** A good line is dropped because of bad ones beside it, and a useless question stays because of good ones. Of the tree's three kept questions, repaired and spoiled 14 / 0, 5 / 1 and 4 / 1, only the first would pass the same check alone.
+1. **All picked texts of a round stand or fall together.** A good line can be dropped because of bad ones beside it, and a useless question can stay because of good ones. Of the tree's three kept questions, repaired and spoiled 14 / 0, 5 / 1 and 4 / 1, only the first would pass the same check alone. The other two are not proven, which does not mean that they are useless.
 2. **A single text changes too few validation digits to be judged.** The eight picked lines of the graph turned 21 answers in all, ten to right and eleven to wrong. [What it would take](#validation-size).
 3. **Nodes and edges come without a check, and they do nothing.** The 43 pairs were added at once. Three validation digits are in doubt between two labels that have no node, and they got their second look like all others.
 4. **The graph knows one kind of learned change, a line.** It cannot split a node, and an edge cannot carry anything learned.
@@ -224,7 +236,7 @@ Known on 28 December, from the code and from the first run.
 8. **Each digit is read once with a text.** Some answers change from one reading to the next without a reason, and that counts as the text's doing.
 9. **The same few digits come back.** Over its three rounds the graph's ten repaired answers were seven different digits, and its eleven spoiled ones six.
 10. **Most pairs never get a text.** Only five to seven of the 45 had enough mistakes in a round of the graph, and three to five branches in a round of the tree.
-11. **A question can win without being a good question,** because its yes and no get their labels from counts of the same digits. Without any question these counts already repair 31 validation digits and spoil 15. The questions repaired 23 and spoiled 2.
+11. **A question can win without being a good question.** Its yes and no get their labels from counts. So in a branch that is mostly wrong, even a question that means nothing can win, by turning the answer around. Counted on all training digits and without any question, that repairs 31 validation digits and spoils 15, at four branches. The three kept questions repaired 23 and spoiled 2.
 12. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
 
 <a id="validation-size"></a>
@@ -252,7 +264,14 @@ A good line repairs 45% and spoils 1%. A good question, at the largest branch of
 
 **So 8,210 digits were enough for one line on 0 and 6 and for one question on 0 and 6, and for hardly anything else.** The better the model starts, the fewer mistakes are left to judge a change by, and that is what makes the numbers so large.
 
-**What the free digits allow.** [40,000 digits of QMNIST](../HANDOFF.md#unread-images) are free. If 5,000 of them are kept for a fresh final set, 35,000 are left. That is enough to judge one line or one question at a time for four pairs: 0 and 6, 2 and 7, 5 and 6, 6 and 8. These hold 119 of the 225 mistakes in reach. For the other 41 pairs we have no set that is large enough. Reading 40,000 digits takes about seven hours on both cards and costs nothing. Before that, the digits need their roles: many of the 40,000 were written by the same people as the 5,000 that are [set aside for a final reading](../HANDOFF.md#unread-images).
+**What the free digits allow.** [40,000 digits of QMNIST](../HANDOFF.md#unread-images) are free, and 5,000 more are [set aside for a final reading](../HANDOFF.md#unread-images). Both come from the same 488 people, and each of them is in both. If the final digits are to come from other people than those that judge the changes, the people have to be divided first. That decides what can be judged one at a time:
+
+| Kept for the final digits | Left to judge by | Enough for one line on | Enough for one question on |
+| --- | ---: | --- | --- |
+| Half of the people | 20,000 | 0 and 6, just about 2 and 7 | 0 and 6, 2 and 7, 5 and 6, 6 and 8 |
+| One in five of them | 32,000 | 0 and 6, 2 and 7, 5 and 6 | The same four |
+
+These four pairs hold 119 of the 225 mistakes in reach. For the other 41 we have no set that is large enough. Reading 40,000 digits takes about seven hours on both cards and costs nothing.
 
 **Judging one at a time needs no extra request.** Each digit in doubt gets the text of its own place only. So a round can be read in one pass and still be counted text by text.
 

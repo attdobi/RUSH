@@ -16,7 +16,7 @@ def test_the_page_names_the_numbers_of_the_code():
     said = [
         f'"{MNIST_QUESTION}"',
         f"the {WORDS[look_again.EACH]} most similar ones of each of the two labels",
-        f"where the {WORDS[look_again.VOTERS]} most similar digits all have another label",
+        f"where the {WORDS[look_again.VOTERS]} most similar digits all have the same label",
         "for round in " + ", ".join(str(k + 1) for k in range(pair_growth.ROUNDS)),
         f"those with {pair_growth.ENOUGH} or more mistakes in reach in writing",
         f"the writer gives up to {pair_growth.TEXTS} texts",
