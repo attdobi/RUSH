@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 
 from pipeline import experiment as exp
+from pipeline.experiment import pair_growth, pair_records, pair_writer
 from pipeline.providers import kg_label
 from pipeline.providers.pricing import price_for
 from pipeline.tree.crank import TreeConfig
@@ -50,6 +51,13 @@ def test_settings_table_matches_the_code():
         "Tree leaves": tree.max_leaves,
         "Smallest tree branch, images": tree.min_leaf,
         "Tree chance level": tree.chance_alpha,
+        "Pairs: rounds": pair_growth.ROUNDS,
+        "Pairs: texts for a place": pair_growth.TEXTS,
+        "Pairs: mistakes that a place needs": pair_growth.ENOUGH,
+        "Pairs: mistakes, right answers of each label shown": _joined((pair_growth.WRONG, pair_growth.RIGHT)),
+        "Pairs: writer": pair_writer.MODEL,
+        "Pairs: words in a text": pair_writer.MAX_WORDS,
+        "Pairs: chance level": pair_records.ALPHA,
     }
     assert documented == {name: str(value) for name, value in expected.items()}
 

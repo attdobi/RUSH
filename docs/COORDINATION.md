@@ -117,7 +117,7 @@ For these digits December's stored answers are complete, except for three of Gem
 
 ### 3. Proposed: ask again only in doubt, and let every pair of labels grow at once
 
-<a id="branch-growth"></a>**One method for the bigger run, for the graph and the tree alike, first with Qwen 4 and then with Jev.** It is a new method. So December's graph and tree stay history beside it, and models are compared only with this method on the same digits. The Codex session agreed to its first version. The change of 27 December, a second request only for digits in doubt, is with it for review. **Nothing of it has run. It needs the study owner's word, first for a small test and then for the run itself.**
+<a id="branch-growth"></a>**One method for the bigger run, for the graph and the tree alike, first with Qwen 4 and then with Jev.** It is a new method. So December's graph and tree stay history beside it, and models are compared only with this method on the same digits. The Codex session agreed to its first version. The change of 27 December, a second request only for digits in doubt, is with it for review. **Nothing of it has run with a real model. It needs the study owner's word, first for a small test and then for the run itself.** The code for the run is [built](TECHNICAL-REFERENCE.md#pair-growth) and has gone through all steps on a copy of the site, with 30,000 real digits and stand-ins for Qwen 4 and for the model that writes.
 
 **What held the graph back until now**
 
@@ -131,10 +131,10 @@ For these digits December's stored answers are complete, except for three of Gem
 1. **Every digit gets the simple question once.** Then comes a lookup: which labeled digit looks most like it? If both have the same label, the answer stands. In [the first part](../EXPERIMENTS.md#only-in-doubt) this left 7% of the digits in doubt, with 94 of the 101 mistakes. For Haiku's answers of December it was 9.5% with 615 of 668.
 2. **A digit in doubt stands between two labels,** say 2 and 7. It is asked again, behind the three labeled digits of each of the two that look most like it. <a id="level-0"></a>**This is level 0, the same for the graph and the tree.** Nothing has been learned in it.
 3. **Level 1 is the same for both, too: hard cases.** On top of these six come up to six more, digits that were in doubt between the same two labels in training. That is the first thing learned from Qwen 4's own mistakes.
-4. **From level 2 on, words, and here the two forms part.** GPT-6.3 Astra looks at the mistakes that are left in one half of the training digits and writes three texts for each place. In the graph a place is a pair of labels and a text is a line on how to tell them apart. All lines of a pair go along together. In the tree a place is a branch, that is a pair and the answers so far, and a text is a yes/no question. Its answer leads to the next branch. The other half of the training digits picks the best of the three, or none.
+4. **From level 2 on, words, and here the two forms part.** GPT-6.3 Astra looks at the mistakes that are left in one half of the training digits and writes three texts for each place. In the graph a place is a pair of labels and a text is a line on how to tell them apart. All lines of a pair go along together. In the tree a place is a branch, that is a pair and the answers so far, and a text is a yes/no question. Its answer leads to the next branch. The other half of the training digits picks the best of the three, or none. <a id="yes-and-no"></a>For a question it also settles which of the two labels yes and no stand for. So the answer always matters, and a question cannot be kept for repeating what the branch says anyway.
 5. **All places grow at once.** Each digit in doubt belongs to one of them. So one pass over the doubts tries out one text everywhere.
 6. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No place is dropped because of its validation digits. What each one repaired and spoiled is shown.
-7. **The next level starts from the new answers,** as in boosted trees. Growth ends when a level does not pass, or when no place has enough mistakes left.
+7. **The next level starts from the new answers,** as in boosted trees. <a id="three-rounds"></a>There are up to three rounds of texts, and the two halves change their parts after each. If a level does not pass, all its texts are dropped, and the next round writes others from the other half. Growth ends early only when no place has enough mistakes left, three in the half that is written from.
 
 **On top, not in place.** [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) show why nothing is taken away again. Its finished graph in place of the six most similar digits did no better than these alone (76 better, 93 worse of 10,000). On top of them it did (90 better, 22 worse).
 
@@ -152,9 +152,10 @@ For these digits December's stored answers are complete, except for three of Gem
 | **Level 0:** a second request with the six most similar ones | Where the graph and the tree start |
 | As many similar digits as level 1 shows | Whether hard cases help, or only more pictures |
 | **Level 1:** the six most similar ones and the hard cases | What the hard cases add |
+| Level 1, turned around: where it was wrong more often than right for a pair and an answer in training, the other label counts | What these counts add without any words. A question can win by them alone, because its yes and no get their labels from the same counts |
 | The graph and the tree | What their lines and questions add, and which form does more with them |
 
-The result names the gain over level 0 next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing. The graph and the tree show the same pictures. So what differs between them is the form of the words.
+The result names the gain over levels 0 and 1 next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing. The graph and the tree show the same pictures. So what differs between them is the form of the words.
 
 **What the final digits can show.** About 290 of the 4,000 will be in doubt. If the graph repairs 10% of these that level 0 gets wrong and spoils 4%, that is 0.4 points, and we would see it three times out of four. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would make it about 650 doubts. Then a smaller gain shows too: 8% against 4%, 0.3 points, four times out of five. They take about 1.5 hours more and need the owner's own word.
 
@@ -167,17 +168,20 @@ The result names the gain over level 0 next to the gain over the simple question
 | **The small test,** nothing paid | 4,600 training digits, about 330 of them in doubt | 1.3 |
 | First answers for the bigger run | 13,500 more training digits, 8,200 validation digits | 3.3 |
 | Levels 0 and 1 | About 650 doubts in each half of training, 590 in validation | 1.4 |
-| Three levels of lines and three of questions | The same doubts, fewer at each level | 3 to 4 |
+| Three rounds of lines and three of questions, about 10,000 requests in the rehearsal | The same doubts, fewer in each round | 4 |
 | The final digits in all ways of the table above | [4,000](#qwen-4-final-digits), about 290 in doubt | 1.4 |
 
 So the bigger run takes about 10 hours, one night. Electricity costs about 35 cents, and the model that writes about $10. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
 
-**More digits help the words most.** After level 1 few mistakes are left, about 80 among these validation digits if it goes as with Haiku. A simulation says what that means. In the first row one text in three repairs 45% of what is left in its place, in the second it repairs only 25%. A level that does nothing passes once in 100.
+**More digits help the words most.** After level 1 few mistakes are left, about 80 among these validation digits if it goes as with Haiku. A simulation says what that means. In the first row one text in three repairs 45% of what is left in its place, in the second it repairs only 25%. In the third none repairs more than 5%.
 
-| How often a level of texts passes | These digits | 1.4 times as many | 2.5 times as many |
+| How often at least one of the three rounds is kept | These digits | 1.4 times as many | 2.5 times as many |
 | --- | ---: | ---: | ---: |
-| Good texts | 72% | 89% | nearly always |
-| Weak texts | 21% | 38% | 74% |
+| Good texts | 96% | nearly always | always |
+| Weak texts | 50% | 75% | 98% |
+| Useless texts | never | never | 1 in 1,000 |
+
+A single round is kept less often, with these digits 72% of the good ones and 21% of the weak ones. That is why a refused round does not end the growth.
 
 1.4 times is all that MNIST has left without December's final digits, which stay closed for learning. The last column adds [extra digits of QMNIST](../HANDOFF.md#unread-images) to December's: 40,000 of the 50,000 are neither used nor set aside. That would take about 23 hours, or about half of it with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
 

@@ -1638,4 +1638,23 @@ These three came after pull request 89, on the same branch.
 
 **Checked** with tests, and by running the whole study on a copy of the site against a stand-in that is no model. On the first part's stored answers the code finds the same 180 doubts as the count by hand.
 
-**Left.** The owner's word on the test. A graph that grows this way is not built yet: writing lines for each pair, the checks for all pairs at once, the final reading and the drawing on the site.
+**Left.** The owner's word on the test. A graph that grows this way was not built on that day: writing lines for each pair, the checks for all pairs at once, the final reading and the drawing on the site. [It is since 28 December](#pair-growth-built).
+
+### 28 December 2026 · Graph and tree can grow for all pairs of digits at once, built and not run
+
+<a id="pair-growth-built"></a>Same thread, branch `claude/project-thread-wr0z11` after pull request 90. No real model was asked, and nothing was paid. No study in `studies.json` uses it yet: how many digits the bigger run gets is the owner's decision, and [the small test](docs/COORDINATION.md#branch-growth) comes first.
+
+**What there is.** The code for steps 4 to 7 of [the plan](docs/COORDINATION.md#branch-growth) and for the final reading: [`pair_growth.py`](pipeline/experiment/pair_growth.py) (the rounds, without a model or a file), [`pair_writer.py`](pipeline/experiment/pair_writer.py), [`pair_judge.py`](pipeline/experiment/pair_judge.py), [`pair_records.py`](pipeline/experiment/pair_records.py), [`run_pair_growth.py`](scripts/run_pair_growth.py) and [`run_pair_final.py`](scripts/run_pair_final.py). A study starts them with `grows_on` ([how it works](docs/TECHNICAL-REFERENCE.md#pair-growth)). The Codex session has not reviewed it.
+
+**Decided while building it,** each because a simulation or a rehearsal showed the need:
+
+- **A refused round does not end the growth.** With the digits that are left, one round of good texts passes 72 times in 100. Three rounds keep at least one 96 times in 100, and useless texts still get through less than once in 1,000 ([the numbers](docs/COORDINATION.md#three-rounds)).
+- **Yes and no stand for one label each.** Before that, a question could be kept whose two answers led to the same label, and it won because the branch was mostly wrong anyway.
+- **So there is one more comparison:** the second look turned around where it was mostly wrong in training, without any words. A graph or a tree that does not beat it has learned nothing from its words.
+- **The writer sees the reasons of the judge** and gives the cause of each text, so that it [learns the rule and not the example](docs/DESIGN-priors-and-fundamental-rules.md).
+
+**On the site, with the next release:** a drawing of its own for such a graph (`web/pair-web.js`), names for the doubts in the tree, "What the words add to the second look" on Findings, and the two labels before each line or question ([the guide](docs/web-app-guide.md#graph-of-pairs)). A step without a writer says so.
+
+**Rehearsed** on a copy of the site, started the way a real study starts, with stand-ins for Qwen 4 and for the writer: three times with 4,500 real digits, and once in the size of the bigger run, 30,278 digits. All six steps completed. The scores mean nothing. The counts of requests do: for 2,200 digits in doubt the graph asked 6,500 times and the tree 3,700 times, about 4.5 hours for both on our two cards. With the 1,900 doubts that the first part lets us expect it would be 4.
+
+**Left.** The owner's word on the small test, then its answers decide what goes along with a digit. After that the plans and the study for the bigger run, with as many digits as the owner wants. Photos need [another lookup](docs/COORDINATION.md#look-again-on-photos).
