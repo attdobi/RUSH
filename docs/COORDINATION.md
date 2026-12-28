@@ -326,16 +326,17 @@ First comes a free check on stored answers, as for the digits: do the doubts hol
 
 **What is missing:**
 
-- <a id="decision-model"></a>*A Jev that reads pictures.* "Jev" stands here for the open decision model that takes part. On 28 December the owner chose [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) (5 GB with its part for pictures, Apache 2.0), and the Codex session starts with it on our own cards, for $0. First comes a short check on training digits, then the simple question, then the second look beside similar digits. Then it stops, because growing needs a paid writer and the owner's own word. That run is done, and its result is with the owner ([notes](../HANDOFF.md#decision-model-read)). LM Studio takes eight pictures in a request, and the second look needs seven. The server may put all pictures in front of the text, so each label has to name its picture by number, in the same way for every decision model. Our own [`decisions_labeler.py`](../pipeline/providers/decisions_labeler.py) does not do that yet, and a commit for it waits for the next release. Clef 2 and OpenJev 27B, named here before, are not planned any more.
+- <a id="decision-model"></a>*A Jev that reads pictures.* "Jev" stands here for the open decision model that takes part. On 28 December the owner chose [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) (5 GB with its part for pictures, Apache 2.0), and the Codex session starts with it on our own cards, for $0. First comes a short check on training digits, then the simple question, then the second look beside similar digits. Then it stops, because growing needs a paid writer and the owner's own word. That run is done, and its result is with the owner ([notes](../HANDOFF.md#decision-model-read)). Since then it has also grown a graph and a tree, on digits and on AI photos ([notes](../HANDOFF.md#decision-model-grown)). LM Studio takes eight pictures in a request, and the second look needs seven. The server may put all pictures in front of the text, so each label has to name its picture by number, in the same way for every decision model. Our own [`decisions_labeler.py`](../pipeline/providers/decisions_labeler.py) does not do that yet, and a commit for it waits for the next release. Larger open decision models read the AI photos next, Clef 2 among them. OpenJev 27B, named here before, is not planned any more.
 - *The owner's word* on every start, and on the cost of a paid writer. The $10 of 28 December are for the run with Qwen 4 only.
 
 ### The next photo set
 
-In the older photos the shape gives the label away: every AI picture is square, and in the last test only 104 of the 2,500 real photos were. We don't crop, so the next set has to be free of this from the start. **A plan, nothing of it has begun.**
+In the older photos the shape gives the label away: every AI picture is square, and in the last test only 104 of the 2,500 real photos were. We don't crop, so the next set has to be free of this from the start. **The practice photos are in use since 28 December. The rest is a plan.**
 
 | For | Photos | Shape | Before they are used |
 | --- | --- | --- | --- |
-| Practice | 3,536 pairs of newer photos that judges have read | Safe, all are 512 x 512 | Ready |
+| Practice | 1,350 pairs of newer photos: 600 for training, 750 for validation | Safe, all are 512 x 512 | In use since 28 December |
+| Closed for learning | 2,186 pairs of the same collection, the final sets of December | Safe, the same | Judges have read them, so they are no fresh test |
 | A small final test | 1,515 pairs of the same collection | Safe, the same | Reserved, they need the owner's word |
 | A final test that can prove the limit on false alarms | Several thousand new pairs, made on the 3090s | Safe by how they are made | The four steps below. They cost electricity only |
 

@@ -1912,3 +1912,26 @@ These three came after pull request 89, on the same branch.
 - The next step. Each session has made suggestions, and they become one plan. Nothing starts without the owner's own word.
 - The labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) carry the number of their picture on a local branch. That commit waits for the next release, like the two for the reader.
 - Everything else under [the entry above](#decision-model-next).
+
+### 28 December 2026 · The small decision model has grown a graph and a tree, on digits and on AI photos
+
+<a id="decision-model-grown"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**Both runs are done.** The Codex session ran them on our own cards, each with the owner's own yes for the paid writer: first on digits, then on [AI photos](docs/COORDINATION.md#the-next-photo-set). [The model](docs/COORDINATION.md#decision-model) read one picture in each request. From its mistakes GPT-6.2 Sol wrote signs, each in two forms: a sentence under the simple question for the graph, and a yes/no question for the tree. Both sessions counted the answers, with the same numbers. The results are with the owner, and they stay out of Git until the owner has looked at them.
+
+**What the next growth needs before it starts,** the same for every model:
+
+1. *The free control uses everything the first answer holds.* A decision model gives a probability for every class. A small formula over all of them, learned on the images that the writer may see, is the reference that words have to beat.
+2. *A second look without learned words stands beside every sign.* It must not repeat the first question word for word, because such a model answers the same request with the same numbers.
+3. *Every class has a limit for misses and one for false alarms,* and the plan says what they are counted against.
+4. *Made-up signs go through all rules of the plan first,* for $0. If even a very good sign can't win, the plan changes before the first paid request.
+5. *With two classes, a cutoff is one point on a curve.* Moving it trades misses for false alarms. A gain means that both rates get better, or more recall at the same false alarm rate.
+6. *Every ending has a name and a next step.* It wins, it helps but doesn't win, it doesn't help, or there are too few mistakes to tell.
+7. *A filter that throws out signs reports each one.* A search for single words can also hit a harmless sentence, and a sign that was never tried isn't a sign that failed.
+
+**Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
+
+**Left.**
+
+- Three larger open decision models read the simple question on the same training photos next, for $0. The owner approved it on 28 December, and the Codex session runs it. Whether one of them grows a graph and a tree after that is decided by a number fixed before the first answer: how many AI photos it finds at the false alarm rate that Claude Haiku had on these photos in December. That growth needs a paid writer, so it also needs the owner's own word.
+- The commits under [the entry above](#decision-model-read) still wait for the next release.
