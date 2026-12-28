@@ -78,6 +78,7 @@ class Sheet(NamedTuple):
 
     place: str
     pair: str
+    mistakes: int           # All of them in this half. ``wrong`` shows some.
     wrong: list[Case]
     right: list[Case]
     tried: list[Draft]      # Texts of earlier rounds that were not kept here.
@@ -162,7 +163,8 @@ class Tree:
         if gives is None:
             counts = {answer: Counter(case.truth for case in cases if answers[case.image][0] == answer)
                       for answer in BRANCHES}
-            gives = tuple(min(some, key=lambda label: (-some[label], label != cases[0].said, label), default=cases[0].said)
+            before = cases[0].said
+            gives = tuple(min(some, key=lambda label: (-some[label], label != before, label), default=before)
                           for some in counts.values())
         labels, after = dict(zip(BRANCHES, gives)), []
         for case in cases:
@@ -196,7 +198,8 @@ class Tree:
             pair, said = start.split(" ")
             if start not in starts:
                 at = free.get(said, child_id(ROOT_ID, said))
-                tree = tree.split_leaf(at, question=in_doubt_question(pair), yes_label=said, no_label=said)
+                tree = tree.split_leaf(at, question=in_doubt_question(pair), yes_label=said, no_label=said,
+                                       provenance={"settled_by": "look-alike"})
                 starts[start], free[said] = child_id(at, YES), child_id(at, NO)
             tree = tree.split_leaf(".".join((starts[start], *path)), question=text, yes_label=gives[0],
                                    no_label=gives[1], provenance={"place": place})
@@ -238,11 +241,11 @@ def _sheets(writing: Sequence[Case], checking: Sequence[Case], tried: Mapping[st
         if len(wrong) < ENOUGH or not _mistakes(there.get(place, ())):
             continue
         draw, pair = random.Random(f"{seed}:{place}"), cases[0].pair
-        sheets.append((len(wrong), Sheet(
-            place, pair, draw.sample(wrong, min(WRONG, len(wrong))),
+        sheets.append(Sheet(
+            place, pair, len(wrong), draw.sample(wrong, min(WRONG, len(wrong))),
             [case for label in pair.split("|") for case in draw.sample(
-                known[pair, label], min(RIGHT, len(known[pair, label])))], list(tried.get(place, ())))))
-    return [sheet for _, sheet in sorted(sheets, key=lambda one: (-one[0], one[1].place))]
+                known[pair, label], min(RIGHT, len(known[pair, label])))], list(tried.get(place, ()))))
+    return sorted(sheets, key=lambda sheet: (-sheet.mistakes, sheet.place))
 
 
 def _best(drafts: Iterable[Draft]) -> Draft | None:

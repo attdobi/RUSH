@@ -1,0 +1,209 @@
+"""The records of a graph and a tree that grow for all pairs at once, as the site reads them."""
+from collections import Counter
+import json
+
+import pytest
+
+from pipeline.experiment import pair_growth as growth
+from pipeline.experiment.pair_growth import Graph, Tree
+from pipeline.experiment.pair_records import SECOND_LOOK, GraphRecord, Scores, TreeRecord
+from pipeline.experiment.pair_writer import Reply, Written
+from pipeline.providers.kg_label import example_pictures
+from pipeline.scoring.tasks import task_for_area
+from pipeline.tree.answers import Answer, ImageRef
+from pipeline.tree.model import YES, DecisionTree, question_id
+from pipeline.tree.trace import load_traces
+from pipeline.web import handlers_experiment, handlers_policy, handlers_tree, policy_origins
+from tests.test_pair_growth import BAR, FIRST, OPEN, SWAPS, TAIL, USELESS, Judge, _cases
+
+AREA, JUDGE, WRITER = "MNIST_Digits", "local/qwen4-35b-a3b", "openai/gpt-6.3-astra-medium"
+SURE = {f"v-sure-{i}": str(i) for i in range(10)}
+USED = {"model_id": WRITER, "input_tokens": 1000, "cached_input_tokens": 0, "output_tokens": 100,
+        "reasoning_effort": "high"}
+TEXTS = [FIRST, {"4|9": [TAIL], "2|7": [BAR]}]
+FORMS = pytest.mark.parametrize("form", [Graph, Tree])
+
+
+def _record(tmp_path, form):
+    cases = _cases(form, "v", 5)
+    truth = {**SURE, **{case.image: case.truth for case in cases}}
+    # At first the plain 9s were 4s. The second look repairs these ten.
+    first = {**SURE, **{case.image: "4" if "plain" in case.image else case.said for case in cases}}
+    scores = Scores(JUDGE, task_for_area(AREA), truth, first)
+    about = {"area": AREA, "seed": 42, "drafter_model": WRITER, "max_cost_usd": 5.0, "notes": {}}
+    if isinstance(form, Graph):
+        hard = {pair: [(label, f"digits/{label}.png") for label in pair.split("|")] for pair in ("4|9", "2|7")}
+        return GraphRecord(tmp_path, "exp-20261228T000000-aaaaaa", scores, hard=hard, run_number=26, **about), cases
+    votes = [{image: {"confidence": 0.8, "justification": f"Look {n}."} for image in some}
+             for n, some in enumerate((truth, [case.image for case in cases]), 1)]
+    return TreeRecord(
+        tmp_path, "texp-20261228T000000-aaaaaa", scores, question="Which digit is it?", votes=votes,
+        images={image: ImageRef(image, tmp_path / f"{image}.png", image) for image in truth},
+        pairs={case.image: case.pair for case in cases}, **about), cases
+
+
+def _grow(tmp_path, form, *texts, refuse=(), stop_in=None):
+    """A whole run with stand-ins. One that stops does so while the texts of that round are tried out."""
+    record, cases = _record(tmp_path, form)
+    record.simple_question()
+    record.second_look(cases, record.scores.decide((), cases))
+    judge, rounds = Judge(form), iter(range(1, 9))
+
+    def write(k, sheets):
+        record.open(k + 1, f"round {k}")
+        for at, sheet in enumerate(sheets):
+            wanted = [Written(text, f"Why: {text}") for text in texts[k - 1][sheet.pair]]
+            record.written(k + 1, sheet, at, Reply(wanted, [USED], [{"role": "user", "content": "..."}], "raw", None))
+        if k == stop_in:
+            raise KeyboardInterrupt
+        return {sheet.place: texts[k - 1][sheet.pair] for sheet in sheets}
+
+    def ask(stage, k, asked):
+        answers = judge(stage, k, asked)
+        if isinstance(form, Tree):
+            for case, (text,) in asked:
+                record.store.put(Answer(case.image, case.image, question_id(text), JUDGE, answers[case.image][0], 0.9))
+        return answers
+
+    def decide(before, after):
+        rule = record.scores.decide(before, after)
+        return {**rule, "pass": rule["pass"] and next(rounds) not in refuse}
+
+    try:
+        for one in growth.grow(form, tuple(_cases(form, half) for half in "ab"), cases, write=write, ask=ask,
+                               decide=decide, seed="s", rounds=len(texts)):
+            record.round(one, form)
+        record.end("completed")
+    except KeyboardInterrupt:
+        record.end("stopped", stopped="canceled")
+    return record, json.loads((record.folder / "experiment.json").read_text())
+
+
+@FORMS
+def test_every_step_says_what_it_did_to_the_validation_images_and_what_it_cost(tmp_path, form):
+    _, state = _grow(tmp_path, form(), *TEXTS)
+    assert [(c["k"], c["status"], c["validation_panel"]["correct"]) for c in state["cycles"]] == [
+        (0, "baseline", 15), (1, "accepted", 25), (2, "accepted", 30), (3, "accepted", 40)]
+    assert state["status"] == "completed" and state["grows"] == "pairs" and state["gate_flip_alpha"] == 0.05
+    assert state["phase"] == "completed: 3 of 3 steps kept" and state["k_max"] == 4 and state["finished_at"]
+    # Two places in the first round, and as many in the second.
+    one, two = state["spend"]["rows"]
+    assert [(row["role"], row["step"], row["calls"]) for row in (one, two)] == [("drafter", 2, 2), ("drafter", 3, 2)]
+    assert [c["cost_usd"] for c in state["cycles"]] == [0, 0, one["cost_usd"], two["cost_usd"]] and one["cost_usd"] > 0
+    assert state["cost_usd_total"] == state["spend"]["total_usd"] == pytest.approx(2 * one["cost_usd"])
+    assert [[sheet["n_mistakes"] for sheet in c["pool"]["sheets"]] for c in state["cycles"][2:]] == [[8, 4], [4, 4]]
+    # The gate of the site's other growth runs, with the flips of the whole step.
+    gate = state["cycles"][2]["gate" if form is Graph else "splits"]
+    gate = gate if form is Graph else gate[0]["gate"]
+    assert (gate["decision"], gate["objective"], gate["comparison"]["flips"]["good"]) == ("accept", "recall_fpr", 5)
+    assert gate["recall_after"] > gate["recall_before"] and gate["rationale"]
+
+
+@FORMS
+def test_a_refused_step_keeps_what_was_there_and_tells_what_it_would_have_done(tmp_path, form):
+    form = form()
+    record, state = _grow(tmp_path, form, FIRST, refuse=[1])
+    last = state["cycles"][-1]
+    assert (last["status"], last["validation_panel"]["correct"], form.learned) == ("skipped", 25, {})
+    assert last["metrics"]["test"]["system"]["accuracy"] == 25 / 40
+    assert last["metrics"]["test_candidate"]["system"]["accuracy"] == 30 / 40
+    drafts = Counter((one.get("rule") or one["question"], one["status"], len(one["tried"])) for one in state["pool"])
+    assert drafts == {(OPEN, "refused at validation", 1): 1, (USELESS, "ranked", 0): 3, (SWAPS, "ranked", 0): 2}
+    if isinstance(form, Graph):
+        assert state["current_version"] == "v26.1" and not (tmp_path / "policy-graph" / AREA / "v26.2").exists()
+    else:
+        assert state["current_tree"]["version"] == "t1" and not (record.folder / "trees" / "t2.json").exists()
+    (learned,) = last["learned"] if isinstance(form, Graph) else last["splits"][0]["learned"]
+    assert learned["accepted"] is False
+
+
+@FORMS
+def test_a_run_that_is_stopped_keeps_what_it_has_and_what_it_paid(tmp_path, form):
+    record, state = _grow(tmp_path, form(), *TEXTS, stop_in=2)
+    assert (state["status"], state["stop_reason"]) == ("stopped", "canceled")
+    assert [c["status"] for c in state["cycles"]] == ["baseline", "accepted", "accepted", "stopped"]
+    assert [row["calls"] for row in state["spend"]["rows"]] == [2, 2] and state["cost_usd_total"] > 0
+    assert len(list((record.folder / "agents").iterdir())) == 4
+
+
+@FORMS
+def test_a_second_look_that_does_not_help_adds_no_version(tmp_path, form):
+    record, cases = _record(tmp_path, form())
+    record.simple_question()
+    record.second_look(cases, {**record.scores.decide((), cases), "pass": False})
+    record.end("completed", "The second look did not help.")
+    state = json.loads((record.folder / "experiment.json").read_text())
+    assert [c["status"] for c in state["cycles"]] == ["baseline", "skipped"]
+    assert state["growth_stopped"] == "The second look did not help."
+    assert not (tmp_path / "policy-graph").exists()
+    if form is Tree:
+        assert state["current_tree"]["version"] == "t0" and state["summary"]["gate_accuracy_final"] == 15 / 40
+
+
+def test_a_graph_has_four_kinds_of_nodes(tmp_path):
+    _, state = _grow(tmp_path, Graph(), *TEXTS)
+    assert [c.get("new_version") for c in state["cycles"]] == [None, "v26.1", "v26.2", "v26.3"]
+    assert state["current_version"] == "v26.3"
+    assert set(policy_origins.made_by(tmp_path, AREA)) == {"v26.1", "v26.2", "v26.3"}
+    code, graph = handlers_policy.handle_policy_graph(tmp_path, "v26.3", AREA)
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    assert code == 200 and Counter(node["node_type"] for node in nodes.values()) == {
+        "root": 1, "digit_class": 10, "boundary": 2, "clarification": 3}
+    # The labeled pictures are the ones that Qwen finds hard, and every line has the pair that it is about.
+    assert [picture["label"] for picture in nodes["MD.boundary.4_vs_9"]["examples"]] == ["4", "9"]
+    assert nodes["MD.boundary.4_vs_9.line_2"]["parent"] == "MD.boundary.4_vs_9"
+    links = {(link["source_node_id"], link["edge_type"], link["target_node_id"]) for link in graph["edges"]}
+    assert {("MD.digit.4", "subtype_of", "MD.root"), ("MD.boundary.4_vs_9", "boundary_with", "MD.digit.9"),
+            ("MD.boundary.4_vs_9.line_1", "clarifies", "MD.boundary.4_vs_9")} <= links and len(links) == 10 + 4 + 3
+    folder = tmp_path / "policy-graph" / AREA / "v26.3"
+    assert TAIL in (folder / "MD.boundary.4_vs_9.line_2.md").read_text()
+    assert example_pictures((folder / "MD.boundary.2_vs_7.md").read_text()) == (
+        ("2", "digits/2.png"), ("7", "digits/7.png"))
+    # A version adds to the one before and changes nothing else.
+    before, after = ({path.name: path.read_text() for path in (folder.parent / version).glob("*.md")}
+                     for version in ("v26.2", "v26.3"))
+    assert set(after) - set(before) == {"MD.boundary.4_vs_9.line_2.md", "MD.boundary.2_vs_7.line_1.md"}
+    assert all(after[name] == text for name, text in before.items())
+    code, shown = handlers_experiment.handle_get_experiment(tmp_path, state["experiment_id"])
+    assert code == 200 and [one["title"] for one in shown["cycles"][3]["learned"]] == ["2 or 7", "4 or 9"]
+    assert {(one["rule"], one["trial"]["net"]) for one in shown["pool"] if one["status"] == "kept"} == {
+        (OPEN, 4), (TAIL, 4), (BAR, 4)}
+
+
+def test_every_version_of_a_tree_leads_each_validation_image_where_the_run_counted_it(tmp_path):
+    record, state = _grow(tmp_path, Tree(), *TEXTS)
+    assert [row["version"] for row in state["traces"]] == ["t0", "t1", "t2", "t3"]
+    for cycle, row in zip(state["cycles"], state["traces"]):
+        tree = DecisionTree.load(record.folder / "trees" / f"{row['version']}.json")
+        paths = load_traces(record.folder / row["file"])
+        assert len(paths) == 40
+        assert sum(path["label"] == path["truth"] for path in paths) == cycle["validation_panel"]["correct"]
+        assert not any(step["error"] or step["defaulted"] for path in paths for step in path["path"])
+    assert (tree.version, state["current_tree"]["n_questions"], state["current_tree"]["max_depth"]) == ("t3", 4, 3)
+    assert state["n_accepted"] == 3 and state["base_tree"]["n_questions"] == 1
+    # The simple question asks for the digit. From the second look on it says that there is one.
+    first, now = (DecisionTree.load(record.folder / "trees" / f"t{n}.json").node("r").question for n in (0, 3))
+    assert now == f"{first} {SECOND_LOOK}"
+    (path,) = (path for path in paths if path["image_id"] == "v-tail-tail0")
+    assert [(step["node_id"], step["answer"]) for step in path["path"]] == [
+        ("r", "9"), ("r.9", YES), ("r.9.y", "no"), ("r.9.y.n", YES)] and path["label"] == "4"
+    assert path["path"][0]["reason"] == "Look 2."
+
+
+def test_the_site_shows_what_a_question_was_written_from_and_what_it_turned(tmp_path, monkeypatch):
+    monkeypatch.setattr(handlers_tree, "_picture", lambda root, area, image: f"/{image}.png")
+    record, state = _grow(tmp_path, Tree(), *TEXTS)
+    code, shown = handlers_tree.handle_get_tree_experiment(tmp_path, state["experiment_id"])
+    assert code == 200 and list(shown["trees"]) == shown["traced"] == ["t0", "t1", "t2", "t3"]
+    splits = [split for cycle in shown["experiment"]["cycles"] for split in cycle.get("splits", ())]
+    assert [(split["leaf_id"], split["leaf_label"], split["chosen"]["yes_label"]) for split in splits] == [
+        ("r.9.y", "9", "4"), ("r.2.y", "2", "7"), ("r.9.y.n", "9", "4")]
+    # Both questions of the last round were decided together. Each has the images that it turned itself.
+    assert [(split["gate"]["comparison"]["flips"]["good"], split["gate"]["flips"]["good"]) for split in splits] == [
+        (5, 5), (10, 5), (10, 5)]
+    sheets = [sheet for cycle in state["cycles"][2:] for sheet in cycle["pool"]["sheets"]]
+    assert [sheet["leaf_id"] for sheet in sheets] == ["r.9.y", "r.2.y", "r.2.y", "r.9.y.n"]
+    learned = handlers_tree.handle_get_learned_images(tmp_path, state["experiment_id"])[1]["learned"]
+    assert {node: (one["k"], one["was"], one["says"], one["right"]["n"], one["wrong"]["n"])
+            for node, one in learned.items()} == {
+        "r.9.y": (2, "9", ["4"], 5, 0), "r.9.y.n": (3, "9", ["4"], 5, 0), "r.2.y": (3, "2", ["7"], 5, 0)}
