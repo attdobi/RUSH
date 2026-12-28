@@ -1378,7 +1378,7 @@ def test_every_labeler_labels_every_image_or_the_owner_said_otherwise(monkeypatc
     # One that is listed has all three, or it waits for the owner's word.
     listed = json.loads(run_study.STUDIES.read_text(encoding="utf-8"))["studies"]
     assert [s["id"] for s in listed if not run_study.left_out(s)] == ["baseline"]
-    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline"]
+    assert [s["id"] for s in listed if "waits_for" not in s] == ["baseline", "mnist-qwen4-look-again"]
     assert all("owner’s word" in s.get("waits_for", s.get("fewer_labelers", ""))
                for s in listed if run_study.left_out(s))
     # A paid start is refused without that word. A rehearsal may go on, it costs nothing.
@@ -1422,10 +1422,10 @@ def test_the_first_part_with_qwen_reads_as_december_did_and_grows_nothing():
     assert len({step["plan"] for step in first["steps"][1:]}) == 1 and first["steps"][0]["plan"] != first["steps"][1]["plan"]
 
 
-def test_the_second_look_compares_its_ways_on_the_same_digits_and_waits():
+def test_the_second_look_compares_its_ways_on_the_same_digits():
     study = {study["id"]: study for study in _listed()}["mnist-qwen4-look-again"]
     first, *again = study["steps"]
-    assert "owner’s word" in study["waits_for"] and (study["per_request"], study["max_tokens"]) == (1, 2048)
+    assert "owner’s word" in study["fewer_labelers"] and (study["per_request"], study["max_tokens"]) == (1, 2048)
     assert [step["look_again"]["way"] for step in again] == list(run_study.look_again.WAYS)
     assert {step["look_again"]["after"] for step in again} == {first["id"]} and "look_again" not in first
     # Only the pictures differ: one plan, one model, one reading, one memory.
