@@ -71,7 +71,7 @@ A final step does the same for what it can with the option ``--half-price``.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from functools import partial
@@ -93,7 +93,9 @@ if str(ROOT) not in sys.path:
 
 from pipeline import experiment as exp  # noqa: E402
 from pipeline.code_version import code_commit  # noqa: E402
-from pipeline.experiment import daily_limit, final_reading, grown_graph, judge_pass, look_again  # noqa: E402
+from pipeline.experiment import (  # noqa: E402
+    daily_limit, final_reading, grown_graph, judge_pass, look_again, look_results,
+)
 from pipeline.experiment.spend import (  # noqa: E402
     Spend, direct_runs, direct_spend, judge_rows, rebuild_spend, spent_since,
 )
@@ -363,6 +365,16 @@ def direct_rows(runs: list[dict], truth: dict[str, str]) -> list[dict]:
     return [_row(run["area"], run["api"], block, truth=truth, n=block["n"], right=block["right"],
                  unanswered=block["unanswered"])
             for run in runs if (block := run["scores"].get("validation", {}).get("plain_rule"))]
+
+
+def look_rows(step: dict, looks: look_results.Looks, ways: Iterable[str]) -> list[dict]:
+    """These ways on all images of each role. An image that is not in doubt keeps its first answer."""
+    rows = []
+    for role, policy, said, truth in look_results.readings(looks, ways):
+        found = final_reading.score(said, truth, task_for_area(step["area"]))
+        rows.append({**_row(step["area"], _readers(step)[0], found, truth=truth, n=found["n"], right=found["right"],
+                            unanswered=found["missing"]), "policy": policy, "images": role})
+    return rows
 
 
 # A row of the final reading keeps these as they are. ``readings`` says how many
@@ -786,7 +798,22 @@ class Runner:
             share = max(1, 2 * _at_once(step) // max(1, len(passes)))
             if passes and any(side_by_side([partial(read, *one, share) for one in passes])):
                 return 1
+        if parts:
+            self._note_looks(step)
         return 0
+
+    def _note_looks(self, step: dict) -> None:
+        """What the second looks have changed so far: rows of results for the site, and all counts in ``looks``.
+
+        What needs no second look stands beside the first one of them.
+        """
+        looks, way = look_results.read(self.state, ROOT / "data", self.plans), step["look_again"]["way"]
+        known = any(row["policy"] == SIMPLE for row in self.state["results"])
+        rows = look_rows(step, looks, [way] if known else [
+            look_results.FIRST, look_results.LOOKUP, look_results.VOTE, way])
+        with self.lock:
+            self.state["looks"] = look_results.in_short(look_results.compare(looks))
+        self._add_results(step, rows)
 
     def _look_again(self, step: dict, halves: dict[str, list[str]], seed: str, manifest: Path, record: dict
                     ) -> tuple[Path, dict[str, list[str]]]:
