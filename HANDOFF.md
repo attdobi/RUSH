@@ -1849,5 +1849,5 @@ These three came after pull request 89, on the same branch.
 
 **Left.**
 
-- The Codex session reads and grows, this thread counts. Results go to the owner first.
+- **Both steps have run since.** The free reading ended at 15:03 UTC, the small growth at 15:08 UTC, far below its limit. This thread has counted both from the raw answers, with the same numbers as the Codex session. The results are with the owner, and what they change in the method is under discussion. A second small growth needs the owner's own yes.
 - Everything under [the entry above](#small-rehearsal).
