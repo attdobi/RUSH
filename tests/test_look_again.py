@@ -250,6 +250,28 @@ def test_the_record_says_what_each_second_look_has_changed(looking):
         assert (row["images"], row["n"], row["unanswered"], row["reader"]) == ("training", 8, 1, QWEN)
 
 
+@pytest.mark.parametrize("stopped_in", [1, 2])
+def test_a_study_that_goes_on_after_a_stop_has_every_result_once(looking, monkeypatch, stopped_in):
+    ask = run_study.judge_pass.ask
+
+    def stop(*args, **options):
+        if len(looking.asked) > 2 * stopped_in:
+            raise run_study.StudyStopped("by_hand")
+        ask(*args, **options)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(run_study.judge_pass, "ask", stop)
+        assert looking.run() == 1
+    assert [row["step"] for row in _record(looking)["results"]] == [1] * 4 * (stopped_in - 1)
+    again = run_study.Runner(looking.study, plans=looking.plans, live=True, resume=looking.folder.name)
+    again._call, again._spent_today = looking._call, lambda: 0
+    assert again.run() == 0
+    study = _record(looking)
+    assert [row["step"] for row in study["results"]] == [1, 1, 1, 1, 2, 3, 4, 5, 6]
+    assert study["looks"] == look_results.in_short(
+        compare_looks.compare(study, run_study.ROOT / "data", looking.plans))
+
+
 @pytest.mark.parametrize("change, fault", [
     ({"way": "best"}, "it needs one of the ways"), ({"way": "told"}, "needs words for every label"),
     ({"way": "told", "words": {"4": "Open at the top."}}, "needs words for every label"), ({"words": WORDS}, "needs words"),
