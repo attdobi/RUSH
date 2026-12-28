@@ -92,11 +92,25 @@ def test_new_digits_join_a_plan_and_no_writer_is_on_both_sides(world, capsys):
     assert plan["gate_ids"] == [f"val1k_{n:04d}" for n in range(1, 56)]
     assert final["gate_ids"] == [f"fin1k_{n:04d}" for n in range(1, 11)] and final["gate_role"] == "final"
     assert plan["leak_checks"]["added_skipped_copies"] == 2 and plan["leak_checks"]["added_left_out"] == len(TAKEN)
+    assert len(set(plan["leak_checks"]["added_files_sha256"])) == 2
     # The draw is the same each time, and a plan is never replaced.
     with pytest.raises(SystemExit):
         world.run()
     assert "more exists already" in capsys.readouterr().err
     assert world.run(name="again") == 0 and _new(world, "again.manifest.jsonl") == new
+
+
+def test_a_second_draw_takes_other_people(world):
+    assert world.run() == 0
+    base = str(world.root / "more.validation.json")
+    assert world.run("--base-plan", base, name="most", training=40, validation=20) == 0
+    new = _new(world, "most.manifest.jsonl")
+    people = [{row["writer"] for row in new if (row["policy_use"], row in new[:95]) == kind} for kind in (
+        ("training_only", True), ("validation_only", True), ("training_only", False), ("validation_only", False))]
+    assert len({row["qmnist_row"] for row in new}) == len(new) == 155 and all(people)
+    assert len(set.union(*people)) == sum(map(len, people))
+    plan = load_split_plan(world.root / "most.validation.json", load_records(world.root / "most.manifest.jsonl"))
+    assert plan["counts"] == {"fit": 140, "gate": 75, "validation": 10}
 
 
 def test_the_draw_says_how_many_there_are_of_each_digit(world, capsys):
@@ -127,7 +141,7 @@ def test_other_files_are_refused(world):
 
 
 def test_a_row_that_the_files_do_not_have_is_refused(world):
-    (world.root / "taken.json").write_text(json.dumps([{"qmnist_row": 230}]))
+    (world.root / "taken.json").write_text("[230]")
     with pytest.raises(ValueError, match="There is no digit 230"):
         world.run()
 
