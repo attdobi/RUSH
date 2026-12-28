@@ -46,6 +46,8 @@ def compare(study: Mapping, data: Path, plans: Path) -> dict[str, dict]:
         raise ValueError(f"{study['study_id']} looks at no image again")
     step, look = steps[0], steps[0]["look_again"]
     labels, plan = task_for_area(step["area"]).classes, load_split_plan(plans / step["plan"])
+    if step.get("split_fingerprint") not in (None, plan["fingerprint"]):
+        raise ValueError(f"{plans / step['plan']} is another plan than the one that the study has read")
     truth = exp.load_truth_labels(plans / plan["manifest"], task=task_for_area(step["area"]))
     images = [*plan["fit_ids"], *plan["gate_ids"]]
     first = look_again.answers([data / "runs" / run for run in look["first_answers"]], labels)

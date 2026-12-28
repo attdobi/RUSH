@@ -269,3 +269,5 @@ def test_the_comparison_counts_what_was_repaired_and_what_was_spoiled(looking, c
     assert "hard: 6 images, wrong 5 before and 4 after, 2 repaired, 1 spoiled, p 1.000. Right of all: 3. Mistakes left in reach of words: 3, 50.0% of" in told
     with pytest.raises(ValueError, match="looks at no image again"):
         compare_looks.compare({**study, "steps": study["steps"][:1]}, data, looking.plans)
+    with pytest.raises(ValueError, match="another plan than the one that the study has read"):
+        compare_looks.compare({**study, "steps": [s | {"split_fingerprint": "x"} for s in study["steps"]]}, data, looking.plans)
