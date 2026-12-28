@@ -1784,3 +1784,29 @@ These three came after pull request 89, on the same branch.
 - The owner's yes for a release of these pages. The build that was prepared before (`07da536`) is replaced and must not go live.
 - The guards for failed requests have to come to `main`. They are the Codex session's work.
 
+### 28 December 2026 · The limits are set, and a small rehearsal of the new method has run
+
+<a id="small-rehearsal"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only, no run by this thread.
+
+**The owner's word, 28 December.**
+
+- **The limits,** 14:19 UTC: in 1,000 images of any digit, one change may cost at most 5 more misses, and the whole graph or tree at most 10. False alarms are held to a matching limit ([the list](docs/GROWTH-ALGORITHM.md#new-method)).
+- **One small rehearsal,** 14:20 UTC: training digits only, no paid labels, at most $1 for the model that writes. This is no yes to the test itself, to other spending, or to the next model.
+
+**The rehearsal ran at 14:28 UTC,** started by the Codex session, one time. The whole chain worked with the real models and stopped by itself, far below its limit. Both sessions have counted it from the raw answers, with the same numbers. It was one try for the graph and one for the tree, so it says nothing about growth. The result is with the owner and stays out of the repository until then.
+
+**What it means for the test.**
+
+- **The start is read again first.** A change is compared with similar digits alone in exactly the same form of the question, read at the same time. An older answer in another form is no control: the form by itself can move answers.
+- **Then the mistakes that are left are counted,** before the writer costs anything. The better the start, the fewer digits a graph or a tree can repair, and with too few left no test can show a gain.
+
+**Built, not in this pull request.** A step for a study in which a growth method decides and RUSH does the asking: each paid request goes out one time only, limits for money and time are hard, every answer is kept, and a stopped run goes on where it was. It has 30 tests with stand-ins and has never asked a model. It waits on a local branch until both sessions have agreed whose connection the test uses, so nothing is built twice.
+
+**The repaired results page is ready and not live.** The package is built from commit `129f9fbe` and checked against the owner's record. It waits for the owner's yes. The one before it (`07da536`) must not go live.
+
+**Left.**
+
+- The Codex session's answers on the test: the start, the smallest number of mistakes worth a run, the limits for money and time, and who writes which part.
+- Three small things on the pages, for the release after this one: a table on Findings says 8,209 validation images, because one digit never got an answer. On a phone the block for the one method stands 14 pixels further in than the rest. The Prompt lab names the newest run after its rules, also when it kept questions only.
+- The rehearsal is not on the site yet.
+- Everything under [the entry above](#both-forms-count) that waits for the owner.

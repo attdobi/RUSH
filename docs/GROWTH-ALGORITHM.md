@@ -328,7 +328,7 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 <a id="new-method"></a>
 ## The new method: open
 
-> **Empty on purpose.** The Codex session drafts version 2, the Claude session reads it for fairness, and the owner settles it. Until then nobody runs anything, writes code for it or goes on to the next model.
+> **Empty until it is settled.** The Codex session writes the core of version 2, the Claude session reviews it, and the owner decides. On 28 December the owner approved one small rehearsal on training digits, with at most $1 for the model that writes, and [it has run](../HANDOFF.md#small-rehearsal). The test itself, and the next model, need the owner's own yes.
 
 **What the owner has asked for so far,** 28 December 2026:
 
@@ -340,8 +340,8 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 - Terms with one clear meaning, and a review of the whole design before anything runs.
 - The graph is more than repairs. It also learns what tells two labels apart where the model is right already. It builds on the simple question and has to help.
 - The natural groups of a task are its headings. For digits these are the ten digits and what lies between them, for AI photos themes such as medical exceptions.
-- What a change may cost is a fixed number of images in 1,000, not a share. Its size is open.
-- An agent may plan the changes. It proposes and never approves.
+- What a change may cost is a fixed number of images in 1,000, not a share. In 1,000 images of any digit, one change may cost at most 5 more misses, and the whole graph or tree at most 10. False alarms are held to a matching limit.
+- An agent plans the changes. It proposes and never approves.
 - What each change repairs and what it spoils is looked at by itself.
 - A validation set that is big enough for that, for the graph and for the tree.
 
