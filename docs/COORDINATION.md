@@ -12,7 +12,7 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | The first part ended on 27 December at 22:30 UTC. Qwen 4 gets [96.0% of 2,500 digits right](../EXPERIMENTS.md#qwen-4-first-part) with the question alone. On 28 December the small free test of [the growth method](#branch-growth) uses both cards for about 80 minutes | [One growth method for the bigger run](#branch-growth). Its writer costs about $10 and waits for the study owner's word. The Codex session has the method for review. |
+| **Qwen 4 on the path of December:** the question alone, its own graph, its own tree | Claude session | The first part ended on 27 December at 22:30 UTC. Qwen 4 gets [96.0% of 2,500 digits right](../EXPERIMENTS.md#qwen-4-first-part) with the question alone. On 28 December a small free test of [the growth method](#branch-growth) has ended: [similar labeled digits help a great deal, words on top of them do not](#small-test-result). Next, the free first half of [the bigger run](#two-parts) uses both cards for about 5 hours | The paid writer, at most $10, is on hold. First comes a free test of better words. |
 | **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
@@ -188,13 +188,13 @@ A single round is kept less often, at 13% and with December's digits 72% of the 
 
 **The small test measures this number, and the size of the bigger run follows from it.** Good texts should be kept four times out of five. For that December's digits will do from 11% on, 1.4 times as many from 9% and 2.5 times as many from 6%. If less is left after the hard cases, the words start from level 0, where more is left, and level 1 stands beside them.
 
-<a id="two-parts"></a>**So the bigger run goes in two parts.** The small test has about 330 digits in doubt and knows the number only to within 3 to 4 points. The first part of the bigger run costs nothing and measures it again: the first answers and levels 0 and 1 on December's digits, about 5 hours. That gives about 1,900 digits in doubt, and the number is good to within 1.5 points. Then the same rule says whether more digits are read before anybody writes a word. It counts the mistakes that are left and never looks at a text, so it favors neither the graph nor the tree. The second part is the writing, the checks and the final digits, about 5 hours more and at most $10. The owner agreed to it on 28 December, 04:01 UTC, if the small test and the first part both pass. If too few mistakes are within reach of words, nobody writes and the owner decides again. These are the studies `mnist-qwen4-looks` and `mnist-qwen4-growth`.
+<a id="two-parts"></a>**So the bigger run goes in two parts.** The small test has about 330 digits in doubt and knows the number only to within 3 to 4 points. The first part of the bigger run costs nothing and measures it again: the first answers and levels 0 and 1 on December's digits, about 5 hours. That gives about 1,900 digits in doubt, and the number is good to within 1.5 points. Then the same rule says whether more digits are read before anybody writes a word. It counts the mistakes that are left and never looks at a text, so it favors neither the graph nor the tree. The second part is the writing, the checks and the final digits, about 5 hours more and at most $10. The owner agreed to it on 28 December, 04:01 UTC, if the small test and the first part both pass. The words of the small test did not, so it [is on hold](#small-test-result). If too few mistakes are within reach of words, nobody writes and the owner decides again. These are the studies `mnist-qwen4-looks` and `mnist-qwen4-growth`.
 
 <a id="writer-limit"></a>**The writer cannot pass its limit.** GPT-6.3 Astra writes at high effort, as in December. Its $10 are split in halves, one for the graph and one for the tree, so that neither form can use up what the other needs. Before every request, also a repeated one, it sets aside what this one could cost at most, about $1.10. If that is more than what is left, the growth ends with what it has kept, and the final digits are read as planned. A request in December cost 7 to 9 cents, and the run needs about 50, so the limit should stay out of reach.
 
 **More digits come from QMNIST,** which holds [50,000 that MNIST left out](../HANDOFF.md#unread-images). 40,000 of them are neither used nor set aside, enough for the last column. MNIST itself has little left without December's final digits, which stay closed for learning. [A script](TECHNICAL-REFERENCE.md#more-digits) adds as many as are wanted, and all new digits of one writer get the same role. The 20,000 labeled digits that the lookup searches stay the same. So what the small test says about the doubts still holds, and a larger memory would be a test of its own. 1.4 times as many digits take about 14 hours and 2.5 times as many about 24, or about half of that with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
 
-**First the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), about 80 minutes and at most 3 GPU hours. On 28 December, 03:55 UTC, the study owner asked to keep the tests going, also past a day's time limit. So it starts then, and it may run to its end if it needs a little longer. It reads training digits only, 4,600 that Qwen 4 has not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt are then asked again in six ways:
+**First came the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), 80 minutes and less than 3 GPU hours. On 28 December, 03:55 UTC, the study owner asked to keep the tests going, also past a day's time limit, and it ran from 04:02 to 05:23 UTC. It read training digits only, 4,600 that Qwen 4 had not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt were then asked again in six ways:
 
 1. behind the six most similar digits (level 0),
 2. with the two labels only named,
@@ -203,7 +203,7 @@ A single round is kept less often, at 13% and with December's digits 72% of the 
 5. behind twelve similar digits,
 6. behind six digits of the two labels drawn by chance.
 
-The lookup alone and the free vote need no request. For each way it also counts the mistakes left that are [in reach](#in-reach) of words. It is built and rehearsed without a model. **Fixed before it starts:**
+The lookup alone and the free vote need no request. For each way it also counts the mistakes left that are [in reach](#in-reach) of words. **Fixed before it started:**
 
 - The bigger run uses this method only if level 0 repairs more than it spoils (two-sided, 0.05) and leaves fewer mistakes than the lookup alone and the free vote.
 - If only naming the two labels leaves as few mistakes as the best pictures, pictures are not what helps, and the method has to change.
@@ -211,6 +211,29 @@ The lookup alone and the free vote need no request. For each way it also counts 
 - Hard cases stay level 1 unless they leave more mistakes than the six similar digits alone. The twelve similar ones show whether they do better than as many other pictures.
 - If words on top of the six digits do not leave fewer mistakes than the six alone, lines have little chance with Qwen 4. Then nobody is paid to write any before we know why.
 - If the doubts hold fewer than 80% of the mistakes on these new digits, the rule for a doubt has not held up, and it has to change first.
+
+<a id="small-test-result"></a>**The result: similar digits help a great deal, words on top of them do not** (`study-20261228T040256-7b3e2d`, no paid call, two counts from the raw answers agree). Of the 4,600 digits 297 are in doubt, and they hold 161 of the 168 mistakes.
+
+| What Qwen 4 got on the second look | Right of 4,600 | Repaired / spoiled | Mistakes in reach of words, of 297 in doubt |
+| --- | ---: | ---: | ---: |
+| **The simple question alone** | 4,432, 96.3% |  | 139, 47% |
+| *No model:* the label of the most similar digit | 4,435, 96.4% | 139 / 136 | 136, 46% |
+| *No model:* seven similar digits that all agree outvote Qwen 4 | 4,509, 98.0% | 92 / 15 | 62, 21% |
+| Only told which two labels are in question | 4,500, 97.8% | 72 / 4 | 71, 24% |
+| Six digits of the two labels, drawn by chance | 4,528, 98.4% | 98 / 2 | 46, 15% |
+| **Level 0:** the six of the two labels that look most like it | 4,546, 98.8% | 114 / 0 | 29, 10% |
+| The same six, and words about the two digits | 4,535, 98.6% | 105 / 2 | 37, 12% |
+| **Level 1:** the same six and six hard cases | 4,547, 98.8% | 118 / 3 | 28, 9% |
+| Twelve similar digits | 4,543, 98.8% | 113 / 2 | 31, 10% |
+
+- **Passed:** level 0 repairs 114 and spoils none. It leaves 54 mistakes, against 165 with the lookup alone, 91 with the free vote and 100 when the two labels are only named. The doubts hold 96% of the mistakes.
+- **It stays at six.** Twelve similar digits repair 6 more mistakes and spoil 9 (p 0.61).
+- **Hard cases stay level 1 by the rule, without a gain:** they repair 10 and spoil 9 (p 1.0).
+- **Not passed: the words.** On top of the six digits they repair 1 and spoil 12 (p 0.003). So nobody is paid to write before we know why.
+- **The likely reason, from the stored answers.** For 10 of the 12 digits that the words spoiled, Qwen 4 went back to its first answer, and its reasons repeat our sentences. Each sentence described one digit, and a badly drawn 7 fits the one for a 2 as well. None said what tells the two apart. That is what [a line of the graph and a question of the tree](#branch-growth) are there for.
+- **In reach of words** are 28 mistakes after the hard cases, 9.4% of the digits in doubt (95% range 6.4 to 13.3).
+
+**What follows.** The free first half goes on, because it reads no words, costs nothing and brings about six times as many digits in doubt. On those that nobody has looked at, a free test then tries the other kind of words: one sentence for each two labels that says what tells them apart. Its rules are fixed before it starts. The $10 for the writer stay on hold until such words have passed and the study owner has seen it.
 
 <a id="look-again-on-photos"></a>**Photos need another lookup.** Pixels can be compared because digits are centered, of one size and have no background. Between two photos the distance of the pixels says next to nothing about the label. So two parts of the method have to change there, and neither is built:
 
