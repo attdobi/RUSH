@@ -162,7 +162,7 @@ After the first run the graph has 54 nodes and 96 edges: the question, ten digit
 | A text is | A line that tells the two apart | A yes/no question |
 | The model gets | The six similar digits, the simple question and all lines of the pair | The six similar digits and one question. Neither the simple question nor the questions before go along. If the question does not apply, the answer is no |
 | Who names the digit | The model, and it may name any | The branch. What yes and no stand for was counted on training digits |
-| It reaches | Every digit in doubt between the two, also the many that are right | Only one branch: those for which the second look gave one certain answer. That can also be a third digit, as it was for 27 of the 1,831 in doubt |
+| It reaches | Every digit in doubt between the two, also the many that are right | Only one branch: those for which the second look gave one particular answer. That can also be a third digit, as it was for 27 of the 1,831 in doubt |
 | It can win without words | No | Yes. Where the model is mostly wrong, turning its answer around helps without any question. That is why the final digits have [a control](#final) for it |
 | No answer can be read | Wrong. The next kept line asks again | Wrong, and lost for all questions below |
 
@@ -236,8 +236,9 @@ Known on 28 December, from the code and from the first run.
 8. **Each digit is read once with a text.** Some answers change from one reading to the next without a reason, and that counts as the text's doing.
 9. **The same few digits come back.** Over its three rounds the graph's ten repaired answers were seven different digits, and its eleven spoiled ones six.
 10. **Most pairs never get a text.** Only five to seven of the 45 had enough mistakes in a round of the graph, and three to five branches in a round of the tree.
-11. **A question can win without being a good question.** Its yes and no get their labels from counts. So in a branch that is mostly wrong, even a question that means nothing can win, by turning the answer around. Counted on all training digits and without any question, that repairs 31 validation digits and spoils 15, at four branches. The three kept questions repaired 23 and spoiled 2.
-12. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
+11. **A question can win without being a good question.** Its yes and no get their labels from counts. So in a branch that is mostly wrong, even a question that means nothing can win, by turning the answer around. Counted on all training digits and without any question, that repairs 31 validation digits and spoils 15, at four branches. Repaired minus spoiled, the question against turning alone: 14 against 11 at 0 and 6, 4 against -1 at 2 and 7, 3 against 4 at 5 and 6, 2 against 2 at 6 and 8. So two of the four picked questions added nothing.
+12. **A question that does not apply still decides.** The model is told to answer no then, and for two of the four picked questions no stands for the other label, not for the one the branch had. So such a digit does not keep its answer.
+13. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
 
 <a id="validation-size"></a>
 ## How many validation digits one change needs
@@ -264,14 +265,14 @@ A good line repairs 45% and spoils 1%. A good question, at the largest branch of
 
 **So 8,210 digits were enough for one line on 0 and 6 and for one question on 0 and 6, and for hardly anything else.** The better the model starts, the fewer mistakes are left to judge a change by, and that is what makes the numbers so large.
 
-**What the free digits allow.** [40,000 digits of QMNIST](../HANDOFF.md#unread-images) are free, and 5,000 more are [set aside for a final reading](../HANDOFF.md#unread-images). Both come from the same 488 people, and each of them is in both. If the final digits are to come from other people than those that judge the changes, the people have to be divided first. That decides what can be judged one at a time:
+**What the free digits allow.** [40,000 digits of QMNIST](../HANDOFF.md#unread-images) are free, and 5,000 more are set aside for a final reading. The same 488 people wrote both, and each of them is in both. If the final digits are to come from other people than those that judge the changes, the people have to be divided first. Another 10,000 of MNIST's training digits were in none of December's plans, and Qwen 4 has read none of them. Other people wrote those, but there are only about 400 fives among them. This is what could be judged one at a time, if these digits are as hard as December's:
 
-| Kept for the final digits | Left to judge by | Enough for one line on | Enough for one question on |
-| --- | ---: | --- | --- |
-| Half of the people | 20,000 | 0 and 6, just about 2 and 7 | 0 and 6, 2 and 7, 5 and 6, 6 and 8 |
-| One in five of them | 32,000 | 0 and 6, 2 and 7, 5 and 6 | The same four |
+| Of QMNIST's people, kept for the final digits | Left to judge by | With MNIST's 10,000 | Enough for one line on | Enough for one question on |
+| --- | ---: | ---: | --- | --- |
+| Half | 20,000 | 30,000 | 0 and 6, 2 and 7 | 0 and 6, 2 and 7, 5 and 6, 6 and 8 |
+| One in five | 32,000 | 42,000 | 0 and 6, 2 and 7, 5 and 6, 6 and 8 | 0 and 6, 2 and 7, 5 and 6, 6 and 8 |
 
-These four pairs hold 119 of the 225 mistakes in reach. For the other 41 we have no set that is large enough. Reading 40,000 digits takes about seven hours on both cards and costs nothing.
+These four pairs hold 119 of the 225 mistakes in reach. For the other 41 we have no set that is large enough. If eight changes are tested at the same time and the test is corrected for that, each needs about 1.6 times as many digits. Reading 40,000 digits takes about seven hours on both cards and costs nothing.
 
 **Judging one at a time needs no extra request.** Each digit in doubt gets the text of its own place only. So a round can be read in one pass and still be counted text by text.
 
