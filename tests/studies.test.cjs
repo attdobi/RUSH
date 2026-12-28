@@ -319,6 +319,24 @@ test('the answers to two sets of images are named after them, and only the same 
   assert.deepEqual(await names({ records: [run('run-1', 'training')] }), ['Every answer, reading 1']);
 });
 
+test('a study that looks again says what each way changed where the first answer was in doubt', async () => {
+  const look = (wrong_after, repaired, spoiled, p) => ({ images: 330, wrong_before: 173, wrong_after, repaired, spoiled, p });
+  const found = { first: { images: 4600, wrong: 186, in_doubt: 330, wrong_in_doubt: 173, in_reach: 152 },
+    ways: { lookup: { ...look(151, 160, 138, 0.2283), in_reach: 130 }, nearest: { ...look(70, 120, 17, 0), in_reach: 49 }, hard: { ...look(55, 130, 12, 0), in_reach: 34 } },
+    against: { 'nearest in place of lookup': { images: 330, wrong_before: 151, wrong_after: 70, repaired: 100, spoiled: 19, p: 0 },
+      'hard in place of lookup': { images: 330, wrong_before: 151, wrong_after: 55, repaired: 110, spoiled: 14, p: 0 }, 'hard in place of nearest': { images: 330, wrong_before: 70, wrong_after: 55, repaired: 28, spoiled: 13, p: 0.0275 } } };
+  const html = async (looks) => (await page({ running: false, studies: [], records: [{ ...growth, results: [], looks, steps: [{ ...growth.steps[0], group: undefined, area: 'MNIST_Digits' }] }] }, { demo: 'mnist' })).host.innerHTML;
+  const [first, second] = (await html(found)).split('What a second look changes')[1].split('The same digits, against the second look with six similar digits');
+  assert.match(first, /330 of 4,600 digits were in doubt.* They hold 173 of the 186 mistakes\. For 152 of these the right answer is one of the two labels/s);
+  const rows = (part) => [...part.matchAll(/<tr><th scope="row">(.*?)<\/tr>/gs)].map(([, row]) => row.replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim());
+  assert.deepEqual(rows(first), ['The most similar labeled digit, without a model 157 → 179 160 / 138 0.23 130 39.4%',
+    'Six similar digits 157 → 260 120 / 17 &lt; 0.001 49 14.8%', 'Six similar digits and hard cases 157 → 275 130 / 12 &lt; 0.001 34 10.3%']);
+  // The record holds the lookup the other way around: what the six repaired in its place, the lookup loses.
+  assert.deepEqual(rows(second), ['The most similar labeled digit, without a model 260 → 179 19 / 100 &lt; 0.001', 'Six similar digits and hard cases 260 → 275 28 / 13 0.028']);
+  assert.doesNotMatch(await html({ ...found, first: { ...found.first, in_doubt: 0 } }), /What a second look changes/);
+  assert.doesNotMatch(await html(undefined), /What a second look changes/);
+});
+
 test('a growth step says how far it is while it runs, and how deep the tree got when it is done', async () => {
   const at = (step) => page({ running: false, studies: [], records: [{ ...growth, results: [], steps: [{ kind: 'tree', area: 'MNIST_Digits', title: 'Grow a tree', records: [], ...step }] }] }, { demo: 'mnist' });
   const running = (await at({ status: 'running', progress: { id: 'texp-1', done: 7, of: 20, depth: 5, learned: [{ text: 'Is it a <6>?' }, { text: 'Is it round?' }] } })).host.innerHTML;
