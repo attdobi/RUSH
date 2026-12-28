@@ -254,6 +254,9 @@ def test_nothing_learns_from_the_validation_images_of_a_real_plan(looking, monke
     # Each half of the training images learns from the other, and the validation images from both.
     assert one == other[::-1] and one[0] and sorted(one[0] + one[1]) == sorted(HALVES["b"])
     assert checks == (sorted(HALVES["a"]), sorted(HALVES["b"]))
+    # The results of both stand apart.
+    assert [(row["step"], row["images"], row["n"]) for row in _record(looking)["results"]][:10] == [
+        *[(1, "training", 4)] * 4, *[(1, "validation", 4)] * 4, (2, "training", 4), (2, "validation", 4)]
 
 
 def test_several_steps_can_have_the_first_answers_together(looking):

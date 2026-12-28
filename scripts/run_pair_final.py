@@ -44,7 +44,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import experiment as exp  # noqa: E402
-from pipeline.experiment import final_reading as final, grown_graph, look_again  # noqa: E402
+from pipeline.experiment import final_reading as final, grown_graph, look_again, look_results  # noqa: E402
 from pipeline.experiment.pair_growth import Answers, Case, Form, Graph, Tree, mostly_wrong  # noqa: E402
 from pipeline.experiment.pair_judge import PairJudge, Stopped, said_in  # noqa: E402
 from pipeline.experiment.pair_records import GROWS, START, graph_of, tree_of  # noqa: E402
@@ -59,12 +59,9 @@ from pipeline.tree.crank import router_call_record, tree_experiments_root  # noq
 from pipeline.tree.model import DecisionTree  # noqa: E402
 from scripts.run_final_reading import SCHEMA, already_read  # noqa: E402
 
-LOOKUP, VOTE = "most similar digit, without a model", "simple question, outvoted by seven similar digits"
-# What each way of a second look is called on the site.
-LOOKS = {"nearest": "second look, six similar digits", "named": "second look, told only the two labels",
-         "told": "second look, six similar digits and words", "more": "second look, twelve similar digits",
-         "hard": "second look, six similar digits and hard cases",
-         "random": "second look, six digits drawn by chance"}
+# What the site calls each way of a second look, and what stands beside them.
+LOOKS = look_results.NAMES
+LOOKUP, VOTE = LOOKS[look_results.LOOKUP], LOOKS[look_results.VOTE]
 LEVEL_0, OVERRULED = "nearest", "{}, overruled where it was mostly wrong"
 
 
@@ -100,7 +97,7 @@ class Reading:
         self.ids = sorted(self.plan["gate_ids"])
         self.truth = exp.load_truth_labels(args.manifest, task=self.task, restrict_ids=self.ids)
         self.ways = [*dict.fromkeys([*args.ways.split(","), args.grew_on])]
-        if unknown := {*self.ways} - {*LOOKS} | {*self.ways} & {"told"}:
+        if unknown := {*self.ways} - ({*look_again.WAYS} - {"told"}):
             raise ValueError(f"no final reading looks again this way: {', '.join(sorted(unknown))}")
         self.forms = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         self.policies = [about for _, about in self.forms]
