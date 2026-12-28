@@ -41,7 +41,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
-- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 December come first: the simple, generic question as the start, one method for every model, no side test without asking.
+- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 December come first: the simple, generic question as the start, one method for every model, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
 - No paid call without the owner's word. After it, $60 a day.
 - Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
@@ -52,6 +52,8 @@ Enough to go on without the people and agents who did the work so far. Everythin
 - Results go into the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), whichever way they point.
 
 ## What is left
+
+There are [no paid labels for now](docs/COORDINATION.md#experiment-rules), so points 1 and 2 wait.
 
 **1. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. A paid study that leaves out one of the three does not start ([pull request 48](https://github.com/attdobi/RUSH/pull/48), on `main`, not yet on the host). What the code still lacks:
 
@@ -1699,7 +1701,7 @@ These three came after pull request 89, on the same branch.
 
 - Done: the count after the first half. [December's digits are enough](docs/COORDINATION.md#first-half-result), for every model alike.
 - The growth, by the Codex session. Its pages need a site release. Until then it shows under Run as a side test.
-- Suggestions that nobody has approved: [Haiku with the same method](docs/COORDINATION.md#haiku-link), as the link to December, and one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway.
+- A suggestion that nobody has approved: one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway. Haiku with the same method stood here as well. [The owner has dropped it](#own-cards-only).
 
 ### 28 December 2026 · The one method for every model gets a place of its own on the site
 
@@ -1733,3 +1735,14 @@ These three came after pull request 89, on the same branch.
 - The growth and its final reading, by the Codex session. After it, this thread counts the final digits once more from the raw answers.
 - The guards have to come to `main`, because the next model runs with the same ones.
 - The [page fix](#one-method-on-the-site) waits for the owner's yes, and for the end of the growth, because the Codex session asked for no release while it runs.
+
+### 28 December 2026 · Labels come from models on our own cards
+
+<a id="own-cards-only"></a>Same thread and branch, docs only. A Claude session had suggested to run Haiku with the one method too, as a link to December. The owner said no on 28 December, 11:24 UTC: Haiku has had its run, and the goal is no more API spend for now, above all none for labels.
+
+- **A new [rule 8](docs/COORDINATION.md#experiment-rules)** for every experiment: labels come from models on our own cards. Any other paid request needs the owner's own word first.
+- **Dropped:** Haiku with the one method. **Waiting:** a group of paid labelers and half-price readings ([what is left](#what-is-left)), and any paid test of escalation on photos.
+- **Not affected:** the growth with Qwen 4 that runs. Its writer stays within the $10 that the owner had approved before.
+- **The plan for Jev** [can do without a paid call](docs/COORDINATION.md#cheaper-writer) if Qwen 4 also writes. This is a proposal. Nobody has approved it.
+
+**Left.** As in [the entry above](#first-half-done).

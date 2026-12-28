@@ -18,6 +18,7 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 5. **The same comparison every time, on the same images:** the simple question, similar labeled examples alone, the grown graph, the grown tree. The graph and the tree get credit only for what they repair beyond the similar examples.
 6. **No side test without asking the owner first,** not even a free one. A weak stand-in never decides whether the real experiment runs.
 7. **Say what differs from earlier runs before a run starts,** not after.
+8. **Labels come from models on our own cards.** The owner wants no more API spend for now, so nobody starts or proposes paid labels, by any model. Any other paid request, also those of the model that writes, needs the owner's own word first.
 
 [The mistake they come from](DESIGN-priors-and-fundamental-rules.md#hand-written-hints).
 
@@ -26,12 +27,12 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **A graph and a tree from a model's own mistakes, one method for every model.** Qwen 4 goes first, then Jev | **Codex session,** since 28 December, 06:12 UTC. The Claude session checks counts and answers questions | Qwen 4 gets [96.0% of 2,500 digits right](../EXPERIMENTS.md#qwen-4-first-part) with the simple question, and [98.8% of 4,600 others](#small-test-result) on a second look beside six similar labeled digits. On 28 December the free first half of [the bigger run](#two-parts) uses both cards until about 10:20 UTC. [The method is frozen](#frozen-method) | The Codex session starts the growth once the cards are free: `mnist-qwen4-growth`, GPT-6.3 Astra as the writer, at most $10. Nobody else starts it. |
+| **A graph and a tree from a model's own mistakes, one method for every model.** Qwen 4 goes first, then Jev | **Codex session,** since 28 December, 06:12 UTC. The Claude session checks counts and answers questions | [The method is frozen](#frozen-method). Qwen 4 gets [95.9% of 26,278 digits right](../EXPERIMENTS.md#qwen-4-decembers-digits) with the simple question, and 98.6% with a second look beside six similar labeled digits. [The growth](#two-parts) runs since 28 December, 10:34 UTC: `mnist-qwen4-growth`, GPT-6.3 Astra as the writer, at most $10 | The Codex session: the growth and its final reading. Until then nobody else uses the two cards or releases the site. After it the Claude session counts the final digits once more. |
 | **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
-| Escalation on photos | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
+| Escalation on photos | Study owner | Pending review | Waits, because there are [no paid labels for now](#experiment-rules). Later: choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
 
 ## Knowledge graph: the next steps
 
@@ -150,18 +151,18 @@ For these digits December's stored answers are complete, except for three of Gem
 
 The prompts, the digits, the checks and the limits are those of commit `71c205c1`. The next model has to run with the same guards. They are not on `main` yet.
 
-Some of it was chosen with Qwen 4 in view. This is whether it can be the same for the others:
+Some of it was chosen with Qwen 4 in view. This is whether it can be the same for Jev, the next model on our cards:
 
-| What | Why it is so | Jev | Haiku |
-| --- | --- | --- | --- |
-| Ask again only in doubt | Qwen 4's first part. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) say the same | The same | The same |
-| Six similar digits, no hard cases | Hard cases [brought Qwen 4 nothing in the small test](#small-test-result), and LM Studio takes eight pictures in a request to a decision model. On all of December's digits they [helped a little](../EXPERIMENTS.md#qwen-4-decembers-digits). That was seen after the method was frozen, so it stays without them | The same | The same |
-| The writer sees the picture, the right label and the model's answer, and no reason | A decision model gives no reason | The same | The same |
-| One retry for an answer that cannot be read | Qwen 4 missed the form in one of five answers | Not needed, it answers in fields | The same, hardly ever needed |
-| No thinking | With a little of it Qwen 4 got [fewer right](../EXPERIMENTS.md#qwen-4-first-part), because many answers ran into the limit | The same, it has none | **Differs:** low effort as in December. It thinks on 0.8% of the digits |
-| Temperature 0.1 | RUSH's setting for a model on our own cards | **Differs:** there is no such setting | **Differs:** there is no such setting |
-| Answers with a confidence and a short reason | December's form | **Differs:** a probability for each digit | The same |
-| 18,068 training and 8,210 validation digits | Those of December that Qwen 4 had not read | The same lists | The same lists |
+| What | Why it is so | Jev |
+| --- | --- | --- |
+| Ask again only in doubt | Qwen 4's first part. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) say the same | The same |
+| Six similar digits, no hard cases | Hard cases [brought Qwen 4 nothing in the small test](#small-test-result), and LM Studio takes eight pictures in a request to a decision model. On all of December's digits they [helped a little](../EXPERIMENTS.md#qwen-4-decembers-digits). That was seen after the method was frozen, so it stays without them | The same |
+| The writer sees the picture, the right label and the model's answer, and no reason | A decision model gives no reason | The same |
+| One retry for an answer that cannot be read | Qwen 4 missed the form in one of five answers | Not needed, it answers in fields |
+| No thinking | With a little of it Qwen 4 got [fewer right](../EXPERIMENTS.md#qwen-4-first-part), because many answers ran into the limit | The same, it has none |
+| Temperature 0.1 | RUSH's setting for a model on our own cards | **Differs:** there is no such setting |
+| Answers with a confidence and a short reason | December's form | **Differs:** a probability for each digit |
+| 18,068 training and 8,210 validation digits | Those of December that Qwen 4 had not read | The same lists |
 
 **What held the graph back until now**
 
@@ -201,7 +202,7 @@ The result names the gain over level 0 and over the free vote next to the gain o
 
 **What the final digits can show.** About 280 of the 4,000 will be in doubt. If it is as in [the first half](#first-half-result), 34 of these are wrong after level 0 and in reach of words, and that is 0.9 points at most. If the graph repairs 45% of them and spoils one in 200 of the others, we would see the gain nearly always. If it spoils one in 100, in nine of ten cases. If it repairs only 30%, in three of four cases and in one of two. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would show even the second one nearly always. They take about 1.5 hours more and need the owner's own word.
 
-**What stays the same for every model** is [in the table above](#frozen-method), with the four things that cannot be the same.
+**What stays the same for every model** is [in the table above](#frozen-method), with the two things that cannot be the same.
 
 **How many digits, how long, what it costs**
 
@@ -313,16 +314,14 @@ First comes a free check on stored answers, as for the digits: do the doubts hol
 | GPT-6.1 Terra | An eighth | $0.50 |
 | Qwen 4 on our own cards | Electricity | $0 |
 
-The Claude session proposes GPT-6.2 Sol and Qwen 4. Medium effort would hardly save anything, and batches change the price but not the writer. The Codex session has not answered yet.
-
-<a id="haiku-link"></a>**A suggestion, not approved: Haiku takes the same path.** December's graph and tree grew from Haiku's mistakes with another method. So only Haiku with the frozen method would link December to the new runs. It needs no time on our cards. From December's prices it would cost about $6.30 for its answers: 30,300 first ones at $0.108 per 1,000, 2,900 second looks at $0.182 and about 13,300 requests of the growth and the final digits at $0.19. On top come $5 to $10 for the writer, because Haiku leaves more mistakes to write about.
+**The Claude session proposes Qwen 4 as the next writer,** because the owner wants [no more API spend for now](#experiment-rules). Then the next runs need no paid call at all. First Qwen 4 reads and writes, next to the run in which GPT-6.3 Astra writes for it, so only the writer differs. Then Jev reads and Qwen 4 writes, next to that, so only the model differs. Step 2 above, with GPT-6.3 Astra as Jev's writer, costs about $4 and waits for the owner's word. Neither the owner nor the Codex session has answered yet.
 
 **What is there:** the code for a decision model. It answers with probabilities and gives no reason. The second look, the lines and the tree's questions can be asked that way. All of it has gone through with a stand-in for the model.
 
 **What is missing:**
 
 - *A Jev that reads pictures,* on the computer with the cards. "Jev" stands here for the open decision model that takes part. Most files for LM Studio read text only. Two come with the part that reads pictures: [Clef 2](https://huggingface.co/ggml-org/Clef-2-GGUF) (34 GB, Apache 2.0) and [OpenJev 27B](https://huggingface.co/ggml-org/OpenJev-GGUF) (20 GB, for research only). Clef 2 is built on Qwen 4 35B A3B, the model that reads now. So it would show what a decision model does better or worse than a chat model on the same base. Neither has been tried in LM Studio. A single request with seven pictures settles it. LM Studio takes eight at most, and the method needs seven.
-- *The owner's word* on the writer's cost in steps 2 and 3. The $10 of 28 December are for Qwen 4.
+- *The owner's word* on every start, and on the cost of a paid writer. The $10 of 28 December are for the run with Qwen 4 only.
 
 ### The next photo set
 

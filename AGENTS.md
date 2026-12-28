@@ -12,7 +12,7 @@ A person who burns a hand on a stove does not learn "blue rings cause pain". The
 - Give each rule its cause, mechanism and exceptions. If all it has is that it separated the training images, call it a surface cue.
 - The claims that priors prevent overfitting, that a graph will beat a tree and that readers prefer free traversal are hypotheses. When you have a result, add it to the table in that document, whichever way it points.
 
-**Before you design, change, start or report an experiment, read the [rules for every experiment](docs/COORDINATION.md#experiment-rules).** They are the owner's. In short: the start and the baseline are the simple, generic question of the use case, the same for every model, with nothing written by hand. One method for every model, fixed before any result. A graph and a tree get credit only for what they repair beyond similar labeled examples. No side test without the owner's word, not even a free one.
+**Before you design, change, start or report an experiment, read the [rules for every experiment](docs/COORDINATION.md#experiment-rules).** They are the owner's. In short: the start and the baseline are the simple, generic question of the use case, the same for every model, with nothing written by hand. One method for every model, fixed before any result. A graph and a tree get credit only for what they repair beyond similar labeled examples. No side test without the owner's word, not even a free one. Labels come from models on our own cards, no paid ones for now.
 
 ## Split work by responsibility
 
