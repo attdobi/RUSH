@@ -401,9 +401,12 @@ def test_a_day_is_added_up_from_the_folders_of_its_runs(tmp_path):
     save(tmp_path / "tree-experiments/texp-20261222T100000-dd/calls.jsonl",
          dict(phase="fit", k=1, model_id="r", cost_usd=.25))
     save(tmp_path / "zero-shot/zs-20261222T110000-ee/calls.jsonl", dict(api="z", cost_usd=.125))
+    # A final reading asks the questions of a tree for pairs by itself.
+    save(tmp_path / "final-readings/final-20261222T120000-ff/calls.jsonl",
+         dict(phase="gate", stage="final", k=0, model_id="r", cost_usd=.0625))
     midnight = datetime(2026, 12, 22, tzinfo=timezone(timedelta(hours=-8)))
     spend = spent_since(tmp_path, midnight)
-    assert spend.split_usd == 1.875
+    assert spend.split_usd == 1.9375
     assert {row["role"] for row in spend.block()["rows"]} == {"judge", "drafter", "router"}
 
 
@@ -462,7 +465,8 @@ def test_a_run_over_midnight_counts_each_call_on_its_own_day(tmp_path):
             "experiments/exp-20261222T010000-bb/costs.jsonl": dict(image_id="k1-drafter-1", model_id="d"),
             "tree-experiments/texp-20261222T020000-cc/calls.jsonl": tree,
             "tree-forests/fexp-20261222T020000-dd/trees/t1/calls.jsonl": tree,
-            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z")}
+            "zero-shot/zs-20261222T075900-ee/calls.jsonl": dict(api="z"),
+            "final-readings/final-20261222T020000-ff/calls.jsonl": tree}
     for name, call in logs.items():
         path, at = tmp_path / name, "at" if "api" in call else "recorded_at"
         path.parent.mkdir(parents=True)

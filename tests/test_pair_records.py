@@ -6,7 +6,7 @@ import pytest
 
 from pipeline.experiment import pair_growth as growth
 from pipeline.experiment.pair_growth import Graph, Tree
-from pipeline.experiment.pair_records import SECOND_LOOK, GraphRecord, Scores, TreeRecord
+from pipeline.experiment.pair_records import SECOND_LOOK, GraphRecord, Scores, TreeRecord, graph_of, tree_of
 from pipeline.experiment.pair_writer import Reply, Written
 from pipeline.providers.kg_label import example_pictures
 from pipeline.scoring.tasks import task_for_area
@@ -141,7 +141,8 @@ def test_a_second_look_that_does_not_help_adds_no_version(tmp_path, form):
 
 
 def test_a_graph_has_four_kinds_of_nodes(tmp_path):
-    _, state = _grow(tmp_path, Graph(), *TEXTS)
+    form = Graph()
+    _, state = _grow(tmp_path, form, *TEXTS)
     assert [c.get("new_version") for c in state["cycles"]] == [None, "v26.1", "v26.2", "v26.3"]
     assert state["current_version"] == "v26.3"
     assert set(policy_origins.made_by(tmp_path, AREA)) == {"v26.1", "v26.2", "v26.3"}
@@ -156,7 +157,8 @@ def test_a_graph_has_four_kinds_of_nodes(tmp_path):
     assert {("MD.digit.4", "subtype_of", "MD.root"), ("MD.boundary.4_vs_9", "boundary_with", "MD.digit.9"),
             ("MD.boundary.4_vs_9.line_1", "clarifies", "MD.boundary.4_vs_9")} <= links and len(links) == 10 + 4 + 3
     folder = tmp_path / "policy-graph" / AREA / "v26.3"
-    assert TAIL in (folder / "MD.boundary.4_vs_9.line_2.md").read_text()
+    # A later reading finds the lines in the files.
+    assert graph_of(folder).learned == form.learned == {"4|9": [OPEN, TAIL], "2|7": [BAR]}
     assert example_pictures((folder / "MD.boundary.2_vs_7.md").read_text()) == (
         ("2", "digits/2.png"), ("7", "digits/7.png"))
     # A version adds to the one before and changes nothing else.
@@ -171,7 +173,8 @@ def test_a_graph_has_four_kinds_of_nodes(tmp_path):
 
 
 def test_every_version_of_a_tree_leads_each_validation_image_where_the_run_counted_it(tmp_path):
-    record, state = _grow(tmp_path, Tree(), *TEXTS)
+    form = Tree()
+    record, state = _grow(tmp_path, form, *TEXTS)
     assert [row["version"] for row in state["traces"]] == ["t0", "t1", "t2", "t3"]
     for cycle, row in zip(state["cycles"], state["traces"]):
         tree = DecisionTree.load(record.folder / "trees" / f"{row['version']}.json")
@@ -181,6 +184,7 @@ def test_every_version_of_a_tree_leads_each_validation_image_where_the_run_count
         assert not any(step["error"] or step["defaulted"] for path in paths for step in path["path"])
     assert (tree.version, state["current_tree"]["n_questions"], state["current_tree"]["max_depth"]) == ("t3", 4, 3)
     assert state["n_accepted"] == 3 and state["base_tree"]["n_questions"] == 1
+    assert tree_of(tree).learned == form.learned and len(form.learned) == 3
     # The simple question asks for the digit. From the second look on it says that there is one.
     first, now = (DecisionTree.load(record.folder / "trees" / f"t{n}.json").node("r").question for n in (0, 3))
     assert now == f"{first} {SECOND_LOOK}"

@@ -82,7 +82,7 @@ from pipeline import experiment as exp  # noqa: E402
 from pipeline.experiment import final_reading as final  # noqa: E402
 from pipeline.experiment import grown_graph, judge_pass, rule_pool, rule_writer, start_flag  # noqa: E402
 from pipeline.experiment.spend import Spend, direct_model, direct_runs, direct_spend, tree_spend  # noqa: E402
-from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
+from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
@@ -156,13 +156,7 @@ def load_policy(name: str, record: str, plan: dict) -> dict:
     if state["status"] != "completed":
         # What it had kept by then stands. The record says that growth ended early.
         out["stopped_in_step"] = len(state["cycles"]) - 1
-    # The plan keeps its training and final images apart, so a run that trained
-    # on the same images has not trained on these.
-    grown, reads = state["split_plan"], plan_summary(plan)
-    if (grown["fit_ids_sha256"] != reads["fit_ids_sha256"]
-            or grown["gate_ids_sha256"] == reads["gate_ids_sha256"]):
-        raise ValueError(f"{record} was not grown on this plan's training images, "
-                         "or it chose its rules on the final images")
+    grown_graph.must_not_know(record, state, plan)
     return {"name": name, "record": record, **out}
 
 

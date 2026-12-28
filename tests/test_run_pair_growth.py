@@ -8,13 +8,16 @@ from pipeline.experiment import look_again, pair_judge
 from pipeline.experiment.look_again import Alike, Part
 from pipeline.tree.answers import FakeRouter
 from pipeline.tree.trace import load_traces
-from scripts import run_final_reading, run_pair_growth as worker, run_study
+from scripts import run_final_reading, run_pair_final, run_pair_growth as worker, run_study
 from tests.test_pair_growth import BAR, OPEN, SWAPS, TAIL, USELESS
 
 AREA, QWEN = "MNIST_Digits", "local/qwen4-35b-a3b"
 FORMS = pytest.mark.parametrize("form", ["graph", "tree"])
 # As in ``test_pair_growth.py``: a 4 can be open or have a tail, a 7 can have a bar, and Qwen misses all of these.
 TRUTH = {"open": "4", "tail": "4", "plain": "9", "two": "2", "bar": "7", "sure": "0"}
+# The label of the labeled image that looks most like each. All pictures of a label have one gray.
+LIKE = TRUTH | {"two": "7"}
+GRAY = {"0": 5, "2": 25, "4": 45, "7": 65, "9": 85}
 # So many of each: in training, and for validation.
 MANY = {kind: (28, 12) if kind in ("plain", "two") else (14, 6) for kind in TRUTH}
 SEES = {OPEN: "open", TAIL: "tail", BAR: "bar"}
@@ -24,6 +27,11 @@ ROUNDS = [{"4|9": [USELESS, OPEN, SWAPS], "2|7": [USELESS, SWAPS, USELESS]}, {"4
 
 def _kind(image):
     return image.split("-")[1]
+
+
+def _first(image):
+    """Qwen's first answer. It calls every plain 9 a 4, and the second look repairs that."""
+    return {"plain": "4", "sure": "0"}.get(_kind(image)) or _says(image, ())
 
 
 def _says(image, texts):
@@ -37,29 +45,33 @@ class World:
     """The files of a study that has read all images once and the ones in doubt twice."""
 
     def __init__(self, root):
-        self.root, self.asked, self.events = root, [], []
-        images = [f"{part}-{kind}-{n}" for at, part in enumerate("tv") for kind in TRUTH
-                  for n in range(MANY[kind][at])]
-        self.doubts = [image for image in images if _kind(image) != "sure"]
-        rows = []
-        for image in [*images, *(f"m-{label}-0" for label in "2479")]:
-            Image.new("L", (28, 28)).save(root / f"{image}.png")
-            rows.append(dict(sample_id=image, repo_rel_path=str(root / f"{image}.png"), split="dev_golden",
-                             label=TRUTH.get(_kind(image), _kind(image)), truth_tier="gold_candidate",
-                             sha256=f"{image}-sha"))
+        self.root, self.asked, self.pictures, self.events = root, [], [], []
+        # Training, validation and final images, and one labeled image of each label.
+        images = [f"{part}-{kind}-{n}" for at, part in enumerate("tvf") for kind in TRUTH
+                  for n in range(MANY[kind][min(at, 1)])]
+        read = [image for image in images if image[0] != "f"]
+        self.doubts = [image for image in read if _kind(image) != "sure"]
+        rows, labeled, locked = [], [f"m-{label}-0" for label in GRAY], "x-2-0"
+        for image in [*images, *labeled, locked]:
+            kind = _kind(image)
+            Image.new("L", (28, 28), GRAY[LIKE.get(kind, kind)]).save(root / f"{image}.png")
+            rows.append(dict(sample_id=image, repo_rel_path=str(root / f"{image}.png"), sha256=f"{image}-sha",
+                             split="validation" if image == locked else "dev_golden",
+                             label=TRUTH.get(kind, kind), truth_tier="gold_candidate"))
         (root / "m.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-        (root / "p.json").write_text(json.dumps({
+        train, plan = [i for i in images if i[0] == "t"], {
             "schema": "rush-split-plan/1", "area": AREA, "seed": 42, "development_only": True, "manifest": "m.jsonl",
-            "validation_split": "validation", "fit_ids": [i for i in images if i[0] == "t"],
-            "gate_ids": [i for i in images if i[0] == "v"], "validation_ids": ["m-2-0"], "fingerprint": None}))
-        # The first answer calls every plain 9 a 4. The second look repairs that.
-        first = {"plain": "4", "sure": "0"}
-        self.run("first", {image: first.get(_kind(image)) or _says(image, ()) for image in images})
+            "validation_split": "validation", "validation_ids": [locked], "fingerprint": None}
+        for name, change in {
+                "p.json": dict(fit_ids=train, gate_ids=[i for i in images if i[0] == "v"]),
+                "f.json": dict(fit_ids=train, gate_ids=[i for i in images if i[0] == "f"], gate_role="final"),
+                "all.json": dict(fit_ids=labeled, gate_ids=train[:1])}.items():
+            (root / name).write_text(json.dumps(plan | change))
+        self.run("first", {image: _first(image) for image in read})
         self.run("again", {image: _says(image, ()) for image in self.doubts})
         alike, parts = {}, {}
         for image in self.doubts:
-            pair = ("2", "7") if _kind(image) in ("two", "bar") else ("4", "9")
-            said = "4" if _kind(image) == "plain" else _says(image, ())
+            pair, said = ("2", "7") if _kind(image) in ("two", "bar") else ("4", "9"), _first(image)
             both = [(label, f"m-{label}-0") for label in pair]
             alike[image] = Alike(said, [next(one for one in both if one[0] != said)] * 7, both)
             parts[image] = Part(both)
@@ -99,25 +111,27 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, "ROOT", tmp_path)
     monkeypatch.setattr(worker.signal, "signal", lambda *_: None)
     monkeypatch.setattr(worker.judge_pass, "PAUSES_S", (0, 0))
-    made = []
+    world.judges = []
 
-    def init(self, args, init=worker.Growth.__init__):
-        init(self, args)
-        made.append(self)
+    def init(self, *args, init=pair_judge.PairJudge.__init__, **options):
+        init(self, *args, **options)
+        world.judges.append(self)
 
-    monkeypatch.setattr(worker.Growth, "__init__", init)
-    world.stop = lambda: made[0].judge.stop()
+    monkeypatch.setattr(pair_judge.PairJudge, "__init__", init)
 
     def ask(call, root, *, models, ids, into, parts, stage, per_request, **options):
+        """Without a picture it looks again and sees no more than the first time."""
         assert (models, per_request, options["paid"]) == ([QWEN], 1, ["--live", "--allow-spend"])
-        shown = look_again.listed(parts)
-        assert set(shown) == set(ids) and all(len(one.pictures) == 2 for one in shown.values())
+        shown = look_again.listed(parts) if parts else dict.fromkeys(ids, Part())
+        assert set(shown) == set(ids)
         world.asked.append((stage, sorted(ids), {tuple(one.lines) for one in shown.values()}))
-        into.run_ids = [f"read-{len(world.asked)}"]
+        world.pictures.append({len(one.pictures) for one in shown.values()})
+        into.run_ids = [f"read-{len(world.pictures)}"]
         monkeypatch.setattr(pair_judge.subprocess, "Popen", lambda argv, cwd: Child())
         world.event(stage)
         call(["label"])
-        world.run(into.run_ids[0], {image: _says(image, one.lines) for image, one in shown.items()})
+        world.run(into.run_ids[0], {
+            image: _says(image, one.lines) if one.pictures else _first(image) for image, one in shown.items()})
         into.missing = {}
 
     class Child:
@@ -138,7 +152,7 @@ def world(tmp_path, monkeypatch):
                 SEES.get(question.text) == _kind(image.image_id)))
 
         def ask_group(self, group, question):
-            assert group.pictures_first and [label for label, _ in group.pictures] in (["4", "9"], ["2", "7"])
+            assert group.pictures_first and {label for label, _ in group.pictures} in ({"4", "9"}, {"2", "7"})
             call = super().ask_group(group, question)
             if not world.asked:
                 call.members[0].answers = {question.question_id: "unknown"}
@@ -194,6 +208,7 @@ def test_a_graph_reads_each_pass_in_a_run_of_its_own(world):
         *["draft_check"] * 3, "validation", "training", "draft_check", "validation", "training"]
     assert [(one["run_id"], one["step"], one["stage"]) for one in state["passes"]] == [
         (f"read-{n}", 2 if n < 6 else 3, stage) for n, (stage, *_) in enumerate(world.asked, 1)]
+    assert world.pictures == [{2}] * 8
     # The validation images hear all lines of their pair. In the second round that is one more for 4 and 9.
     assert world.asked[3][2] == {(OPEN,)} and world.asked[6][2] == {(OPEN, TAIL), (BAR,)}
     assert not any("sure" in image for _, images, _ in world.asked for image in images)
@@ -219,7 +234,7 @@ def test_a_tree_asks_one_question_at_a_time_and_again_after_a_busy_moment(world)
 @FORMS
 def test_a_stop_ends_the_run_with_what_it_has(world, form):
     stage = "validation" if form == "graph" else "question"
-    world.events.append(((stage, 1 if form == "graph" else 5), world.stop))
+    world.events.append(((stage, 1 if form == "graph" else 5), lambda: world.judges[0].stop()))
     if form == "tree":
         router = pair_judge.RegistryRouter.ask_group
 
@@ -266,40 +281,55 @@ def test_nothing_grows_on_a_second_look_that_does_not_help(world, form):
 
 @pytest.fixture
 def study(world, monkeypatch):
-    """A study that has read everything twice. Now a graph and a tree grow on its second look."""
+    """A study that has read everything twice. Now a graph and a tree grow on its second look and are tested."""
     step = dict(area=AREA, plan="p.json", models=[QWEN], per_request=1, at_once=4)
     steps = [step | dict(kind=kind, id=name, title=name) for kind, name in (
-        ("judges", "first"), ("judges", "hard"), ("graph", "graph"), ("tree", "tree"))]
-    steps[1]["look_again"] = dict(after="first", way="hard", memory="p.json")
+        ("judges", "first"), ("judges", "hard"), ("graph", "graph"), ("tree", "tree"), ("final", "final"))]
+    steps[1]["look_again"] = dict(after="first", way="hard", memory="all.json")
     for one in steps[2:]:
         one["grows_on"] = "hard"
-    monkeypatch.setattr(run_study, "ROOT", world.root)
-    monkeypatch.setattr(run_study.signal, "signal", lambda *_: None)
+    steps[4] |= dict(plan="f.json", policies={"graph": "graph", "tree": "tree"})
+    for script in (run_study, run_pair_final):
+        monkeypatch.setattr(script, "ROOT", world.root)
+        monkeypatch.setattr(script.signal, "signal", lambda *_: None)
     job = run_study.Runner(dict(id="x", title="X", asks="?", learner=QWEN, steps=steps), plans=world.root, live=True)
     job._spent_today = lambda: 0
-    job._call = lambda argv: worker.main(argv[3:])
+    mains = {"run_pair_growth.py": worker.main, "run_pair_final.py": lambda argv: run_pair_final.main(
+        [*argv, "--out-dir", str(world.root / "data/final-readings")])}
+    job._call = lambda argv: mains[argv[2].rpartition("/")[2]](argv[3:])
     job.folder.mkdir(parents=True)
     (world.root / "alike.jsonl").rename(job.folder / "look-alikes.jsonl")
     (world.root / "parts.jsonl").rename(job.folder / "parts-hard.jsonl")
+    job.check()
+    for record, run in zip(job.state["steps"], ("first", "again")):
+        record.update(status="completed", records=[dict(kind="judges", id=run, reading=1, images="training")])
+    job.state["steps"][1]["look_again"] = steps[1]["look_again"] | dict(
+        first_answers=["first"], parts="parts-hard.jsonl")
     return job
 
 
-def test_a_study_grows_a_graph_and_a_tree_on_its_second_look(study):
-    study.check()
-    for record, run in zip(study.state["steps"], ("first", "again")):
-        record.update(status="completed", records=[dict(kind="judges", id=run, reading=1, images="training")])
-    study.state["steps"][1]["look_again"] = dict(first_answers=["first"], parts="parts-hard.jsonl")
+def test_a_study_grows_a_graph_and_a_tree_on_its_second_look_and_tests_both(study):
     assert study.run() == 0
-    for step in study.state["steps"][2:]:
+    *grown, final = study.state["steps"][2:]
+    for step in grown:
         growth = step["growth"]
         assert (growth["steps"], growth["kept"], step["cost_usd"] > 0) == (3, 3, True)
         assert growth["before"][QWEN]["right"] == 18 and growth["after"][QWEN]["right"] == 48
+    # The words add 18 of 48 final images to what the second look alone gets.
+    against = final["final"]["against_second_look"]
+    assert {arm: (one["right_before"], one["right_after"]) for arm, one in against.items()} == {
+        "graph": (30, 48), "tree": (30, 48)}
+    assert final["final"]["level_0_against"] and final["final"]["primary_reader"] == QWEN
+    rows = {row["policy"]: row["right"] for row in study.state["results"]}
+    assert len(rows) == 10 and (rows["simple question"], rows["graph"], rows["tree"]) == (18, 48, 48)
 
 
-@pytest.mark.parametrize("change", [{"plan": "other.json"}, {"models": [f"{QWEN}-low"]}, {"grows_on": "first"}])
-def test_growth_needs_a_second_look_of_the_same_judge_at_the_same_images(study, change):
+@pytest.mark.parametrize("step, change", [
+    (2, {"plan": "other.json"}), (2, {"models": [f"{QWEN}-low"]}), (3, {"grows_on": "first"}),
+    (4, {"models": [f"{QWEN}-low"]}), (4, {"grows_on": "first"})])
+def test_growth_needs_a_second_look_of_the_same_judge_at_the_same_images(study, step, change):
     (study.plans / "other.json").write_text((study.plans / "p.json").read_text())
-    study.study["steps"][2].update(change)
+    study.study["steps"][step].update(change)
     with pytest.raises(ValueError, match="grows_on needs a second look of its judge at its images"):
         study.check()
 

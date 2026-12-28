@@ -12,6 +12,7 @@ from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 import json
 import os
 from pathlib import Path
+import re
 import threading
 from typing import Any
 
@@ -29,7 +30,7 @@ from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import trace
 from pipeline.tree.answers import Answer, AnswerStore, ImageRef, RouterCall
 from pipeline.tree.crank import router_call_record, tree_experiments_root
-from pipeline.tree.model import NO, ROOT_ID, UNKNOWN, YES, DecisionTree, question_id
+from pipeline.tree.model import BRANCHES, NO, ROOT_ID, UNKNOWN, YES, DecisionTree, child_id, question_id
 
 TOKENS = ("input_tokens", "cached_input_tokens", "cache_creation_input_tokens", "output_tokens")
 GROWS = "pairs"     # What the state says under ``grows``. Such a graph is read with a second look, never as a whole.
@@ -187,6 +188,9 @@ class Record:
 # ---- a graph ---------------------------------------------------------------
 
 
+_RULE = "\n## Decision rule\n\n"
+
+
 def pair_id(pair: str) -> str:
     return "MD.boundary.{}_vs_{}".format(*_labels(pair))
 
@@ -199,7 +203,7 @@ def graph_files(labels: Iterable[str], learned: Mapping[str, Sequence[str]],
     label and the file), and one for every line.
     """
     def rule(text: str) -> str:
-        return f"\n## Decision rule\n\n{text}\n"
+        return f"{_RULE}{text}\n"
 
     files = {"MD.root.md": ROOT}
     for label in labels:
@@ -227,6 +231,16 @@ def _links(files: Mapping[str, str], version: str) -> list[dict[str, Any]]:
                 links.append({"source_node_id": name.removesuffix(".md"), "target_node_id": target, "edge_type": kind,
                               "confidence": None, "provenance": "draft_frontmatter", "version": version})
     return links
+
+
+def graph_of(folder: Path) -> Graph:
+    """The lines of a graph version, read from the files that :func:`graph_files` wrote."""
+    found: dict[str, dict[int, str]] = {}
+    for path in folder.glob("*.md"):
+        if line := re.fullmatch(r"MD\.boundary\.(.+)_vs_(.+)\.line_(\d+)\.md", path.name):
+            text = path.read_text(encoding="utf-8").partition(_RULE)[2].strip()
+            found.setdefault(f"{line[1]}|{line[2]}", {})[int(line[3])] = text
+    return Graph({pair: [text for _, text in sorted(lines.items())] for pair, lines in sorted(found.items())})
 
 
 class GraphRecord(Record):
@@ -313,6 +327,13 @@ def _size(tree: DecisionTree, form: Tree) -> dict[str, Any]:
     return {"version": tree.version, "fingerprint": tree.fingerprint(), "n_leaves": tree.n_leaves,
             "n_questions": 1 + len(form.learned),
             "max_depth": 1 + max((1 + len(place.rpartition(" ")[2]) for place in form.learned), default=0)}
+
+
+def tree_of(tree: DecisionTree) -> Tree:
+    """The learned questions of a tree version, by their places."""
+    return Tree({node.provenance["place"]: (node.question, *(
+        tree.node(child_id(node.node_id, answer)).label for answer in BRANCHES))
+        for node in tree.question_nodes() if "place" in node.provenance})
 
 
 class TreeRecord(Record):

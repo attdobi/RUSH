@@ -213,6 +213,13 @@ def _compare_pairs(truth: Mapping[str, str], by_policy: Mapping[str, Sequence[An
             for name, (before, after) in pairs.items() if before in by_policy and after in by_policy}
 
 
+def verdicts(truth: Mapping[str, str], by_policy: Mapping[str, Answers], pairs: Mapping[str, tuple[str, str]],
+             task: ScoringTask) -> dict[str, dict[str, Any]]:
+    """One family of comparisons between policies that one reader has read once, each as (before, after)."""
+    return verdict.decide(_compare_pairs(truth, {policy: [answers] for policy, answers in by_policy.items()},
+                                         pairs, task, None, {}))
+
+
 def once_more(first: Answers, again: Answers, labels: Collection[str]) -> Answers:
     """The second reading of the simple question, with the first one's answer wherever it gave ``labels``.
 

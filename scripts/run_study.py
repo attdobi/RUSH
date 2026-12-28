@@ -58,7 +58,9 @@ from the other. The validation images learn from all of them, and nothing learns
 practice plan (``scripts/build_practice_plan.py``) both sets are training images, and each learns from the other.
 
 A ``graph`` or ``tree`` step with ``grows_on`` grows for all pairs of labels at once, on top of such a second look
-(``scripts/run_pair_growth.py``). ``grows_on`` names the step with that look.
+(``scripts/run_pair_growth.py``). ``grows_on`` names the step with that look. A ``final`` step with the same
+``grows_on`` reads the final images with what has grown there, and with every second look alone
+(``scripts/run_pair_final.py``).
 
 A study with ``uploads`` sends its photos to Anthropic once (``scripts/upload_photos.py``).
 Every step uploads the photos it needs first, so the final ones leave this computer last.
@@ -123,7 +125,8 @@ DIRECT_UNANSWERED = 6
 FINAL_FIELDS = ("primary_reader", "best_start", "policies", "written", "verdicts", "cutoff",
                 "against_best_start", "against_tuned_cutoff", "against_asked_twice",
                 "against_control", "controls_against_simple",
-                "against_surest_pictures", "against_random_pictures", "picture_sets")
+                "against_surest_pictures", "against_random_pictures", "picture_sets",
+                "against_second_look", "against_level_0", "level_0_against")
 # These have one entry per reader. The study keeps the primary reader's here,
 # and every other reader's comparisons under "other_comparisons".
 PRIMARY_FIELDS = ("comparisons", "same_question_twice")
@@ -245,8 +248,8 @@ def left_out(study: dict) -> list[str]:
         named = dict(zip(options, options[1:])).get("--judges")
         if step["kind"] == "final" and named is not None:
             asked.append(named.split(","))
-        elif step["kind"] not in ("final", "direct"):    # Every other final reading asks the whole panel.
-            asked.append(_readers(step))
+        elif step["kind"] not in ("final", "direct") or "grows_on" in step:
+            asked.append(_readers(step))    # Every other final reading asks the whole panel.
     return [judge for judge in standard.PANEL if any(judge not in readers for readers in asked)]
 
 
@@ -318,6 +321,17 @@ def pairs_command(step: dict, plan: Path, manifest: Path, *, key: str, budget: f
             "--looked-again", *map(str, again)]
     for other in archives:
         argv += ["--count-runs-in", str(other)]
+    return argv + step.get("options", []) + _paid(live)
+
+
+def pair_final_command(step: dict, plan: Path, manifest: Path, *, key: str, policies: dict[str, str], budget: float,
+                       live: bool, folder: Path, look: dict, memory: Path) -> list[str]:
+    """The final images with what has grown for all pairs. ``folder`` and ``look`` are as in :func:`pairs_command`."""
+    argv = [*_worker("run_pair_final.py", step, plan, manifest), "--models", ",".join(_readers(step)),
+            "--reading-id", key, "--concurrency", str(_at_once(step)), "--max-cost-usd", f"{budget:.4f}",
+            "--look-alikes", str(folder / "look-alikes.jsonl"), "--memory", str(memory), "--grew-on", look["way"]]
+    for name, run in policies.items():
+        argv += ["--policy", f"{name}={run}"]
     return argv + step.get("options", []) + _paid(live)
 
 
@@ -687,15 +701,14 @@ class Runner:
             for use in USES_ANSWERS:
                 if earlier := earlier_step(step.get(use, ""), live=self.live):
                     # A final reading checks for itself that the images are the same.
-                    if use in ("start", "second_reader", "grows_on") and any(
-                            earlier[k] != v for k, v in images.items()):
+                    if step["kind"] != "final" and any(earlier[k] != v for k, v in images.items()):
                         raise ValueError(f"{step[use]} answered about other images than {plan.name}")
                     record.setdefault("answers_of", {})[use] = f"{earlier['study_id']}: {earlier['title']}"
             if "policy" in step:
                 grown_graph.load_start(ROOT, step["policy"], step["area"])
             if name := step.get("grows_on"):
-                look = self._listed(name)
-                if "look_again" not in look or any(step[k] != look[k] for k in ("area", "plan", "models")):
+                look, same = self._listed(name), ("area", "models", *["plan"] * (step["kind"] != "final"))
+                if "look_again" not in look or any(step[k] != look[k] for k in same):
                     raise ValueError(f"{step['title']}: grows_on needs a second look of its judge at its images")
             if look := step.get("look_again"):
                 for name in _names(look["after"]):
@@ -715,7 +728,7 @@ class Runner:
             for source in step.get("policies", {}).values():
                 if (path := earlier_run(source)) and not path.is_file():
                     raise ValueError(f"{source} is not here")
-                if source.startswith("exp-"):
+                if source.startswith("exp-") and "grows_on" not in step:
                     grown_graph.load(ROOT, source, step["area"])
 
     # ---- one method per kind of step ---------------------------------------
@@ -860,13 +873,16 @@ class Runner:
                                     "images": {pair: len(some) for pair, some in pairs.items()}}
         return path, {name: some for name, ids in images.items() if (some := [i for i in ids if i in shown])}
 
-    def _pairs(self, step: dict, key: str, budget: float) -> list[str]:
-        """The command of a step with ``grows_on``."""
+    def _looked(self, step: dict) -> dict:
+        """What a step with ``grows_on`` needs of the second look: the folder of its study and its record."""
         look = self._record_of(step["grows_on"])
+        return {"folder": self.folder.with_name(look.get("study_id", self.folder.name)), "look": look["look_again"]}
+
+    def _pairs(self, step: dict, key: str, budget: float) -> list[str]:
+        """The command that grows for all pairs."""
         return pairs_command(
             step, *self._files(step), key=key, budget=budget, live=self.live, archives=self.archives,
-            folder=self.folder.with_name(look.get("study_id", self.folder.name)), look=look["look_again"],
-            again=[path.parent for path in self._first_answers(step["grows_on"])[0]])
+            **self._looked(step), again=[path.parent for path in self._first_answers(step["grows_on"])[0]])
 
     def _named(self, record: dict, key: str) -> str:
         """The run is on the record before it starts, so the site can follow it."""
@@ -922,11 +938,13 @@ class Runner:
         policies = {name: source if earlier_run(source) else self._record_of(source)["records"][0]["id"]
                     for name, source in step["policies"].items()}
         tries = [run["id"] for one in record.get("earlier_tries", []) for run in one["records"]]
-        code = self._call(final_command(
-            step, *self._files(step), key=key, policies=policies, stopped=tries[-1] if tries else None,
+        about = dict(key=key, policies=policies, budget=budget, live=self.live)
+        code = self._call(pair_final_command(
+            step, *self._files(step), **about, **(looked := self._looked(step)),
+            memory=self.plans / looked["look"]["memory"]) if "grows_on" in step else final_command(
+            step, *self._files(step), **about, stopped=tries[-1] if tries else None,
             tune=self._first_answers(step["tune"], "training")[0] if "tune" in step else [],
-            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None,
-            budget=budget, live=self.live))
+            answers_from=self._record_of(step["answers_from"])["records"][0]["id"] if "answers_from" in step else None))
         state = self._ended("final", key, self._early())
         if state is None:
             return code or 1
