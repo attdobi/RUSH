@@ -1894,3 +1894,21 @@ These three came after pull request 89, on the same branch.
 - Compare the frozen version of that run with our notes, look for lost answers in the first few hundred, and count it again when it ends.
 - Give the labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) the number of their picture, in the form that the run has shown to work.
 - Everything under [the entry above](#findings-worth), apart from the test itself.
+
+### 28 December 2026 · The small decision model has read the training digits
+
+<a id="decision-model-read"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The run of [the entry above](#decision-model-next) is done,** on our own cards and for $0. The Codex session ran it, and it stopped before any growth. No answer was lost. Both sessions have counted it from the raw answers, with the same numbers. The result is with the owner, and it stays out of Git until the owner has looked at it.
+
+**Three checks for every model that gets several labeled pictures in one request.** They are free, and they come before anything is grown on such a request:
+
+1. *Read the same pictures in another order,* on a few hundred training digits. What counts is what the order costs in recall and FPR, and not only how many answers change.
+2. *Count the second look by the place of the pictures.* How often does the model name the label of the first one, and of the last one? A total can look normal while the order decides many answers.
+3. *Store the probability of every answer,* if the model gives one. Count the mistakes by it, and compare it with the doubt sign that we already use, a most similar digit with another label.
+
+**Left.**
+
+- The next step. Each session has made suggestions, and they become one plan. Nothing starts without the owner's own word.
+- The labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) carry the number of their picture on a local branch. That commit waits for the next release, like the two for the reader.
+- Everything else under [the entry above](#decision-model-next).
