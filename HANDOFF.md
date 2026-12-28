@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions. Newest result, 27 December: [Qwen 4 on our own cards gets 96.0% of 2,500 digits right](#qwen-4-first-part-done), and its mistakes sit where the most similar labeled digit has another label. Newest code, from 27 December: [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree) and [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). On 28 December a small free test of [one growth method for graph and tree](docs/COORDINATION.md#branch-growth) [has ended](docs/COORDINATION.md#small-test-result): a second look beside six similar labeled digits takes Qwen 4 from 96.3% to 98.8%, and words on top of them do harm. Now: the free first half of the bigger run, on the two RTX 3090s. The paid writer is on hold. Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -41,6 +41,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
+- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 December come first: the simple, generic question as the start, one method for every model, no side test without asking.
 - No paid call without the owner's word. After it, $60 a day.
 - Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
@@ -1661,10 +1662,41 @@ These three came after pull request 89, on the same branch.
 - **The free vote is one more thing to beat** (`against_vote`), also a request of the Codex session: it costs nothing and got 2,443 of the first part's 2,500 digits right.
 - **A field may come under another name.** Qwen 4 sometimes puts its digit under `predicted_label`. In the small test the retry did the same for two of the first 1,220 digits, so two clear answers count as none there. From the bigger run on they [are read](docs/TECHNICAL-REFERENCE.md#own-card-form).
 - **The small test's first answers count.** `mnist-qwen4-looks` reads only the other 21,678 digits (`MNIST-qwen4-growth-rest`), and its second looks take both.
-- **The writer sees the reasons of the judge** and gives the cause of each text, so that it [learns the rule and not the example](docs/DESIGN-priors-and-fundamental-rules.md).
+- **The writer sees the reasons of the judge** and gives the cause of each text, so that it [learns the rule and not the example](docs/DESIGN-priors-and-fundamental-rules.md). *The reasons are out since [the handover](#one-method-handover), because not every model gives one.*
 
 **On the site, with the next release:** a drawing of its own for such a graph (`web/pair-web.js`), names for the doubts in the tree, "What the words add to the second look" on Findings, and the two labels before each line or question ([the guide](docs/web-app-guide.md#graph-of-pairs)). A step without a writer says so. The small test gets "What a second look changes" under its table. And a step whose judges read two sets of images has a button for each: until then the second one is called "What was asked again", which is wrong.
 
 **Rehearsed** on a copy of the site, started the way a real study starts, with stand-ins for Qwen 4 and for the writer: six times with 4,500 real digits, one of them with 1,200 made-up ones added and one split into two studies, and once in the size of the bigger run, 30,278 digits. All steps completed. The scores mean nothing. The counts of requests do: for 2,200 digits in doubt the graph asked 6,500 times and the tree 3,700 times, about 4.5 hours for both on our two cards. With the 1,900 doubts that the first part lets us expect it would be 4.
 
-**Left.** In the small test the similar digits [passed and the words did not](docs/COORDINATION.md#small-test-result). `mnist-qwen4-looks` follows on 28 December, about 5 hours, free. Then a free test of better words, on its new digits in doubt. Only if they help can `mnist-qwen4-growth` start, once the owner has seen it, and the count of mistakes within reach says with how many digits. Then [Jev](docs/COORDINATION.md#jev-steps). Photos need [another lookup](docs/COORDINATION.md#look-again-on-photos).
+**Left.** In the small test the similar digits [passed and the words did not](docs/COORDINATION.md#small-test-result). `mnist-qwen4-looks` follows on 28 December, about 5 hours, free. What comes after it is in [the handover to the Codex session](#one-method-handover). Photos need [another lookup](docs/COORDINATION.md#look-again-on-photos).
+
+### 28 December 2026 · Handover: the Codex session leads, with one method for every model
+
+<a id="one-method-handover"></a>Same thread, branch `claude/project-thread-wr0z11` after pull request 91. No real model was asked for this, and nothing was paid.
+
+**The question.** Does a model improve by growing a knowledge graph and a decision tree from its own mistakes, beyond what similar labeled digits bring by themselves?
+
+**Who does what.** Since 28 December, 06:12 UTC, the Codex session leads and decides with the owner. It alone starts the growth. The Claude session answers questions and checks counts. It starts nothing more on the two cards and nothing paid.
+
+**The owner's rules** now stand [at the top of the coordination page](docs/COORDINATION.md#experiment-rules), with [the mistake they come from](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints). The free test of other words by hand is dropped.
+
+**What runs.** The free first half, `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, on both cards until about 10:20 UTC. Its answers lie where those of every study lie, in the data folder of the machine that serves the site. The growth takes all of them over and asks nobody again.
+
+**The method** is [frozen at commit `71c205c1`](docs/COORDINATION.md#frozen-method), before anything has grown. The Codex session may still change it before the first start. New in it since pull request 91:
+
+- **The words start right on top of the six similar digits,** without hard cases. So a graph and a tree differ from similar digits alone in their words only.
+- **The writer sees the same of every model:** the picture, the right label and the answer. A decision model gives no reason, so nobody's reason goes along.
+- **An open decision model can answer a tree's questions** too, behind the same labeled pictures. Haiku gets the same request as Qwen 4.
+- **Two guards.** A growth on a second look with words written by hand does not start. And a test makes sure that every study that grows this way has the same steps, down to the limits.
+
+**How it starts.** The code of commit `71c205c1` has no lock, and the machine has a folder with it. On `main` the study `mnist-qwen4-growth` has a `waits_for`, so that nobody else starts it. The writer is GPT-6.3 Astra at high effort, with at most $5 for the graph and $5 for the tree, repeated requests included. After a stop the same record has to go on (`--resume`), because a new one would count from zero again.
+
+**Not December's method.** There the whole graph went along with every digit, and one change was checked at a time. Haiku's scores of December on the same 4,000 final digits (question 93.5%, graph 97.4%, tree 96.1%) are a reference. The model and the method both differ.
+
+**Checked.** 1,382 Python tests and all page tests. One rehearsal in full size on a copy of the site, started the way a real study starts, with stand-ins for Qwen 4 and the writer: the graph, the tree and the final reading completed. The scores mean nothing. For 2,190 digits in doubt the graph asked 6,504 times and the tree 4,136 times, 3 to 5 hours on our cards.
+
+**Left.**
+
+- The closing note after the first half, with the count of the mistakes in reach. [It says whether more digits are needed](docs/COORDINATION.md#in-reach), and that has to be settled with the owner before the start, for every model alike.
+- The growth, by the Codex session. Its pages need a site release. Until then it shows under Run as a side test.
+- Suggestions that nobody has approved: [Haiku with the same method](docs/COORDINATION.md#haiku-link), as the link to December, and one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway.
