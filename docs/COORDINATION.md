@@ -168,20 +168,25 @@ The result names the gain over levels 0 and 1 next to the gain over the simple q
 | **The small test,** nothing paid | 4,600 training digits, about 330 of them in doubt | 1.3 |
 | First answers for the bigger run | 13,500 more training digits, 8,200 validation digits | 3.3 |
 | Levels 0 and 1 | About 650 doubts in each half of training, 590 in validation | 1.4 |
-| Three rounds of lines and three of questions, about 10,000 requests in the rehearsal | The same doubts, fewer in each round | 4 |
+| Three rounds of lines and three of questions, about 9,000 requests | The same doubts, fewer in each round | 4 |
 | The final digits in all ways of the table above | [4,000](#qwen-4-final-digits), about 290 in doubt | 1.4 |
 
 So the bigger run takes about 10 hours, one night. Electricity costs about 35 cents, and the model that writes about $10. The number of labeled digits in the memory matters too: with 1,000 of them 15% of the digits would be in doubt, with all of December's 7%.
 
-**More digits help the words most.** After level 1 few mistakes are left, about 80 among these validation digits if it goes as with Haiku. A simulation says what that means. In the first row one text in three repairs 45% of what is left in its place, in the second it repairs only 25%. In the third none repairs more than 5%.
+<a id="in-reach"></a>**More digits help the words most, and how many it takes hangs on one number.** A line or a question about two labels can repair a mistake only if the right label is one of the two. In the first part it was for 166 of the 180 digits in doubt. The other 14 are out of reach, and they become a larger part of what is left with every level that repairs the rest. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) show how little that may be. After the graph's pictures and the six nearest, 124 of its 953 digits in doubt were still wrong, and only 57 to 124 of these are in reach, 6 to 13%. After the six nearest alone it was 13 to 20%.
 
-| How often at least one of the three rounds is kept | These digits | 1.4 times as many | 2.5 times as many |
-| --- | ---: | ---: | ---: |
-| Good texts | 96% | nearly always | always |
-| Weak texts | 50% | 75% | 98% |
-| Useless texts | never | never | 1 in 1,000 |
+A simulation of the three rounds says how often at least one of them is kept. With good texts one in three repairs 45% of what is in reach in its place, with weak ones only 25%. Useless texts get through less than once in 1,000.
 
-A single round is kept less often, with these digits 72% of the good ones and 21% of the weak ones. That is why a refused round does not end the growth.
+| Digits in doubt that are wrong and in reach when the words begin | Good texts, December's digits | 1.4 times as many | 2.5 times as many | Weak texts, December's digits | 1.4 times as many | 2.5 times as many |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13% | 96% | nearly always | always | 51% | 77% | 98% |
+| 10% | 75% | 95% | always | 22% | 42% | 78% |
+| 8% | 43% | 75% | 99% | 6% | 18% | 47% |
+| 6% | 16% | 38% | 81% | 2% | 5% | 15% |
+
+A single round is kept less often, at 13% and with December's digits 72% of the good ones. That is why a refused round does not end the growth.
+
+**The small test measures this number, and the size of the bigger run follows from it.** Good texts should be kept four times out of five. For that December's digits will do from 11% on, 1.4 times as many from 9% and 2.5 times as many from 6%. If less is left after the hard cases, the words start from level 0, where more is left, and level 1 stands beside them.
 
 1.4 times is all that MNIST has left without December's final digits, which stay closed for learning. The last column adds [extra digits of QMNIST](../HANDOFF.md#unread-images) to December's: 40,000 of the 50,000 are neither used nor set aside. That would take about 23 hours, or about half of it with a copy of Qwen 4 on each card. How many it will be is part of the owner's decision on the bigger run.
 
@@ -194,7 +199,7 @@ A single round is kept less often, with these digits 72% of the good ones and 21
 5. behind twelve similar digits,
 6. behind six digits of the two labels drawn by chance.
 
-The lookup alone and the free vote need no request. It is built and rehearsed without a model. **Fixed before it starts:**
+The lookup alone and the free vote need no request. For each way it also counts the mistakes left that are [in reach](#in-reach) of words. It is built and rehearsed without a model. **Fixed before it starts:**
 
 - The bigger run uses this method only if level 0 repairs more than it spoils (two-sided, 0.05) and leaves fewer mistakes than the lookup alone and the free vote.
 - If only naming the two labels leaves as few mistakes as the best pictures, pictures are not what helps, and the method has to change.
