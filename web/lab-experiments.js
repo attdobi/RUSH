@@ -11,8 +11,11 @@
   const runs = document.getElementById('experimentSelect');
   if (!host || !lab || (!window.rushLabExample && (window.rushArchive || !window.rushStudies))) return;
   const here = window.rushActiveDemo().policyGraph.area;
-  const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers } = window.rushStudyFormat;
+  const { esc, count, capital, readerName, simpleQuestion, soFar, learners, toBeat, refill, oneMethod, aside, METHOD, labelers } = window.rushStudyFormat;
   const SIMPLE = 'simple question';
+  // How a learned graph or tree did in its final test: against similar labeled digits alone where the method has them
+  // (one method for every model), else against the simple question.
+  const verdictOn = (final, kind) => final?.against_level_0?.[kind] || final?.verdicts?.[`${kind} against ${SIMPLE}`];
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
   const nounOf = (area) => (area === 'Generative_AI' ? 'images' : 'digits');
   const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -30,7 +33,7 @@
   // leads to the newest run: of a graph on the Graph tab and of a tree on the Tree tab, because a study can
   // grow only one of them.
   function example({ made, run, tree }) {
-    const { esc, count, soFar: far, refill: write, agreed: ours } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
+    const { esc, count, soFar: far, refill: write } = window.rushStudyFormat, area = window.rushActiveDemo().policyGraph.area;
     // The day as the visitor's clock had it, like every other date of the drawings.
     const day = (id) => { const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(id).map(Number); return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
     const from = (id, text, kind) => `<span data-made="${kind}"><b>${window.rushIsArchived(id) ? `Example from an earlier run, ${day(id)}` : `Grown on ${day(id)}`}:</b> ${esc(text)}</span>`;
@@ -40,14 +43,14 @@
     const newest = (records, kind) => {
       const step = (r, wanted) => r.steps.find((s) => s.area === area && s.kind === wanted);
       // One that learned nothing has no drawing, so the link passes over it.
-      const all = (records || []).filter((r) => ours(r) && step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
+      const all = (records || []).filter((r) => !aside(r) && step(r, kind) && r.steps.some((s) => s.area === area && grows(s))), record = all.find((r) => step(r, kind).growth?.kept || (r.status === 'running' && !step(r, kind).growth)) || all[0];
       if (!record) return '';
       const now = step(record, kind), state = now.status === 'running' && now.progress ? `, growing now: ${far(now)}` : record.status === 'running' ? ', running now' : '';
       // A graph or tree that won its final test says so here.
-      const won = record.steps.find((s) => s.area === area && s.kind === 'final')?.final?.verdicts?.[`${kind} against simple question`];
+      const won = verdictOn(record.steps.find((s) => s.area === area && s.kind === 'final')?.final, kind);
       const score = won?.verdict === 'better' ? `: ${count(won.right_before)} → ${count(won.right_after)} of ${count(won.n)} right` : '';
       // The run on show needs no other name than its result.
-      const own = runOf(now) === { graph: run, tree }[kind], name = own && score ? 'Final test' : `Newest run${record === all[0] ? '' : ' that learned something'}`;
+      const own = runOf(now) === { graph: run, tree }[kind], name = own && score ? 'Final test' : `Newest run${record === all[0] ? '' : ' that learned something'}${oneMethod(record) ? `, ${readerName(record.learner).replace(/ \(.*\)$/, '')}` : ''}`;
       return ` <a data-made="${kind}" href="?${window.rushAreaQuery(area)}&amp;now=1#${kind === 'tree' ? 'policy-tree' : 'lab'}">${name}${state || score} <span aria-hidden="true">→</span></a>`;
     };
     // Once the visitor has chosen the tree of another run (Details), the line names that one and leads back.
@@ -84,7 +87,7 @@
       const tested = (window.rushStudyVerdicts?.joined(one.steps) || one.steps).find((s) => s.kind === 'final'), open = Boolean(tested?.final) && window.rushStudyVerdicts?.unfinished(tested);
       const final = open ? undefined : tested?.final;
       const scores = (record.results || []).filter((r) => r.area === one.area && r.policy === SIMPLE && r.reading === 1 && (r.images || 'validation') === 'validation');
-      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request, side: !agreed(record), pictures: tested?.pictures };
+      return { ...one, graph: grew('graph'), tree: grew('tree'), final, open, scores, simple: scores.find((r) => r.reader === 'panel'), at_once: record.per_request, side: aside(record), method: oneMethod(record), pictures: tested?.pictures };
     }).filter((one) => one.graph || one.tree || one.simple);
   }
 
@@ -103,14 +106,14 @@
   // How far the graph or the tree got, and for which reader: on the fresh final images when they were
   // read, else on validation. A step that runs says what it has kept so far.
   function result(one, kind) {
-    const step = one[kind], v = one.final?.verdicts?.[`${kind} against ${SIMPLE}`];
+    const step = one[kind], v = verdictOn(one.final, kind);
     if (!step) return null;
     if (step.status !== 'completed') return { state: { running: 'growing', waiting: 'waiting' }[step.status] || 'stopped', learned: step.progress?.learned };
     if (!step.growth?.kept) return { state: 'nothing' };
     if (Number.isInteger(v?.right_before)) return { state: 'grew', before: v.right_before, after: v.right_after, n: v.n, reader: one.final.primary_reader, verdict: v.verdict, fresh: true };
     const reader = one.final?.primary_reader || Object.keys(step.growth.before || {})[0];
     const [a, b] = [step.growth.before?.[reader], step.growth.after?.[reader]];
-    return a && b ? { state: 'grew', before: a.right, after: b.right, n: a.n, reader } : { state: 'grew' };
+    return a && b ? { state: 'grew', before: step.growth.second_look ?? a.right, after: b.right, n: a.n, reader } : { state: 'grew' };
   }
   // A graph or tree worth showing: finished, or growing with something kept.
   const visible = (r) => r?.state === 'grew' || (r?.state === 'growing' && r.learned?.length > 0);
@@ -123,7 +126,7 @@
   // Two studies of one dataset differ in the model that learns, so its name tells them apart.
   function learnedBy(one) {
     const learner = learnerOf(one);
-    return learner && (one.side || learners(given, one.area).length > 1) ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s ${learnedOf(one)}` : '';
+    return learner && (one.side || one.method || learners(given, one.area).length > 1) ? `${readerName(learner).replace(/ \(.*\)$/, '')}’s ${learnedOf(one)}` : '';
   }
   const title = (one) => (one.side ? 'Side test: ' : '') + (one.rule ? capital(one.rule.replace(/^Rule \d+: */, ''))
     : one.graph || one.tree ? learnedBy(one) || `Learned ${learnedOf(one)}` : 'The simple question alone');
@@ -148,11 +151,11 @@
     if (r.state === 'stopped') return `<b>${name}:</b> stopped early.`;
     if (r.state === 'nothing') return `<b>${name}:</b> learned nothing.`;
     const duel = r.fresh && window.rushStudyVerdicts.duel?.({ final: one.final }), beaten = duel && duel.ahead === kind && !one[duel.behind] ? ` It beat the ${duel.behind} of an earlier study, which got ${count(duel.other)}.` : '';
-    return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${r.fresh ? 'new' : 'validation'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.${beaten}` : '';
+    return r.n ? `<b>${r.fresh && one.borrowed && kind === 'tree' ? 'Both together' : name}:</b> ${esc(readerName(r.reader))} went from ${count(r.before)} to ${count(r.after)} of ${count(r.n)} ${!r.fresh ? 'validation' : one.method ? 'final' : 'new'} ${nounOf(one.area)} right${r.verdict ? ` (${window.rushStudyVerdicts.word(r.verdict)})` : ''}.${beaten}` : '';
   }
   function sentence(one) {
     const { best_start: id, against_best_start: found } = one.final || {}, [v] = Object.values(found || {});
-    return [one.side && `<b>Side test, outside the agreed experiment:</b> ${esc(labelers([one.record]))} labels in place of the cheap models.`, said(one, 'graph'), said(one, 'tree'), one.final && window.rushStudyVerdicts.duel?.(one)?.unlike, v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`, one.open && 'Its final test is not finished.'].filter(Boolean).join(' ');
+    return [one.method && `<b>${METHOD}:</b> what was learned counts only for what it adds to similar labeled digits alone.`, one.side && `<b>Side test, outside the agreed experiment:</b> ${esc(labelers([one.record]))} labels in place of the cheap models.`, said(one, 'graph'), said(one, 'tree'), one.final && window.rushStudyVerdicts.duel?.(one)?.unlike, v && `<b>Best without learning:</b> ${esc(readerName(id))} with ${count(v.right_before)}.`, one.open && 'Its final test is not finished.'].filter(Boolean).join(' ');
   }
 
   let all = [], given = {}, planned = [], ended = new Set(), shown = null, question = '', answered = false, loaded = false;

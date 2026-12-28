@@ -38,7 +38,8 @@ Then the study says so under ``fewer_labelers``, and its record repeats it.
 
 ``learner`` is the model that a study is about. A final reading names it as its primary reader, so
 only a study without one says it. If it is not one of the usual cheap models, the site lists the
-study as a side test.
+study as a side test, unless it is part of an ``experiment``. In ``one method`` every model takes the
+same frozen steps (docs/COORDINATION.md, "frozen-method"), and the site gives it a place of its own.
 
 ``max_usd`` is what the owner allows for the whole study, on top of the limit for the day. A step can have its own
 ``max_usd`` too, so that a graph and a tree may cost the same. A step that asks only models on our own cards costs

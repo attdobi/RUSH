@@ -1700,3 +1700,21 @@ These three came after pull request 89, on the same branch.
 - The closing note after the first half, with the count of the mistakes in reach. [It says whether more digits are needed](docs/COORDINATION.md#in-reach), and that has to be settled with the owner before the start, for every model alike.
 - The growth, by the Codex session. Its pages need a site release. Until then it shows under Run as a side test.
 - Suggestions that nobody has approved: [Haiku with the same method](docs/COORDINATION.md#haiku-link), as the link to December, and one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway.
+
+### 28 December 2026 · The one method for every model gets a place of its own on the site
+
+<a id="one-method-on-the-site"></a>Branch `claude/project-thread-wr0z11`, from `main` after pull request 92. Page code only. **Not live:** it needs a site release, and each release needs the owner's yes.
+
+**Why.** Qwen 4 is not one of December's cheap models, so its studies stood under "Side tests, outside the agreed experiment", with the line that they do not count for the question. [The growth](#one-method-handover) would have stood there too, although it is the main experiment now. And its title would have named the win over the simple question first, while a graph or a tree [counts only for what it adds to similar labeled digits alone](docs/COORDINATION.md#experiment-rules).
+
+**What changed.**
+
+- **A study can name the experiment it is part of:** `"experiment": "one method"` in `scripts/studies.json`, for the four studies of Qwen 4. The next model's studies need the same line. The server also adds it to any record that grew on a second look (`_part_of` in `pipeline/web/studies.py`). In the pages `oneMethod`, `agreed` and `aside` (`web/study-format.js`) tell the three kinds apart.
+- **Findings opens with "One method for every model",** one part for each model, above "The earlier experiment". The title says whether the graph or the tree beat similar digits alone. The first table holds [the four ways to ask](docs/web-app-guide.md#findings) on the same digits. All other comparisons wait behind one title. Before the final test the table shows how far things are.
+- **Run, the cost table, Prompt lab and the list of runs** follow the same order. Prompt lab counts a run of this method from what similar digits alone get, and a growth step says that number too (`second_look`).
+- **The Overview** says it in one sentence on the card of the digits.
+- Studies with Sonnet and Opus stay side tests. The pages of the photos do not change.
+
+**Checked** on made-up records of a rehearsal, at desktop and phone width: a finished growth, one that is running, one in its final test, one that broke off, one whose tree kept nothing, and the first half alone. New page tests cover each title and each state.
+
+**Left.** The owner's yes for a release, best before the growth starts, so that it is followed in the right place. When a second model has a final reading, one table with a row for each model would be the next step.

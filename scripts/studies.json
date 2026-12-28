@@ -363,6 +363,7 @@
     },
     {
       "id": "mnist-qwen4-first",
+      "experiment": "one method",
       "title": "Digits: Qwen 4 on our own graphics cards, the first part",
       "asks": "Qwen 4 is to learn on digits as Claude Haiku did, with nothing else changed. How many does it get wrong with the simple question alone, and how long does an answer take? That says how many digits it needs before a graph and a tree can grow from its mistakes.",
       "learner": "local/qwen4-35b-a3b",
@@ -388,6 +389,7 @@
     },
     {
       "id": "mnist-qwen4-look-again",
+      "experiment": "one method",
       "title": "Digits: what helps Qwen 4 where it is in doubt",
       "asks": "Is a second look worth its time only where the most similar labeled digit has another label than Qwen 4’s answer? On 2,500 digits this held for 7% of them, with 94 of the 101 mistakes, but that was seen after the fact. These are 4,600 other training digits. What helps on the second look: the six labeled digits of the two labels that look most like it, words about the two labels or hard cases on top of them, twelve similar ones, six drawn by chance, or just naming the two labels?",
       "learner": "local/qwen4-35b-a3b",
@@ -432,6 +434,7 @@
     },
     {
       "id": "mnist-qwen4-looks",
+      "experiment": "one method",
       "title": "Digits: Qwen 4 reads December’s digits and looks again where it is in doubt",
       "asks": "How many mistakes are left for a graph or a tree to repair? Qwen 4 reads every digit once. Digits in doubt between two labels get a second look, behind similar labeled digits and then with hard cases on top. A line or a question about two labels can repair a mistake only if the right label is one of the two. Their number says how many digits the growth needs.",
       "waits_for": "the owner’s word. It was started on 28 December 2026, and the owner agreed to one run",
@@ -454,6 +457,7 @@
     },
     {
       "id": "mnist-qwen4-growth",
+      "experiment": "one method",
       "title": "Digits: a graph and a tree grow from a model’s own mistakes, first with Qwen 4",
       "asks": "Can a model improve by building a knowledge graph and a decision tree from its own mistakes, beyond what similar labeled digits bring by themselves? One fixed method for every model, and Qwen 4 goes first. Both start empty, from the simple question, and nothing in them is written by hand. The model has read every digit once and has looked again at those in doubt between two digits, beside six similar labeled ones. The mistakes that are left show which digits it still mixes up. There the graph learns lines on what tells the two apart, and the tree learns yes/no questions, from the same mistakes and the same writer. A change stays only if other digits get better by it. At the end the simple question, the similar digits alone, the graph and the tree read the same 4,000 digits that Haiku read in December.",
       "waits_for": "the Codex session. With the owner’s word of 28 December 2026 it leads this experiment and starts it itself, one time, from commit 71c205c1",

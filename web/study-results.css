@@ -18,6 +18,17 @@
 .findings-parts b {font-weight:620;color:var(--text)}
 .findings-parts a {padding-block:8px;color:var(--action);font-weight:620;text-decoration:underline;text-underline-offset:3px}
 #studyStanding > article {margin-bottom:36px}
+/* The height that a tab keeps free has no room for a margin below the last part. */
+#studyStanding > :last-child {margin-bottom:0}
+/* One method for every model: a place of its own above the earlier experiment, with one part for each model. */
+.standing-method {margin-bottom:44px}
+.standing-method > article {margin-top:26px}
+.standing-method > article + details {margin-top:14px}
+#studyStanding .standing-method .sr-head h3 {margin:7px 0 12px;font:var(--display-weight) clamp(21px,2.2vw,30px)/1.12 var(--font-display);letter-spacing:var(--display-tracking);text-wrap:balance}
+.standing-method .standing-words {margin-top:18px}
+.standing-earlier {margin-bottom:26px;padding-top:30px;border-top:1px solid var(--edge)}
+#studyStanding :is(.standing-method,.standing-earlier) > h2 {margin-bottom:10px}
+#studyStanding :is(.standing-method,.standing-earlier) > p {max-width:76ch;color:var(--text)}
 #studyStanding article :not(.sr-head) + h3 {margin-top:26px}
 :is(#studyStanding,#otherWays,#escalation) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}

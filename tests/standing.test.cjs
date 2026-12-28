@@ -440,6 +440,89 @@ test('a study in which a larger model labels stands below, by name, and no headl
   assert.match((await page([aside, baseline])).line.innerHTML, /No graph or tree has been grown from this question yet\./);
 });
 
+// One method for every model: a graph and a tree are held against similar labeled digits alone.
+const qwen = 'local/qwen4-35b-a3b', ALIKE = 'second look, six similar digits';
+const held = (verdict, right_before, right_after, fixed, broken) => ({ verdict, n: 4000, readings: 1, right_before, right_after, fixed, broken, p_adjusted: verdict === 'no answer' ? 0.27 : 0.0004 });
+const kept = (kind, ...texts) => ({ title: `The ${kind}`, kind, area: 'MNIST_Digits', status: 'completed', records: [], growth: { steps: 4, kept: texts.length + 1, learned: texts.map((text) => ({ k: 2, text, between: [['4', '9']] })) } });
+function method({ graph = held('better', 3869, 3940, 71, 0), tree = held('better', 3869, 3951, 86, 4), vote = 'better', learned = [2, 3], ...more } = {}) {
+  const both = Object.fromEntries(Object.entries({ graph, tree }).filter(([, v]) => v));
+  const final = { primary_reader: qwen, policies: [{ name: 'graph', learned: learned[0] }, { name: 'tree', learned: learned[1] }],
+    verdicts: Object.fromEntries(Object.entries(both).map(([arm, v]) => [`${arm} against simple question`, held('better', 3814, v.right_after, 140, 12)])),
+    comparisons: { [`${ALIKE} against simple question`]: { ...held(undefined, 3814, 3869, 60, 5), p: 1e-9 } }, level_0_against: { 'most similar digit, without a model': held('better', 3844, 3869, 132, 107) },
+    against_level_0: both, against_second_look: both, against_vote: Object.fromEntries(Object.keys(both).map((arm) => [arm, held(vote, 3936, both[arm].right_after, 41, 37)])) };
+  return { study_id: 'study-grow', study: 'mnist-qwen4-growth', experiment: 'one method', title: 'A graph and a tree grow', learner: qwen, status: 'completed', started_at: '2026-12-28T12:00:00Z', results: [],
+    steps: [kept('graph', 'A 4 can be open.', 'A 9 is round.'), kept('tree', 'Is it <open>?'), { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'completed', used_before: 4000, final }], ...more };
+}
+const looked = (study_id, images, wrong, right_of_all) => ({ study_id, study: study_id, experiment: 'one method', title: `Looks ${study_id}`, learner: qwen, status: 'completed', started_at: '2026-12-28T06:00:00Z', results: [],
+  steps: [{ title: 'Again', kind: 'judges', area: 'MNIST_Digits', status: 'completed', records: [] }], looks: { first: { images, wrong, in_doubt: 300, wrong_in_doubt: 150, in_reach: 140 }, against: {},
+    ways: { nearest: { images: 300, wrong_before: 150, wrong_after: 60, repaired: 90, spoiled: 0, p: 0, right_of_all, in_reach: 40 } } } });
+
+test('the one method for every model has a place of its own, and what was learned counts beyond similar digits alone', async () => {
+  const { line, top, card } = await page([method(), looked('study-half', 26278, 1305, 25439), grown({ verdicts: {} }), baseline]);
+  const [ours, earlier] = top.innerHTML.split('<h2>The earlier experiment</h2>');
+  assert.match(ours, /^<section class="standing-method"><h2>One method for every model<\/h2>.*<h3>With qwen4-35b-a3b the graph and the tree beat similar digits alone<\/h3>/s);
+  assert.match(ours, /read 4,000 final images, all of them known from earlier tests\..*Four ways to ask about the same 4,000 digits/s);
+  assert.match(ours, /The simple question<small>the baseline<\/small><\/th><td>3,814<small>95\.3%<\/small><\/td><td><\/td><td><\/td>.*Six similar labeled digits alone<small>what a graph or a tree has to beat<\/small><\/th><td>3,869</s);
+  assert.match(ours, /The graph on top <span class="ui-chip ui-chip--good">Better<\/span><small>2 rules kept<\/small><\/th><td>3,940<small>98\.5%<\/small><\/td><td>71 \/ 0<\/td><td>&lt; 0\.001<\/td>/);
+  // A question that stands in several branches counts once, as in the list below.
+  assert.match(ours, /The tree on top .*<small>1 question kept<\/small><\/th><td>3,951.*What the tree learned<\/b>.*Is it &lt;open&gt;\?/s);
+  // Against the simple question both look better still. That stands behind a title.
+  assert.ok(ours.indexOf('Against the simple question, and every other comparison</summary>') < ours.indexOf('3,814 → 3,940'));
+  assert.match(ours, /Before that, Dec 28, 2026: Looks study-half<\/summary><article><h4>What a second look changes/);
+  assert.match(earlier, /^\s*<p>These studies began before December 28\..*The numbers to beat/s);
+  assert.doesNotMatch(top.innerHTML, /Side test|do not count|labeled by/);
+  // The numbers of the earlier experiment stay as they were, and the Overview names both.
+  assert.match(line.innerHTML, /No learned rule has beaten the simple question yet\.|No graph or tree has been grown/);
+  assert.doesNotMatch(line.innerHTML, /qwen/);
+  assert.match(card.innerHTML, /<b>One method for every model:<\/b> With qwen4-35b-a3b the graph and the tree beat similar digits alone\. <a href="\?area=MNIST_Digits#findings">See how/);
+  // Without it nothing on the page changes.
+  assert.doesNotMatch((await page([baseline])).top.innerHTML, /One method|The earlier experiment/);
+});
+
+test('the headline of the one method claims no more than the comparison with similar digits alone', async () => {
+  const flat = (after) => held('no answer', 3869, after, 9, 4);
+  for (const [study, said, more] of [
+    [method({ graph: flat(3874) }), 'With qwen4-35b-a3b only the tree beat similar digits alone'],
+    [method({ graph: flat(3874), tree: held('worse', 3869, 3800, 1, 70) }), 'With qwen4-35b-a3b neither the graph nor the tree beat similar digits alone'],
+    [method({ graph: flat(3874), tree: null, learned: [2, 0] }), 'With qwen4-35b-a3b the graph did not beat similar digits alone, and no tree grew', /The tree on top<small>it kept nothing, so there was nothing to read<\/small><\/th><td>—<\/td><td><\/td>/],
+    [method({ tree: null, learned: [2, 0] }), 'With qwen4-35b-a3b only the graph beat similar digits alone'],
+    [method({ graph: null, tree: null, learned: [0, 0] }), 'With qwen4-35b-a3b no graph and no tree grew'],
+    [method({ vote: 'no answer' }), 'With qwen4-35b-a3b the graph and the tree beat similar digits alone, but a simpler change may explain it',
+      /<p>The graph and the tree did not surely beat the vote of the seven most similar digits \(3,936 right\), so that may explain both gains\.<\/p>/]]) {
+    const { top, card } = await page([study, baseline]);
+    assert.ok(top.innerHTML.includes(`<h3>${said}</h3>`), said);
+    assert.ok(card.innerHTML.includes(`</b> ${said}.`), said);
+    if (more) assert.match(top.innerHTML, more);
+  }
+  const stopped = method({ status: 'stopped' });
+  stopped.steps[2].status = 'stopped';
+  Object.assign(stopped.steps[2].final, { readings_due: 1, verdicts: {} });
+  assert.match((await page([stopped, baseline])).top.innerHTML, /<h3>With qwen4-35b-a3b the final test is not finished<\/h3>.*This test is not finished\./s);
+});
+
+test('until its final test the one method shows what similar digits alone get, and what has grown so far', async () => {
+  const [half, small] = [looked('study-half', 26278, 1305, 25439), looked('study-small', 4600, 168, 4546)];
+  const { top, card, change } = await page([{ ...half, status: 'running', looks: null }, small, baseline]);
+  assert.match(top.innerHTML, /<h3>With qwen4-35b-a3b no graph or tree has grown yet<\/h3>.*4,600 digits to learn from.*<td>4,432<small>96\.3%<.*<td>4,546<small>98\.8%<.*The graph on top<small>not grown yet<\/small><\/th><td>—<\/td><\/tr>/s);
+  assert.match(top.innerHTML, /Running now, Dec 28, 2026: Looks study-half<.*Before that, Dec 28, 2026: Looks study-small</s);
+  assert.match(card.innerHTML, /no graph or tree has grown yet\./);
+  const [graph, tree, final] = method().steps, { growth, ...bare } = tree;
+  const now = method({ status: 'running', steps: [graph, { ...bare, status: 'running', progress: { done: 2, of: 4, learned: [{ k: 1, text: 'Is it round?' }] } }, { ...final, status: 'waiting', final: undefined }] });
+  await change([now, half, small, baseline]);
+  assert.match(top.innerHTML, /<h3>qwen4-35b-a3b is growing a tree now<\/h3>.*26,278 digits to learn from.*The graph on top<small>2 rules kept, final test still to come<.*The tree on top<small>growing now, iteration 2 of 4, 1 question kept so far</s);
+  assert.match(top.innerHTML, /What the graph learned<\/b>.*A 4 can be open\..*What the tree learned so far<\/b>.*Is it round\?/s);
+  assert.doesNotMatch(top.innerHTML, /<h2>A tree is growing now/, 'it stands in one place');
+  assert.match(card.innerHTML, /qwen4-35b-a3b is growing a tree now\./);
+  await change([method({ status: 'running', steps: [graph, tree, { ...final, status: 'running', final: undefined }] }), half, baseline]);
+  assert.match(top.innerHTML, /<h3>With qwen4-35b-a3b the final test is running now<\/h3>.*1 question kept, final test still to come</s);
+  // A growth that broke off has no result. Once there is a final test, an earlier try waits behind its title.
+  const broke = method({ study_id: 'study-broke', status: 'stopped', steps: [graph, { ...bare, status: 'stopped' }, { ...final, status: 'waiting', final: undefined }] });
+  await change([broke, half, baseline]);
+  assert.match(top.innerHTML, /<h3>With qwen4-35b-a3b the growth stopped before its final test<\/h3>.*2 rules kept, final test still to come<.*The tree on top<small>stopped early</s);
+  await change([{ ...method(), study_id: 'study-again' }, broke, method({ study_id: 'study-old', tree: held('no answer', 3869, 3874, 9, 4) }), baseline]);
+  assert.match(top.innerHTML, /<h3>With qwen4-35b-a3b the graph and the tree beat similar digits alone<\/h3>.*Stopped before a final test, .*Before that, .*<h2>With qwen4-35b-a3b only the graph beat similar digits alone<\/h2>/s);
+});
+
 test('a graph that could show labeled pictures is not said to beat a tree on equal terms', async () => {
   const v = (right_before, right_after) => ({ verdict: 'better', n: 5000, readings: 1, right_before, right_after, p_adjusted: 0.001 });
   const study = grown({ verdicts: { 'graph against simple question': v(4673, 4866), 'graph against tree': v(4804, 4866) } });

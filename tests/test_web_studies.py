@@ -229,6 +229,9 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         **dict.fromkeys(("genai-growth-3", "mnist-growth-3", "genai-tree-4", "mnist-tree-5",
                          "mnist-graph-tree", "genai-round-4", "mnist-round-4", "mnist-graph-tree-4"),
                         "anthropic/claude-haiku-5-5-low")}
+    # The studies in which every model takes the same steps. The pages give them a place of their own.
+    assert {s["id"] for s in body["studies"] if s["experiment"] == studies.ONE_METHOD} == {
+        s["id"] for s in body["studies"] if s["id"].startswith("mnist-qwen4-")}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
@@ -243,6 +246,32 @@ def test_a_record_says_who_learned_whatever_its_study_says_now():
     planned = next(studies._learner(s) for s in studies.definitions() if s["id"] == "genai-growth-3")
     assert studies._who_learned(record(steps=[step()])) == planned
     assert studies._who_learned(record(study="gone", steps=[step()])) is None
+
+
+def test_a_record_says_which_experiment_it_is_part_of(web_server, plans, tmp_path):  # noqa: F811
+    grew = dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[],
+                answers_of={"grows_on": "study-1: It looks again"})
+    _record(tmp_path, 1, study="baseline")
+    _record(tmp_path, 2, study="mnist-qwen4-looks")
+    # A second model can run under a name that the list does not have. What it grew on tells.
+    _record(tmp_path, 3, study="mnist-haiku-growth", steps=[grew])
+    _record(tmp_path, 4, study="mnist-haiku-growth", steps=[grew | {"answers_of": {"start": "study-1: It reads"}}])
+    found = {one["study_id"][-8:]: one.get("experiment") for one in _request(web_server, "GET", "/api/studies")[1]["records"]}
+    assert [*found.values()] == [None, "one method", "one method", None]
+
+
+def test_growth_on_a_second_look_says_what_that_look_got_alone(web_server, plans, tmp_path):  # noqa: F811
+    cycle = lambda k, right, status="accepted": {"k": k, "status": status, "validation_panel": {"correct": right}}
+    learned = {"k": 2, "status": "accepted", "learned": [{"title": "4 or 9", "rule": "A 4 can be open.", "accepted": True}]}
+    for run, more in (("exp-1", {"grows": "pairs"}), ("exp-2", {})):
+        (tmp_path / "data/experiments" / run).mkdir(parents=True)
+        (tmp_path / "data/experiments" / run / "experiment.json").write_text(json.dumps({
+            "experiment_id": run, "cycles": [cycle(0, 7792, "baseline"), cycle(1, 7947), learned], **more}))
+    _record(tmp_path, 1, steps=[dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", growth={"steps": 2, "kept": 1},
+                                     records=[{"kind": "graph", "id": run}]) for run in ("exp-1", "exp-2")])
+    pairs, other = (step["growth"] for step in _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"])
+    assert pairs["second_look"] == 7947 and pairs["learned"][0]["text"] == "A 4 can be open."
+    assert "second_look" not in other
 
 
 def test_a_study_whose_worker_is_alive_reads_as_running(web_server, plans, tmp_path):  # noqa: F811

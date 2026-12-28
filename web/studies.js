@@ -8,7 +8,7 @@
   const demo = window.rushActiveDemo?.()?.id;
   if (!host || !['genai', 'mnist'].includes(demo)) return;
   const POLL_MS = 6000;
-  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill, agreed, labelers } = window.rushStudyFormat;
+  const { esc, count, plural, dollars, pct, day, clock, capital, area: areaName, readerName, soFar, refill, agreed, oneMethod, aside, METHOD, labelers } = window.rushStudyFormat;
   const { PAGE } = window.rushStudyReadings;
   const here = window.rushActiveDemo().policyGraph.area;
   const STOPPED = {
@@ -54,18 +54,19 @@
 
   // What growing cost against labeling, for this dataset's studies. A growth step checks every draft on
   // images, so part of its cost is labeling too. The rest wrote the drafts.
+  const EARLIER = 'The earlier experiment';
   const PARTS = { graph: 'Growing graphs', tree: 'Growing trees', label: 'Labeling with the simple question', final: 'Final tests', again: 'Tries that broke off' };
   function partsHtml(records) {
     const partOf = (s) => (s.kind === 'final' || s.kind === 'tree' ? s.kind : s.kind === 'graph' && (s.growth || s.progress) ? 'graph' : 'label');
-    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: run === s ? partOf(s) : 'again', side: !agreed(r), usd: run.cost_usd || 0,
+    const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: run === s ? partOf(s) : 'again', of: [oneMethod, agreed, aside].findIndex((one) => one(r)), usd: run.cost_usd || 0,
       wrote: (run.spend?.rows || []).filter((row) => row.role === 'drafter').reduce((sum, row) => sum + row.cost_usd, 0) }))));
     const sum = (list, of) => window.rushSpend.money(list.reduce((all, one) => all + of(one), 0), 1);
     const row = (name, list, head = false) => `<tr${head ? ' class="is-sum"' : ''}><th scope="row">${name}</th><td>${sum(list, (s) => s.usd - s.wrote)}</td><td>${sum(list, (s) => s.wrote)}</td><td>${sum(list, (s) => s.usd)}</td></tr>`;
     const block = (title, list) => (list.length ? `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${title}</th></tr>${
       Object.entries(PARTS).map(([part, name]) => [name, list.filter((s) => s.part === part)]).filter(([, own]) => own.some((s) => s.usd)).map(([name, own]) => row(name, own)).join('')}${row('Together', list, true)}</tbody>` : '');
-    const outside = records.filter((r) => !agreed(r));
+    const outside = records.filter(aside), blockOf = (at, title) => block(title, steps.filter((s) => s.of === at));
     return `<div class="study-table is-costs"><table><caption>All studies on ${esc(areaName(here))}</caption><thead><tr><th scope="col">What was paid for</th><th scope="col">Reading images</th><th scope="col">Writing drafts</th><th scope="col">Total</th></tr></thead>
-      ${block('The agreed experiment', steps.filter((s) => !s.side))}${block(`Side tests, labeled by ${esc(labelers(outside))}`, steps.filter((s) => s.side))}</table>
+      ${blockOf(0, METHOD)}${blockOf(1, records.some(oneMethod) ? EARLIER : 'The agreed experiment')}${blockOf(2, `Side tests, labeled by ${esc(labelers(outside))}`)}</table>
       <p>Every draft is checked on images before it is kept. That reading stands under growing. A step that broke off was run again, and both tries were paid. Preparation tests are not in this table.</p></div>`;
   }
 
@@ -218,18 +219,24 @@
     // The study that ran last comes first, a running one before all others.
     const last = ({ id }) => records.find((r) => r.study === id)?.started_at || '';
     studies.sort((a, b) => last(b).localeCompare(last(a)));
-    const ours = records.filter(agreed), outside = records.filter((r) => !agreed(r));
+    const ours = records.filter(agreed), outside = records.filter(aside), method = records.filter(oneMethod);
     // A plan that grows nothing names no learner. Then its record says which model labeled.
-    const aside = (plan) => !agreed(plan) || outside.some((r) => r.study === plan.id);
+    const isAside = (plan) => aside(plan) || outside.some((r) => r.study === plan.id);
+    const planned = studies.filter((s) => !isAside(s) && !oneMethod(s)), next = studies.filter(oneMethod);
     const markup = `<header><h2>${window.rushSideTest ? 'What the side test ran' : `Agreed studies on ${esc(areaName(here))}`}</h2>
         ${window.rushSideTest ? '' : '<p>Each one runs a fixed plan. Nothing here can be changed from the page.</p>'}</header>
       ${dayHtml(records)}
-      ${studies.filter((s) => !aside(s)).map(studyHtml).join('')}
+      ${method.length || next.length ? `<h2 class="study-results">${METHOD}</h2>
+        <p>Each model gets the same simple question, the same digits and the same steps. What a graph or a tree learned counts only for what it adds to similar labeled digits alone.</p>
+        ${method.map(recordHtml).join('')}${next.map(studyHtml).join('')}
+        ${ours.length || planned.length ? `<h2 class="study-results">${EARLIER}</h2>
+        <p>These studies began before December 28. Their graphs and trees grew in other ways, so their numbers do not compare with the ones above.</p>` : ''}` : ''}
+      ${planned.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
-      ${ours.length ? `<h2 class="study-results">Results</h2>${ours.map(recordHtml).join('')}` : ''}
-      ${outside.length || studies.some(aside) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
-        <p>Here ${esc(labelers([...outside, ...studies.filter((s) => !agreed(s))]))} labels in place of the cheap models. These studies do not count for the question whether a learned graph or tree beats the simple question.</p>
-        ${studies.filter(aside).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
+      ${ours.length ? `<h${method.length || next.length ? 3 : 2} class="study-results">Results</h${method.length || next.length ? 3 : 2}>${ours.map((r, at) => recordHtml(r, method.length ? 1 : at)).join('')}` : ''}
+      ${outside.length || studies.some(isAside) ? `<h2 class="study-results">Side tests, outside the agreed experiment</h2>
+        <p>Here ${esc(labelers([...outside, ...studies.filter(aside)]))} labels in place of the cheap models. These studies do not count for the question whether a learned graph or tree beats the simple question.</p>
+        ${studies.filter(isAside).map(studyHtml).join('')}${outside.map((r) => recordHtml(r)).join('')}` : ''}`;
     refill(host, markup);
   }
 

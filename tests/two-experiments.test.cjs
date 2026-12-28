@@ -333,6 +333,22 @@ test('two studies of one dataset are told apart by the model that learns', async
   assert.match((await lab(larger, { studies, search: '?run=exp-larger' })).host.innerHTML, /Learned rules · .*The simple question alone.*Side test: claude-sonnet-5-6-low’s rules.*<b>Side test, outside the agreed experiment:<\/b> claude-sonnet-5-6-low labels in place of the cheap models\./s);
 });
 
+test('the lab counts a run of the one method from what similar digits alone get, and does not call it a side test', async () => {
+  const qwen = 'local/qwen4-35b-a3b', verdict = (right_before, right_after) => ({ right_before, right_after, n: 4000, verdict: 'better' });
+  const one = { ...grew('MNIST_Digits', 'method', 2), learner: qwen, experiment: 'one method', started_at: '2026-12-28T19:00:00Z' };
+  Object.assign(one.steps[0].growth, { second_look: 7947, before: { [qwen]: { right: 7792, n: 8210 } }, after: { [qwen]: { right: 8014, n: 8210 } } });
+  const more = { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (said) => said, unfinished: () => false } } };
+  const growing = await lab([one, grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.equal(growing.first.graph, 'exp-method', 'the newest agreed experiment opens first');
+  assert.match(growing.host.innerHTML, /selected>qwen4-35b-a3b’s rules · Dec 28 · 7,947 → 8,014 of 8,210 right</);
+  one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { primary_reader: qwen, verdicts: { 'graph against simple question': verdict(3814, 3940) }, against_level_0: { graph: verdict(3869, 3940) } } });
+  const { host, window } = await lab([one, grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.match(host.innerHTML, /3,869 → 3,940 of 4,000 right</);
+  assert.match(host.innerHTML, /<b>One method for every model:<\/b> what was learned counts only for what it adds to similar labeled digits alone\. <b>Graph:<\/b> qwen4-35b-a3b went from 3,869 to 3,940 of 4,000 final digits right \(better\)\./);
+  assert.doesNotMatch(host.innerHTML, /Side test|3,814/);
+  assert.equal(window.rushLabNames('exp-method').side, false);
+});
+
 test('a graph that learned nothing says so in place of a diagram', async () => {
   const { card, parts } = await lab([grew('MNIST_Digits', 'digits', 0, { remarks: { graph: 'Each rule broke as much as it fixed.' } }), baseline]);
   assert.match(card.innerHTML, /This graph learned nothing.*Each rule broke as much as it fixed\. So the judges still get only this question:/s);

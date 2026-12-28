@@ -27,6 +27,8 @@ _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
 _MIN_LEFT_USD = 0.05
 _RUN_FOLDERS = {"graph": ("experiments", "exp"), "tree": ("tree-experiments", "texp")}
 _FIRST_RUN = datetime(2026, 1, 1, tzinfo=timezone.utc)
+# The experiment in which every model takes the same frozen steps (docs/COORDINATION.md, "frozen-method").
+ONE_METHOD = "one method"
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
     "run_id", "status", "started_at", "finished_at", "git_commit", "area", "api", "provider_model",
@@ -75,6 +77,14 @@ def _who_learned(state: dict[str, Any]) -> str | None:
     if len(judges) == 1:
         return judges.pop()
     return next((_learner(study) for study in definitions() if study["id"] == state["study"]), None)
+
+
+def _part_of(state: dict[str, Any]) -> str | None:
+    """The larger experiment that this record is part of, as the list of studies names it. Whatever grew on a second look
+    is part of the one method for every model, also in a study that the list does not have."""
+    named = next((study.get("experiment") for study in definitions() if study["id"] == state.get("study")), None)
+    grew = any("grows_on" in (step.get("answers_of") or {}) for step in state["steps"])
+    return named or (ONE_METHOD if grew else None)
 
 
 def _running(registry: Any) -> list[dict[str, Any]]:
@@ -267,6 +277,15 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     return out
 
 
+@lru_cache(maxsize=64)
+def _second_look(path: Path, _mtime_ns: int) -> int | None:
+    """How many validation images were right after the second look that a graph or a tree of pairs grew on. What it
+    learned counts only beyond that, so the page says this number too."""
+    run = _json(path)
+    first = next((one for one in run.get("cycles") or [] if one.get("k") == 1 and one.get("status") == "accepted"), {})
+    return (first.get("validation_panel") or {}).get("correct") if run.get("grows") == "pairs" else None
+
+
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
     """The questions a tree learned, oldest first. One question can sit in several of its branches. One that
     grew on a second look also names the two labels in doubt that it was written for."""
@@ -365,6 +384,8 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
             growth = step.get("growth") or {}
             if growth.get("kept") and path.is_file():
                 growth["learned"] = _kept_words(path, path.stat().st_mtime_ns)
+                if looked := _second_look(path, path.stat().st_mtime_ns):
+                    growth["second_look"] = looked
             if growth.get("grown"):
                 growth["grown"]["questions"] = len(_questions(path.parent, _json(path).get("grown_tree") or {}))
             if run in remarks:
@@ -387,6 +408,8 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
         state["learner"] = _who_learned(state)
+        if part := _part_of(state):
+            state["experiment"] = part
         state["per_request"] = _images_per_request(Path(repo_root), state)
         _best_start_readings(state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
@@ -398,7 +421,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         "running": bool(jobs),
         "day": today(repo_root),
         "studies": [{**{key: study.get(key) for key in (
-                         "id", "title", "asks", "estimate_usd", "waits_for")},
+                         "id", "title", "asks", "estimate_usd", "waits_for", "experiment")},
                      "learner": _learner(study),
                      "steps": [{key: step.get(key) for key in ("title", "group", "area", "kind")} for step in study["steps"]],
                      "ready": ready(study),
