@@ -453,7 +453,7 @@ function method({ graph = held('better', 3869, 3940, 71, 0), tree = held('better
   return { study_id: 'study-grow', study: 'mnist-qwen4-growth', experiment: 'one method', title: 'A graph and a tree grow', learner: qwen, status: 'completed', started_at: '2026-12-28T12:00:00Z', results: [],
     steps: [kept('graph', 'A 4 can be open.', 'A 9 is round.'), kept('tree', 'Is it <open>?'), { title: 'Final', kind: 'final', area: 'MNIST_Digits', status: 'completed', used_before: 4000, final }], ...more };
 }
-const looked = (study_id, images, wrong, right_of_all) => ({ study_id, study: study_id, experiment: 'one method', title: `Looks ${study_id}`, learner: qwen, status: 'completed', started_at: '2026-12-28T06:00:00Z', results: [],
+const looked = (study_id, images, wrong, right_of_all) => ({ study_id, study: study_id, experiment: 'one method', title: `Looks ${study_id}`, learner: qwen, status: 'completed', started_at: '2026-12-28T11:00:00Z', results: [],
   steps: [{ title: 'Again', kind: 'judges', area: 'MNIST_Digits', status: 'completed', records: [] }], looks: { first: { images, wrong, in_doubt: 300, wrong_in_doubt: 150, in_reach: 140 }, against: {},
     ways: { nearest: { images: 300, wrong_before: 150, wrong_after: 60, repaired: 90, spoiled: 0, p: 0, right_of_all, in_reach: 40 } } } });
 
@@ -469,7 +469,7 @@ test('the one method for every model has a place of its own, and what was learne
   // Against the simple question both look better still. That stands behind a title.
   assert.ok(ours.indexOf('Against the simple question, and every other comparison</summary>') < ours.indexOf('3,814 → 3,940'));
   assert.match(ours, /Before that, Dec 28, 2026: Looks study-half<\/summary><article><h4>What a second look changes/);
-  assert.match(earlier, /^\s*<p>These studies began before December 28\..*The numbers to beat/s);
+  assert.match(earlier, /^\s*<p>These studies began before December 27\..*The numbers to beat/s);
   assert.doesNotMatch(top.innerHTML, /Side test|do not count|labeled by/);
   // The numbers of the earlier experiment stay as they were, and the Overview names both.
   assert.match(line.innerHTML, /No learned rule has beaten the simple question yet\.|No graph or tree has been grown/);

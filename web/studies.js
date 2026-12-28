@@ -230,7 +230,7 @@
         <p>Each model gets the same simple question, the same digits and the same steps. What a graph or a tree learned counts only for what it adds to similar labeled digits alone.</p>
         ${method.map(recordHtml).join('')}${next.map(studyHtml).join('')}
         ${ours.length || planned.length ? `<h2 class="study-results">${EARLIER}</h2>
-        <p>These studies began before December 28. Their graphs and trees grew in other ways, so their numbers do not compare with the ones above.</p>` : ''}` : ''}
+        <p>These studies began before December 27. Their graphs and trees grew in other ways, so their numbers do not compare with the ones above.</p>` : ''}` : ''}
       ${planned.map(studyHtml).join('')}
       <p class="study-status" role="status">${esc(message)}</p>
       ${ours.length ? `<h${method.length || next.length ? 3 : 2} class="study-results">Results</h${method.length || next.length ? 3 : 2}>${ours.map((r, at) => recordHtml(r, method.length ? 1 : at)).join('')}` : ''}

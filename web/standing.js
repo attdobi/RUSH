@@ -240,7 +240,7 @@
   }
 
   const EARLIER = `<header class="standing-earlier"><h2>The earlier experiment</h2>
-      <p>These studies began before December 28. Their graphs and trees grew in other ways and were held against the simple question, not against similar labeled digits. So their numbers do not compare with the ones above.</p></header>`;
+      <p>These studies began before December 27. Their graphs and trees grew in other ways and were held against the simple question, not against similar labeled digits. So their numbers do not compare with the ones above.</p></header>`;
 
   const asked = window.rushSideTest ? [] : BOTH.map(simpleQuestion);
   // Studies in which a larger model labels. They answer another question, so they wait below, by name.
