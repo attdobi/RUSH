@@ -1851,3 +1851,24 @@ These three came after pull request 89, on the same branch.
 
 - **Both steps have run since.** The free reading ended at 15:03 UTC, the small growth at 15:08 UTC, far below its limit. This thread has counted both from the raw answers, with the same numbers as the Codex session. The results are with the owner, and what they change in the method is under discussion. A second small growth needs the owner's own yes.
 - Everything under [the entry above](#small-rehearsal).
+
+### 28 December 2026 · What the first growth's stored answers say, and a free test of its findings comes next
+
+<a id="findings-worth"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. No model was asked, nothing was paid, and no final digit was looked at.
+
+**What was found,** counted afterwards from the stored answers to training digits, so these are hints and no results:
+
+- **Nearly all the harm of the graph's lines comes from one direction.** They repaired 59 digits and spoiled 5 where Qwen 4 had given the answer that is often wrong, and repaired none and spoiled 85 where it had given the other one ([weak point 16](docs/GROWTH-ALGORITHM.md#one-direction)).
+- **All 35 questions of the tree together know hardly more than turning the answers of a branch:** 108 against 106 of 139 digits right ([weak point 18](docs/GROWTH-ALGORITHM.md#all-questions)).
+- **The graph and the tree get their turn late.** Similar digits have repaired about two thirds of the mistakes by then ([weak point 17](docs/GROWTH-ALGORITHM.md#late-turn)).
+
+**What comes next:** a free test of the 40 yes/no questions the writer has produced so far, on our own cards and on training digits only. The owner chose it on 28 December, after a small check by the Codex session, which has run. The Codex session starts the test, and it takes two to three hours. It has three steps, and what counts as a result is fixed before it starts:
+
+1. *Is the finding true?* Does Qwen 4 see the sign clearly more often in the one digit than in the other, on digits that look much alike? This step also picks the questions that go on. If hardly any is true, the test ends here.
+2. *Does it help beside six similar digits?* Each true finding is used in two ways, read as a line and asked as a question. Reading has to beat a second reading without it and a line that names no sign. Asking has to beat turning the answers.
+3. *Does it help on the simple question alone,* without any labeled digit, for every digit with that first answer? That is how December's rules helped Claude Haiku.
+
+**Left.**
+
+- The result of that test. It decides how the graph uses a finding, and whether more of them are worth paying for.
+- Everything under [the entry above](#read-the-control-twice).

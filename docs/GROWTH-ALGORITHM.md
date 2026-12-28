@@ -261,7 +261,7 @@ The second look had brought the validation digits from 7,845 to 8,081 right of 8
 <a id="weak-points"></a>
 ## Weak points
 
-Known on 28 December, from the code, from the first run and from digits that were read twice.
+Known on 28 December, from the code, from the first run, from its stored answers and from digits that were read twice.
 
 1. **All picked texts of a round stand or fall together.** A good line can be dropped because of bad ones beside it, and a useless question can stay because of good ones. Of the tree's three kept questions, repaired and spoiled 14 / 0, 5 / 1 and 4 / 1, only the first would pass the same check alone. The other two are not proven, which does not mean that they are useless.
 2. **A single text changes too few validation digits to be judged.** The eight picked lines of the graph turned 21 answers in all, ten to right and eleven to wrong. [What it would take](#validation-size).
@@ -278,6 +278,9 @@ Known on 28 December, from the code, from the first run and from digits that wer
 13. **It works for digits only.** The lookup compares pixels, and [photos need another one](COORDINATION.md#look-again-on-photos).
 14. **It does not aim at the two goals.** More recall and fewer false alarms are only a limit on two averages, too wide to matter, and never looked at for a single digit ([the figures](#rates)).
 15. <a id="same-reading"></a>**The reading that makes a branch is also the one that its question is compared with.** A branch of the tree holds the digits for which the second look gave one particular answer. Some of these answers are mistakes that come right when Qwen 4 is simply asked again. So a question can seem to help there without telling the model anything. Two studies have read the same 297 digits in doubt beside the same six pictures. At the two branches with the most mistakes 6 of 34 mistakes came right in the other reading, and none of 16 right answers broke. How much of the tree's gain this explains is open. A second, separate reading of the second look would show it. A line of the graph goes to all digits in doubt of its pair, whatever the model had said, so there it evens out.
+16. <a id="one-direction"></a>**A line goes to both kinds of answers of its pair, and nearly all its harm comes from one of them.** Take a line on 0 and 6. Qwen 4 calls many zeros a 6 and hardly any six a 0. The line goes along in both cases. Counted from the stored answers to the training digits, all 51 lines together: where the model had given the answer that is often wrong they repaired 59 digits and spoiled 5 in 936 readings. Where it had given the other answer they repaired none and spoiled 85 in 1,278. Two more spoiled digits had a third label. December had shown the same with Claude Haiku: [the right place matters for rules as well](../EXPERIMENTS.md#one-image-per-request--23-december-2026).
+17. <a id="late-turn"></a>**The graph and the tree get their turn only after most of the work is done.** The simple question leaves 1,068 mistakes in the 26,278 digits. After the second look beside similar digits it is 378, and a line or a question can reach 225 of these. Lines and questions from Qwen 4's own mistakes were never tried on top of the simple question alone, so nobody knows what they would bring there.
+18. <a id="all-questions"></a>**All 35 questions together know hardly more than turning the answers.** Counted afterwards on the 139 training digits at ten branches that no writer had seen. The answers as they were are right for 81. Turning or keeping the answers of a whole branch, whichever is right more often there, is right for 106. The best single question, chosen on one half and counted on the other, gets 97. All questions of a branch added up, each by how often it gets a yes for either label, get 108. These are few digits, and the count was thought of after the run, so it is a hint and no result.
 
 <a id="validation-size"></a>
 ## How many validation digits one change needs
@@ -356,6 +359,8 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 6. When does growth stop?
 7. Which fresh digits prove the result in the end, and who wrote them?
 8. What is a change compared with? Not with the reading that has chosen its place ([weak point 15](#same-reading)). It takes a second, separate reading of the start, in exactly the same form of the question.
+9. For which answers does a line go along? Not for both kinds of its pair ([weak point 16](#one-direction)).
+10. Where do the graph and the tree start? On top of the simple question, beside similar digits, or both, each with its own comparison ([weak point 17](#late-turn)).
 
 When it is settled, version 2 goes here, and version 1 stays above as the record of the first run.
 
