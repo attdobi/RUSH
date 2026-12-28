@@ -1640,4 +1640,4 @@ These three came after pull request 89, on the same branch.
 
 **Checked** with tests, and by running the whole study on a copy of the site against a stand-in that is no model. On the first part's stored answers the code finds the same 180 doubts as the count by hand.
 
-**Left.** The owner's word on the test. A graph that grows this way is not built yet: writing lines for each pair, the checks for all pairs at once, the final reading and the drawing on the site.
+**Left.** The owner's word on the test. The code that grows a graph and a tree this way was written on 28 December: a line or a question for each pair, the checks for all pairs at once, the final reading and the pages. It has run with stand-ins only and gets a pull request of its own after this one, so please don't build it a second time.
