@@ -1,6 +1,6 @@
 # How others grow rules from mistakes: an industry review
 
-**28 December 2026, for discussion.** RUSH grows a graph and a tree from a model's own mistakes. The owner wants one standard way to do that, the same for every model and every use case, before the next model starts. This page shows how other groups and companies do it, in about 50 papers and reports, most of them from May to December 2026.
+**28 December 2026, for discussion.** RUSH grows a graph and a tree from a model's own mistakes. The owner wants one standard way to do that, the same for every model and every use case, before the next model starts. This page shows how other groups and companies do it, in about 55 papers and reports, most of them from May to December 2026.
 
 It is input for the new growth method and not a method of its own: the Codex session drafts that, and the owner settles it. How RUSH grows today is described in [docs/GROWTH-ALGORITHM.md](https://github.com/attdobi/RUSH/blob/claude/project-thread-wr0z11/docs/GROWTH-ALGORITHM.md), which comes with [pull request 93](https://github.com/attdobi/RUSH/pull/93). "The first run" is the one on that page: Qwen 4 on handwritten digits, 28 December 2026, record `study-20261228T103436-96e028`. Nothing was run for this page, nothing was spent, and the frozen method stays as it is.
 
@@ -30,6 +30,7 @@ It is input for the new growth method and not a method of its own: the Codex ses
 | **[GRASP](https://arxiv.org/abs/2605.29668)**, TU Munich and Microsoft, May 2026 | At most ten skills, none at the start | Failures grouped by cause, four proposals for each 48 cases | One change alone on 36 earlier cases, half of them wrong before: a net gain, and no more broken than now | Yes. Add, modify and remove are the three moves | 411 calls to check each batch |
 | **[RACE](https://arxiv.org/abs/2612.03366)**, Shanghai Jiao Tong University, December 2026 | A playbook of rules | Runs of the same case that part ways | One change alone, if this one case then goes better | Yes. Each rule gets its value by leaving it out | 25 to 38% longer than ACE |
 | **[SkillGraph](https://arxiv.org/abs/2605.12039)**, Alibaba and two universities, May 2026 | A graph of skills, and the model itself | Failed runs, and how often each node was used and helped | No check. Fixed limits on these counts decide | Yes. A node that rarely helps is retired, an unused edge fades | $3.30 for two graphs |
+| **[Procedural Graphs](https://arxiv.org/abs/2609.09153)**, Google and two universities, September 2026 | A graph of steps, from nothing or from an expert's draft | Failed runs beside good ones | The whole new graph, if as good or better on 20 to 1,000 validation cases | Yes. Nodes and edges are added or deleted | No sum given |
 | **[SkillOpt](https://arxiv.org/abs/2605.23904)**, Microsoft and others, May 2026 | One skill document | Batches of runs, up to four small edits at a time | The edits of a step together, if the score on 18 to 200 cases rises | An edit may delete | 0.6 to 46 million tokens for each point |
 | **[GEPA](https://arxiv.org/abs/2507.19457)**, UC Berkeley, Stanford, Databricks and others, ICLR 2026 | A pool of whole prompts | Three cases, with all that the model did on them | The whole prompt, if better on these three. The best average on validation wins at the end | Whole prompts only | 1,839 to 7,051 calls |
 | **[VISTA](https://aclanthology.org/2026.acl-srw.8/)**, UC Berkeley, Huazhong University and others, July 2026 | A tree of prompt versions | Three guesses at the cause, one rewrite for each | The whole prompt: best of three on eight cases, then validation | No | $0.20 to $6 for a run |
@@ -40,7 +41,7 @@ It is input for the new growth method and not a method of its own: the Codex ses
 | **[Split test](https://proceedings.mlr.press/v306/i-amoukou26a.html)**, J.P. Morgan, ICML 2026 | Decision trees on tables | Up to ten possible splits at a time | One split alone, against the leaf without it, on new cases | No | One pass over the data |
 | **[SemTree](https://arxiv.org/abs/2610.13999)**, HKUST Guangzhou and Xiamen University, October 2026 | A tree of yes/no questions | New questions written for the mistakes | The question that separates the labels best, without a test | The tree is built again each time | Each question reads all cases once |
 
-**What the table shows.** The first four after RUSH look after single objects. The four that follow judge a text as a whole, so nobody can say which sentence helped. ERGO and both methods from Amazon look at pairs that get mixed up, as RUSH does. Only the split test has a check that holds over the whole search.
+**What the table shows.** The first four after RUSH look after single objects. The five that follow judge a graph or a text as a whole, so nobody can say which part helped. ERGO and both methods from Amazon look at pairs that get mixed up, as RUSH does. Only the split test has a check that holds over the whole search.
 
 <a id="tests"></a>
 ## How they accept a change
@@ -101,6 +102,7 @@ Two lines of the first run, both on 2 and 7, said different things and changed e
 | [Hints for repairing code](https://arxiv.org/abs/2607.12962), Yıldız Technical University, July 2026, small models, 40 tasks | 7 solved | 12 solved | 10 solved |
 
 - **On pictures the content did matter.** The right note beat the empty sentence by 1.5 points. That was one model, and another gained nothing from the note.
+- **But a gain on pictures can have little to do with the picture.** In [VisionSI](https://arxiv.org/abs/2611.39061), University of British Columbia and others, November 2026, GEPA gained 7.3 points on average with three vision models. With blurred pictures 3.8 of them were still there. One of its prompts gave "metal" as an example answer, and the model kept saying that.
 - **The other two are small,** and no single difference in them is beyond chance. But all seven kinds of rule files did better than none, also shuffled ones and ones for another field. Of 18 rules tested one by one, the three that helped all said what *not* to do, and the four that did harm all said what to do.
 - **A loose check lets empty texts in.** In [a study of decision models](https://arxiv.org/abs/2611.39712), Jev among them, a check without a smallest gain passed 12 of 53 changes that had no content. Its author advises to compare every change with a text of the same length that says nothing.
 - **Whoever has to say yes or no sees gains where there are none.** Models were shown lucky runs of a code change that does nothing. All nine setups claimed a gain more often when they were told to improve the score and had to decide than when they could leave it open: Claude Opus 4.5 in 96 instead of 16% of the cases, Claude Opus 5 in 21 instead of 0% ([source](https://arxiv.org/abs/2612.02507)).
@@ -139,7 +141,7 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 
 **1. What does a node, an edge or a split change in what the model reads?**
 
-- *Measured.* In the graphs that helped, the model reads the chosen nodes, and edges decide what comes along. GraphSkillAA lost 9.4 points on average when its nodes no longer said when they apply and what to avoid. Without edges its main model lost 1 to 5 points and a small one next to nothing. In [FieldGuideRAG](https://arxiv.org/abs/2610.40971), edges learned from the lookup's own mistakes choose which four species are compared, and the right one was among them in 83.0% of the cases instead of 80.6%. In [ReCoG](https://arxiv.org/abs/2610.31282) an edge holds what tells two things apart. With such edges the model found the right one in 86.3% of the cases on one set, with a description of each thing by itself in 41.8%.
+- *Measured.* In the graphs that helped, the model reads the chosen nodes, and edges decide what comes along. GraphSkillAA lost 9.4 points on average when its nodes no longer said when they apply and what to avoid. In Google's Procedural Graphs the edge itself holds that text. Without edges its main model lost 1 to 5 points and a small one next to nothing. In [FieldGuideRAG](https://arxiv.org/abs/2610.40971), edges learned from the lookup's own mistakes choose which four species are compared, and the right one was among them in 83.0% of the cases instead of 80.6%. In [ReCoG](https://arxiv.org/abs/2610.31282) an edge holds what tells two things apart. With such edges the model found the right one in 86.3% of the cases on one set, with a description of each thing by itself in 41.8%.
 - *Suggestion.* Each kind of change gets an effect of its own. A node is a text with the condition for it. An edge decides which labels are compared or which labeled digits go along. A split sends a digit on. What changes no answer may be drawn, but it doesn't count as learned.
 
 **2. Which digits accept a change, how many does it take, and what happens to a change with too few?**
@@ -166,7 +168,7 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 
 **6. When does growth stop?**
 
-- *Measured.* After two steps without a gain or eight in all ([TypeSafe's guide](https://docs.typesafe.ai/cookbooks/question_tuning) for Jev), after ten rounds without a gain (APO-Pair), or after a fixed number of passes. Few changes survive anywhere: one to four in a run of SkillOpt, about three in 200 rounds of REUSE.
+- *Measured.* After two steps without a gain or eight in all ([TypeSafe's guide](https://docs.typesafe.ai/cookbooks/question_tuning) for Jev), after ten rounds without a gain (APO-Pair), or after a fixed number of passes. Few changes survive: one to four in a run of SkillOpt, five of ten rounds in one of Google's graphs, about three in 200 rounds of REUSE.
 - *Suggestion.* Fix it before the start. "No place has enough mistakes in reach to pass" is a good reason to stop.
 
 **7. Which fresh digits prove the result?**
@@ -180,7 +182,7 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 - **A list of likely causes written by hand.** Adding it brought VISTA 59.8 points, all its other parts together 14. RUSH starts from the simple question, without rules written by people.
 - **A start that is already tuned.** GraphSkillAA grows its graph from an optimized document. Our graph and tree start empty.
 - **Wide tolerances.** TRUST allows ten points of loss. All that is left to gain in RUSH is 1.6.
-- **Ties count as success** (APO-Pair). On our digits most texts change next to nothing, so most would stay.
+- **Ties count as success** (APO-Pair, Procedural Graphs). On our digits most texts change next to nothing, so most would stay.
 - **One case as the judge** (RACE).
 - **Rewriting the whole text** (GEPA, ERGO). No change can then be traced to a node or an edge. In ACE's tests one such step shrank 18,282 tokens to 122, and accuracy fell from 66.7 to 57.1%.
 - **A tree that every picture has to pass.** In MYOPIA such trees lost to the plain question in all 12 comparisons, and one wrong turn loses the right label for good. RUSH asks questions only where an answer is in doubt, and that should stay.
@@ -203,6 +205,10 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 **SkillGraph and HiSkill** ([SkillGraph](https://arxiv.org/abs/2605.12039), May 2026; [HiSkill](https://arxiv.org/abs/2607.25853), July 2026). SkillGraph has the clearest rules for nodes and edges. A node is split when it was used ten times and helped in 15 to 40% of them, and retired when it was used 20 times and helped in fewer than 15%. Two nodes that share 85% of their neighbors are merged. An edge appears when two nodes helped together twice, and fades when it is not used. The same skills as a plain list did 3 and 12 points worse, a graph that no longer changes 15 and 14. HiSkill builds its graph once and doesn't grow it.
 
 *Take over:* counts for each node, and limits for splitting, merging and retiring that are fixed before the start. *Open:* limits on counts are no test, and the model was trained along with the graph, so its share is unclear.
+
+**Procedural Graphs** ([paper](https://arxiv.org/abs/2609.09153), Google and two universities, September 2026). An edge leads from one step to the next and says when it applies, how to go on and what to avoid. The model gets only the edges within two steps of where it stands. With the whole graph it did worse on all three tasks, on one of them even worse than without any graph (54.5 against 72.6%, and 81.5% with the part). Each round adds or deletes nodes and edges, and the new graph stays if it is as good or better in validation. Grown from nothing it brought 66.3% instead of 58.8% on one task, while a graph that was written in one go brought 55.4%. On another task an expert's graph lowered the result from 87.5 to 58.9%, and growth repaired it to 92.9%.
+
+*Take over:* only the part of the graph that fits the case goes to the model, as in RUSH. A graph can start empty, and one written by hand can do harm. *Open:* ties stay and nothing asks about chance. With 20 validation cases one or two of them decide, as the authors say themselves.
 
 **RACE and ACE** ([RACE](https://arxiv.org/abs/2612.03366), December 2026; [ACE](https://arxiv.org/abs/2510.04618), Stanford, SambaNova and UC Berkeley, October 2025). ACE writes lessons into a list, merges near copies and checks nothing. It still gained 10.6% on agent tasks and 8.6% on finance. RACE asks what each rule is worth by leaving it out. The marks "helpful" and "harmful" that the model itself gives were no reliable guide. The playbooks came out 56 to 63% shorter than ACE's.
 
@@ -304,8 +310,8 @@ These are the questions that `docs/GROWTH-ALGORITHM.md` leaves open for the new 
 | --- | --- |
 | In full | PACE, SAGE |
 | Main text, without proofs and most appendices | REUSE, split test, TRUST, TAME, both studies of the winner's curse, GraphSkillAA with its appendix, GRASP, SkillOpt, RACE, ERGO, confusion-aware rules, VISTA, headroom study, [prompt optimization is a coin flip](https://arxiv.org/abs/2604.14585), SemTree, optimizers on Jev |
-| Method and main results | GEPA, ACE, ClinEvolve, CaseLaw, SkillGraph, HiSkill, BLPO, ReAPO, BudgetAPO, explore more, rules of thumb, Statistical Gödel Machines, FieldGuideRAG, ReCoG, MYOPIA, rule files for a code agent, [a study of single edits](https://arxiv.org/abs/2605.26655), [LLMT](https://arxiv.org/abs/2610.10227) |
-| Opening and main numbers only | The audit of optimizers, the system at Meta, hints for repairing code, [false claims by research agents](https://arxiv.org/abs/2612.02507), [naive prompt optimization](https://arxiv.org/abs/2608.27266), [coding agents as optimizers](https://arxiv.org/abs/2609.26261), [error taxonomies](https://arxiv.org/abs/2602.00997), [RSIBench](https://arxiv.org/abs/2612.41450), [GEPA-Curator](https://arxiv.org/abs/2610.37651), [FEST](https://arxiv.org/abs/2606.08800) |
+| Method and main results | GEPA, ACE, ClinEvolve, CaseLaw, SkillGraph, HiSkill, BLPO, ReAPO, BudgetAPO, explore more, rules of thumb, Statistical Gödel Machines, FieldGuideRAG, ReCoG, MYOPIA, Procedural Graphs, rule files for a code agent, [a study of single edits](https://arxiv.org/abs/2605.26655), [LLMT](https://arxiv.org/abs/2610.10227) |
+| Opening and main numbers only | The audit of optimizers, the system at Meta, hints for repairing code, VisionSI, [false claims by research agents](https://arxiv.org/abs/2612.02507), [naive prompt optimization](https://arxiv.org/abs/2608.27266), [coding agents as optimizers](https://arxiv.org/abs/2609.26261), [error taxonomies](https://arxiv.org/abs/2602.00997), [RSIBench](https://arxiv.org/abs/2612.41450), [GEPA-Curator](https://arxiv.org/abs/2610.37651), [FEST](https://arxiv.org/abs/2606.08800) |
 | Through a tool that sums up a page, so a detail may be off | APO-Pair and the pages of Databricks, OpenAI, GEPA's tool, Decagon and TypeSafe |
 
 Most of these are preprints that nobody has reviewed yet. All numbers are the authors' own, on their own tasks, unless this page calls them our arithmetic. The Codex session has done a reading of its own, which is not part of this page.

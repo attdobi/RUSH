@@ -1674,7 +1674,7 @@ These three came after pull request 89, on the same branch.
 
 <a id="industry-review"></a>Thread "Review papers on rule growth methods", branch `claude/project-thread-qrky8l`, from `main` after pull request 92. Reading only: no run, no model asked, $0. The owner asked how other groups and companies do it, before one way to grow is settled for every model.
 
-**The page:** [docs/INDUSTRY-REVIEW.md](docs/INDUSTRY-REVIEW.md), about 50 papers and reports, most of them from May to December 2026. It says how each method grows, what lets a change in, how chance is kept out, how something is taken away again, and what it costs. It ends with what does not fit RUSH, and says for every source how much of it was read.
+**The page:** [docs/INDUSTRY-REVIEW.md](docs/INDUSTRY-REVIEW.md), about 55 papers and reports, most of them from May to December 2026. It says how each method grows, what lets a change in, how chance is kept out, how something is taken away again, and what it costs. It ends with what does not fit RUSH, and says for every source how much of it was read.
 
 **What weighs most for the new method:**
 
