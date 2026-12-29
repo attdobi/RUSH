@@ -91,13 +91,13 @@ A graph policy is a folder, `policy-graph/<dataset>/<version>/`. It holds one Ma
 
 Both come from one place in the code (`GENAI_QUESTION` and `MNIST_QUESTION` in [`kg_label.py`](../pipeline/providers/kg_label.py)). The judges, the first question of a tree and the Decisions models get the same words. A Decisions model also gets the same request around them, whether the question stands alone or opens a tree (`_direct_question` in [`answers.py`](../pipeline/tree/answers.py)). For photos that holds since 23 December 2026. Before, a tree sent another opening sentence, and [that alone moved the score](../EXPERIMENTS.md#the-new-photo-tree--23-december-2026).
 
-A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, `MD.learned.rule_001` for MNIST. Digit runs before 23:00 UTC on 22 December could only learn a boundary between two digits, named like `MD.boundary.4_vs_9`. With [`--clusters`](#clusters) several rules can join in one step, below nodes like `GA.learned.cluster_001`. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
+A kept rule adds one node under the root: `GA.learned.rule_001` for GenAI, `MD.learned.rule_001` for MNIST. Digit runs before 23:00 UTC on 22 December could only learn a boundary between two digits, named like `MD.boundary.4_vs_9`. With [`--clusters`](#clusters) several rules can join in one step, below nodes like `GA.learned.cluster_001`. With [`--themes`](#themes) a rule stands below a theme like `GA.learned.theme_001`, and links join it to other nodes. The new version is named `v<run>.<step>`, so `v23.2` would be the rule kept in step 2 of run 23. Old versions are never edited.
 
 **A live graph run can only start from the unmodified `v0.0`.** The worker compares the seed files with the template in code and refuses anything else, including an earlier kept version. Runs are therefore not chained. An older version can be named only in an offline rehearsal. `v0.1` is an AI draft from round one, kept for its records.
 
 ## 4. Judges
 
-**The prompt.** With `kg-brief-v1` ([`kg_label.py`](../pipeline/providers/kg_label.py)) the user message is the question alone. Once rules are kept, a "Rules" list with one line per rule follows it. Node names, headers, votes and draft notes are never sent. The answer format is fixed in the system message and response schema: a label, a confidence in that label and one short visible reason, stored up to 25 tokens. `GET /api/policy/render` with `render=judge` returns exactly this text for any version grown from the question alone, and the Prompt lab shows it. `kg-brief-label-v1` is the same prompt with the label alone in the answer. With `--short-trials` it ranks drafts, where thousands of answers are compared and none decides.
+**The prompt.** With `kg-brief-v1` ([`kg_label.py`](../pipeline/providers/kg_label.py)) the user message is the question alone. Once rules are kept, a "Rules" list with one line per rule follows it. With [`--themes`](#themes) this list is sorted by theme. Node names, headers, votes and draft notes are never sent. The answer format is fixed in the system message and response schema: a label, a confidence in that label and one short visible reason, stored up to 25 tokens. `GET /api/policy/render` with `render=judge` returns exactly this text for any version grown from the question alone, and the Prompt lab shows it. `kg-brief-label-v1` is the same prompt with the label alone in the answer. With `--short-trials` it ranks drafts, where thousands of answers are compared and none decides.
 
 **The request.** Each judge gets up to ten images per request, in an order that mixes the classes. A 200-image reading is 20 requests per judge, or 60 for the panel. With one image per request (`--batch-size 1`) the image comes first and the question with its rules after it (`picture_first` in [`runner.py`](../pipeline/runner.py)). Haiku reads photos [much better that way](graph-vs-tree-rule.md#photos-one-per-request). Images are never cropped. GenAI images are reduced to at most 1,024 pixels on the longest side. A digit has 28 x 28 pixels, which is one single token for some models. Every model gets it at 280 x 280, enlarged right before it is sent (`DIGIT_SENT_PX` in [`image_prep.py`](../pipeline/labeling/image_prep.py)). That is one fixed rule for all MNIST work, not a setting. [Why, and what it does to each model](image-size.md). Digit scores from before 23 December 2026, 05:00 UTC, are for smaller pictures, so do not pool them with later ones. Each provider has its own set of parallel workers, so a slow provider does not hold up the others.
 
@@ -204,6 +204,30 @@ flowchart TD
 - **A second reader in the tree.** With `--second-reader-votes` the pool also gets questions about another model that has answered the simple question on the same images: "Is Claude Opus 5.6 at least 50% sure that the image is gen_ai?", for 50 to 90% of one label and 60 to 90% of the other. They join in the first step in which no question about the judge itself is worth a check, because those are free, and before any writer is asked. They pass the same check and gate. Growth itself asks nobody, and in use the second model is only needed for the images that reach such a question. The answers carry the source `second reader`, and the run's `notes` name the model. With `--idle-rounds 0` no writer is asked at all. For one judge and a yes/no question.
 - **The end.** After five rounds of new drafts in a row without a kept one (`--idle-rounds`, three in `genai-pairs`, two in `genai-pairs-2`), or when no kind of mistake has two mistakes left, growth ends. `growth_stopped` in the record says which.
 - **On record.** `pool` in the run lists every draft with its score and what became of it. `cycles[k].pool.sheets` has what each writer saw. A step without a new round of writers has no sheets.
+
+<a id="themes"></a>**A graph with themes and links.** With `--themes` a step still makes one change, and the writer says which of three kinds it is ([`graph_themes.py`](../pipeline/experiment/graph_themes.py)). Without it every rule hangs on the question, and the judges read all of them as one list. The setting is off by default. It has gone through whole runs with made-up answers, and **no real run has used it yet**.
+
+| Change | What joins the graph | Its link |
+| --- | --- | --- |
+| `finding` | A new rule under a theme | On digits `confused_with`, to the digit that this one gets mixed up with |
+| `exception` | A case in which one rule misleads, under the same theme | `exception_to`, to that rule |
+| `split` | One rule gets a narrower text, and a new rule beside it takes the other part | `boundary_with`, to the narrower rule |
+
+- **Themes.** A theme is a heading for the rules below it, in a small file of its own. Digits have ten from the start, one for each label, and the writer picks one of them. For a yes/no question the writer names the theme, in one to four plain words. The instructions name none and say nothing about what to look for. A theme gets its file together with its first rule, so `v0.0` stays as it is, and a graph without rules is exactly the simple question.
+- **What the judges read.** The question, and then the whole graph, theme by theme, with each exception right below the rule that it limits. No sentence tells them how to use it. With made-up rules:
+
+  ```text
+  Review the image and return the digit in the image (0–9).
+
+  Rules
+  Digit 9:
+  - 9 or 4: A closed loop at the top means 9.
+    - Exception: A pen that slips can close the top of a 4.
+  ```
+
+- **Checks.** The same as without the setting. A change has at most three files: a rule with its theme and, on digits, the theme that it is linked to. A reply that does not fit the graph, such as an exception to a rule that does not exist, is refused with the reason and asked for again. An exception cannot have exceptions of its own.
+- **Goes only with** the start from `v0.0` and one writer per step, so not with `--writers` or `--rules-by-example`.
+- **On record.** The run has `themes`. `cycles[k].rule_focus` has the `kind` of change, its `theme` and, with `of`, the rule that it limits or narrows. `learned` has the rules alone, each with its theme, because a heading is nothing that was learned. The Prompt lab draws the themes and sorts its list like the text of the judges.
 
 <a id="clusters"></a>**A graph that grows in several places at once.** With `--clusters 8` a graph with many writers can keep up to eight rules in one step, sorted into groups for different kinds of mistakes ([`rule_clusters.py`](../pipeline/experiment/rule_clusters.py)). Without it a step keeps one rule at most, and every rule stands right below the root. The setting is off by default, and **no run has used it yet** ([why it was built](../EXPERIMENTS.md#why-the-graphs-stayed-small--23-december-2026)). To switch it on, add `"--clusters", "8"` to the `options` of a graph step in a new study.
 

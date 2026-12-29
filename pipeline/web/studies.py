@@ -266,15 +266,17 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     # A rule can come with labeled pictures. The run keeps them with its drafts, one kept in a step.
     shown = {tried["step"]: rule["examples"] for rule in run.get("pool") or [] if rule.get("examples")
              for tried in rule["tried"] if tried["outcome"] == "kept"}
-    out = []
+    out = {}
     for cycle in run.get("cycles") or []:
-        for item in cycle.get("learned") or []:
+        for n, item in enumerate(cycle.get("learned") or []):
             if item.get("accepted") and item.get("rule"):
                 pictures = shown.get(cycle["k"])
-                out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
-                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
-                    **({"between": [item["between"]]} if item.get("between") else {})})
-    return out
+                # With ``--themes`` a kept rule can get a narrower text later. That one takes the place of the first.
+                out[item.get("node_id") or (cycle["k"], n)] = {
+                    "k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
+                        "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
+                    **({"between": [item["between"]]} if item.get("between") else {})}
+    return list(out.values())
 
 
 @lru_cache(maxsize=64)

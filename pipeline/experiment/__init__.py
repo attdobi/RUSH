@@ -1610,20 +1610,29 @@ def recall_fpr_rule(
 def learned_from_edit(clip: dict[str, Any], *, accepted: bool) -> list[dict[str, Any]]:
     """What a graph cycle tried to learn, for the site's per-step notes: one row
     per node file the clipped edit touched, with the node's title when the new
-    text has one. ``accepted`` says whether the gate let it in."""
+    text has one. ``accepted`` says whether the gate let it in. A new theme has
+    no row: it is a heading, and the row of its rule names it."""
+    from pipeline.providers.kg_label import THEME
+
     texts = dict(clip.get("files") or {})
     rows: list[dict[str, Any]] = []
     for change in clip.get("changes") or []:
         path = str(change.get("path") or "")
         node_id = path[:-3] if path.endswith(".md") else path
+        if THEME.fullmatch(node_id):
+            continue
         title = None
         match = re.search(r"^title:\s*(.+?)\s*$", str(texts.get(path) or ""), re.MULTILINE)
         if match:
             title = match.group(1).strip().strip('"').strip("'")
         rule = re.search(r"^## Decision rule\s*\n+(.+)$", str(texts.get(path) or ""), re.MULTILINE)
+        limits = re.search(r"^  - \{type: exception_to, to: (\S+)\}$", str(texts.get(path) or ""), re.MULTILINE)
+        theme = re.search(rf"^parent: ({THEME.pattern})$", str(texts.get(path) or ""), re.MULTILINE)
         rows.append({"kind": "node", "change": change.get("change"), "node_id": node_id,
                      "title": title, "accepted": accepted,
-                     **({"rule": rule.group(1).strip()} if rule else {})})
+                     **({"rule": rule.group(1).strip()} if rule else {}),
+                     **({"theme": theme.group(1)} if theme else {}),
+                     **({"exception_to": limits.group(1)} if limits else {})})
     return rows
 
 
@@ -2246,6 +2255,7 @@ def drafter_edit_history(cycles: Iterable[dict[str, Any]], *, limit: int = 12) -
         rules = [row["rule"] for row in nodes if row.get("rule")]
         return {"nodes": [f"{row.get('change')} {row.get('node_id')}"
                           + (f" ({row.get('title')})" if row.get("title") else "")
+                          + (f", an exception to {row['exception_to']}" if row.get("exception_to") else "")
                           for row in nodes],
                 **({"rules": rules} if rules else {})}
 
@@ -2927,7 +2937,11 @@ def fake_drafter_callable(base_dir: Path) -> Callable[..., str]:
         k = payload.get("cycle_k", 0)
         from pipeline import rule_focus
 
-        from pipeline.experiment import rule_writer
+        from pipeline.experiment import graph_themes, rule_writer
+        for area in rule_writer.ROOTS:
+            if messages[0]["content"] in [graph_themes.ThemeWriter(area, reasons=reasons).system
+                                          for reasons in (True, False)]:
+                return graph_themes.fake_reply(area, base_dir)
         if any(messages[0]["content"] == rule_writer.RuleWriter(area, reasons=reasons).system
                for area in rule_writer.ROOTS for reasons in (True, False)):
             return json.dumps({"summary": "Compare the two sides of the main shape.",

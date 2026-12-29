@@ -10,7 +10,7 @@ This page describes the runs that start from the Run page with 80 or 200 trainin
 
 ## Step 0
 
-Each knowledge graph (KG) starts at `v0.0` with one task node, no edges and no visual rules. The judge sees the question plus the standard output instructions. The ten MNIST labels belong to the output format. They add no graph nodes.
+Each knowledge graph (KG) starts at `v0.0` with one task node, no edges and no visual rules. The judge sees the question plus the standard output instructions. The ten MNIST labels belong to the output format. They add no graph nodes, except in a graph [with themes](#themes).
 
 | Dataset | Question | First possible addition |
 | --- | --- | --- |
@@ -48,6 +48,8 @@ flowchart TD
 2. **Draft.** `majority_first` prioritizes a majority for the same wrong class, then other disagreements. Agreement and confidence help rank examples within each group. Astra Medium sees up to ten misaligned images and five correct examples with reference labels, votes and cues. Feedback from up to eight prior steps includes corrections, losses, recall, false positive rate (FPR) and rejection reasons. It changes the drafter prompt only. Model weights stay fixed and validation images stay out of the draft.
 3. **Screen.** Check the rule structure and rescore the same training batch. Corrections must outnumber losses. At least one rate must improve and both must stay within tolerance. A failed attempt can receive one retry. The next step uses only retained rules.
 4. **Validate.** The metric gate rechecks both policies twice in the original ten-image groups affected by changed answers. Only changed items receive updated votes. A one-sided paired sign test must favor corrections at *p* ≤ 0.10. Recall must rise or FPR must fall. Each rate may regress by at most three percentage points or one image’s effect, whichever is larger. The same limits apply against step 0, and both rates cannot worsen against it. F1 alone could hide rising false alarms.
+
+<a id="themes"></a>**A graph with themes and links.** With the default settings every rule hangs right under the question. The agreed design asks for more: themes, the findings under them, and links such as exceptions. The setting `--themes` grows such a graph. Each step still makes one change, and it is a finding under a theme, an exception to a finding, or the split of a finding in two. The ten digits are themes from the start. For a yes/no question the drafter names them. All checks stay as they are above. The setting is built and rehearsed without a model, and no real run has used it. [How it works](TECHNICAL-REFERENCE.md#themes)
 
 ## Trees
 
