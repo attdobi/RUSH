@@ -80,6 +80,22 @@ python scripts/run_tree_experiment.py --area MNIST_Digits \
 
 The estimate makes no model calls. Live growth requires the existing spend flags and an explicit cap. Use only the frozen development plan. Neither benchmark nor document readout is available during live growth. Forest fits retain the direct question and exclude it from learned-rule counts. Boosting and the optional model-based forest merger remain binary-only.
 
+<a id="before-the-freeze"></a>
+## Before the rules of a growth are frozen
+
+Sizes, limits and what the writer gets to see decide how much can change at all. If they leave no room, an empty result says nothing about graphs or trees. So these checks come before the first image is read. They use stored answers and made-up rules. No model is asked, except for the timing in the last one.
+
+1. **Follow the whole course, batch after batch, with perfect rules and perfect questions.** How many changes could stay? If it is one or none, change the setup and not the judge. Each batch by itself looks better than the course, because a refusal decides what the next batch may try.
+2. **Follow it again with imperfect ones,** for example rules that repair 60 of 100 mistakes they are written for and spoil 5 of 1,000 right answers.
+3. **Count the kinds of mistakes.** On the validation images a kind that comes up fewer than four times can't pass the sign test at 0.10 by itself. In a tree, a leaf with a single mistake can't be split either: three images have to go to each side, so two right answers would move with the wrong one.
+4. **After a refusal the tree goes on to its next leaf.** Otherwise every step asks about the same one.
+5. **Read one complete request to the writer** and hold it against step 2 of [one KG step](#one-kg-step-with-the-default-settings). Does it say what became of up to eight earlier steps, with the reasons? How a change is judged? Which mistakes the batch holds? RUSH's own programs have `--drafter-feedback on` for this. It is the default for the graph, and a single tree needs the option. A program written for one study can lose all of it without anybody noticing.
+6. **Run the checks of form on a few real drafts.** A check that forbids an ordinary word throws good rules away, and the writer never hears why.
+7. **Ask what a change can move.** A rule that speaks for one class can find more of it. It can't clear a false alarm. That takes an exception, or a rule for the other class.
+8. **Time the slowest judge on about 20 images,** and count the passes over images that only show the curve as well.
+
+Then every difference from this page goes into the plan, with its reason ([rule 10](COORDINATION.md#agreed-loop)).
+
 ## Read the result
 
 The Run comparison uses first-pass `validation_panel` scores at step 0 and the last accepted step. Rechecked scores explain the gate decision separately. A tied panel counts as a miss for the true class and flags no other class. MNIST rates average across all ten digits. If nothing passed, the starting score carries forward without a fresh measurement.

@@ -2095,3 +2095,15 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 
 - Count each run of the loop again when it closes.
 - For RUSH's own programs: after every round, recall and FPR on images that never decide about a change, beside the rule, link or question that was added. They can't read such images yet.
+
+### 29 December 2026 · Eight checks before the rules of a growth are frozen
+
+<a id="checks-before-a-freeze"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** A growth can end empty because its sizes and rules leave no room for a change. That says nothing about graphs or trees, and it shows only after the run.
+
+**What is new.** The growth protocol lists eight checks: [before the rules of a growth are frozen](docs/standard-growth.md#before-the-freeze). They use stored answers and made-up rules. The loop itself stays as it was agreed.
+
+**Good to know.** `--drafter-feedback` tells the writer how a change is judged and what became of the earlier ones. It is on by default for the graph and off for a single tree, so a plan that follows the standard has to switch it on for the tree.
+
+**Left.** The same as in the [entry before](#every-model-every-set).
