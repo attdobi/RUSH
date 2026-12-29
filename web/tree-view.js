@@ -581,6 +581,10 @@
         <div class="tv-banner" id="tvBanner" role="note" hidden></div>
         <a id="tvReport" href="#treeReportMount" hidden>See results and split decisions →</a>
       </div>
+      <details id="tvPath" open hidden>
+        <summary>How it learned, step by step</summary>
+        <div id="treeSteps"></div>
+      </details>
       <details id="tvList">
         <summary>All its questions as a list</summary>
         <div class="tv-list">

@@ -103,8 +103,8 @@ html[data-theme] main #experiment #labAudit .audit-col:focus-visible {outline:2p
 #labAudit .audit-col:hover .audit-cell--policy :is(b,small) {background:color-mix(in srgb,var(--hover) 70%,var(--panel))}
 #labAudit .audit-col[aria-pressed="true"] .audit-cell--policy :is(b,small) {background:color-mix(in srgb,var(--active) 80%,var(--panel))}
 
-:is(#labAudit,#experimentTrade) .audit-more {margin-top:8px}
-:is(#labAudit,#experimentTrade) .audit-more > summary {display:inline-flex;align-items:center;min-height:36px;font-size:14px;font-weight:560;color:var(--nav-ink);cursor:pointer}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-more {margin-top:8px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-more > summary {display:inline-flex;align-items:center;min-height:36px;font-size:14px;font-weight:560;color:var(--nav-ink);cursor:pointer}
 #labAudit .audit-exact {margin:6px 0 0;max-width:72ch;font-size:14px;line-height:1.55;color:var(--muted)}
 #labAudit .audit-exact summary {display:inline-flex;align-items:center;min-height:36px;color:var(--nav-ink);font-weight:560;cursor:pointer}
 #labAudit .audit-exact p {margin:0 0 4px}
@@ -235,117 +235,117 @@ html[data-theme] main #experiment #labAudit .audit-node-open:focus-visible {outl
 #labAudit .audit-ids code {font-size:14px;overflow-wrap:anywhere;color:var(--text)}
 
 /* ---- missed against false positives (2D): bottom left is better ---- */
-:is(#labAudit,#experimentTrade) .audit-trade {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade {
   display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;padding:18px 20px 14px;
   border:1px solid var(--line);border-radius:var(--r-lg,14px);background:var(--panel);box-shadow:var(--shadow-1);
 }
-:is(#labAudit,#experimentTrade) .audit-trade-head {display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
-:is(#labAudit,#experimentTrade) .audit-trade-head > div:first-child {flex:1 1 420px;min-width:0}
-:is(#labAudit,#experimentTrade) .audit-trade h4 {margin:0 0 4px;font-family:var(--font-display);font-size:20px;font-weight:620;letter-spacing:-.016em;color:var(--text)}
-:is(#labAudit,#experimentTrade) .audit-trade-head p {margin:0;max-width:80ch;font-size:15px;line-height:1.5;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-trade-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-width:0}
-:is(#labAudit,#experimentTrade) .audit-segs {display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--well)}
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-head {display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-head > div:first-child {flex:1 1 420px;min-width:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade h4 {margin:0 0 4px;font-family:var(--font-display);font-size:20px;font-weight:620;letter-spacing:-.016em;color:var(--text)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-head p {margin:0;max-width:80ch;font-size:15px;line-height:1.5;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-controls {display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-width:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-segs {display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--well)}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-seg {
   min-height:30px;padding:0 12px;border:0;border-radius:var(--r-pill);background:none;box-shadow:none;
   color:var(--muted);font-size:14px;font-weight:580;cursor:pointer;white-space:nowrap;
 }
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg[aria-pressed="true"] {background:var(--panel);color:var(--text);box-shadow:0 1px 2px color-mix(in srgb,var(--text) 14%,transparent)}
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg:focus-visible {outline:none;box-shadow:var(--ring)}
-:is(#labAudit,#experimentTrade) .audit-trade-tol {display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-trade-tol select {min-height:30px;font-size:14px}
-:is(#labAudit,#experimentTrade) .audit-trade-plot {position:relative;min-width:0}
-:is(#labAudit,#experimentTrade) .audit-trade-svg {display:block;width:100%;overflow:visible;color:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) .audit-trade-body {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;min-width:0}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-seg[aria-pressed="true"] {background:var(--panel);color:var(--text);box-shadow:0 1px 2px color-mix(in srgb,var(--text) 14%,transparent)}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-seg:focus-visible {outline:none;box-shadow:var(--ring)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-tol {display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-tol select {min-height:30px;font-size:14px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-plot {position:relative;min-width:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-svg {display:block;width:100%;overflow:visible;color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-body {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;min-width:0}
 @media (min-width:1100px) {
-  :is(#labAudit,#experimentTrade) .audit-trade-body {grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr)}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-body {grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr)}
 }
-:is(#labAudit,#experimentTrade) .audit-tg {stroke:color-mix(in srgb,var(--line) 75%,transparent);stroke-width:1}
-:is(#labAudit,#experimentTrade) .audit-tg.is-zero {stroke:color-mix(in srgb,var(--text) 30%,transparent)}
-:is(#labAudit,#experimentTrade) .audit-tt {fill:var(--muted);font:500 13px var(--mono)}
-:is(#labAudit,#experimentTrade) .audit-ta {fill:var(--muted);font-size:13.5px;letter-spacing:.02em}
-:is(#labAudit,#experimentTrade) .audit-better {fill:var(--good-ink);font-size:14px;font-weight:650}
-:is(#labAudit,#experimentTrade) .audit-band {fill:color-mix(in srgb,var(--nav-ink) 6%,transparent);stroke:color-mix(in srgb,var(--nav-ink) 40%,transparent);stroke-width:1;stroke-dasharray:4 3}
-:is(#labAudit,#experimentTrade) .audit-band.is-recorded {fill:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
-:is(#labAudit,#experimentTrade) .audit-order {stroke:var(--nav-ink);stroke-width:2;stroke-dasharray:5 5;stroke-linecap:round;opacity:.75;fill:none;pointer-events:none}
-:is(#labAudit,#experimentTrade) .audit-step-leg {fill:none;stroke:var(--nav-ink);stroke-width:2.6;stroke-linecap:round}
-:is(#labAudit,#experimentTrade) .audit-try-leg {fill:none;stroke:color-mix(in srgb,var(--risk-ink) 70%,transparent);stroke-width:1.6;stroke-dasharray:5 4;stroke-linecap:round}
-:is(#labAudit,#experimentTrade) .audit-ah.is-kept {fill:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) .audit-ah.is-try {fill:color-mix(in srgb,var(--risk-ink) 80%,transparent)}
-:is(#labAudit,#experimentTrade) path.audit-head-only {stroke:transparent}
-:is(#labAudit,#experimentTrade) .audit-rebase {fill:none;stroke:var(--muted);stroke-width:1.4;stroke-dasharray:1 4;stroke-linecap:round}
-:is(#labAudit,#experimentTrade) .audit-rebase-pt {fill:var(--panel);stroke:var(--muted);stroke-width:1.2}
-:is(#labAudit,#experimentTrade) .audit-step-pt {stroke:var(--panel);stroke-width:2}
-:is(#labAudit,#experimentTrade) .audit-step-pt.is-kept {fill:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) .audit-step-pt.is-base {fill:var(--text)}
-:is(#labAudit,#experimentTrade) .audit-gain-ring {fill:none;stroke:var(--good-ink);stroke-width:2;stroke-dasharray:3 2;pointer-events:none}
-:is(#labAudit,#experimentTrade) .audit-try-pt {fill:var(--panel);stroke:var(--risk-ink);stroke-width:2}
-:is(#labAudit,#experimentTrade) .audit-pt-num {fill:var(--panel);font:700 12.5px var(--font-sans);font-variant-numeric:tabular-nums;pointer-events:none}
-:is(#labAudit,#experimentTrade) .audit-pt-num.is-try {fill:var(--risk-ink)}
-:is(#labAudit,#experimentTrade) .audit-sel {fill:none;stroke:var(--nav-ink);stroke-width:2;opacity:.5}
-:is(#labAudit,#experimentTrade) .audit-sel.is-try {stroke:var(--risk-ink)}
-:is(#labAudit,#experimentTrade) .audit-tl {fill:var(--text);font:620 13.5px var(--font-sans);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
-:is(#labAudit,#experimentTrade) .audit-tl.is-base {font-weight:560}
-:is(#labAudit,#experimentTrade) .audit-hit {fill:transparent;cursor:pointer}
-:is(#labAudit,#experimentTrade) .audit-hit:focus {outline:none}
-:is(#labAudit,#experimentTrade) .audit-hit:focus-visible {stroke:var(--nav-ink);stroke-width:2;fill:color-mix(in srgb,var(--nav-ink) 10%,transparent)}
-:is(#labAudit,#experimentTrade) .audit-trade-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0;font-size:14px;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-trade-key span {display:inline-flex;align-items:center;gap:7px}
-:is(#labAudit,#experimentTrade) .audit-trade-key svg {width:30px;height:10px;overflow:visible}
-:is(#labAudit,#experimentTrade) .audit-key-band {display:inline-block;width:18px;height:12px;border:1px dashed color-mix(in srgb,var(--nav-ink) 45%,transparent);border-radius:2px;background:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
-:is(#labAudit,#experimentTrade) .audit-trade-note {margin:0;max-width:96ch;font-size:14px;line-height:1.5;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-gains:not([hidden]) {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-tg {stroke:color-mix(in srgb,var(--line) 75%,transparent);stroke-width:1}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-tg.is-zero {stroke:color-mix(in srgb,var(--text) 30%,transparent)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-tt {fill:var(--muted);font:500 13px var(--mono)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-ta {fill:var(--muted);font-size:13.5px;letter-spacing:.02em}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-better {fill:var(--good-ink);font-size:14px;font-weight:650}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-band {fill:color-mix(in srgb,var(--nav-ink) 6%,transparent);stroke:color-mix(in srgb,var(--nav-ink) 40%,transparent);stroke-width:1;stroke-dasharray:4 3}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-band.is-recorded {fill:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-order {stroke:var(--nav-ink);stroke-width:2;stroke-dasharray:5 5;stroke-linecap:round;opacity:.75;fill:none;pointer-events:none}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-step-leg {fill:none;stroke:var(--nav-ink);stroke-width:2.6;stroke-linecap:round}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-try-leg {fill:none;stroke:color-mix(in srgb,var(--risk-ink) 70%,transparent);stroke-width:1.6;stroke-dasharray:5 4;stroke-linecap:round}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-ah.is-kept {fill:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-ah.is-try {fill:color-mix(in srgb,var(--risk-ink) 80%,transparent)}
+:is(#labAudit,#experimentTrade,#treeSteps) path.audit-head-only {stroke:transparent}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-rebase {fill:none;stroke:var(--muted);stroke-width:1.4;stroke-dasharray:1 4;stroke-linecap:round}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-rebase-pt {fill:var(--panel);stroke:var(--muted);stroke-width:1.2}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-step-pt {stroke:var(--panel);stroke-width:2}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-step-pt.is-kept {fill:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-step-pt.is-base {fill:var(--text)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-gain-ring {fill:none;stroke:var(--good-ink);stroke-width:2;stroke-dasharray:3 2;pointer-events:none}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-try-pt {fill:var(--panel);stroke:var(--risk-ink);stroke-width:2}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-pt-num {fill:var(--panel);font:700 12.5px var(--font-sans);font-variant-numeric:tabular-nums;pointer-events:none}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-pt-num.is-try {fill:var(--risk-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-sel {fill:none;stroke:var(--nav-ink);stroke-width:2;opacity:.5}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-sel.is-try {stroke:var(--risk-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-tl {fill:var(--text);font:620 13.5px var(--font-sans);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-tl.is-base {font-weight:560}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-hit {fill:transparent;cursor:pointer}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-hit:focus {outline:none}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-hit:focus-visible {stroke:var(--nav-ink);stroke-width:2;fill:color-mix(in srgb,var(--nav-ink) 10%,transparent)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-key {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0;font-size:14px;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-key span {display:inline-flex;align-items:center;gap:7px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-key svg {width:30px;height:10px;overflow:visible}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-key-band {display:inline-block;width:18px;height:12px;border:1px dashed color-mix(in srgb,var(--nav-ink) 45%,transparent);border-radius:2px;background:color-mix(in srgb,var(--nav-ink) 9%,transparent)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-note {margin:0;max-width:96ch;font-size:14px;line-height:1.5;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-gains:not([hidden]) {
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px;margin-top:10px;
 }
-:is(#labAudit,#experimentTrade) .audit-gains p {grid-column:1/-1;margin:0;font-size:14px;line-height:1.45;color:var(--muted)}
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-gains p {grid-column:1/-1;margin:0;font-size:14px;line-height:1.45;color:var(--muted)}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-gains button {
   display:grid;justify-items:start;align-content:start;gap:4px;min-width:0;height:auto;min-height:44px;padding:10px 12px;
   white-space:normal;overflow-wrap:anywhere;text-align:left;font:inherit;font-size:15px;line-height:1.4;
   background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md,12px);box-shadow:none;color:var(--text);cursor:pointer;
 }
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button:is(:hover,[aria-pressed="true"]) {
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-gains button:is(:hover,[aria-pressed="true"]) {
   border-color:var(--nav-ink);background:color-mix(in srgb,var(--nav-ink) 6%,var(--panel));
 }
-html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
-:is(#labAudit,#experimentTrade) .audit-gains button span:first-child {font-size:14px;color:var(--nav-ink);font-weight:620}
-:is(#labAudit,#experimentTrade) .audit-gains button b {color:var(--good-ink);font-variant-numeric:tabular-nums}
+html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-gains button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-gains button span:first-child {font-size:14px;color:var(--nav-ink);font-weight:620}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-gains button b {color:var(--good-ink);font-variant-numeric:tabular-nums}
 /* The story of the picked (or hovered) cycle, beside the plot or under it on narrow screens. */
-:is(#labAudit,#experimentTrade) .audit-story {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story {
   display:grid;gap:12px;min-width:0;padding:16px 18px;border:1px solid var(--line);border-radius:var(--r-md,12px);
   background:var(--panel-2);font-size:15px;line-height:1.5;color:var(--text);transition:border-color .15s;
 }
-:is(#labAudit,#experimentTrade) .audit-story.is-preview {border-color:color-mix(in srgb,var(--nav-ink) 45%,var(--line))}
-:is(#labAudit,#experimentTrade) .audit-story p {margin:0}
-:is(#labAudit,#experimentTrade) .audit-story-head {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-:is(#labAudit,#experimentTrade) .audit-story-head b {font-family:var(--font-display);font-size:19px;font-weight:640;letter-spacing:-.015em}
-:is(#labAudit,#experimentTrade) .audit-story-rates {display:grid;gap:6px}
-:is(#labAudit,#experimentTrade) .audit-story-rate {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
-:is(#labAudit,#experimentTrade) .audit-story-rate i {font-style:normal;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-rate b {font-weight:620;font-variant-numeric:tabular-nums}
-:is(#labAudit,#experimentTrade) .audit-story-small {font-size:14px;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-key {display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:var(--r-sm,8px);background:var(--panel)}
-:is(#labAudit,#experimentTrade) .audit-story-key.is-kept {border-left-color:var(--good-ink)}
-:is(#labAudit,#experimentTrade) .audit-story-key h5 {margin:0;font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-key.is-kept h5 {color:var(--good-ink)}
-:is(#labAudit,#experimentTrade) .audit-story-key-title {display:grid;grid-template-columns:14px minmax(0,1fr);align-items:baseline;gap:2px 6px;margin:0;min-width:0}
-:is(#labAudit,#experimentTrade) .audit-story-key-title small {grid-column:2}
-:is(#labAudit,#experimentTrade) .audit-story-key-title i {flex:none;font-style:normal;font-weight:700;color:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) .audit-story-key-title b {font-size:15px;font-weight:650;line-height:1.3;color:var(--text);overflow-wrap:anywhere}
-:is(#labAudit,#experimentTrade) .audit-story-key-title small {font-size:13.5px;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-quote {display:grid;gap:4px;margin:0;padding:0 0 0 10px;border-left:2px solid var(--line)}
-:is(#labAudit,#experimentTrade) .audit-story-quote > small {font-size:13px;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-quote ul {display:grid;gap:4px;margin:0;padding:0 0 0 16px}
-:is(#labAudit,#experimentTrade) .audit-story-quote li {font-size:15px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
-:is(#labAudit,#experimentTrade) .audit-base {stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4;opacity:.55}
-:is(#labAudit,#experimentTrade) .audit-key-base {display:inline-block;width:18px;height:10px;margin-right:6px;border-left:1px dashed var(--muted);border-bottom:1px dashed var(--muted);vertical-align:-1px}
-:is(#labAudit,#experimentTrade) .audit-story-sec {display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
-:is(#labAudit,#experimentTrade) .audit-story-sec h5 {margin:0;font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-rules {display:grid;gap:3px;margin:0;padding:0;list-style:none}
-:is(#labAudit,#experimentTrade) .audit-story-rules li {display:flex;gap:8px;min-width:0}
-:is(#labAudit,#experimentTrade) .audit-story-rules li i {flex:none;width:12px;font-style:normal;font-weight:700;color:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) .audit-story-rules li span {min-width:0;overflow-wrap:anywhere}
-:is(#labAudit,#experimentTrade) .audit-story-rules li small {color:var(--muted)}
-:is(#labAudit,#experimentTrade) .audit-story-nav {display:flex;flex-wrap:wrap;gap:6px;padding-top:4px}
-:is(#labAudit,#experimentTrade) .audit-story-nav .ui-btn {min-height:34px;padding:0 12px;font-size:14.5px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story.is-preview {border-color:color-mix(in srgb,var(--nav-ink) 45%,var(--line))}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story p {margin:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-head {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-head b {font-family:var(--font-display);font-size:19px;font-weight:640;letter-spacing:-.015em}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rates {display:grid;gap:6px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rate {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rate i {font-style:normal;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rate b {font-weight:620;font-variant-numeric:tabular-nums}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-small {font-size:14px;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key {display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--muted);border-radius:var(--r-sm,8px);background:var(--panel)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key.is-kept {border-left-color:var(--good-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key h5 {margin:0;font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key.is-kept h5 {color:var(--good-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key-title {display:grid;grid-template-columns:14px minmax(0,1fr);align-items:baseline;gap:2px 6px;margin:0;min-width:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key-title small {grid-column:2}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key-title i {flex:none;font-style:normal;font-weight:700;color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key-title b {font-size:15px;font-weight:650;line-height:1.3;color:var(--text);overflow-wrap:anywhere}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-key-title small {font-size:13.5px;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-quote {display:grid;gap:4px;margin:0;padding:0 0 0 10px;border-left:2px solid var(--line)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-quote > small {font-size:13px;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-quote ul {display:grid;gap:4px;margin:0;padding:0 0 0 16px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-quote li {font-size:15px;line-height:1.45;color:var(--text);overflow-wrap:anywhere}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-base {stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4;opacity:.55}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-key-base {display:inline-block;width:18px;height:10px;margin-right:6px;border-left:1px dashed var(--muted);border-bottom:1px dashed var(--muted);vertical-align:-1px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-sec {display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-sec h5 {margin:0;font-size:13px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rules {display:grid;gap:3px;margin:0;padding:0;list-style:none}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rules li {display:flex;gap:8px;min-width:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rules li i {flex:none;width:12px;font-style:normal;font-weight:700;color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rules li span {min-width:0;overflow-wrap:anywhere}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-rules li small {color:var(--muted)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-nav {display:flex;flex-wrap:wrap;gap:6px;padding-top:4px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-story-nav .ui-btn {min-height:34px;padding:0 12px;font-size:14.5px}
 #labAudit .audit-ok {margin-left:4px;padding:0 6px;border-radius:var(--r-xs);font-size:12.5px;font-weight:600}
 #labAudit .audit-ok.is-ok {background:var(--good-fill);color:var(--good-ink)}
 #labAudit .audit-ok.is-bad {background:var(--risk-fill);color:var(--risk-ink)}
@@ -354,13 +354,13 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains b
 #labAudit .audit-rule.is-fail b {color:var(--risk-ink)}
 #labAudit .audit-rule.is-pass b {color:var(--good-ink)}
 @media (max-width:760px) {
-  :is(#labAudit,#experimentTrade) .audit-trade {padding:14px 12px 12px}
-  :is(#labAudit,#experimentTrade) .audit-trade-controls {width:100%}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-trade {padding:14px 12px 12px}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-controls {width:100%}
 }
 @media (pointer:coarse) {
-  :is(#labAudit,#experimentTrade) .audit-story-nav .ui-btn {min-height:44px}
-  html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-seg {min-height:40px}
-  :is(#labAudit,#experimentTrade) .audit-trade-tol select {min-height:40px}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-story-nav .ui-btn {min-height:44px}
+  html[data-theme] main #experiment :is(#labAudit,#experimentTrade,#treeSteps) .audit-seg {min-height:40px}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-trade-tol select {min-height:40px}
 }
 
 /* The lanes replace the "Policy by cycle" stepper in this part; the final policy line stays. */
@@ -390,29 +390,29 @@ html[data-theme] main #experiment :is(#labAudit,#experimentTrade) .audit-gains b
 }
 
 /* Rate axes share one editor on Run and in Prompt lab. */
-:is(#labAudit,#experimentTrade) .audit-scale {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-scale {
   container-type:inline-size;position:relative;min-width:0;margin:2px 0 8px;border:1px solid var(--line);
   border-radius:var(--r-md);background:var(--panel);font-size:14px;
 }
-:is(#labAudit,#experimentTrade) .audit-ranges > summary {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-ranges > summary {
   display:list-item;list-style-position:inside;cursor:pointer;min-height:44px;
   padding:11px 74px 10px 12px;font-weight:620;line-height:1.5;color:var(--text);
 }
-:is(#labAudit,#experimentTrade) .audit-ranges > summary::marker {color:var(--nav-ink)}
-:is(#labAudit,#experimentTrade) [data-scale-mode] {font-weight:500;color:var(--muted);margin-left:5px}
-:is(#labAudit,#experimentTrade) .audit-range-row {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-ranges > summary::marker {color:var(--nav-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) [data-scale-mode] {font-weight:500;color:var(--muted);margin-left:5px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row {
   display:grid;grid-template-columns:58px repeat(2,minmax(0,1fr)) 50px;
   margin:6px 9px;gap:6px;align-items:center;
 }
-:is(#labAudit,#experimentTrade) .audit-range-head {margin-top:0;color:var(--muted);font-size:13px}
-:is(#labAudit,#experimentTrade) .audit-range-row label {display:grid;gap:4px;min-width:0;margin:0}
-:is(#labAudit,#experimentTrade) .audit-range-row label span {display:none;color:var(--muted);font-size:13px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-range-head {margin-top:0;color:var(--muted);font-size:13px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row label {display:grid;gap:4px;min-width:0;margin:0}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row label span {display:none;color:var(--muted);font-size:13px}
 @container (max-width:350px) {
-  :is(#labAudit,#experimentTrade) [data-scale-mode] {display:inline-block;margin-left:0}
-  :is(#labAudit,#experimentTrade) .audit-range-head {display:none}
-  :is(#labAudit,#experimentTrade) .audit-range-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
-  :is(#labAudit,#experimentTrade) .audit-range-row button {grid-area:1/2;justify-self:end}
-  :is(#labAudit,#experimentTrade) .audit-range-row label span {display:block}
+  :is(#labAudit,#experimentTrade,#treeSteps) [data-scale-mode] {display:inline-block;margin-left:0}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-range-head {display:none}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row button {grid-area:1/2;justify-self:end}
+  :is(#labAudit,#experimentTrade,#treeSteps) .audit-range-row label span {display:block}
 }
 html[data-theme] main #experiment .audit-range-row input {
   width:100%;min-width:0;padding:6px 7px;min-height:41px;font-size:16px;
@@ -424,14 +424,14 @@ html[data-theme] main #experiment .audit-scale button {
 }
 html[data-theme] main #experiment .audit-scale button:hover {background:var(--well)}
 html[data-theme] main #experiment .audit-scale [data-scale-reset] {position:absolute;top:1px;right:4px}
-:is(#labAudit,#experimentTrade) .audit-range-buttons {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;margin:8px}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-range-buttons {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;margin:8px}
 html[data-theme] main #experiment .audit-scale [data-scale-apply] {background:var(--active);border-color:var(--selected)}
-:is(#labAudit,#experimentTrade) .audit-scale p {
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-scale p {
   margin:0;padding:8px 12px;line-height:1.45;border-top:1px solid var(--line);color:var(--muted);
 }
-:is(#labAudit,#experimentTrade) .audit-scale [data-scale-error] {color:var(--risk-ink)}
-:is(#labAudit,#experimentTrade) .audit-leader {stroke:var(--muted);stroke-width:1.25}
-:is(#labAudit,#experimentTrade) .audit-reading {fill:var(--text)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-scale [data-scale-error] {color:var(--risk-ink)}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-leader {stroke:var(--muted);stroke-width:1.25}
+:is(#labAudit,#experimentTrade,#treeSteps) .audit-reading {fill:var(--text)}
 
 /* The matrix follows the pinned iteration. Hover previews affect only the story. */
 #experiment .digit-matrix {

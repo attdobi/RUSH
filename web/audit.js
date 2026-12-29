@@ -24,7 +24,10 @@
   const state = { sig: '', growthSig: '', token: 0, sizes: new Map(), resize: null, titles: new Map(), tradeWho: 'system', tradeTol: 0.03 };
   // The recall-against-false-positives plot can be drawn in more than one place: the Audit here
   // and the Run page's learning curve (mountTrade below). Each place has its own root and state.
-  const MAIN = { root: host, st: state, idp: 'audit', opens: 'its trail' };
+  // A place can bring a run of its own (source), the words for what a step adds and for the whole
+  // (thing, whole), and what a step learned from what (tell). The tree does (tree-steps.js).
+  const MAIN = { root: host, st: state, idp: 'audit', opens: 'its trail', thing: 'edit', whole: 'policy' };
+  const apiOf = (ctx) => (ctx.source ? ctx.source() : api());
 
   const DECISION = {
     accept: ['Kept', 'is-kept'],
@@ -856,7 +859,7 @@
             <p>The vertical axis shows ${esc(what)}. The horizontal axis shows the false positive rate (FPR). Lower is better on both.${onlyStart ? '' : ' Tap a point to see what changed.'}</p>
           </div>
           <div class="audit-trade-controls">
-            <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
+            ${ctx.source && ordered.length === 1 ? '' : `<div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>`}
             ${tol}
           </div>
         </div>
@@ -872,7 +875,7 @@
           <p class="audit-trade-key"></p>
           <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
         </details>
-        ${exp.area === 'MNIST_Digits' ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
+        ${exp.area === 'MNIST_Digits' && !ctx.source ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
       </section>`;
   }
 
@@ -1033,15 +1036,15 @@
     return { stackKs, groups, summary };
   }
 
-  function gainsHtml(a, cycles, gains, selectedK) {
+  function gainsHtml(a, cycles, gains, selectedK, { thing, whole } = MAIN) {
     if (!gains.size) return cycles.some(c => c.k > 0 && c.status === 'accepted')
-      ? '<p>No kept edit with comparable readings improved recall or FPR on validation.</p>' : '';
+      ? `<p>No kept ${thing} with comparable readings improved recall or FPR on validation.</p>` : '';
     const buttons = [...gains.values()].map(({ p, labels, cost }) => {
       const { c } = p;
       const { stackKs, groups, summary } = stepRules(c, cycles);
       const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
         : groups.length > 1 ? `Shared result for ${groups.length} guidelines`
-          : titled(summary) || groups[0]?.title || 'View the edit';
+          : titled(summary) || groups[0]?.title || `View the ${thing}`;
       return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
         <span>Iteration ${c.k} · ${a.esc(a.policyName(p.from.version))} → ${a.esc(a.policyName(p.version))}</span>
         ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
@@ -1049,8 +1052,8 @@
         <span>${a.esc(title)}</span></button>`;
     }).join('');
     const traded = [...gains.values()].some(({ cost }) => cost);
-    return `<p>${traded ? 'These kept edits improved one validation rate at some cost to the other, as shown.'
-      : 'These kept edits improved one validation rate without worsening the other.'} Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
+    return `<p>These kept ${thing}s improved one validation rate ${traded ? 'at some cost to the other, as shown.'
+      : 'without worsening the other.'} Changes are in percentage points (pp) from the previous ${whole}. Select ${thing === 'edit' ? 'an edit' : `a ${thing}`} to see its evidence.</p>${buttons}`;
   }
 
   // The images behind the kept changes (change-images.js), with what each change did to the two rates.
@@ -1075,10 +1078,10 @@
     if (rule && typeof rule.recall_slack === 'number' && typeof rule.fpr_slack === 'number') {
       return { recall: rule.recall_slack, fpr: rule.fpr_slack, recorded: true };
     }
-    if (ctx.st.tradeWho !== 'system' || !from || runRateGate(api().run())) return null;
+    if (ctx.st.tradeWho !== 'system' || !from || runRateGate(apiOf(ctx).run())) return null;
     const t = ctx.st.tradeTol;
     if (!t) return null;
-    const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(api()?.run()));
+    const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(apiOf(ctx)?.run()));
     return { recall: Math.max(t, unit.recall), fpr: Math.max(t, unit.fpr), recorded: false };
   }
   // One image's worth of each rate on a scored set, as the gate's image floor works it out.
@@ -1101,7 +1104,7 @@
   }
 
   function drawTrade(ctx = MAIN) {
-    const a = api();
+    const a = apiOf(ctx);
     const exp = a?.run();
     const svg = ctx.root.querySelector('.audit-trade-svg');
     if (!a || !exp || !svg) return;
@@ -1124,7 +1127,7 @@
     const gains = largestGains(exp, cycles, steps);
     if (group) {
       const focusK = group.contains(document.activeElement) ? document.activeElement.dataset.storyStep : ctx.st.focusGain;
-      const markup = gainsHtml(a, cycles, gains, selectedK);
+      const markup = gainsHtml(a, cycles, gains, selectedK, ctx);
       group.hidden = !markup;
       group.innerHTML = markup;
       if (focusK != null) group.querySelector(`[data-story-step="${Number(focusK)}"]`)?.focus({ preventScroll: true });
@@ -1329,8 +1332,8 @@
     const key = ctx.root.querySelector('.audit-trade-key');
     if (key) {
       key.innerHTML = [
-        order ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-order" d="M1,5H29"/></svg>iteration order, including dropped edits</span>' : '',
-        cycles.length > 1 ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept edit</span>' : '',
+        order ? `<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-order" d="M1,5H29"/></svg>iteration order, including dropped ${ctx.thing}s</span>` : '',
+        cycles.length > 1 ? `<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept ${ctx.thing}</span>` : '',
         tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
         band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep iteration ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
@@ -1367,8 +1370,10 @@
           : c.status === 'no_misalignments' ? '<span class="ui-chip">nothing to fix</span>'
             : '<span class="ui-chip ui-chip--risk">not kept</span>';
     const parts = [];
+    const own = c.k > 0 ? ctx.tell?.(c, kept) : null;
+    if (own?.learned) parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}">${own.learned}</div>`);
     // The key rule first: what this step learned, in the policy's own words (filled in below).
-    const key = keyRuleOf(groups);
+    const key = own ? null : keyRuleOf(groups);
     // No draft passed the training check, or the run stopped first: no rule reached a gate.
     const noGate = c.k > 0 && !kept && c.status !== 'stacked' && !Object.keys(c.gate || {}).length;
     const structureFailed = noGate && c.draft_validation?.at(-1)?.passed === false;
@@ -1396,7 +1401,7 @@
         return `<div class="audit-story-rate"><i>${name}</i><b>${from ? `${flowHtml(fmtPct(b, d), fmtPct(v, d))} ${deltaChip(b, v, { lowerBetter: true, digits: d })}` : fmtPct(v, d)}</b></div>`;
       };
       parts.push(`<div class="audit-story-rates">${row('Missed', missOf(from), missOf(p))}${row('False positives', from?.fpr, p.fpr)}</div>`);
-      if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : p.ties ? `On all ${p.n.toLocaleString('en-US')} validation images. A tie counts as a miss` : `On the ${p.n.toLocaleString('en-US')} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? 'the policy before it' : 'the policy it was tried on'}` : ''}.</p>`);
+      if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : p.ties ? `On all ${p.n.toLocaleString('en-US')} validation images. A tie counts as a miss` : `On the ${p.n.toLocaleString('en-US')} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? `the ${ctx.whole} before it` : `the ${ctx.whole} it was tried on`}` : ''}.</p>`);
     }
     if (c.k === 0) {
       parts.push(`<p>What the run started from: ${esc(a.startName(exp))}.${cycles.length > 1 ? ' Every later point is measured against the step before it.' : ''}</p>`);
@@ -1404,7 +1409,7 @@
       // What led to it: the training mistakes the drafter worked from.
       const nWrong = typeof c.n_misaligned === 'number' ? c.n_misaligned : null;
       const shown = Array.isArray(c.anchors) ? c.anchors.length : Array.isArray(c.anchor_ids) ? c.anchor_ids.length : null;
-      const cause = [];
+      const cause = own?.cause ? [own.cause] : [];
       const packet = c.drafter_evidence;
       const lasting = c.repeated_mistakes;
       // Since the second growth round many writers draft at once, each from its own kind of mistake,
@@ -1431,14 +1436,14 @@
       if (drafts) parts.push(`<div class="audit-story-sec">${drafts}</div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
-      if (groups.length > 1) {
+      if (!own && groups.length > 1) {
         parts.push(`<div class="audit-story-sec"><h5>All ${groups.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${groups.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>${r.ks.length > 1 ? 'iterations' : 'iteration'} ${esc(r.ks.join(', '))}</small>` : ''}</span></li>`).join('')}${groups.length > 6 ? `<li><i>·</i><span>${groups.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
       const reason = rateGate(c.gate)?.rule?.reason;
       const why = c.status === 'stacked'
         ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in iteration ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
-        : ruleWords(reason) || c.gate?.rationale || failure(c)?.long || '';
+        : ruleWords(reason) || c.gate?.rationale || failure(c)?.long || own?.why || '';
       // The rule's reason has the counts already, except when only a rate decided.
       const facts = /image\(s\)/.test(reason) ? null : flipFacts(c.gate);
       const flips = !facts ? '' : facts.sum
@@ -1459,7 +1464,7 @@
   function renderStory(ctx = MAIN) {
     const box = ctx.root.querySelector('.audit-story');
     if (!box) return;
-    const a = api();
+    const a = apiOf(ctx);
     const exp = a?.run();
     if (!a || !exp) { box.innerHTML = ''; return; }
     const cycles = closed(exp);
@@ -2065,13 +2070,13 @@
   // The plot in another part of the page: the Run page's learning curve shows it by default
   // Clicking a point picks that cycle everywhere
   // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
-  function mountTrade(root, { onPick, onSeriesChange, opens = 'its iteration' } = {}) {
-    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };
-    const pick = (k) => { ctx.st.previewK = null; api()?.select(k); };
+  function mountTrade(root, { onPick, onSeriesChange, opens = 'its iteration', thing = 'edit', whole = 'policy', source, tell } = {}) {
+    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens, thing, whole, source, tell };
+    const pick = (k) => { ctx.st.previewK = null; apiOf(ctx)?.select(k); };
     const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);
     root.addEventListener('click', (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      const a = api();
+      const a = apiOf(ctx);
       if (!target || !a) return;
       const point = target.closest('[data-trade-k]');
       if (point) { pick(Number(point.dataset.tradeK)); return; }
@@ -2110,7 +2115,7 @@
     return {
       // Returns false when the run has no recall and false positive scores to plot.
       render() {
-        const a = api();
+        const a = apiOf(ctx);
         const exp = a?.run();
         if (!a || !exp) { root.innerHTML = ''; return false; }
         const cycles = closed(exp);
@@ -2125,7 +2130,7 @@
       draw: () => drawTrade(ctx),
       // The plotted points, for the data table under the chart.
       rows() {
-        const a = api();
+        const a = apiOf(ctx);
         const exp = a?.run();
         if (!a || !exp) return null;
         const { steps, tries, cls } = tradeData(a, exp, closed(exp), ctx.st.tradeWho);

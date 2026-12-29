@@ -2063,3 +2063,18 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - The owner's yes to the plan for the loop. It stays as it is until the bulk growth has its result.
 - After that yes, one entry for each of the two studies in `scripts/studies.json`, so that the site shows every round.
 - For the page: after every round, recall and FPR on images that never decide about a change, beside the one rule, link or question that was added.
+
+### 29 December 2026 · A tree's growth as a path: missed images against false positives, question by question
+
+<a id="tree-path"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Built and tested with made-up answers. Not live.
+
+**Why.** The owner wants to watch a graph and a tree grow batch by batch: what each batch did to recall and to the false positive rate, and the rule, link or question behind it. The Run page has that plot for a graph. A tree had the same numbers only as a list in a fold.
+
+**What is built.** Under the tree in the Prompt lab, [How it learned, step by step](docs/web-app-guide.md#tree-steps). `web/tree-steps.js` puts a tree run into the shape of a graph run and hands it to the plot in `web/audit.js` (`mountTrade`), which now takes the run, the words and the story of a step from outside. The graph's own plot and its words are as before.
+
+**Checked** with the records of [both rehearsals](#loop-on-own-cards), in the light and the dark theme, on a wide screen and on a phone: every point, the way from step to step, the tree in the drawing above, and the row in the list below. A run with two checks in one iteration and a run judged on F1 don't get the plot. New tests: `tests/tree-steps.test.cjs`.
+
+**Left.**
+
+- Pictures before and after with the site's own trees, then the owner's yes, as for every release.
+- For both plots: the same path on images that never decide about a change. The plan for the loop has to say which images those are.

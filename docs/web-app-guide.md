@@ -87,6 +87,7 @@ It has three tabs: **Graph**, **Tree** and **Details**. With the first two, a li
 - **A tree on top of a second look** has questions such as **or 9?** below its first one: is the image in doubt between this answer and a 9? The most similar labeled digit settles that, so the model is not asked it, and it has no number.
 - **What the shapes mean** opens the legend. In the full screen the graph also has the search, zoom and the list of all rules.
 - Under the tree, **All its questions as a list**, **Every question it tried** and **Spending by agent and model** open on a tap.
+- <a id="tree-steps"></a>**How it learned, step by step**, under the tree, draws its growth as a path: missed images on one axis and false positives on the other, lower is better on both. Every question that reached validation is a point, and a hollow one wasn't kept. Beside the plot stand the question, where the tree asks it, which mistakes led to it, what it did to the two rates and why it was kept or not. A point also picks its tree in the drawing above. The Run page draws the same path for a graph. A run without it checked two questions in one iteration, or was judged on F1.
 
 **The images behind each kept change.** The step by step view, under the graph and in Traces, opens on the last change that the run kept. Below its cards stands every change the run kept, with what it did to the two rates and two groups of images, which mean different things:
 
