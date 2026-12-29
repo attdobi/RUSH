@@ -14,7 +14,7 @@
   const LABEL_FONT = '560 14px "Geist Variable", system-ui, sans-serif';
   const CALLOUT_FONT = '620 14.5px "Geist Variable", system-ui, sans-serif';
   const CALLOUT_ID_FONT = '500 12.5px "Geist Mono Variable", ui-monospace, monospace';
-  const NODE_KINDS = ['root', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
+  const NODE_KINDS = ['root', 'theme', 'positive', 'boundary', 'exception', 'negative', 'provenance', 'other'];
   const LINK_KINDS = [
     ['root-link', 'belongs to the main question'],
     ['same-family', 'within one family'],
@@ -149,6 +149,7 @@
     const type = String(node.node_type || '').toLowerCase();
     const polarity = String(node.polarity || '').toLowerCase();
     if (type === 'root' || id.endsWith('.root')) return 'root';
+    if (/\.learned\.theme_\d+$/.test(id)) return 'theme';
     if (id.startsWith('MD.digit.') || type === 'digit_class') return 'positive';
     if (id.includes('.boundary.') || type === 'boundary') return 'boundary';
     if (id.includes('.exception.') || type === 'exception') return 'exception';
@@ -348,12 +349,13 @@
     if (model.web) return model.web.view.note(model, list, at) + model.web.view.exampleLink(model) + trace;
     const name = `<b>${esc(versionName(currentVersion))}.</b>`;
     const count = (n, words) => `${n} ${words}${n === 1 ? '' : 's'}`;
-    const titles = kind => model.nodes.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
+    const rules = model.nodes.filter(node => node.kind !== 'theme');
+    const titles = kind => rules.filter(node => node.grown === kind).map(node => `“${esc(node.title)}”`);
     const [added, edited] = [titles('added'), titles('edited')], removed = model.growth?.removed.length || 0;
     const few = (what, all) => (all.length > 2 ? `${what} ${count(all.length, 'rule')}` : all.length ? `${what} ${all.join(' and ')}` : '');
     const run = [few('added', added), few('reworded', edited), removed && `removed ${count(removed, 'rule')}`].filter(Boolean);
     const step = [run.join(', '), sinceTheStepBefore(model, versionMemo.get(memoKey(list[at - 1])), few)].filter(Boolean).join(' and ');
-    const total = kind => model.nodes.filter(node => node.learned === kind).length;
+    const total = kind => rules.filter(node => node.learned === kind).length;
     const whole = [total('added') && `added ${count(total('added'), 'rule')}`, total('edited') && `reworded ${total('edited')}`].filter(Boolean).join(' and ');
     const said = last && list.length > 1 && whole ? `The run ${whole}.` : step ? `This step ${step}.` : !at && list.length > 1 ? 'Where the growth begins.' : '';
     return `${name} ${said}${trace}`;
@@ -367,7 +369,7 @@
     const here = new Set(model.nodes.map(node => node.id)), name = title => `“${esc(title)}”`;
     const gone = [...before.names].filter(([id]) => !here.has(id)).map(([, title]) => name(title));
     if (model.growth) return model.growth.removed.length ? '' : few('took out', gone);
-    const added = model.nodes.filter(node => !before.nodes.has(node.id)).map(node => name(node.title));
+    const added = model.nodes.filter(node => !before.nodes.has(node.id) && node.kind !== 'theme').map(node => name(node.title));
     const renamed = model.nodes.filter(node => before.nodes.has(node.id) && before.names.get(node.id) !== node.title);
     const names = renamed.length > 1 ? `renamed ${renamed.length} rules` : renamed.map(node => `renamed ${name(before.names.get(node.id))} to ${name(node.title)}`).join('');
     return [[few('added', added), few('took out', gone)].filter(Boolean).join(names ? ', ' : ' and '), names].filter(Boolean).join(' and ') || 'kept the same rules, though their wording can have changed';
@@ -603,15 +605,51 @@
     const nodes = payload?.nodes || [];
     return nodes.length > 0 && nodes.every(node => nodeKind(node) === 'root' || /\.learned\./.test(node.id));
   };
+  // A graph with themes (pipeline/experiment/graph_themes.py) is read theme by theme, with an exception right below
+  // the rule that it limits. A theme without a rule of its own is not in the text of the judges.
+  const hasThemes = payload => (payload?.nodes || []).some(node => nodeKind(node) === 'theme');
+  const linkedTo = (payload, id, type) => (payload.edges || []).filter(edge => edgeSource(edge) === id && edge.edge_type === type).map(edgeTarget);
+  function readingOrder(payload) {
+    const themes = payload.nodes.filter(node => nodeKind(node) === 'theme'), ids = new Set(themes.map(node => node.id));
+    const rules = payload.nodes.filter(node => !ids.has(node.id) && nodeKind(node) !== 'root')
+      .map(node => ({ node, limits: linkedTo(payload, node.id, 'exception_to')[0] }));
+    return [null, ...themes].map(theme => ({
+      theme,
+      rules: rules.filter(({ node, limits }) => !limits && (theme ? node.parent === theme.id : !ids.has(node.parent)))
+        .map(({ node }) => ({ node, exceptions: rules.filter(({ limits }) => limits === node.id) }))
+    })).filter(group => group.rules.length);
+  }
+  // Digits: which two a rule tells apart, in the words that the judges get ("9 or 4: ").
+  function leadOf(payload, node) {
+    const digit = id => payload.nodes.find(item => item.id === id && nodeKind(item) === 'theme')?.title.split(' ').at(-1);
+    const [own, other] = [node.parent, linkedTo(payload, node.id, 'confused_with')[0]].map(digit);
+    return own && other ? `${own} or ${other}: ` : '';
+  }
   const markdownPath = (id, version = currentVersion || currentPayload?.version || policyGraphVersion()) => (demoUsesLocalPolicyGraph()
     ? `${localPolicyBase()}/${encodeURIComponent(id)}.md`
     : `/policy-graph/${encodeURIComponent(policyGraphArea())}/${encodeURIComponent(version)}/${encodeURIComponent(id)}.md`);
+  function rulesUnder(rules, fresh = new Set()) {
+    const keys = nodeKeys(currentPayload.nodes, currentPayload);
+    return `<ol>${rules.map(({ node, exceptions }) => `<li value="${esc(keys.get(node.id))}"><button type="button" data-node-id="${esc(node.id)}">${esc(node.title || node.id)}</button>${
+      exceptions ? '' : '<span class="ui-chip">exception</span>'}${fresh.has(node.id) ? '<span class="ui-chip ui-chip--good">newest</span>' : ''}<p data-rule-words="${esc(node.id)}" data-rule-lead="${esc(leadOf(currentPayload, node))}"></p>${
+      exceptions?.length ? rulesUnder(exceptions.map(({ node: limit }) => ({ node: limit })), fresh) : ''}</li>`).join('')}</ol>`;
+  }
+  // A theme has no text of its own. Its card lists its rules.
+  function themeHtml(node) {
+    const own = readingOrder(currentPayload).find(({ theme }) => theme?.id === node.id);
+    return `<div class="policy-rules">${own ? rulesUnder(own.rules) : '<p class="muted">No rule of its own yet, so the judges do not read this heading.</p>'}</div>`;
+  }
   function rulesHtml() {
     const nodes = currentPayload.nodes;
     const root = nodes.find(node => node.id === policyGraphRootId());
     if (view?.model?.web) return view.model.web.view.panel(view.model, root?.title);
     const rules = nodes.filter(node => node !== root);
     const fresh = growth.get(currentPayload.version)?.added || new Set();
+    if (hasThemes(currentPayload)) return `<div class="policy-rules">
+        <h3>What the judges read</h3>
+        ${root ? `<p class="policy-rules-question">${esc(root.title)}</p>` : ''}
+        ${readingOrder(currentPayload).map(({ theme, rules: own }) => `${theme ? `<h4><button type="button" data-node-id="${esc(theme.id)}">${esc(theme.title)}</button></h4>` : ''}${rulesUnder(own, fresh)}`).join('')}
+      </div>`;
     return `<div class="policy-rules">
         <h3>What the judges read</h3>
         ${root ? `<p class="policy-rules-question">${esc(root.title)}</p>` : ''}
@@ -629,7 +667,7 @@
           if (!response.ok) throw new Error('No file');
           node.markdown = await response.text();
         }
-        slot.textContent = inWords(stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' '));
+        slot.textContent = (slot.dataset.ruleLead || '') + inWords(stripFrontmatter(node.markdown).split('\n').filter(line => line.trim() && !line.startsWith('#')).join(' '));
         if (!slot.closest?.('.web-card')) slot.insertAdjacentHTML?.('afterend', picturesOf(node.markdown));
       } catch (error) { slot.remove(); }
     }));
@@ -722,7 +760,7 @@
       : '';
     return `<header class="policy-panel-head">
         <div class="policy-panel-topline">
-          <span class="policy-node-kicker kind-${kind}">${small ? (kind === 'root' ? 'The question' : `Rule ${esc(drawn?.key || '')}`) : esc(node.id)}</span>
+          <span class="policy-node-kicker kind-${kind}">${small ? (kind === 'root' ? 'The question' : kind === 'theme' ? 'Theme' : `Rule ${esc(drawn?.key || '')}`) : esc(node.id)}</span>
           ${CLEAR}
         </div>
         <h3>${esc(node.title || node.id)}</h3>
@@ -768,7 +806,8 @@
     }
     const hasMarkdown = typeof node.markdown === 'string' && node.markdown.trim();
     const localMarkdownMissing = demoUsesLocalPolicyGraph() && node.markdown_loaded === false;
-    const initialMarkdown = hasMarkdown
+    const isTheme = nodeKind(node) === 'theme';
+    const initialMarkdown = isTheme ? themeHtml(node) : hasMarkdown
       ? renderGuideline(node)
       : localMarkdownMissing
         ? '<p class="muted">No markdown body found.</p>'
@@ -780,7 +819,8 @@
     hook('panel', node);
     // Keep slow responses attached to their own selection, even after a second tap.
     const body = panel.querySelector('#policyNodeMarkdown');
-    if (hasMarkdown || localMarkdownMissing) return;
+    if (isTheme) fillRules(panel);
+    if (isTheme || hasMarkdown || localMarkdownMissing) return;
 
     try {
       // Local-file demos (mnist) load static Markdown from the repo; GenAI keeps
@@ -831,11 +871,16 @@
   // ---- model: what is drawn -------------------------------------------------
 
   // Preserve actual MNIST digits and distinguish added boundary rules.
-  function nodeKeys(nodes) {
+  function nodeKeys(nodes, payload) {
     const keys = new Map();
     let nextKey = 1;
+    // With themes the numbers follow the text of the judges, and a theme goes by its name.
+    if (hasThemes(payload)) readingOrder(payload).forEach(({ rules }) => rules.forEach(({ node, exceptions }) =>
+      [node, ...exceptions.map(limit => limit.node)].forEach(({ id }) => keys.set(id, nextKey++))));
     nodes.forEach(d => {
+      if (keys.has(d.id)) return;
       if (d.id === policyGraphRootId()) keys.set(d.id, isLearned({ nodes }) ? 'Q' : 'R');
+      else if (nodeKind(d) === 'theme') keys.set(d.id, 'Theme');
       else if (isDigitNode(d)) keys.set(d.id, nodeLabel(d));
       else keys.set(d.id, (/^MD\.(?!learned\.)/.test(d.id) ? 'B' : '') + nextKey++);
     });
@@ -893,7 +938,9 @@
     // A phone has room for the names of two learned rules. More get the numbers of the list below.
     const compact = width < COMPACT_BELOW && !(isLearned(payload) && payload.nodes.length <= NAMED);
     const source = Array.isArray(payload.nodes) ? payload.nodes : [];
-    const keys = nodeKeys(source);
+    const keys = nodeKeys(source, payload);
+    // In a graph with themes an exception hangs from the rule that it limits, and that rule from its theme.
+    const limits = new Map(hasThemes(payload) ? source.map(item => [item?.id, linkedTo(payload, item?.id, 'exception_to')[0]]).filter(([, rule]) => rule) : []);
     const seen = new Set();
     const nodes = [];
     source.forEach(item => {
@@ -903,7 +950,7 @@
         id: item.id,
         title: item.title || item.id,
         label: nodeLabel(item),
-        parent: item.parent || null,
+        parent: limits.get(item.id) || item.parent || null,
         kind: nodeKind(item),
         key: keys.get(item.id),
         digit: isDigitNode(item),
@@ -918,7 +965,7 @@
     (Array.isArray(payload.edges) ? payload.edges : []).forEach(edge => {
       const from = edgeSource(edge);
       const to = edgeTarget(edge);
-      if (from === to || !seen.has(from) || !seen.has(to)) return;
+      if (from === to || !seen.has(from) || !seen.has(to) || (limits.has(from) && to !== limits.get(from))) return;
       const kind = linkClass({ ...edge, sourceId: from, targetId: to });
       const [a, b] = naturalCompare(from, to) <= 0 ? [from, to] : [to, from];
       const key = `${a}\u2194${b}\u2194${kind}`;
@@ -1083,19 +1130,21 @@
     const leaves = tree.leaves();
     const turn = -Math.PI / 2 - (leaves.length && leaves[0] !== tree ? leaves[0].x : 0);
     const polar = new Map();
-    tree.each(item => { polar.set(item.id, { angle: item.x + turn, reach: item === tree ? 0 : item.y, depth: item.depth }); });
+    // Themes stand a little further out than halfway, clear of the words of the question.
+    const reachOf = item => (item === tree ? 0 : byId.get(item.id)?.kind === 'theme' && item.children ? 0.6 : item.y);
+    tree.each(item => { polar.set(item.id, { angle: item.x + turn, reach: reachOf(item), depth: item.depth }); });
     const inner = new Set();
     tree.each(item => { if (item.children && item !== tree) inner.add(item.id); });
     const reaches = [...new Set([...polar.values()].map(p => p.reach).filter(reach => reach > 0))].sort((a, b) => a - b);
 
     nodes.forEach(node => {
-      const inside = compact || node.digit;
+      const inside = (compact && node.kind !== 'theme') || node.digit;
       node.inside = inside ? String(node.key) : '';
       node.lines = inside ? [] : wrapLabel(node.label, 21, node.id === rootId ? 6 : 4);
       // Labels inside the rings sit on a plate, because links run behind them.
       node.plate = !inside && (node.id === rootId || inner.has(node.id));
       if (node.id === rootId) node.r = compact ? 19 : 18;
-      else if (compact) node.r = 16;
+      else if (compact && node.kind !== 'theme') node.r = 16;
       else if (node.digit) node.r = 17;
       else node.r = hasChildren.has(node.id) ? 11 : 9;
       node.halo = node.r;
@@ -2294,6 +2343,8 @@
     goHome,
     zoomToSelection,
     nodeKind,
+    readingOrder,
+    leadOf,
     kindLabel,
     shapePath,
     pictureSpots,

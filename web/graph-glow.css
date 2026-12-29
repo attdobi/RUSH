@@ -56,6 +56,7 @@ html[data-theme="dark"] #policy-tree {--tv-question:#978fff}
 #policyGraphSvgWrap #policyGraphSvg .kind-exception {--node-color:var(--pg-exception)}
 #policyGraphSvgWrap #policyGraphSvg .kind-negative {--node-color:var(--pg-negative)}
 #policyGraphSvgWrap #policyGraphSvg .kind-provenance {--node-color:var(--pg-provenance)}
+#policyGraphSvgWrap #policyGraphSvg .kind-theme {--node-color:var(--pg-other)}
 
 #policyGraphSvgWrap #policyGraphSvg .policy-ring {stroke:rgba(179,166,255,.26);stroke-dasharray:1 7;stroke-linecap:round}
 #policyGraphSvgWrap #policyGraphSvg .policy-node .policy-node-glow {stroke:none;pointer-events:none}
