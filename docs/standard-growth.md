@@ -94,6 +94,7 @@ Sizes, limits and what the writer gets to see decide how much can change at all.
 7. **Ask what a change can move.** A rule that speaks for one class can find more of it. It can't clear a false alarm. That takes an exception, or a rule for the other class.
 8. **Time the slowest judge on about 20 images,** once with the simple question and once with a rule in the prompt. A model that thinks before it answers may think much longer then. Count the passes over images that only show the curve as well.
 9. **Ask what ends the run.** An answer that can't be read counts as wrong [after one retry](TECHNICAL-REFERENCE.md#own-card-tries), and a request that never got through goes out again. Neither may end a run of many hours, or keep the next model from starting. The fastest model goes first, so that a fault in the last steps shows early.
+10. **Turn every limit into whole images, where it is checked.** With 100 images of a class, a limit of five in 1,000 is half an image, so nothing may be lost at all. A limit is never less than the effect of one image ([step 4](#one-kg-step-with-the-default-settings)). Choose the number of validation images for the judge with the fewest mistakes: it leaves the fewest to repair, and every model reads the same images.
 
 Then every difference from this page goes into the plan, with its reason ([rule 10](COORDINATION.md#agreed-loop)).
 
