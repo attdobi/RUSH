@@ -174,15 +174,19 @@ def _note(record: dict, runs: list[dict], spend: dict) -> None:
 def load_study(key: str, path: Path = STUDIES) -> dict:
     """The study with its settings. Growth steps have the same ones in every area.
 
+    They stand under ``growth_options`` for all studies. A study that grows in another way has its own there,
+    and then none of the usual ones hold.
+
     ``at_once`` is how many requests each of its judges, graph and tree steps keeps open. It
     follows from how long the provider takes for ten pictures of that area.
     """
     listed = _read(path)
     for study in listed["studies"]:
         if study["id"] == key:
+            growth = study.get("growth_options", listed["growth_options"])
             for step in study["steps"]:
                 if step["kind"] in ("graph", "tree") and "id" in step and "grows_on" not in step:
-                    step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
+                    step["options"] = [*growth[step["kind"]], *step.get("options", [])]
                 step.update({key: study[key] for key in ("at_once", "per_request") if key in study})
             return study
     raise KeyError(key)

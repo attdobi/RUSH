@@ -274,6 +274,19 @@ def test_a_study_says_how_many_images_share_a_request(monkeypatch, tmp_path):
         assert run_study._per_request(judges) == int(n)
 
 
+def test_a_study_that_grows_in_another_way_has_growth_options_of_its_own(tmp_path):
+    steps = [{"kind": kind, "id": kind, "area": AREA, "plan": "p.json", "options": ["--batch-n", "100"]}
+             for kind in ("graph", "tree")]
+    own = {"graph": ["--themes"], "tree": ["--question-shape", "alone"]}
+    (tmp_path / "studies.json").write_text(json.dumps({
+        "growth_options": {"graph": ["--writers", "12"], "tree": ["--writers", "12"]},
+        "studies": [{"id": "usual", "steps": steps}, {"id": "own", "growth_options": own, "steps": steps}]}))
+    options = {key: [step["options"] for step in run_study.load_study(key, tmp_path / "studies.json")["steps"]]
+               for key in ("usual", "own")}
+    assert options == {"usual": [["--writers", "12", "--batch-n", "100"]] * 2,
+                       "own": [["--themes", "--batch-n", "100"], ["--question-shape", "alone", "--batch-n", "100"]]}
+
+
 def test_rows_from_before_they_named_their_step_stand(runner):
     runner.codes = [0, 1]
     runner.run()

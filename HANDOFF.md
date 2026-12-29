@@ -2035,4 +2035,31 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Left.**
 
 - The owner's yes to the rest of the plan for the loop.
-- The loop's tree program doesn't take an open decision model as its judge yet, while the graph program does. That comes next on this branch, with made-up answers only.
+- ~~The loop's tree program doesn't take an open decision model as its judge yet, while the graph program does.~~ Done, see [the next entry](#loop-on-own-cards).
+
+### 29 December 2026 · The small-batch loop runs with a model on a card of your own, rehearsed from the first batch to the final comparison
+
+<a id="loop-on-own-cards"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked and nothing was paid. Nothing is live, and no study was added to the list.
+
+**Why.** The next growth has one judge on our own cards: an open decision model for the digits and a chat model for the photos. The tree program didn't take the first one, and the registry doesn't have the second.
+
+**What is built.**
+
+- *A tree grows with an open decision model,* `decisions/local/<name>`, with `--question-shape alone`: one image and one question in each request, and a probability of one half or more means yes. The writer of the next question sees its probabilities in place of a reason. The final reading takes such a tree too. [How it works](docs/TECHNICAL-REFERENCE.md#decision-tree).
+- *A private file can name more chat models,* `local-notes/models.json`, which Git ignores. An entry can hold a line for the front of every system prompt, because some models turn their thinking down only there. The records keep the settings, and a fingerprint in place of the model's name on the server. [How it works](docs/TECHNICAL-REFERENCE.md#own-models).
+- *A study can have `growth_options` of its own,* so that a loop with small batches doesn't inherit the settings of December's studies.
+
+**Rehearsed as whole studies** with `scripts/run_study.py`, against stand-ins for the two judges and for the writer on the same computer: first answers, the graph with `--themes`, the tree, and the comparison on fresh images. The digits had three rounds of 100 with 600 for validation, the photos three rounds of 20 with 300. Both studies ended without an error. All 9,395 requests of the judges were looked at:
+
+- With an empty graph a request holds the simple question and nothing of a graph. With a graph it holds every finding, and one answer comes back.
+- In the tree each request is one image and one short question.
+- The line of the private file comes first in every request to the chat model, and never in one to the writer.
+- The judges cost nothing on record, and no record holds the private model's name on the server.
+
+**Not tried.** No real model has answered in this form. Before a run with the chat model, a handful of photos has to show two things: that it still thinks little when the usual instructions follow the line, and how long an answer with a confidence and a short reason takes it. That is a reading, so it waits for the owner's yes, like the plan.
+
+**Left.**
+
+- The owner's yes to the plan for the loop. It stays as it is until the bulk growth has its result.
+- After that yes, one entry for each of the two studies in `scripts/studies.json`, so that the site shows every round.
+- For the page: after every round, recall and FPR on images that never decide about a change, beside the one rule, link or question that was added.
