@@ -89,11 +89,14 @@ test('independent first readings, ties, unmatched tradeoffs and writer costs', a
   assert.match(host.innerHTML, /5 · FPR drop of 1 point/);
   assert.doesNotMatch(host.innerHTML, /Recall gain of 4|FPR drop of 2|<script>|private-|undefined|NaN/);
   assert.match(host.innerHTML, /10, 7 and 13 of 200/);
-  assert.match(chart.innerHTML, /Missed \(1 − recall\)/);
+  assert.match(chart.innerHTML, /rotate\(-90\)">Recall · higher is better<\/text>/);
+  assert.match(chart.innerHTML, /class="rs-better"[^>]*>↖ better<\/text>/);
   assert.equal(chart.innerHTML.match(/role="button"/g).length, 6);
   const path = chart.innerHTML.match(/<polyline class="rs-order"[^>]* points="([^"]+)"/)[1].split(' ');
   assert.equal(path.length, 7);
   assert.equal(path[1], path[2], 'ties share a measurement even with displaced labels');
+  const [start, , , most, , , least] = path.map(pair => +pair.split(',')[1]);
+  assert.ok(most < start && start < least, 'more recall stands higher');
   assert.match(host.innerHTML, /dashed line follows proposal order/);
   const tags = [...chart.innerHTML.matchAll(/transform="translate\(([^)]*)\)" role=/g)].map(m => m[1]);
   assert.equal(new Set(tags).size, 7);
@@ -128,8 +131,8 @@ test('manual limits are independent, validate inputs, and reset to auto on both 
   assert.match(outside.textContent, /^3 outside/);
   assert.equal(chart.innerHTML.match(/<polyline class="rs-order"[^>]* points="([^"]+)"/)[1].split(' ').length, 7);
   assert.match(chart.innerHTML, /clip-path="url\(#rs-plot-clip\)"/);
-  form.elements.ymin.value = '20';
-  form.elements.ymax.value = '28';
+  form.elements.ymin.value = '72';
+  form.elements.ymax.value = '80';
   submit();
   assert.match(outside.textContent, /^5 outside/);
   form.events.reset();
@@ -209,4 +212,12 @@ test('the eight-image follow-up matches by batch and stays outside first-study r
   const partial = await show(data);
   assert.match(partial.host.innerHTML, /eight-image follow-up is incomplete/);
   assert.equal(partial.chart.innerHTML, original.chart.innerHTML);
+});
+
+test('the cards for the table of runs leave the heads of the studies’ own tables alone', () => {
+  const css = readFileSync(join(__dirname, '../web/results.css'), 'utf8');
+  const hiding = [...css.matchAll(/([^{}]+)\{[^{}]*clip-path:inset\(50%\)[^{}]*\}/g)].map(m => m[1].trim()).filter(rule => /thead/.test(rule));
+  assert.equal(hiding.length, 1);
+  assert.match(hiding[0], /#benchmarks \.benchmarks-table/);
+  assert.doesNotMatch(hiding[0], /#benchmarks\)|#benchmarks table/);
 });

@@ -1,4 +1,4 @@
-// The plot of a tree's growth: missed images against false alarms, one point for each check.
+// The plot of a tree's growth: recall against false alarms, one point for each check.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');

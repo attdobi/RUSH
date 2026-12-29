@@ -2107,3 +2107,22 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** `--drafter-feedback` tells the writer how a change is judged and what became of the earlier ones. It is on by default for the graph and off for a single tree, so a plan that follows the standard has to switch it on for the tree.
 
 **Left.** The same as in the [entry before](#every-model-every-set).
+
+### 29 December 2026 · Recall goes up and false positives go right, so the top left is best
+
+<a id="top-left-is-best"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Built and tested with made-up answers. Not live.
+
+**Why.** The plots drew missed images upward, with the best corner at the bottom left. The owner read such a picture as recall going down. From now on every 2D picture has recall on the vertical axis and the false positive rate (FPR) on the horizontal one. This replaces the owner's wish of 20 December.
+
+**What changed on the site.**
+
+- The path of a graph on the Run page and in Traces, and the path of a tree in the Prompt lab. All three are drawn by `web/audit.js`. The manual limits of the vertical axis are limits for recall now.
+- The shaded area in these plots shows where the gate could keep a change. One rate has to get better before the other may slip by its tolerance, so the corner where both get worse is no longer shaded.
+- The cards of the iterations say Recall instead of Missed. The table under the plot keeps all three columns, with Recall first.
+- The chart of the six rule proposals in the archive (`web/rule-study.js`) and the explanation on the About page.
+
+**Found on the way.** On screens up to 1,250 pixels wide the tables of the older studies in the archive had lost their column heads, and their titles ran down the page in single letters. The cards for the table of runs in `web/results.css` had reached them as well. They now apply to that table only.
+
+**Checked** with the records of [both rehearsals](#loop-on-own-cards): graph and tree, digits and photos, the light and the dark theme, a wide screen and a phone. No page error, and nothing runs off the side. All 47 tables of the archive were measured on a phone and a tablet. Summary, the review queue and the table of runs look the same as before, pixel by pixel.
+
+**Left.** A release with pictures before and after, and the owner's yes to it.

@@ -291,7 +291,7 @@ Why a tree run is slower than a graph run, call by call, what changed (`--concur
 
 A run begins with a scored, rule-free question. Each graph iteration tests one rule. Each ordinary tree growth step tests one split. A retained change becomes the next iteration’s starting point. A new run resets to the question, including after a successful run. The launcher checks that its training schedule fits the frozen pool without repeats.
 
-Read the chart as false positive rate against missed positives (1 − recall). Lower left means fewer errors of both kinds. Open an iteration to see the rule, paired corrections and losses, and gate decision. The [standard protocol](docs/standard-growth.md) describes which scores belong in the step-zero comparison.
+Read the chart as recall against the false positive rate. Up means more positives found, left means fewer false alarms, so the top left is best. Open an iteration to see the rule, paired corrections and losses, and gate decision. The [standard protocol](docs/standard-growth.md) describes which scores belong in the step-zero comparison.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 

@@ -1203,14 +1203,14 @@
   const startName = (exp = state.current) => window.rushStartName(exp?.base_version || 'v0.1');
 
   // The numbers a growth card shows: the gate's own after a recall and FPR gate (the candidate's,
-  // kept or not), else the panel's stored scores. Missed is 1 − recall, as on the 2D plot.
+  // kept or not), else the panel's stored scores.
   function learnedOf(c) {
     if (Array.isArray(c.learned) && c.learned.length) return c.learned.filter((row) => row && (row.kind === 'node' || row.node_id));
     return c.edit_summary || [];
   }
   function growthRates(c, cycles) {
     const pick = (recall, fpr) => (typeof recall === 'number' && typeof fpr === 'number'
-      ? { miss: 1 - recall, fpr, digits: 1, fpd: Math.abs(fpr) < 0.01 && fpr !== 0 ? 2 : 1 } : null);
+      ? { recall, fpr, digits: RushRateAxes.digits(recall), fpd: Math.abs(fpr) < 0.01 && fpr !== 0 ? 2 : 1 } : null);
     const g = c.gate;
     if (g?.objective === 'recall_fpr') return pick(g.recall_after, g.fpr_after);
     if (c.k === 0) {
@@ -1337,7 +1337,7 @@
       return `<button type="button" class="experiment-kg-chip kgg-card${active ? ' experiment-kg-chip--active' : ''}${accepted ? ' experiment-kg-chip--accepted' : ''}${c.k === 0 ? ' experiment-kg-chip--base' : ''}${c.k > 0 && !accepted ? ' is-dropped' : ''}" data-kg-k="${c.k}" title="${esc(title)}" aria-pressed="${active}">`
         + `<svg class="kgg-glyph" viewBox="0 0 132 58" aria-hidden="true" data-kgg-version="${esc(inForce)}" data-kgg-before="${esc(before || '')}" data-kgg-k="${c.k}"></svg>`
         + `<span class="kgg-name"><b>${esc(name)}</b>${c.k === 0 || accepted ? `<em>${esc(policyName(inForce, exp))}</em>` : ''}</span>`
-        + `<small class="kgg-rates">${r ? `<span><i>Missed</i> <b>${esc(fmtPct(r.miss, r.digits))}</b></span><span><i>False alarms</i> <b>${esc(fmtPct(r.fpr, r.fpd))}</b></span>` : '&nbsp;'}</small>`
+        + `<small class="kgg-rates">${r ? `<span><i>Recall</i> <b>${esc(fmtPct(r.recall, r.digits))}</b></span><span><i>False alarms</i> <b>${esc(fmtPct(r.fpr, r.fpd))}</b></span>` : '&nbsp;'}</small>`
         + `<small class="kgg-tag">${droppedProposal(c) && r && stage !== 'other' ? 'Rejected · ' : ''}${esc(tag)}</small></button>`;
     }).join('');
     const version = versionInForceAfter(cycles, state.kgCycleK);
@@ -1930,7 +1930,7 @@
       state.chartHidden.clear();
       state.chartSlot = null;
     }
-    // Missed (1 − recall) against false positives is the default view of a run's progress; one
+    // Recall against false positives is the default view of a run's progress; one
     // metric (macro F1 first) when the reader picks it.
     if (renderTradeView()) return;
 
@@ -2407,12 +2407,12 @@
     const who = rows.who === 'system' ? 'the panel' : modelName(rows.who);
     const cell = (v, d = 1) => (typeof v === 'number' ? fmtPct(v, d) : '—');
     dataHost.innerHTML = `<table class="lc-data-table">
-      <caption class="hx-sr">Missed (1 − recall) and false positive rate of ${esc(who)} on the validation set, by iteration</caption>
-      <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Missed</th><th scope="col">False positives</th><th scope="col">Recall</th></tr></thead>
+      <caption class="hx-sr">Recall and false positive rate of ${esc(who)} on the validation set, by iteration</caption>
+      <thead><tr><th scope="col">Iteration</th><th scope="col">Gate</th><th scope="col">Policy</th><th scope="col">Recall</th><th scope="col">False positives</th><th scope="col">Missed</th></tr></thead>
       <tbody>${all.map(({ p, kept }) => `<tr>
         <th scope="row">${esc(cycleName(p.c.k))}</th><td>${p.c.k === 0 ? '<span class="hint">start</span>' : statusChip(p.c.status)}</td>
         <td>${kept ? esc(p.version ? policyName(p.version) : '') : '<span class="hint">not kept</span>'}</td>
-        <td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null, rd)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(p.recall, rd)}</td>
+        <td>${cell(p.recall, rd)}</td><td>${cell(p.fpr, fd)}</td><td>${cell(typeof p.recall === 'number' ? 1 - p.recall : null, rd)}</td>
       </tr>`).join('')}</tbody></table>
       <p class="hint">${rows.who === 'system' ? 'The panel’s numbers are the gate’s own, before and after each step.' : 'A judge’s numbers are its own scores on the validation images it decided.'}</p>`;
   }

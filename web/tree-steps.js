@@ -1,4 +1,4 @@
-// Prompt lab, Tree part: what every step of the growth did to missed images and to false alarms.
+// Prompt lab, Tree part: what every step of the growth did to recall and to false alarms.
 //
 // The plot is the one of a graph run's learning curve (audit.js, mountTrade), fed with the tree run
 // that tree-view.js has loaded: a point for the start, one for each question that was kept and a

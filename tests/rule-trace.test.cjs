@@ -136,19 +136,11 @@ test('the annotation button selects its iteration in both the Audit and Run char
   assert.deepEqual(selected, [4, 4]);
 });
 
-test('a phone-sized chart draws the highlight and the selected rule beside the same axes', () => {
-  const c = {
-    ...accepted(1, .7, .02, .8, .02), rule_focus: { summary: 'Check the joint.' },
-    edit_summary: [{ path: 'MD.joint.md', change: 'modified' }]
-  };
+// The plot of a run on a screen as wide as a phone's, with its first iteration selected.
+function drawn(cycles) {
   window.rushRunAudit = {
-    run: () => ({ cycles: [base, c,
-      { ...accepted(2, .8, .02, .7, .04), status: 'rejected' },
-      { ...accepted(3, .8, .02, .75, .03), status: 'rejected' },
-      { k: 4, status: 'skipped' },
-      { ...accepted(5, .8, .02, .72, .04), status: 'rejected' }
-    ] }), selectedK: () => 1,
-    versionInForceAfter: k => k === 1 ? c.new_version : 'v0.1', policyName: String, esc: String, fmtPct: String, flowHtml: String, deltaChip: String
+    run: () => ({ cycles }), selectedK: () => 1,
+    versionInForceAfter: k => k >= 1 ? cycles[1].new_version : 'v0.1', policyName: String, esc: String, fmtPct: String, flowHtml: String, deltaChip: String
   };
   const root = new Element();
   const svg = { clientWidth: 310, setAttribute() {} };
@@ -160,6 +152,20 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
     '.audit-trade-svg': svg, '.audit-gains': group, '.audit-story': story, '.audit-scale': scale
   })[s];
   chart.mountTrade(root).draw();
+  return { svg, fields, group, story };
+}
+
+test('a phone-sized chart draws the highlight and the selected rule beside the same axes', () => {
+  const c = {
+    ...accepted(1, .7, .02, .8, .02), rule_focus: { summary: 'Check the joint.' },
+    edit_summary: [{ path: 'MD.joint.md', change: 'modified' }]
+  };
+  const { svg, fields, group, story } = drawn([base, c,
+    { ...accepted(2, .8, .02, .7, .04), status: 'rejected' },
+    { ...accepted(3, .8, .02, .75, .03), status: 'rejected' },
+    { k: 4, status: 'skipped' },
+    { ...accepted(5, .8, .02, .72, .04), status: 'rejected' }
+  ]);
   const path = svg.innerHTML.match(/class="audit-order" d="([^"]+)"/)[1];
   const segments = path.split('M').slice(1).map(s => s.split('L'));
   assert.equal(segments.length, 3, '0 to 1 to 2 to 3, gap at 4');
@@ -171,4 +177,23 @@ test('a phone-sized chart draws the highlight and the selected rule beside the s
   assert.match(group.innerHTML, /Check the joint/);
   assert.match(story.innerHTML, /Check the joint/);
   assert.doesNotMatch(story.innerHTML, /drove the change/);
+});
+
+test('recall goes up and false positives go right, so the top left is best', () => {
+  const kept = accepted(1, .70, .04, .80, .02);
+  kept.gate.rule = { recall_slack: .05, fpr_slack: .01 };
+  const { svg, story } = drawn([base, kept, { ...accepted(2, .80, .02, .72, .05), status: 'rejected' }]);
+  const at = name => svg.innerHTML.match(new RegExp('class="' + name + '" cx="([^"]+)" cy="([^"]+)"')).slice(1).map(Number);
+  const start = at('audit-step-pt is-base'), step = at('audit-step-pt is-kept'), dropped = at('audit-try-pt');
+  assert.ok(step[1] < start[1] && step[1] < dropped[1], 'more recall stands higher');
+  assert.ok(step[0] < start[0] && step[0] < dropped[0], 'fewer false positives stand further left');
+  assert.match(svg.innerHTML, /↖ better/);
+  assert.match(svg.innerHTML, /Recall · higher is better/);
+  assert.match(svg.innerHTML, /aria-label="Iteration 1, kept, [^"]*: recall 80%, false positive rate 2%/);
+  assert.match(story.innerHTML, /<i>Recall<\/i>[\s\S]*<i>False positives<\/i>/);
+  // The gate's room: one rate has to get better, so the corner where both are worse is left out.
+  const room = svg.innerHTML.match(/class="audit-band is-recorded" d="M([\d.]+),([\d.]+)H([\d.]+)V([\d.]+)H([\d.]+)V([\d.]+)H([\d.]+)Z"/).slice(1).map(Number);
+  const [left, top, farRight, fromY, fromX, low, back] = room;
+  assert.deepEqual([fromX, fromY], start, 'the corner is the step the change was tried on');
+  assert.ok(left < fromX && fromX < farRight && top < fromY && fromY < low && back === left);
 });

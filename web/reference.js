@@ -257,7 +257,7 @@
     <section class="about-section about-section--span">
       <h3>How an edit earns its place</h3>
       <p>RUSH searches for better written instructions. The analogy to gradient descent is that an error suggests a direction for the next edit. The drafter changes words in the policy. Model weights stay fixed.</p>
-      <p>The plot tracks two errors. Move left to flag fewer real photos (lower false-positive rate, FPR). Move down to miss fewer AI images (lower false-negative rate, FNR, equal to 1 − recall). Select a step to see its rule change and both rates. The lower left is best.</p>
+      <p>The plot tracks two rates. Move up to catch more AI images (higher recall). Move left to flag fewer real photos (lower false-positive rate, FPR). The top left is best. Select a step to see its rule change and both rates.</p>
       <h3>Which examples influence the rules?</h3>
       <ul>
         <li><strong>Training.</strong> The drafter studies errors here and proposes edits. A tree can add a question where many training examples still disagree. Depth and leaf size limit how narrowly it can split.</li>
