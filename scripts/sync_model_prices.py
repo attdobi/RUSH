@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from pipeline.providers import pricing as rates
+from pipeline.providers.registry import MODEL_REGISTRY
 
 PICKER = Path(__file__).resolve().parents[1] / "web" / "run-trigger.js"
 BEGIN = "  // BEGIN generated rates (python -m scripts.sync_model_prices)"
@@ -17,10 +18,11 @@ def _js_table(name: str, rates_by_id: dict) -> str:
 
 
 def _short_rates(day: str) -> dict[str, dict[str, float]]:
+    """The rates of the models that the repository names. A computer can have others in a private file."""
     _, snapshot = rates.pricing_snapshot(day)
     return {
         model: {"input": rate["input_per_mtok"], "output": rate["output_per_mtok"]}
-        for model, rate in snapshot.items()
+        for model, rate in snapshot.items() if not MODEL_REGISTRY[model].private
     }
 
 

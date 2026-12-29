@@ -212,6 +212,9 @@ class OpenAIClientConfig(ClientConfig):
     response_format: dict[str, Any] | None = field(
         default_factory=lambda: {"type": "json_object"}
     )
+    # A line in front of every system prompt, for a model on a server of our own that takes a
+    # setting only there (``registry.own_models``).
+    system_line: str = ""
 
     @property
     def limit_name(self) -> str:
@@ -318,10 +321,11 @@ class OpenAIClient(LabelClient):
                 },
             },
         ]
-        return [
-            {"role": "system", "content": ontology.system_prompt},
-            {"role": "user", "content": user_content},
-        ]
+        return [self._system(ontology.system_prompt), {"role": "user", "content": user_content}]
+
+    def _system(self, prompt: str) -> dict[str, Any]:
+        line = self.config.system_line
+        return {"role": "system", "content": f"{line}\n\n{prompt}" if line else prompt}
 
     @staticmethod
     def _prompt_cache_key(request: LabelRequest) -> str | None:
@@ -606,10 +610,7 @@ class OpenAIClient(LabelClient):
         user_content: list[dict[str, Any]] = in_order(first, words, user_text, examples, [
             piece for idx, prepared in enumerate(prepared_images, start=1)
             for piece in (words(batch_caption(idx)), shown(prepared))])
-        messages = [
-            {"role": "system", "content": batch_system_prompt},
-            {"role": "user", "content": user_content},
-        ]
+        messages = [self._system(batch_system_prompt), {"role": "user", "content": user_content}]
         api_params = self._build_api_params(
             messages=messages, prompt_cache_key=self._prompt_cache_key(requests[0])
         )

@@ -481,15 +481,25 @@ def test_other_pictures_need_a_graph_with_pictures_and_enough_mistakes(world, ca
 def test_a_decisions_model_can_be_the_reader_that_learned(world, capsys):
     ours = "decisions/local/jev-2b"
     alone = ("--judges", ours, "--primary", ours, "--per-request", "1", "--max-cost-usd", "5")
-    # A tree would only fail at its turn, after the graph has been read.
+    # A tree of the older kind would only fail at its turn, after the graph has been read.
     assert world["go"](*alone, "--apis", "", tuned=False)[0] == 2
+    assert "only if it grew with --question-shape alone" in capsys.readouterr().err
     assert world["go"]("--apis", ours, "--max-cost-usd", "5", tree_run=None)[0] == 2
-    assert capsys.readouterr().err.count("reads as one of the --judges, and only graphs so far") == 2
+    assert "reads as one of the --judges" in capsys.readouterr().err
     _show(world, "flag")
     code, state = world["go"](*alone, "--apis", "", tuned=False, tree_run=None)
     assert code == 0 and {(r["policy"], r["reader"]) for r in state["results"]} == {
         (policy, ours) for policy in (final.SIMPLE, final.SIMPLE_AGAIN, final.TWICE, "graph")}
     assert state["verdicts"]["graph against simple question"]["verdict"] == "better"
+    # A tree that grew in the shape of its own requests is read in it, from the answers to the simple question.
+    world["growth"](tree_config={"question_shape": "alone"})
+    before = len(world["calls"])
+    code, state = world["go"](*alone, "--apis", "", "--out-dir", str(world["root"] / "tree"), tuned=False)
+    state = json.loads(next((world["root"] / "tree").glob("*/final.json")).read_text())
+    (walk,) = [c for c in world["calls"][before:] if "--question-shape" in c]
+    assert code == 0 and walk[walk.index("--models") + 1] == ours and "--root-answers" in walk
+    assert {"graph against simple question", "tree against simple question", "graph against tree"} <= set(
+        state["verdicts"])
     # It reads one image at a time. OpenAI's service takes several, and then chance counts requests.
     luna = "decisions/gpt-6-luna"
     world["go"]("--judges", f"{luna},{ours}", "--primary", luna, "--per-request", "25", "--max-cost-usd", "5",

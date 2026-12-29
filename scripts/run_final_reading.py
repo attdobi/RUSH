@@ -87,7 +87,7 @@ from pipeline.experiment.verdict import MAX_LOSS  # noqa: E402
 from pipeline.manifest import load_policy_markdown, load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
 from pipeline.providers import anthropic_files, decisions, kg_label  # noqa: E402
-from pipeline.providers.registry import limit_on_record, on_our_own_card  # noqa: E402
+from pipeline.providers.registry import on_our_own_card, own_card_on_record  # noqa: E402
 from pipeline.runner import reads_alone  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
@@ -197,9 +197,12 @@ class Reading:
             raise ValueError("only Claude answers in batches. Beside other judges --half-price needs --side-by-side")
         self.policies = [load_policy(*item.split("=", 1), self.plan) for item in args.policy]
         ours = [m for m in (*self.judges, *self.apis) if m.startswith(decisions.LOCAL_PREFIX)]
-        if set(ours) & set(self.apis) or (ours and any(p["kind"] == "tree" for p in self.policies)):
+        if set(ours) & set(self.apis):
             raise ValueError(f"{', '.join(ours)}: a Decisions model on a server of our own reads as one of the "
-                             "--judges, and only graphs so far")
+                             "--judges")
+        if ours and any(p["kind"] == "tree" and p["question_shape"] != "alone" for p in self.policies):
+            raise ValueError(f"{', '.join(ours)}: a Decisions model on a server of our own reads a tree only if it "
+                             "grew with --question-shape alone")
         seconds = sorted({p["second_reader"] for p in self.policies if "second_reader" in p})
         if len(seconds) > 1 or set(seconds) & set(self.judges):
             raise ValueError("all trees need the same second reader, and it is none of the judges")
@@ -243,7 +246,7 @@ class Reading:
             "primary_reader": args.primary, "primary_readings": args.readings,
             "best_start": args.best_start, "per_request": args.per_request,
             **({"second_reader": self.second} if self.second else {}),
-            **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(self.judges),
+            **anthropic_files.on_record(), **kg_label.order_on_record(), **own_card_on_record(self.judges),
             "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
@@ -393,7 +396,7 @@ class Reading:
             return [state.get(key) for key in ("area", "live", "split_fingerprint", "manifest_sha256",
                                                "primary_reader")] + [
                 state.get("per_request", judge_pass.PER_REQUEST), state.get("one_image_order"),
-                state.get("max_tokens")]
+                state.get("max_tokens"), state.get("own_models")]
 
         def policies(state: dict) -> dict[str, tuple[str, str]]:
             return {p["name"]: (p["record"], p["fingerprint"]) for p in state["policies"]}

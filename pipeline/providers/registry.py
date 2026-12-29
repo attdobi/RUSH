@@ -10,19 +10,28 @@ pipeline. Adding a new model means:
 3. Add rates in pricing.py, run python -m scripts.sync_model_prices and
    expose the candidate in web/run-trigger.js with checked: false.
 
+A model on a server of your own that this repository should not name goes into a private
+file instead (:func:`own_models`).
+
 We keep the model_id string intentionally shaped as ``<provider>/<model>``
 so it doubles as the persistence key and the registry key.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
 import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 from pipeline.providers._config import LABELING_VISIBLE_OUTPUT_TOKENS
 from pipeline.providers.base import LabelClient
+
+logger = logging.getLogger(__name__)
 
 # Local OpenAI-compatible endpoint (LM Studio). Overridable via env so the
 # same code runs against a remote box if Attila moves the server.
@@ -77,10 +86,21 @@ def local_max_tokens(usual: int) -> int:
     return int(raw) if raw.isdecimal() and int(raw) else usual
 
 
-def limit_on_record(models: Iterable[str]) -> dict[str, int]:
-    """What the record of a run says about that limit. Nothing if nobody set it, or if it holds for none of these."""
+def own_card_on_record(models: Iterable[str]) -> dict[str, Any]:
+    """What the record of a run says about its models on a card of our own. Nothing where all is as usual.
+
+    ``max_tokens`` is the limit that a study or this computer has set. ``own_models`` holds the settings of
+    those that stand only in a private file (:func:`own_models`). In place of the name that the server has
+    for such a model stands a fingerprint, so another model under the same id is noticed.
+    """
+    models = list(models)
     limit = local_max_tokens(0)
-    return {"max_tokens": limit} if limit and any(model.startswith("local/") for model in models) else {}
+    private = [MODEL_REGISTRY[m] for m in models if m in MODEL_REGISTRY and MODEL_REGISTRY[m].private]
+    return {
+        **({"max_tokens": limit} if limit and any(model.startswith("local/") for model in models) else {}),
+        **({"own_models": {spec.model_id: {
+            **spec.params, "model_sha256": hashlib.sha256(spec.provider_model_name.encode()).hexdigest()}
+            for spec in private}} if private else {})}
 
 
 def on_our_own_card(model_id: str) -> bool:
@@ -100,6 +120,8 @@ class ModelSpec:
             fanout / consensus expansion runs.
         params: Provider-specific knobs (``reasoning_effort``,
             ``max_tokens``, etc.) forwarded into the client config.
+        private: The model stands in the private file of this computer
+            (:func:`own_models`). No file of the repository may name it.
     """
 
     model_id: str
@@ -107,6 +129,7 @@ class ModelSpec:
     provider_model_name: str
     phase: int
     params: dict[str, Any] = field(default_factory=dict)
+    private: bool = False
 
 
 # Combined thinking and visible output cap for Gemini 4 and Helium.
@@ -607,6 +630,77 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
 }
 
 
+# Reasoning efforts a local model can be given per run. LM Studio's chat
+# offers None, Minimal, Low, Medium, High and Extra High (0.4.31, December
+# 2026); "xhigh" is the API spelling of the last one.
+LOCAL_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
+
+# Models on a server of your own that stand in a private file, not in this repository.
+OWN_MODELS_VAR: Final[str] = "RUSH_OWN_MODELS"
+OWN_MODELS_FILE: Final[Path] = Path(__file__).resolve().parents[2] / "local-notes" / "models.json"
+_OWN_MODEL_FIELDS: Final[frozenset[str]] = frozenset(
+    {"model", "max_completion_tokens", "reasoning_effort", "system_line"})
+
+
+def own_models(text: str) -> dict[str, ModelSpec]:
+    """The chat models of a private file, by the ids that this program knows them by.
+
+    The file holds one JSON object. Every key is an id that starts with ``local/``, and the site
+    shows that id beside the results. Its entry says:
+
+    * ``model``: the name that the server has for it
+    * ``max_completion_tokens``: the most tokens of one answer, its thinking included (4,000 without it)
+    * ``reasoning_effort``: one of :data:`LOCAL_REASONING_EFFORTS`. Without it nothing is said about thinking.
+    * ``system_line``: one line in front of every system prompt. Some models turn their thinking down
+      only when they read it there.
+    """
+    listed = json.loads(text)
+    if not isinstance(listed, dict):
+        raise ValueError("expected one JSON object with a model under each id")
+    public = {key for key, spec in MODEL_REGISTRY.items() if not spec.private}
+    found: dict[str, ModelSpec] = {}
+    for model_id, entry in listed.items():
+        def wrong(what: str) -> ValueError:
+            return ValueError(f"{model_id}: {what}")
+
+        if not model_id.startswith("local/") or model_id in public:
+            raise wrong("an id starts with local/ and is not one of the repository's own")
+        if not isinstance(entry, dict) or not set(entry) <= _OWN_MODEL_FIELDS:
+            raise wrong("an entry has " + ", ".join(sorted(_OWN_MODEL_FIELDS)))
+        entry = {"max_completion_tokens": 4000, **entry}
+        name, line = entry.pop("model", None), entry.get("system_line", "-")
+        if not isinstance(name, str) or not name.strip():
+            raise wrong("model is missing")
+        if type(entry["max_completion_tokens"]) is not int or entry["max_completion_tokens"] < 1:
+            raise wrong("max_completion_tokens is a whole number above zero")
+        if entry.get("reasoning_effort", "none") not in LOCAL_REASONING_EFFORTS:
+            raise wrong("reasoning_effort is one of " + ", ".join(LOCAL_REASONING_EFFORTS))
+        if not isinstance(line, str) or not line.strip() or "\n" in line:
+            raise wrong("system_line is one line of text")
+        found[model_id] = ModelSpec(model_id=model_id, provider="local", provider_model_name=name,
+                                    phase=2, params=entry, private=True)
+    return found
+
+
+def _add_own_models() -> None:
+    """Take in the private file, if there is one. ``RUSH_OWN_MODELS`` names another, and none if it is empty.
+
+    A file that cannot be read adds no model and says why. The site keeps running, and a run that asks
+    for such a model does not start, because nobody knows its id.
+    """
+    named = os.environ.get(OWN_MODELS_VAR)
+    path = OWN_MODELS_FILE if named is None else Path(named)
+    if named == "" or named is None and not path.is_file():
+        return
+    try:
+        MODEL_REGISTRY.update(own_models(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        logger.warning("No model taken from %s: %s", path.name, exc)
+
+
+_add_own_models()
+
+
 def list_models(*, phase: int | None = None) -> list[ModelSpec]:
     """Return registry entries, optionally filtered by phase."""
     specs = list(MODEL_REGISTRY.values())
@@ -615,10 +709,6 @@ def list_models(*, phase: int | None = None) -> list[ModelSpec]:
     return sorted(specs, key=lambda s: (s.phase, s.model_id))
 
 
-# Reasoning efforts a local model can be given per run. LM Studio's chat
-# offers None, Minimal, Low, Medium, High and Extra High (0.4.31, December
-# 2026); "xhigh" is the API spelling of the last one.
-LOCAL_REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 # Efforts with little or no hidden reasoning keep the small output budget;
 # the rest need headroom so reasoning cannot crowd out the visible JSON.
 _LOCAL_SHORT_EFFORTS = {"none", "minimal"}
@@ -800,6 +890,7 @@ def build_client(
 
         configured_reasoning_effort = params.pop("reasoning_effort", None)
         max_completion_tokens = params.pop("max_completion_tokens", 4000)
+        system_line = params.pop("system_line", "")
         if local_reasoning_on is not None:
             configured_reasoning_effort, max_completion_tokens = _apply_local_reasoning_toggle(
                 spec,
@@ -818,6 +909,7 @@ def build_client(
             # the shared parse_label_json handles the fenced JSON these local
             # reasoning models emit.
             response_format={"type": "text"},
+            system_line=system_line,
             extra_params=params,
         )
         return OpenAIClient(config=config, client=client)
@@ -864,6 +956,8 @@ def get_chat_callable(model_id: str, *, usage_sink: list | None = None):
 __all__ = [
     "ModelSpec",
     "MODEL_REGISTRY",
+    "OWN_MODELS_VAR",
+    "own_models",
     "list_models",
     "build_client",
     "get_chat_callable",

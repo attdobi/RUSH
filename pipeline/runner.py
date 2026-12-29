@@ -53,7 +53,7 @@ from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.batch_results import ask_again
 from .providers.pricing import compute_call_cost, PRICING_VERSION
-from .providers.registry import limit_on_record, local_at_once
+from .providers.registry import local_at_once, own_card_on_record
 from .providers.ontology import get_ontology
 from .scoring.cost_ledger import (
     build_cost_row,
@@ -95,7 +95,7 @@ DEFAULT_PROMPT_VERSION = "v0.1"
 
 # What a run must have in common with an earlier one to take its answers over.
 ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run",
-               "max_tokens", "parts")
+               "max_tokens", "own_models", "parts")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -644,7 +644,7 @@ def _initial_manifest(
             "errored_calls": 0,
         },
         "dry_run": dry_run,
-        **limit_on_record(m.model_id for m in models),
+        **own_card_on_record(m.model_id for m in models),
     }
     if split is not None:
         manifest["split"] = split

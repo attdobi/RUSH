@@ -13,7 +13,7 @@ from pipeline.experiment import judge_pass
 from pipeline.providers import kg_label, retries
 from pipeline.providers.ontology import get_ontology
 from pipeline.providers.openai_client import only_json
-from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, limit_on_record, list_models
+from pipeline.providers.registry import LOCAL_MAX_TOKENS_VAR, build_client, list_models, own_card_on_record
 from pipeline.providers.retries import OwnServer
 from pipeline.stored_answers import CUT_OFF, UNREADABLE, given_up
 from pipeline.tree import answers
@@ -351,13 +351,13 @@ def test_the_longest_answer_on_our_own_card_is_a_setting(thinker, monkeypatch):
         return json.loads((file.parent / "run_manifest.json").read_text()).get("max_tokens")
 
     file, _, limits = thinker(QWEN)
-    assert set(limits) == {2048} and noted(file) is None and limit_on_record([QWEN]) == {}
+    assert set(limits) == {2048} and noted(file) is None and own_card_on_record([QWEN]) == {}
     monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "1500")
     file, _, limits = thinker(QWEN)
-    assert set(limits) == {1500} and noted(file) == 1500 and limit_on_record([LUNA, QWEN]) == {"max_tokens": 1500}
+    assert set(limits) == {1500} and noted(file) == 1500 and own_card_on_record([LUNA, QWEN]) == {"max_tokens": 1500}
     # It says nothing about a hosted model.
     file, _, limits = thinker(LUNA)
-    assert set(limits) == {2000} and noted(file) is None and limit_on_record([LUNA]) == {}
+    assert set(limits) == {2000} and noted(file) is None and own_card_on_record([LUNA]) == {}
     monkeypatch.setenv(LOCAL_MAX_TOKENS_VAR, "a lot")
     assert set(thinker(QWEN)[2]) == {2048}
 

@@ -55,7 +55,7 @@ from pipeline.experiment.spend import Spend, judge_rows, tree_spend  # noqa: E40
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.manifest import load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers.registry import limit_on_record  # noqa: E402
+from pipeline.providers.registry import own_card_on_record  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.answers import RouterCall  # noqa: E402
 from pipeline.tree.crank import router_call_record, tree_experiments_root  # noqa: E402
@@ -124,7 +124,7 @@ class Reading:
             "schema": SCHEMA, "reading_id": self.folder.name, "area": args.area, "live": args.live, "grows": GROWS,
             "status": "running", "stop_reason": None, "started_at": exp.utcnow_iso(), "finished_at": None,
             "primary_reader": judge, "primary_readings": 1, "best_start": None, "per_request": 1,
-            **limit_on_record([judge]), "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
+            **own_card_on_record([judge]), "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
             "policies": self.policies, "written": {}, "cutoff": None, "runs": [],

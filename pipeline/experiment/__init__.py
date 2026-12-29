@@ -52,7 +52,7 @@ import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from pipeline.scoring import _common
 from pipeline.scoring.decision_quality import _majority_vote
@@ -2606,6 +2606,12 @@ PROBABILITIES_ONLY = (
 )
 
 
+def probabilities_shown(vote: Mapping[str, Any]) -> dict[str, Any]:
+    """What a writer sees of a vote that holds a probability for every label. It has no reason to show."""
+    return {"confidence": round(vote["confidence"], 2),
+            "probabilities": {name: round(p, 2) for name, p in vote["probabilities"].items() if p >= 0.05}}
+
+
 def _anchor_sample_block(anchor: dict[str, Any], *, label_only: bool = False,
                          brief_evidence: bool = False) -> dict[str, Any]:
     """Compact per-anchor record for the drafter text payload."""
@@ -2616,8 +2622,7 @@ def _anchor_sample_block(anchor: dict[str, Any], *, label_only: bool = False,
         fields["confidence"] = vote.get("confidence")
         if vote.get("probabilities"):
             # A Decisions model gives no reason. What else it thought possible says more than an empty one.
-            fields["confidence"] = round(vote["confidence"], 2)
-            fields["probabilities"] = {name: round(p, 2) for name, p in vote["probabilities"].items() if p >= 0.05}
+            fields.update(probabilities_shown(vote))
         elif brief_evidence:
             # The provider has already limited this cue to 25 tokens. Scoring
             # may add placeholders for other fields the judge never returned.

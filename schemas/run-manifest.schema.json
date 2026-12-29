@@ -153,6 +153,22 @@
       "minimum": 1,
       "description": "The most tokens one answer of a judge on a card of our own may have, its thinking included, if a study or the machine set it (pipeline/providers/registry.py)."
     },
+    "own_models": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Judges on a server of our own that stand only in a private file: their settings, and a fingerprint in place of the server's name for each (pipeline/providers/registry.py).",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["max_completion_tokens", "model_sha256"],
+        "properties": {
+          "max_completion_tokens": {"type": "integer", "minimum": 1},
+          "reasoning_effort": {"type": "string"},
+          "system_line": {"type": "string"},
+          "model_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        },
+        "additionalProperties": false
+      }
+    },
     "half_price": {
       "type": "object",
       "required": ["batches", "requests", "answered", "waited_s"],

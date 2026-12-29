@@ -22,6 +22,8 @@ _CREATED_MANIFEST: Path | None = None
 # The web server refuses every POST until a launch code is set.
 LAUNCH_CODE = "test-launch-code"
 os.environ["RUSH_LAUNCH_CODE"] = LAUNCH_CODE
+# A computer can have models in a private file. No test may depend on them.
+os.environ["RUSH_OWN_MODELS"] = ""
 
 
 @pytest.fixture(autouse=True)

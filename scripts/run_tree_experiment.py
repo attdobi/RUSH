@@ -89,7 +89,8 @@ from pipeline.experiment.spend import UsageLog  # noqa: E402
 from pipeline.experiment.split_plan import POOL_SPLIT, load_split_plan  # noqa: E402
 from pipeline.io_paths import MNIST_SAMPLE_MANIFEST, genai_manifest_default  # noqa: E402
 from pipeline.manifest import VALID_SPLITS  # noqa: E402
-from pipeline.providers.decisions import zero_shot_question  # noqa: E402
+from pipeline.providers.decisions import LOCAL_PREFIX, is_decision_model, zero_shot_question  # noqa: E402
+from pipeline.providers.registry import on_our_own_card  # noqa: E402
 from pipeline.scoring import _common  # noqa: E402
 from pipeline.scoring.decision_quality_multiclass import make_label_coercer  # noqa: E402
 from pipeline.scoring.tasks import MNIST_MULTICLASS, task_for_area  # noqa: E402
@@ -144,7 +145,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--models", required=True,
                     help="Router panel, comma-separated: registry ids and/or "
                          "decisions/gpt-6-luna (OpenAI Decisions API), "
-                         "decisions/gemini-decision-2 (Google Decisions API).")
+                         "decisions/gemini-decision-2 (Google Decisions API), "
+                         "decisions/local/<name> (an open Decisions model on a server "
+                         "of your own, with --question-shape alone).")
     ap.add_argument("--split-plan", type=Path, required=True,
                     help="Frozen training / validation (gate) / benchmark (test) plan from scripts/build_split_plan.py.")
     ap.add_argument("--seed", type=int, default=None,
@@ -563,6 +566,8 @@ def _router_call_cost(model_id: str, *, input_tokens: int,
         estimate_per_thousand_labels,
     )
 
+    if on_our_own_card(model_id):
+        return {"assumed": 0.0, "bound": 0.0}
     if model_id.startswith(DECISIONS_PREFIX):
         spec = DECISIONS_MODELS.get(model_id)
         if spec is None:
@@ -1013,9 +1018,10 @@ def starting_tree(args: argparse.Namespace) -> tuple[DecisionTree | None, str]:
     if digits and (live or args.question_shape != "single") and not args.root_answers:
         routers = [m.strip() for m in args.models.split(",") if m.strip()]
         if not routers or any(m not in DECISIONS_MODELS for m in routers):
-            raise ValueError("A chat judge chooses the digit in its own pass on the starting "
-                             "question. Name that pass with --root-answers, or choose "
-                             "decisions/gpt-6-luna or decisions/gemini-decision-2.")
+            raise ValueError("A chat judge and a model on a server of your own choose the digit "
+                             "in their own pass on the starting question. Name that pass with "
+                             "--root-answers, or choose decisions/gpt-6-luna or "
+                             "decisions/gemini-decision-2.")
     offline_start = (args.stump_label is not None or args.binary_stump_bootstrap
                      or args.simulate_accuracy is not None)
     if live and offline_start:
@@ -1093,9 +1099,14 @@ def main(argv: list[str] | None = None) -> int:
     if not models:
         print(f"{tag} --models is empty", file=sys.stderr)
         return 2
-    unknown = [m for m in models if m not in set(known_router_ids())]
+    unknown = [m for m in models if m not in set(known_router_ids()) and not is_decision_model(m)]
     if unknown:
         print(f"{tag} unknown router id(s): {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    ours = [m for m in models if m.startswith(LOCAL_PREFIX)]
+    if ours and args.question_shape != "alone":
+        print(f"{tag} {', '.join(ours)}: a Decisions model on a server of your own reads a tree "
+              "with --question-shape alone", file=sys.stderr)
         return 2
     if args.drafter_context is None:
         args.drafter_context = exp.default_drafter_context(args.drafter_model)

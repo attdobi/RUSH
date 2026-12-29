@@ -95,7 +95,7 @@ from pipeline.policy_diff import (  # noqa: E402
     reject_proposal,
 )
 from pipeline.providers import anthropic_files, decisions, kg_label, retries  # noqa: E402
-from pipeline.providers.registry import limit_on_record, local_reasoning_default  # noqa: E402
+from pipeline.providers.registry import local_reasoning_default, own_card_on_record  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION, reads_alone  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.stored_answers import given_up, in_words  # noqa: E402
@@ -1690,7 +1690,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
-        **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(models),
+        **anthropic_files.on_record(), **kg_label.order_on_record(), **own_card_on_record(models),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
