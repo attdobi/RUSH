@@ -27,7 +27,7 @@ Picture a social platform that shows millions of images a day. Some break the ru
 RUSH compares two forms with a starting point that has no rules at all.
 
 - **The simple question.** One sentence, such as "Is this image AI-generated?" It is the score to beat.
-- **A knowledge graph.** Linked rules that a model reads together and applies freely.
+- **A knowledge graph.** A policy document: the rules and relationships needed for high decision quality. It serves as the prompt, for an AI or for a person.
 - **A decision tree.** Yes or no questions in a fixed order. It is more predictable, and it can run through the Decisions APIs from OpenAI and Google, which answer with a probability.
 
 ### How the graph differs from the tree
@@ -149,7 +149,7 @@ On December 24, 2026, GPT-6 Luna read 8,500 official MNIST test digits that no R
 | Prompt optimization | Improving the written instructions an AI model reads, while the model stays the same. |
 | Fine-tuning | Retraining a model so its internal numbers change. RUSH does not do this. |
 | Active learning | Asking experts to label only the hardest cases, because those teach the most. |
-| Knowledge graph | The policy as one page of linked rules, sometimes with labeled examples. The model reads all of it at once, applies what fits and answers once. [Next to the tree](#how-the-graph-differs-from-the-tree) |
+| Knowledge graph | A policy document that serves as the prompt, for an AI or for a person: the rules and relationships needed for high decision quality, sometimes with labeled examples. The model reads all of it at once, applies what fits and answers once. [Next to the tree](#how-the-graph-differs-from-the-tree) |
 | Decision tree | The policy as yes or no questions, asked one at a time. Each answer picks the next question. [Next to the graph](#how-the-graph-differs-from-the-tree) |
 | Golden set | Examples that experts have labeled yes or no. They are the ground truth. The current tests use public image sets that come with labels. |
 | Cold start | Starting a run from scratch: one simple question, no rules and nothing carried over from earlier runs. |

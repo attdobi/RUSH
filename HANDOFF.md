@@ -1966,7 +1966,7 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - *One judge learned alone.* With one judge there is no majority vote.
 - *Since 28 December the whole graph was no longer the prompt.* First a judge got only the lines for one pair of digits. Later it got each finding in a request of its own, and a program decided from the answers. December's graphs still went along whole.
 
-**What the owner decided on 29 December,** now [rules 9 to 12 for every experiment](docs/COORDINATION.md#agreed-loop):
+**What the owner decided on 29 December,** now [rules 9 to 13 for every experiment](docs/COORDINATION.md#agreed-loop). Later the same day the owner made point 3 more precise and chose who labels: [the graph is a policy document](#policy-document).
 
 1. *Growth goes back to the loop with small batches,* for the graph and for the tree, on digits and on photos, each as a study of its own.
 2. *Before that, one growth that writes everything in one go after the labeling is finished once.* The owner calls it post-labeling bulk growth. It is a design of its own, and its result is never mixed with one of the loop.
@@ -2012,3 +2012,27 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - The release that waits for the owner's yes was built before this change and does not contain it. The pages change only for a graph with themes, and there is none yet.
 - Whether a real writer uses all three kinds of change, and whether the judges read exceptions as meant, only a real run can show. With 20 photos a round a batch holds few real photos that a rule flags by mistake, so expect more findings than exceptions.
 
+
+### 29 December 2026 · The graph is a policy document, and one judge labels in the next loop
+
+<a id="policy-document"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. No model was asked and nothing was paid.
+
+**What a knowledge graph is, in the owner's words:** "a knowledge graph is just a policy document and that serves as a prompt for the AI or human brains. The rules and relationships needed for high decision quality."
+
+**What follows from it,** now in [rules 11 and 13 for every experiment](docs/COORDINATION.md#policy-document):
+
+1. *With the graph there is one request and one decision,* with the full graph as the prompt. Nothing is asked first, and the prompt doesn't tell the judge to answer and then to check itself with the graph.
+2. *The tree is walked with simple questions,* each a request of its own with few input tokens, until a decision is made.
+3. *No router for now.* Picking a part of the graph to save input tokens is a later step.
+4. *Like is compared with like:* the simple question, the graph and the tree, with the same judge, the same images and the same settings.
+
+**Who labels in the next loop:** one judge in each of the two studies, without a majority vote. The agreed design has two to five judges, so this is a departure. The owner chose it before any run, and the count behind it is with the owner.
+
+**What changed in the documents.** The definition opens the parts on the graph in the [README](README.md#the-research-question-what-is-the-best-way-to-write-the-rules) and its [glossary](README.md#glossary), the [growth protocol](docs/standard-growth.md) and the rules.
+
+**Where growth stands.** The owner has seen the prompts of the bulk growth and said yes to its comparison. The Codex session runs it. It has no result yet.
+
+**Left.**
+
+- The owner's yes to the rest of the plan for the loop.
+- The loop's tree program doesn't take an open decision model as its judge yet, while the graph program does. That comes next on this branch, with made-up answers only.

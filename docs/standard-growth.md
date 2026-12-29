@@ -2,7 +2,7 @@
 
 Compare the last policy kept in a run with its own step 0 on the same development validation images. **The saved graph in Prompt lab is for inspection.** Selecting a map there cannot seed a new live run. For the code, records and settings behind this protocol, see the [technical reference](TECHNICAL-REFERENCE.md).
 
-**This loop is the agreed way to grow a graph and a tree.** Each step labels a small batch of new images with the policy that was kept last. Every departure from it is written down and needs the project owner's yes before the run ([rules 9 to 12](COORDINATION.md#agreed-loop)).
+**This loop is the agreed way to grow a graph and a tree.** Each step labels a small batch of new images with the policy that was kept last. Every departure from it is written down and needs the project owner's yes before the run ([rules 9 to 13](COORDINATION.md#agreed-loop)).
 
 This page describes the runs that start from the Run page with 80 or 200 training images. The growth studies of 22 and 23 December left this loop. They labeled all or nearly all training images first, one judge learned alone, and the checks were stricter: [how both arms grew](graph-vs-tree-rule.md#how-both-arms-grow), [what was different](../EXPERIMENTS.md#the-standard-run-and-these-runs).
 
@@ -10,7 +10,7 @@ This page describes the runs that start from the Run page with 80 or 200 trainin
 
 ## Step 0
 
-Each knowledge graph (KG) starts at `v0.0` with one task node, no edges and no visual rules. The judge sees the question plus the standard output instructions. The ten MNIST labels belong to the output format. They add no graph nodes, except in a graph [with themes](#themes).
+A knowledge graph (KG) is a policy document that serves as the prompt: the rules and relationships needed for high decision quality. Each one starts at `v0.0` with one task node, no edges and no visual rules. The judge sees the question plus the standard output instructions. The ten MNIST labels belong to the output format. They add no graph nodes, except in a graph [with themes](#themes).
 
 | Dataset | Question | First possible addition |
 | --- | --- | --- |
