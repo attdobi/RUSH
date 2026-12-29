@@ -2,9 +2,9 @@
 
 **Version 1, as it ran for the first time on 28 December 2026,** with Qwen 4 on digits: the code of commit `71c205c1`, plus [the guards](COORDINATION.md#guards-before-the-start) for failed requests. This page describes it step by step, for the graph and the tree together. It says what the code does today and proposes nothing. Where the method is known to be weak, that is marked, and [all weak points](#weak-points) stand in one list.
 
-**The method is under review. Nothing grows until the owner has settled the next one.** Its place is [at the end of this page](#new-method), and it is still empty. How other groups grow and accept rules is in [an industry review of its own](INDUSTRY-REVIEW.md).
+**This page is a record now, not the method for the next growth.** On 29 December the owner went back to the agreed loop with small batches, the [standard run](../README.md#the-standard-method-every-run-starts-cold). [Where version 1 had left that loop](#new-method) stands at the end of this page. How other groups grow and accept rules is in [an industry review of its own](INDUSTRY-REVIEW.md).
 
-[In short](#in-short) · [What goes in](#inputs) · [Before anything is learned](#before) · [One round](#round) · [Nodes, edges and splits](#nodes) · [Where the two differ](#differences) · [When growth stops](#stopping) · [The final digits](#final) · [The first run](#first-run) · [Weak points](#weak-points) · [How many validation digits one change needs](#validation-size) · [The new method](#new-method) · [In the code](#code)
+[In short](#in-short) · [What goes in](#inputs) · [Before anything is learned](#before) · [One round](#round) · [Nodes, edges and splits](#nodes) · [Where the two differ](#differences) · [When growth stops](#stopping) · [The final digits](#final) · [The first run](#first-run) · [Weak points](#weak-points) · [How many validation digits one change needs](#validation-size) · [The next growth](#new-method) · [In the code](#code)
 
 <a id="in-short"></a>
 ## In short
@@ -37,7 +37,7 @@ flowchart TD
 - **Repaired and spoiled.** Wrong answers that turn right, and right ones that turn wrong. A wrong answer that turns into another wrong one counts as neither.
 - **Place.** Where a text applies. In the graph it is a pair, in the tree a branch.
 
-The design of the next version is being written with the owner. It says *drafter* for the writer, *rule* for a text that stays, and *swap* for turning the answers of a branch around.
+Later design notes say *drafter* for the writer, *rule* for a text that stays, and *swap* for turning the answers of a branch around.
 
 <a id="inputs"></a>
 ## What goes in
@@ -330,11 +330,21 @@ These four pairs hold 119 of the 225 mistakes in reach. For the other 41 we have
 The useless text changes 2.6 answers on 8,210 digits here, as many as a line of the graph did on average.
 
 <a id="new-method"></a>
-## The new method: open
+## The next growth: back to the agreed loop
 
-> **Empty until it is settled.** The Codex session writes the core of version 2, the Claude session reviews it, and the owner decides. On 28 December the owner approved one small rehearsal on training digits, with at most $1 for the model that writes, and [it has run](../HANDOFF.md#small-rehearsal). The same day the owner agreed to read the digits in doubt again for free, in the form of the new method, and to finish the code. The test itself, and the next model, need the owner's own yes.
+> **Settled on 29 December 2026: there is no version 2 of this algorithm.** The next growth is the loop with small batches, under the [rules for every experiment](COORDINATION.md#agreed-loop), points 9 to 12. Its plan comes first and waits for the owner's yes.
 
-**What the owner has asked for so far,** 28 December 2026:
+**Where version 1 had left the loop.** It was presented as a new method, and nobody called it a departure. That was a mistake.
+
+| | The agreed loop | Version 1, 28 December |
+| --- | --- | --- |
+| Labeling | A small batch of new images in each round, with the policy that was kept last | All 18,068 training digits first, with the simple question |
+| Who labels | Several judges on every image, by majority vote | One model on our own cards |
+| What the writer sees | Mistakes and right answers of this batch, and the whole current policy | Mistakes and right answers from one half of the training digits, and only what was kept for that pair of digits |
+| What the judge gets | The image, the simple question and the whole graph. Or the questions of the tree, one at a time | Six similar labeled digits beside each digit in doubt, and only the lines of its pair. The tree in the same way |
+| What decides | Each change by itself, on validation images | All picked texts of a round together |
+
+**What the owner had asked for by 28 December 2026.** It counts for the loop as well:
 
 - More recall and fewer false alarms, both at once and said openly, for the graph and for the tree. That was the goal from the beginning.
 - One standard algorithm, the same for every model and every use case.
@@ -345,11 +355,11 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 - The graph is more than repairs. It also learns what tells two labels apart where the model is right already. It builds on the simple question and has to help.
 - The natural groups of a task are its headings. For digits these are the ten digits and what lies between them, for AI photos themes such as medical exceptions.
 - What a change may cost is a fixed number of images in 1,000, not a share. In 1,000 images of any digit, one change may cost at most 5 more misses, and the whole graph or tree at most 10. False alarms are held to a matching limit.
-- An agent plans the changes. It proposes and never approves.
+- An agent plans the changes. It proposes and never approves. A fixed program does that.
 - What each change repairs and what it spoils is looked at by itself.
 - A validation set that is big enough for that, for the graph and for the tree.
 
-**What it has to answer:**
+**Questions for the plan of the loop.** Three of them have been answered since 29 December. A graph changes what the judge reads, because the whole graph is its prompt (question 1). It goes along with every image (question 9). Graph and tree start from the simple question alone (question 10).
 
 1. What does a new node, a new edge or a split change in what the model reads?
 2. Which digits accept a change, how many does it take, and what happens to a change with too few?
@@ -362,7 +372,7 @@ The useless text changes 2.6 answers on 8,210 digits here, as many as a line of 
 9. For which answers does a line go along? Not for both kinds of its pair ([weak point 16](#one-direction)).
 10. Where do the graph and the tree start? On top of the simple question, beside similar digits, or both, each with its own comparison ([weak point 17](#late-turn)).
 
-When it is settled, version 2 goes here, and version 1 stays above as the record of the first run.
+When the owner has said yes to the plan, the steps of the loop go here. Version 1 stays above as the record of the first run.
 
 <a id="code"></a>
 ## In the code

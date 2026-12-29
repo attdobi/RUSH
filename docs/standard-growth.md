@@ -2,7 +2,9 @@
 
 Compare the last policy kept in a run with its own step 0 on the same development validation images. **The saved graph in Prompt lab is for inspection.** Selecting a map there cannot seed a new live run. For the code, records and settings behind this protocol, see the [technical reference](TECHNICAL-REFERENCE.md).
 
-This page describes the runs that start from the Run page with 80 or 200 training images. The two growth studies of 22 December use the same loop with 1,920 training and 1,000 validation images and stricter checks: [how both arms grow](graph-vs-tree-rule.md#how-both-arms-grow).
+**This loop is the agreed way to grow a graph and a tree.** Each step labels a small batch of new images with the policy that was kept last. Every departure from it is written down and needs the project owner's yes before the run ([rules 9 to 12](COORDINATION.md#agreed-loop)).
+
+This page describes the runs that start from the Run page with 80 or 200 training images. The growth studies of 22 and 23 December left this loop. They labeled all or nearly all training images first, one judge learned alone, and the checks were stricter: [how both arms grew](graph-vs-tree-rule.md#how-both-arms-grow), [what was different](../EXPERIMENTS.md#the-standard-run-and-these-runs).
 
 **One loop for every area.** An area supplies its question, its labels, its images and the rates that count. Nothing in the drafter's instructions says what to look for, and the form of a rule is the same everywhere.
 

@@ -266,7 +266,7 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 | What decides | The majority vote | Haiku's answers | No rule was tried on the vote before it was kept |
 | What a rule can be | A sentence with its exception | The same. In digit test 3 the graph could also keep labeled digits, the tree could not | Test 3 does not say which shape is better |
 | Images per request | Ten | Ten in tests 1 and 2, one in test 3 | Test 3 has its own simple question to beat, and other prices |
-| Image sets | 200 training digits in 5 steps of 40, or 80 photos in 5 steps of 16, and 200 validation images | 20,000 and 10,000 digits, 5,760 and up to 5,000 photos, all of them in every step | Gains below one point can be measured. Each step costs more |
+| Image sets | 200 training digits in 5 steps of 40, or 80 photos in 5 steps of 16, and 200 validation images | 20,000 and 10,000 digits, 5,760 and up to 5,000 photos, all of them in every step. So there were no small batches of new images | Gains below one point can be measured. Each step costs more. The runs don't show how a policy improves while new images come in |
 | Drafts | One per step and one retry, medium effort | Up to twelve at a time, at most one kept per step, high effort | More ideas tried, more money for the drafter |
 | Chance | A change must be unlikely as chance, p up to 0.10 | p up to 0.05, counted by request | Small real gains may have been refused |
 | Who walks the tree | The Decisions API, 4 levels and 16 ends | Haiku, 6 levels, up to 320 ends | Graph and tree had the same labeler |

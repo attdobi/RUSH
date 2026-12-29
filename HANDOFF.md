@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). **Before the next model, the way to grow is being settled:** [how it works today, step by step, and what is weak in it](docs/GROWTH-ALGORITHM.md). Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). **On 29 December the owner went back to the agreed loop with small batches,** and every departure from it needs the owner's yes before a run: [what was wrong, and what counts now](#agreed-loop). [How the first run on our own cards worked, and what was weak in it](docs/GROWTH-ALGORITHM.md) is a record now. Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -41,7 +41,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
-- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 December come first: the simple, generic question as the start, one method for every model, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
+- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 and 29 December come first: the simple, generic question as the start, the loop with small batches, one method for every model, every departure agreed beforehand, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
 - No paid call without the owner's word. After it, $60 a day.
 - Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
@@ -1943,7 +1943,7 @@ These three came after pull request 89, on the same branch.
 19. *The pass mark is tried before the run.* Saved answers of a better reader stand in for the signs and go through the rules as they are written. If even those don't pass, the mark is wrong, because a "no" would then say nothing about growing.
 20. *A sign has to fit many images.* A writer who sees single images easily describes one scene. So the request asks for a kind of evidence, never for the scene, the clothes or the objects of one picture. What a sign needs must be there in at least 30 of 600 practice images, counted from the picture descriptions before the first image is read.
 
-Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 are of this session. They count once the owner approves a growth that uses them. Point 18 is the owner's own rule.
+Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 are of this session. They count once the owner approves a growth that uses them. Point 18 is the owner's own rule. **On 29 December the owner decided against points 8 to 10:** [the whole graph is the prompt, and nothing is added up](#agreed-loop).
 
 **Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
 
@@ -1955,3 +1955,32 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - Two of these models have also read the practice digits with the simple question, for $0, on the owner's word to the Codex session. The run asked whether a better reader is worth more than a grown structure on digits too, and whether enough mistakes are left there to learn from. The numbers that decide were written down before this session had seen an answer. Both sessions counted the answers with the same numbers, and the results are with the owner.
 - What comes after these two models is the owner's choice.
 - The commits under [the entry above](#decision-model-read) still wait for the next release.
+
+### 29 December 2026 · Back to the agreed loop with small batches
+
+<a id="agreed-loop"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The mistake.** The growths since the afternoon of 22 December had left the agreed loop with small batches, and none of them said so beforehand. The README describes that loop as the [standard run](README.md#the-standard-method-every-run-starts-cold). The owner noticed it on 29 December. Three things had changed one after the other:
+
+- *All or nearly all images were labeled first.* The graph or the tree was written afterwards, so no batch was labeled with what the batch before had taught.
+- *One judge learned alone.* With one judge there is no majority vote.
+- *Since 28 December the whole graph was no longer the prompt.* First a judge got only the lines for one pair of digits. Later it got each finding in a request of its own, and a program decided from the answers. December's graphs still went along whole.
+
+**What the owner decided on 29 December,** now [rules 9 to 12 for every experiment](docs/COORDINATION.md#agreed-loop):
+
+1. *Growth goes back to the loop with small batches,* for the graph and for the tree, on digits and on photos, each as a study of its own.
+2. *Before that, one growth that writes everything in one go after the labeling is finished once.* The owner calls it post-labeling bulk growth. It is a design of its own, and its result is never mixed with one of the loop.
+3. *The whole graph is the prompt, and the judge decides itself.* Only to save cost may a router first pick a part of the graph. *A tree is walked,* question by question, and the end of the path is the label.
+4. *"Majority vote"* is said only of several judges on the same image.
+5. *Every plan opens with what differs from the agreed design.* A departure waits for the owner's yes, also a free one.
+
+**What this replaces.** Points 8 to 10 of [the entry before this one](#decision-model-grown), on signs that a program adds up, no longer hold. [The page on the first algorithm](docs/GROWTH-ALGORITHM.md) is a record now, with a table of [where that run had left the loop](docs/GROWTH-ALGORITHM.md#new-method), and there won't be a second version of it. The README, the [growth protocol](docs/standard-growth.md) and the [table of December's differences](EXPERIMENTS.md#the-standard-run-and-these-runs) now say that the loop works with small batches and that December's studies did not.
+
+**Where growth stands.** The small growth on photos named above has ended, and its result is with the owner. After it a first graph was written in one go. The owner stopped its reading, because the run had left the loop without saying so. The bulk growth of point 2 has a graph and a tree, and its prompts wait for the owner's look. Neither has a result. The Codex session runs it.
+
+**Left.**
+
+- The owner's look at the prompts of the bulk growth. No photo is read before that.
+- The plan for the loop, for digits and for photos apart. The owner chooses who labels: one judge on our own cards, or several with a majority vote. The plan has to say how many validation images are enough to judge a single rule. 200 were too few.
+- The drivers of the loop are in the repository: `scripts/run_experiment.py` for the graph and `scripts/run_tree_experiment.py` for the tree, with `--batch-n` for the images of a round and `--k-max` for the rounds. Whether they run with a judge on our own cards and small batches as they are has to be rehearsed first, without a model call.
+- Everything else under [the entry before this one](#decision-model-grown).
