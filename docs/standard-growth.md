@@ -83,7 +83,7 @@ The estimate makes no model calls. Live growth requires the existing spend flags
 <a id="before-the-freeze"></a>
 ## Before the rules of a growth are frozen
 
-Sizes, limits and what the writer gets to see decide how much can change at all. If they leave no room, an empty result says nothing about graphs or trees. So these checks come before the first image is read. They use stored answers and made-up rules. No model is asked, except for the timing in the last one.
+Sizes, limits and what the writer gets to see decide how much can change at all. If they leave no room, an empty result says nothing about graphs or trees. So these checks come before the first image is read. They use stored answers and made-up rules. No model is asked, except for the timing.
 
 1. **Follow the whole course, batch after batch, with perfect rules and perfect questions.** How many changes could stay? If it is one or none, change the setup and not the judge. Each batch by itself looks better than the course, because a refusal decides what the next batch may try.
 2. **Follow it again with imperfect ones,** for example rules that repair 60 of 100 mistakes they are written for and spoil 5 of 1,000 right answers.
@@ -92,7 +92,8 @@ Sizes, limits and what the writer gets to see decide how much can change at all.
 5. **Read one complete request to the writer** and hold it against step 2 of [one KG step](#one-kg-step-with-the-default-settings). Does it say what became of up to eight earlier steps, with the reasons? How a change is judged? Which mistakes the batch holds? RUSH's own programs have `--drafter-feedback on` for this. It is the default for the graph, and a single tree needs the option. A program written for one study can lose all of it without anybody noticing.
 6. **Run the checks of form on a few real drafts.** A check that forbids an ordinary word throws good rules away, and the writer never hears why.
 7. **Ask what a change can move.** A rule that speaks for one class can find more of it. It can't clear a false alarm. That takes an exception, or a rule for the other class.
-8. **Time the slowest judge on about 20 images,** and count the passes over images that only show the curve as well.
+8. **Time the slowest judge on about 20 images,** once with the simple question and once with a rule in the prompt. A model that thinks before it answers may think much longer then. Count the passes over images that only show the curve as well.
+9. **Ask what ends the run.** An answer that can't be read counts as wrong [after one retry](TECHNICAL-REFERENCE.md#own-card-tries), and a request that never got through goes out again. Neither may end a run of many hours, or keep the next model from starting. The fastest model goes first, so that a fault in the last steps shows early.
 
 Then every difference from this page goes into the plan, with its reason ([rule 10](COORDINATION.md#agreed-loop)).
 
