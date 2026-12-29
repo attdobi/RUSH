@@ -1023,7 +1023,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
   - The drawing with every labeled digit as a node (`web/digit-web.js`) takes every node but the question for one step of the run. It would count a cluster as a step, and two rules of one step as two.
   - The pictures of a kept rule are looked up by step, as if a step could keep only one (`_kept_words` in `pipeline/web/studies.py`).
   - The download of a single step leaves the setting out (`web/audit.js`).
-- **Left.** A run with it, on the owner's word. Ideas that are not built: exceptions below a rule, headings for the judges, and a judge that reads only the rules of the clusters that fit an image.
+- **Left.** A run with it, on the owner's word. Exceptions below a rule and headings for the judges came on 29 December, [as a setting of its own](#themes-and-links). Not built: a judge that reads only the rules of the clusters that fit an image.
 
 ### 23 December 2026 · A new README, and its older sections in docs/RUN-HISTORY.md
 
@@ -1984,3 +1984,31 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - The plan for the loop, for digits and for photos apart. The owner chooses who labels: one judge on our own cards, or several with a majority vote. The plan has to say how many validation images are enough to judge a single rule. 200 were too few.
 - The drivers of the loop are in the repository: `scripts/run_experiment.py` for the graph and `scripts/run_tree_experiment.py` for the tree, with `--batch-n` for the images of a round and `--k-max` for the rounds. Whether they run with a judge on our own cards and small batches as they are has to be rehearsed first, without a model call.
 - Everything else under [the entry before this one](#decision-model-grown).
+
+### 29 December 2026 · The graph can grow themes and links, and the loop is rehearsed with small batches
+
+<a id="themes-and-links"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked and nothing was paid. Nothing is live, and no real run has used it.
+
+**Why.** The agreed design describes the graph as themes, the findings under them, and the links between them, such as exceptions. Each change has to be a node, a link, or the split of a node in two. The program hung every rule right under the question, without links.
+
+**What is built.** `--themes` for `scripts/run_experiment.py`, off by default. A step makes one change, and the writer says which: a finding under a theme, an exception to a finding, or a split. The judges read the simple question and then the whole graph, theme by theme, with no other sentence, so an empty graph is exactly the baseline. [How it works](docs/TECHNICAL-REFERENCE.md#themes). It is also in the [growth protocol](docs/standard-growth.md#themes). Without the setting a run asks, checks and stores what it did before.
+
+- `pipeline/experiment/graph_themes.py` is new: the writer's instructions, the check of a reply, and the files of a change.
+- `kg_label.py` sorts the judges' text, `draft_validation.py` and `start_empty.py` allow the nodes, `rule_clusters.py` lends its form of a file, and `rule_writer.py` has its instructions in two parts, word for word as before.
+- `learned_from_edit` in `pipeline/experiment/__init__.py` leaves the headings out, so the site counts rules. `_kept_words` in `pipeline/web/studies.py` lists a rule once, with the text that it has now.
+- `web/policy-graph.js`, `policy.css` and `graph-glow.css`: a theme is a grey node with its name, also on a phone. An exception hangs from the rule that it limits. The list "What the judges read" has the order of their text. The 11 stored graphs are drawn exactly as before, on a wide screen and on a phone.
+
+**Rehearsed with small batches,** both programs, one judge under a name from the registry and made-up answers: ten rounds with 20 photos each, and for the graph also with 100 digits each. Both run as they are. So the point under [the entry before this one](#agreed-loop) is done. Two things came out that the plan has to settle:
+
+- *The tree's check is much stricter than the graph's.* Before validation a question has to beat chance on the training images. With small batches that stops most good questions: of 100 made-up ones that set 2% of all images right and spoil 0.4%, 42 got through after 100 photos. The graph's rule only has to set more right than it spoils there, and 90 got through. With `--examples-per-class 10 --chance-alpha 0 --min-leaf 1 --min-gain 0` the tree gets the graph's check. That is a departure from the agreed design, so it needs the owner's yes.
+- *200 validation images are too few to judge one rule.* The same good rule is kept in 35 of 100 cases with 200 images, in 78 with 600 and in 90 with 1,000. A rule that does nothing passes in 1 to 7 of 100 at every size.
+
+**Tests.** `tests/test_graph_themes.py` (44) and `tests/graph-themes.test.cjs` (4) are new. The whole suite passes: 3,467 Python tests and 360 page tests.
+
+**Left.**
+
+- The owner's yes to the plan for the loop. A draft is with the owner, for digits and for photos apart. It opens with what differs from the agreed design.
+- After that yes, a study with these steps in `scripts/studies.json`, so that the run starts from the site and is on record there.
+- The release that waits for the owner's yes was built before this change and does not contain it. The pages change only for a graph with themes, and there is none yet.
+- Whether a real writer uses all three kinds of change, and whether the judges read exceptions as meant, only a real run can show. With 20 photos a round a batch holds few real photos that a rule flags by mistake, so expect more findings than exceptions.
+
