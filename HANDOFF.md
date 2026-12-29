@@ -2078,3 +2078,20 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 
 - Pictures before and after with the site's own trees, then the owner's yes, as for every release.
 - For both plots: the same path on images that never decide about a change. The plan for the loop has to say which images those are.
+
+### 29 December 2026 · Every model runs on every golden set
+
+<a id="every-model-every-set"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**What was wrong.** The plan for the loop with small batches had one model for each golden set, the better or the faster one. Both sessions had planned it like that. The owner stopped it before any run: without the other model on the same images there is no control. The model and the images would have changed together, so nobody could have said where a difference comes from.
+
+**The rule,** now [rule 14 for every experiment](docs/COORDINATION.md#every-model-every-set): every model runs on every golden set. Within a set only the model changes. The images, the batches and their order, the writer, the limits and the number of rounds stay the same. Each model is compared with its own simple question, and gains are compared after the same batch.
+
+"One judge labels", as an [earlier entry](#policy-document) says, means that a run takes no vote. It doesn't mean one model for each set.
+
+**Where growth stands.** The growth that wrote everything in one go is finished, and its result is with the owner. The loop with small batches runs since 29 December, in a program of the Codex session and not in RUSH's own.
+
+**Left.**
+
+- Count each run of the loop again when it closes.
+- For RUSH's own programs: after every round, recall and FPR on images that never decide about a change, beside the rule, link or question that was added. They can't read such images yet.
