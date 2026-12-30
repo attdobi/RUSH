@@ -2141,3 +2141,15 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** RUSH's own writer has room for both sides of a rule (`pipeline/experiment/rule_writer.py`). A program written for one study may not.
 
 **Left.** The same as in the [entry before](#top-left-is-best).
+
+### 30 December 2026 · Before a growth is frozen: ask where a rule applies
+
+<a id="where-a-rule-applies"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** The judge reads the whole graph with every image, so it also reads a rule beside images that the rule has nothing to say about. The two digit rules of 23 December cost a few right answers at almost every digit they are not about.
+
+**What is new** in [the checks before a freeze](docs/standard-growth.md#before-the-freeze): a twelfth check. A rule has to say which images it is for, and what holds for all others. Answers broken outside its own classes are counted by themselves.
+
+**Good to know.** The judges on our own cards have read the [control](#control-known-to-help) by now, on digits. The counts are in the private experiment log and come here once the owner has reviewed them, so nobody has to read it again.
+
+**Left.** The same as in the entry on [recall and false positives](#top-left-is-best), and those counts.
