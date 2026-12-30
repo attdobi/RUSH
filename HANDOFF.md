@@ -2126,3 +2126,18 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Checked** with the records of [both rehearsals](#loop-on-own-cards): graph and tree, digits and photos, the light and the dark theme, a wide screen and a phone. No page error, and nothing runs off the side. All 47 tables of the archive were measured on a phone and a tablet. Summary, the review queue and the table of runs look the same as before, pixel by pixel.
 
 **Left.** A release with pictures before and after, and the owner's yes to it.
+
+### 30 December 2026 · Before a growth is frozen: a control that is known to help
+
+<a id="control-known-to-help"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** A graph can stay empty because its rules are bad, or because the judge can't use a rule's text. Without a graph that is known to help, nobody can tell the two apart.
+
+**What is new** in [the checks before a freeze](docs/standard-growth.md#before-the-freeze):
+
+- An eleventh check: a judge that has never read a helpful graph reads one first. For digits it is the graph of the third round of 23 December. AI photos have none yet.
+- Check 6 asks for more: a rule that has worked before has to get through the writer's answer form. The digit rules that stayed in December say when to choose the one digit and when to keep the other.
+
+**Good to know.** RUSH's own writer has room for both sides of a rule (`pipeline/experiment/rule_writer.py`). A program written for one study may not.
+
+**Left.** The same as in the [entry before](#top-left-is-best).
