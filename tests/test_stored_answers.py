@@ -14,6 +14,7 @@ from scripts import run_bulk_labeling, run_experiment
 from tests.test_runner_batch import SAMPLES, _read_jsonl
 
 SONNET, HAIKU = "anthropic/claude-sonnet-5-6-low", "anthropic/claude-haiku-5-5-low"
+FLASH = "google/gemini-3.5-flash-lite"
 
 
 @pytest.fixture
@@ -79,6 +80,17 @@ def test_answers_to_another_question_are_refused(read):
     # The images of a shared request change each other's answers, so these do not stand for single ones.
     with pytest.raises(ValueError, match="one image per request"):
         read(SAMPLES[:2], stored_answers=[first], batch_size=2)
+
+
+def test_googles_answers_from_before_the_system_text_are_refused(read):
+    first, before, _ = read(SAMPLES[:2], models=[HAIKU, FLASH])
+    assert before["google_system_text"] and "google_system_text" not in read(SAMPLES[:2])[1]
+    assert "google_system_text" not in read(SAMPLES[:2], models=[HAIKU, FLASH], batch_size=2)[1]
+    assert read(SAMPLES[:2], models=[HAIKU, FLASH], stored_answers=[first])[2] == []
+    del before["google_system_text"]
+    (first.parent / "run_manifest.json").write_text(json.dumps(before))
+    with pytest.raises(ValueError, match="given with another google_system_text"):
+        read(SAMPLES[:2], models=[HAIKU, FLASH], stored_answers=[first])
 
 
 def test_the_graph_arm_hands_each_reading_to_the_judges(monkeypatch, tmp_path):

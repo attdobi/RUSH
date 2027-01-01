@@ -169,6 +169,10 @@
         "additionalProperties": false
       }
     },
+    "google_system_text": {
+      "const": true,
+      "description": "Google's models got the fixed instruction as the system text and not behind the picture, in requests with one image (pipeline/providers/gemini_client.py)."
+    },
     "half_price": {
       "type": "object",
       "required": ["batches", "requests", "answered", "waited_s"],

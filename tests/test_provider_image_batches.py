@@ -69,7 +69,7 @@ def _mock_client(model, body, *, echo="", structured=False):
     """Simulate real usage conventions, including Gemini's separately billed thoughts."""
     text = body if isinstance(body, str) else json.dumps(body)
     send = Mock()
-    if model == LUNA:
+    if model.startswith("openai/"):
         sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=send)))
         response = SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=text), finish_reason="stop")],
@@ -78,7 +78,7 @@ def _mock_client(model, body, *, echo="", structured=False):
                 prompt_tokens_details=SimpleNamespace(cached_tokens=READS, cache_write_tokens=WRITES),
             ),
         )
-    elif model == HAIKU:
+    elif model.startswith("anthropic/"):
         sdk = SimpleNamespace(messages=SimpleNamespace(create=send))
         response = SimpleNamespace(
             content=[SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
@@ -124,7 +124,7 @@ def _assert_accounting(model, results):
 
 
 def _blocks(model, params):
-    return params["contents"][0]["parts"] if model == FLASH else params["messages"][-1]["content"]
+    return params["contents"][0]["parts"] if model.startswith("google/") else params["messages"][-1]["content"]
 
 
 @pytest.mark.parametrize("size", [10, 20])

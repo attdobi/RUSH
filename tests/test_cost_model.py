@@ -88,6 +88,9 @@ _TARGETS = {
     "google/gemini-3.8-flash-low": 7.3125 if P.PRICING_VERSION == "2026-12-18" else 14.625,
     "google/gemini-4-neon-medium": 36.75,
     "google/gemini-4-carbon-medium": 49.0,
+    "openai/gpt-6.3-astra-low": 78.0,
+    "anthropic/claude-fable-5-2-low": 78.0,
+    "google/gemini-4-carbon-low": 39.0,
 }
 
 

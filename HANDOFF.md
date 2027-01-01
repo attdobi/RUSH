@@ -2153,3 +2153,20 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** The judges on our own cards have read the [control](#control-known-to-help) by now, on digits. The counts are in the private experiment log and come here once the owner has reviewed them, so nobody has to read it again.
 
 **Left.** The same as in the entry on [recall and false positives](#top-left-is-best), and those counts.
+
+### 31 December 2026 · One request for a single image, at every provider
+
+<a id="one-request-for-a-single-image"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked.
+
+**Why.** The baseline is one request for every model. With one image per request Google's models got the same words in another order: the fixed instruction stood after the image, in one text with the question.
+
+**What is new:**
+
+- Google's client sends the fixed instruction as the system text when a request holds one image (`batch_label` in `pipeline/providers/gemini_client.py`). Requests with several images are unchanged.
+- A test compares the one-image request of seven models from three providers with the text in `pipeline/providers/kg_label.py`, for digits and for AI photos (`tests/test_example_pictures.py`).
+- The record of such a run says `google_system_text`. Older answers of Google's models to single images are not taken over as [stored answers](docs/TECHNICAL-REFERENCE.md#studies), because they belong to the older form.
+- Three new entries in the registry, at the lowest level of thinking: `anthropic/claude-fable-5-2-low`, `openai/gpt-6.3-astra-low` and `google/gemini-4-carbon-low`. They are there to read single images beside the cheap and the local judges, and they are [not in the pickers](docs/model-check.md#what-changed-in-the-catalog).
+
+**Good to know.** Older one-image readings by Google's models had the same words and keep their numbers. Name the form beside them.
+
+**Left.** A first real call with each of the three new entries. Otherwise the same as in the entry on [recall and false positives](#top-left-is-best): a release with pictures before and after, and the owner's yes to it.

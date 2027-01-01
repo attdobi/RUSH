@@ -95,7 +95,7 @@ DEFAULT_PROMPT_VERSION = "v0.1"
 
 # What a run must have in common with an earlier one to take its answers over.
 ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run",
-               "max_tokens", "own_models", "parts")
+               "max_tokens", "own_models", "parts", "google_system_text")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -645,6 +645,9 @@ def _initial_manifest(
         },
         "dry_run": dry_run,
         **own_card_on_record(m.model_id for m in models),
+        # Until 31 December 2026 Google's models got the fixed instruction behind a single picture, with the question.
+        **({"google_system_text": True} if picture_first(batch_size, prompt_version, area)
+           and any(m.model_id.startswith("google/") for m in models) else {}),
     }
     if split is not None:
         manifest["split"] = split

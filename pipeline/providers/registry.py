@@ -486,6 +486,33 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         phase=1,
         params={"max_tokens": 3000, "thinking_effort": "low", "request_timeout_s": 60.0},
     ),
+    # The strongest model of each provider at its lowest level, to read single images beside the
+    # cheap and the local judges. None of the three can switch thinking off. Not in the pickers.
+    "anthropic/claude-fable-5-2-low": ModelSpec(
+        model_id="anthropic/claude-fable-5-2-low",
+        provider="anthropic",
+        provider_model_name="claude-fable-5-2",
+        phase=1,
+        params={"max_tokens": 3000, "thinking_effort": "low", "request_timeout_s": 60.0},
+    ),
+    "openai/gpt-6.3-astra-low": ModelSpec(
+        model_id="openai/gpt-6.3-astra-low",
+        provider="openai",
+        provider_model_name="gpt-6.3-astra",
+        phase=1,
+        params={"reasoning_effort": "low", "max_completion_tokens": 4000},
+    ),
+    "google/gemini-4-carbon-low": ModelSpec(
+        model_id="google/gemini-4-carbon-low",
+        provider="gemini",
+        provider_model_name="gemini-4-carbon",
+        phase=1,
+        params={
+            "max_output_tokens": GEMINI_4_OUTPUT_TOKENS,
+            "thinking_config": {"thinking_level": "LOW"},
+            "http_options": {"extra_body": {"cacheControl": {"mode": "OFF"}}},
+        },
+    ),
     "google/gemini-3.5-flash-lite": ModelSpec(
         model_id="google/gemini-3.5-flash-lite",
         provider="gemini",
