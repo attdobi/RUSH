@@ -2186,3 +2186,18 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** Readings from before the rule keep the level they had, and the level stands beside them. Inkling 2 Mini has a setting "none", but it still thinks with it, and [even more than on low](docs/runbook-tree-vs-graph.md). So it runs on low.
 
 **Left.** The same as in the [entry before](#one-request-for-a-single-image).
+
+### 1 January 2027 · Half price at Google too, and Haiku with thinking off
+
+<a id="half-price-at-google"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Tested with a made-up server. No model was asked.
+
+**Why.** A reading that can wait should cost half at every provider that offers it. And a [baseline](docs/COORDINATION.md#baseline-request) asks without thinking, but Haiku 5.5 had no entry for that.
+
+**What is new:**
+
+- `run_bulk_labeling.py --half-price` also takes a run of Google's models alone. They answer on Google's flex tier ([how it works](docs/TECHNICAL-REFERENCE.md#half-price-google)). The request is the same, with one more field for the tier. Only an answer that Google itself marks as flex is booked at half price.
+- `anthropic/claude-haiku-5-5-none` in the registry: Haiku with thinking off, otherwise like the low entry. `openai/gpt-6-luna-none` was there already. Both get the same one-image request as the other models (`tests/test_example_pictures.py`).
+
+**Good to know.** OpenAI offers GPT-6.3 Astra at half price only in batches, not on a flex tier. That isn't built. A time from a flex run holds the waiting, so it says nothing about a model's speed.
+
+**Left.** The first real run on the flex tier should be small. Check in its manifest that every answer came from `flex`, and then on Google's bill that it cost half. The name of the tier comes in the header `x-gemini-service-tier`, which Google describes for its priority tier. If it is missing, every answer is booked at the usual price and the run stops after about 20. Otherwise the same as in the [entry of 31 December](#one-request-for-a-single-image).

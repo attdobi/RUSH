@@ -72,7 +72,8 @@ def _said(model, params):
 
 
 @pytest.mark.parametrize("model", ["anthropic/claude-fable-5-2-low", "anthropic/claude-opus-5-6-low",
-                                   "openai/gpt-6.3-astra-low", "google/gemini-4-carbon-low", HAIKU, LUNA, FLASH])
+                                   "openai/gpt-6.3-astra-low", "google/gemini-4-carbon-low", HAIKU, LUNA, FLASH,
+                                   "anthropic/claude-haiku-5-5-none", "openai/gpt-6-luna-none"])
 @pytest.mark.parametrize("ontology", [MNIST_ONTOLOGY, GENAI_ONTOLOGY], ids=["mnist", "genai"])
 def test_a_single_image_gets_the_same_request_at_every_provider(tmp_path, model, ontology):
     """The baseline: the fixed instruction as the system text, one image, then the question, word for word."""
@@ -88,6 +89,9 @@ def test_a_single_image_gets_the_same_request_at_every_provider(tmp_path, model,
     assert _said(model, params) == ["IMAGE 1 image_id=img001", "picture", question]
     assert {"anthropic": lambda: params["system"], "openai": lambda: params["messages"][0]["content"],
             "google": lambda: params["config"]["system_instruction"]}[model.partition("/")[0]]() == system
+    if model.endswith("-none"):
+        # Thinking is off wherever a model lets us. Claude thinks unless it is told not to.
+        assert params.get("reasoning_effort", params.get("thinking")) in ("none", {"type": "disabled"})
 
 
 @pytest.mark.parametrize("model", [LUNA, FLASH, HAIKU])

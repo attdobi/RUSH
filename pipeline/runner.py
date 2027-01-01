@@ -899,7 +899,8 @@ def run_labeling(
     Each image needs a request of its own, because the images of a shared one change each other's answers.
 
     ``half_price``: what the manifest says about the batches that the clients of this run have their answers from
-    (:mod:`pipeline.providers.anthropic_batches`).
+    (:mod:`pipeline.providers.anthropic_batches`), or about Google's tier (:class:`.gemini_client.Flex`), which
+    counts in it until the run has ended.
 
     ``parts``: a file that says which labeled pictures and lines go along with each image, behind those of the
     policy (:mod:`pipeline.experiment.look_again`). The run keeps a copy.

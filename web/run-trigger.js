@@ -119,6 +119,7 @@
     "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
+    "anthropic/claude-haiku-5-5-none": {"input": 0.1, "output": 0.5},
     "anthropic/claude-opus-4-6": {"input": 5.0, "output": 25.0},
     "anthropic/claude-opus-4-7": {"input": 5.0, "output": 25.0},
     "anthropic/claude-opus-5-5-medium": {"input": 4.0, "output": 20.0},
@@ -172,6 +173,7 @@
   };
   const LONG_RATES = {
     "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
+    "anthropic/claude-haiku-5-5-none": {"limit": 100000, "input": 0.5, "output": 2.5},
     "google/gemini-3.1-pro-preview": {"limit": 200000, "input": 4.0, "output": 18.0},
     "openai/gpt-5.5": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-high": {"limit": 272000, "input": 10.0, "output": 45.0},

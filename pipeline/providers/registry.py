@@ -457,6 +457,15 @@ MODEL_REGISTRY: Final[dict[str, ModelSpec]] = {
         # Ten images take it 2 to 18 seconds. A request that hangs holds up a whole pass.
         params={"max_tokens": 2000, "thinking_effort": "low", "request_timeout_s": 45.0},
     ),
+    # The same with thinking off, for a baseline (docs/COORDINATION.md#baseline-request). Not in the pickers.
+    "anthropic/claude-haiku-5-5-none": ModelSpec(
+        model_id="anthropic/claude-haiku-5-5-none",
+        provider="anthropic",
+        provider_model_name="claude-haiku-5-5",
+        phase=2,
+        params={"max_tokens": 2000, "thinking": {"type": "disabled"}, "output_config": {"effort": "low"},
+                "request_timeout_s": 45.0},
+    ),
     "anthropic/claude-sonnet-5-5-medium": ModelSpec(
         model_id="anthropic/claude-sonnet-5-5-medium",
         provider="anthropic",
@@ -801,6 +810,7 @@ def build_client(
     client: Any | None = None,
     reasoning_effort: str | None = None,
     local_reasoning_on: bool | str | None = None,
+    flex: Any | None = None,
 ) -> LabelClient:
     """Construct a configured :class:`LabelClient` for ``model_id``.
 
@@ -822,6 +832,8 @@ def build_client(
             budget; ``True`` overrides local registry defaults to enable
             thinking with enough headroom for visible JSON; a string from
             :data:`LOCAL_REASONING_EFFORTS` sends that effort as is.
+        flex: Half price for a run that can wait, Google's models only
+            (:class:`pipeline.providers.gemini_client.Flex`).
 
     Returns:
         A ready-to-call :class:`LabelClient` instance.
@@ -892,6 +904,7 @@ def build_client(
 
     if spec.provider == "gemini":
         from pipeline.providers.gemini_client import (
+            FLEX_TIMEOUT_S,
             GeminiClient,
             GeminiClientConfig,
         )
@@ -903,8 +916,9 @@ def build_client(
             thinking_budget_tokens=thinking_budget_tokens,
             max_output_tokens=max_output_tokens,
             extra_params=params,
+            **({"request_timeout_s": FLEX_TIMEOUT_S} if flex else {}),
         )
-        return GeminiClient(config=config, client=client)
+        return GeminiClient(config=config, client=client, flex=flex)
 
     if spec.provider == "local":
         # Local OpenAI-compatible endpoint (LM Studio). Reuse OpenAIClient with

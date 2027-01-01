@@ -19,6 +19,7 @@ import copy
 import logging
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -53,8 +54,8 @@ from pipeline.providers.base import (
     strip_image_bytes,
 )
 from pipeline.providers.ontology import GENAI_ONTOLOGY, Ontology, get_ontology
-from pipeline.providers.pricing import compute_call_cost
-from pipeline.providers.retries import retry_call
+from pipeline.providers.pricing import BATCH_FACTOR, compute_call_cost
+from pipeline.providers.retries import DEFAULT_POLICY, RetryPolicy, retry_call
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,13 @@ DEFAULT_USER_PROMPT = LABELING_USER_INSTRUCTIONS
 USER_INSTRUCTIONS = DEFAULT_USER_PROMPT
 # Ceiling for a batch's scaled output cap (same as the OpenAI batch path).
 BATCH_OUTPUT_CEILING = 32_000
+# The flex tier answers at half price, mostly within 15 minutes. When it has no room, it says so with a 503, and
+# that can last. https://aistudio.google.com/docs/flex-inference
+FLEX, FLEX_TIMEOUT_S = "flex", 900.0
+FLEX_PATIENCE = RetryPolicy(max_attempts=7, base_delay_s=10.0, cap_delay_s=120.0)
+# A model that is not on this tier can answer at the usual price. More such answers than this number, or this share,
+# are no exception, and the run asks no further.
+FEW, FEW_SHARE = 20, 0.05
 
 
 @dataclass(frozen=True)
@@ -93,6 +101,38 @@ def _retry_delay_from_details(details: Any) -> float | None:
     return None
 
 
+class NotAtHalfPrice(ProviderError):
+    """Google keeps answering at the usual price, although the requests ask for half price."""
+
+
+class Flex:
+    """Half price for the requests of one run that can wait. With every answer Google names the tier it came from.
+
+    ``record`` is what the manifest of the run says about this. It counts on while the run lasts.
+    """
+
+    def __init__(self) -> None:
+        self.record: dict[str, Any] = {"tier": FLEX, "answered_on": {}}
+        self._tiers: Counter[str] = Counter()
+        self._lock = threading.Lock()
+
+    def check(self) -> None:
+        """Before every request."""
+        with self._lock:
+            answers = self._tiers.total()
+            if answers - self._tiers[FLEX] > max(FEW, FEW_SHARE * answers):
+                raise NotAtHalfPrice(f"answered on: {dict(self._tiers)}")
+
+    def took(self, response: Any) -> bool:
+        """Count an answer. True if it came at half price."""
+        headers = getattr(getattr(response, "sdk_http_response", None), "headers", None) or {}
+        tier = str(headers.get("x-gemini-service-tier") or "not named").lower()
+        with self._lock:
+            self._tiers[tier] += 1
+            self.record["answered_on"] = dict(self._tiers)
+        return tier == FLEX
+
+
 class GeminiClient(LabelClient):
     """Vision-capable Gemini client.
 
@@ -107,10 +147,12 @@ class GeminiClient(LabelClient):
         *,
         config: GeminiClientConfig,
         client: Any | None = None,
+        flex: Flex | None = None,
     ) -> None:
         super().__init__(config=config)
         self.config: GeminiClientConfig = config
         self._client = client
+        self._flex = flex
         # One client per GeminiClient, built once even when several worker
         # threads make their first call together: without the lock each built
         # its own, and a replaced one could be closed by its finalizer while
@@ -448,10 +490,14 @@ class GeminiClient(LabelClient):
             api_params["config"]["max_output_tokens"] = min(
                 cap * len(requests), BATCH_OUTPUT_CEILING
             )
+        if self._flex:
+            api_params["config"]["service_tier"] = FLEX
 
         attempts_holder = {"n": 0}
 
         def _do_call() -> Any:
+            if self._flex:
+                self._flex.check()
             attempts_holder["n"] += 1
             client = self._ensure_client()
             return client.models.generate_content(**api_params)
@@ -462,6 +508,7 @@ class GeminiClient(LabelClient):
                 _do_call,
                 is_retryable=self._is_retryable,
                 extract_retry_after=self._retry_after,
+                policy=FLEX_PATIENCE if self._flex else DEFAULT_POLICY,
                 label="gemini.generate_content.batch",
             )
         except BaseException as exc:  # noqa: BLE001
@@ -509,7 +556,8 @@ class GeminiClient(LabelClient):
             raw_payload.update(self._failure(response, self._extract_text(response)))
         return batch_results(requests, prepared_images, ontology, items, raw_payload,
                              elapsed=elapsed, attempts=attempts_holder["n"],
-                             inputs=input_tokens, outputs=output_tokens, cached=cached_tokens)
+                             inputs=input_tokens, outputs=output_tokens, cached=cached_tokens,
+                             **({"price_factor": BATCH_FACTOR} if self._flex and self._flex.took(response) else {}))
 
     # ------------------------------------------------------------------
     # Response helpers

@@ -468,6 +468,13 @@ The drafter may use up to 25,000 tokens for one reply, reasoning included, so a 
 - **Costs come late.** They are on record once the answers are in, so the day's limit does not see an open batch. All readings of a final reading or a judges' step therefore have to fit under the limit together, by a careful guess (`judge_pass.half_price_usd`), before the first one is sent.
 - **What it is not for.** Growth, which needs an answer before the next question. A few missing answers, which are asked for at the usual price. Graphs with labeled pictures, because those are cheap through the cache, and in a batch a request finds it only in 30 to 98% of cases, says Anthropic. For the same reason such a run keeps no photo in the cache, and what all its requests share only for five minutes at a time.
 
+<a id="half-price-google"></a>**Half price for Google's readings that can wait.** Google answers at half price on its [flex tier](https://aistudio.google.com/docs/flex-inference), mostly within 15 minutes. `run_bulk_labeling.py --half-price` uses it when all models of the run are Google's.
+
+- **What happens.** The run goes through its images once, as usual. Every request holds the same words as always and asks for the tier in one more field. A request may take 15 minutes. If the tier has no room, the run asks again for about six minutes, and never at the usual price.
+- **What it costs.** Google names the tier with every answer. Only an answer from the flex tier is booked at half price. The run's manifest counts them under `half_price`, in Google's words.
+- **When it stops.** A model that is not on the tier can answer at the usual price without an error. Once more than 20 answers, and more than 5% of all, came that way, the run sends nothing more.
+- **What it is not for.** Measuring speed. The time in the cost rows holds the waiting.
+
 **Who spent what.** Every graph, tree and forest record has a `spend` block with one row per step, stage, agent and model ([`spend.py`](../pipeline/experiment/spend.py)). The drafter is listed with the reasoning effort that was sent, such as `openai/gpt-6.3-astra-high`, because the effort of a study overrides the one in the model's name. `rebuild_spend` works it out for older runs.
 
 **What a study could have cost.** [`cost_review.py`](../scripts/cost_review.py) `--since TIME` reads the finished records and calls no model. It says what each study paid for first answers, writers, trying drafts out, checks and final readings, what was written and kept, after how many images each comparison was clear, how early a hopeless check could have stopped, and whether a cheap reader could go first. [What it said about the push of 22 and 23 December](../EXPERIMENTS.md#what-the-push-could-have-cost--23-december-2026).

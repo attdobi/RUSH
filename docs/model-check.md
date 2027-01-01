@@ -16,6 +16,8 @@
 
 **Added on 31 December 2026:** `claude-fable-5-2-low`, `gpt-6.3-astra-low` and `gemini-4-carbon-low`, beside `claude-opus-5-6-low`. That is the strongest model of each provider at its lowest level of thinking, to read single images beside the cheap and the local judges. None of them can switch thinking off. They are not in the pickers. The prices of GPT-6.3 Astra and Carbon were read again on that day and are unchanged.
 
+**Added on 1 January 2027:** `claude-haiku-5-5-none`, Haiku with thinking switched off, like `gpt-6-luna-none`. Every [baseline](COORDINATION.md#baseline-request) asks a model without thinking if it can do so. It is not in the pickers either.
+
 Earlier models stay in the registry and the picker so July and August runs can be replayed and compared. GPT 5.5 and GPT 5.4 mini still have current model pages. The OpenAI pricing page no longer lists them, so their rates come from those model pages. Gemini 3.1 Flash Lite shuts down on 7 May 2027 and Google names 3.5 Flash Lite as its replacement. Google now routes `gemini-4-argon` to Carbon, so Argon was never added. Gemini 4 Hydrogen remains in the API. Helium was released on 18 December at the same price for the same high-volume work, so only Helium is wired.
 
 ## Recommended defaults

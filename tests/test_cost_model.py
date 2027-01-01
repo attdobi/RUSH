@@ -91,6 +91,7 @@ _TARGETS = {
     "openai/gpt-6.3-astra-low": 78.0,
     "anthropic/claude-fable-5-2-low": 78.0,
     "google/gemini-4-carbon-low": 39.0,
+    "anthropic/claude-haiku-5-5-none": 0.9,
 }
 
 

@@ -175,15 +175,20 @@
     },
     "half_price": {
       "type": "object",
-      "required": ["batches", "requests", "answered", "waited_s"],
+      "oneOf": [
+        {"required": ["batches", "requests", "answered", "waited_s"]},
+        {"required": ["tier", "answered_on"]}
+      ],
       "properties": {
         "batches": {"type": "array", "items": {"type": "string"}},
         "requests": {"type": "integer", "minimum": 0},
         "answered": {"type": "integer", "minimum": 0},
-        "waited_s": {"type": "integer", "minimum": 0}
+        "waited_s": {"type": "integer", "minimum": 0},
+        "tier": {"const": "flex"},
+        "answered_on": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}}
       },
       "additionalProperties": false,
-      "description": "The batches in which Claude answered this run's requests at half price, and how long the run waited for them (pipeline/providers/anthropic_batches.py)."
+      "description": "How this run got its answers at half price. Claude: the batches that answered its requests, and how long it waited for them (pipeline/providers/anthropic_batches.py). Google: how many answers came from which tier, in Google's words. Only those from the flex tier cost half (pipeline/providers/gemini_client.py)."
     },
     "label_cache": {
       "type": "object",
