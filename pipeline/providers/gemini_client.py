@@ -67,6 +67,7 @@ BATCH_OUTPUT_CEILING = 32_000
 # The flex tier answers at half price, mostly within 15 minutes. When it has no room, it says so with a 503, and
 # that can last. https://aistudio.google.com/docs/flex-inference
 FLEX, FLEX_TIMEOUT_S = "flex", 900.0
+TIER_HEADER = "x-gemini-service-tier"
 FLEX_PATIENCE = RetryPolicy(max_attempts=7, base_delay_s=10.0, cap_delay_s=120.0)
 # A model that is not on this tier can answer at the usual price. More such answers than this number, or this share,
 # are no exception, and the run asks no further.
@@ -105,6 +106,19 @@ class NotAtHalfPrice(ProviderError):
     """Google keeps answering at the usual price, although the requests ask for half price."""
 
 
+def _tier_into_header(answer: Any) -> None:
+    """Google names the tier of an answer in a header or beside its token counts.
+
+    The SDK drops fields it doesn't know, and before version 3.8 it doesn't know this one. So it is read here first.
+    """
+    answer.read()
+    try:
+        tier = answer.json()["usageMetadata"]["serviceTier"]
+    except (ValueError, KeyError, TypeError):
+        return
+    answer.headers.setdefault(TIER_HEADER, str(tier))
+
+
 class Flex:
     """Half price for the requests of one run that can wait. With every answer Google names the tier it came from.
 
@@ -126,7 +140,7 @@ class Flex:
     def took(self, response: Any) -> bool:
         """Count an answer. True if it came at half price."""
         headers = getattr(getattr(response, "sdk_http_response", None), "headers", None) or {}
-        tier = str(headers.get("x-gemini-service-tier") or "not named").lower()
+        tier = str(headers.get(TIER_HEADER) or "not named").lower()
         with self._lock:
             self._tiers[tier] += 1
             self.record["answered_on"] = dict(self._tiers)
@@ -179,8 +193,9 @@ class GeminiClient(LabelClient):
             # connection could hang a run (OpenAI and Anthropic already pass
             # request_timeout_s).
             timeout_ms = int(float(self.config.request_timeout_s) * 1000)
+            hooks = {"event_hooks": {"response": [_tier_into_header]}} if self._flex else {}
             self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
-                timeout=timeout_ms, client_args={"limits": connections.limits()}))
+                timeout=timeout_ms, client_args={"limits": connections.limits(), **hooks}))
             return self._client
 
     def _build_contents(

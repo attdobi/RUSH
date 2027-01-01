@@ -25,8 +25,9 @@ class Server:
     def __init__(self) -> None:
         self.asked: list[dict] = []
         self.waits_s: set[float] = set()
-        # The tiers it really answers on, one per request, and how often it has no room first.
+        # The tiers it really answers on, one per request, where it names them, and how often it has no room first.
         self.tiers: list[str | None] = []
+        self.in_header = True
         self.full = 0
 
     def __call__(self, _transport, request: httpx.Request) -> httpx.Response:
@@ -40,10 +41,13 @@ class Server:
         digit = hashlib.sha256(picture["inlineData"]["data"].encode()).digest()[0] % 10
         item = dict(image_id="img001", label=str(digit), conf_score=.9, reasoning="one closed loop")
         tier = self.tiers.pop() if self.tiers else body.get("serviceTier", "standard")
-        return httpx.Response(200, headers={"x-gemini-service-tier": tier} if tier else {}, json=dict(
+        header = {"x-gemini-service-tier": tier} if tier and self.in_header else {}
+        beside_the_tokens = {} if header or not tier else dict(serviceTier=tier)
+        return httpx.Response(200, headers=header, json=dict(
             candidates=[dict(content=dict(role="model", parts=[dict(text=json.dumps(dict(items=[item])))]),
                              finishReason="STOP")],
-            usageMetadata=dict(promptTokenCount=1600, candidatesTokenCount=60, thoughtsTokenCount=200)))
+            usageMetadata=dict(promptTokenCount=1600, candidatesTokenCount=60, thoughtsTokenCount=200,
+                               **beside_the_tokens)))
 
 
 @pytest.fixture
@@ -93,7 +97,10 @@ def test_a_run_on_the_flex_tier_is_the_same_run_at_half_the_price(world):
     assert "half_price" not in usual.manifest
 
 
-def test_an_answer_from_another_tier_costs_the_usual_price(world):
+@pytest.mark.parametrize("in_header", [True, False])
+def test_an_answer_from_another_tier_costs_the_usual_price(world, in_header):
+    """Google names the tier in a header or beside the token counts. The installed SDK knows only the header."""
+    world.server.in_header = in_header
     world.server.tiers = ["standard", None]
     run = world.label("--half-price", "--concurrency", "4")
     assert len(run.votes) == 6 and run.usd == pytest.approx((4 / 2 + 2) * (1600 * 4 + 260 * 20) / 1e6)
