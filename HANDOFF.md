@@ -41,7 +41,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
-- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 and 29 December come first: the simple, generic question as the start, the loop with small batches, one method for every model, every departure agreed beforehand, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
+- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** come first: the simple, generic question as the start, [one request for every model](docs/COORDINATION.md#baseline-request) with thinking off, the loop with small batches, one method for every model, every departure agreed beforehand, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
 - No paid call without the owner's word. After it, $60 a day.
 - Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
@@ -2170,3 +2170,19 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** Older one-image readings by Google's models had the same words and keep their numbers. Name the form beside them.
 
 **Left.** A first real call with each of the three new entries. Otherwise the same as in the entry on [recall and false positives](#top-left-is-best): a release with pictures before and after, and the owner's yes to it.
+
+### 1 January 2027 · The baseline: one request for every model, and thinking off
+
+<a id="thinking-off"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** Two readings can be compared only if the models were asked the same thing. The rules named the question, but not the request around it, and nothing said how much a model may think.
+
+**What is new** in [rule 2 for every experiment](docs/COORDINATION.md#baseline-request), all of it decided by the owner:
+
+- The whole request belongs to the baseline: one image, a digit at 280 x 280 pixels, and JSON back with the label, a confidence and one brief reason. Models that only pick from a list give no reason.
+- Thinking is off. A model that can't switch it off runs at its lowest level.
+- A reading with any other request is no baseline. The difference is repaired before the run.
+
+**Good to know.** Readings from before the rule keep the level they had, and the level stands beside them. Inkling 2 Mini has a setting "none", but it still thinks with it, and [even more than on low](docs/runbook-tree-vs-graph.md). So it runs on low.
+
+**Left.** The same as in the [entry before](#one-request-for-a-single-image).

@@ -9,10 +9,13 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 ## Rules for every experiment
 
-<a id="experiment-rules"></a>The study owner's rules of 28 and 29 December 2026 (UTC). Read them before you design, change, start or report an experiment, with any model and for any use case.
+<a id="experiment-rules"></a>The study owner's rules since 28 December 2026 (UTC). Read them before you design, change, start or report an experiment, with any model and for any use case.
 
 1. **One question:** does a model improve by growing a knowledge graph and a decision tree from its own mistakes? Every step has to serve it.
 2. **The baseline and the cold start are the simple, generic question of the use case, the same for every model:** "What number is in the image, 0 to 9?" or "Is this image AI-generated?" For digits RUSH asks as in December: "Review the image and return the digit in the image (0–9)." No hints, and no rules or descriptions written by hand.
+    - <a id="baseline-request"></a>**The request around the question is the same too** (31 December): one image, a digit at 280 x 280 pixels, and JSON back with the label, a confidence from 0 to 1 and one brief reason. A model that only picks from a list gives no reason. The words are in [`kg_label.py`](../pipeline/providers/kg_label.py) and [`decisions.py`](../pipeline/providers/decisions.py), and [the technical reference](TECHNICAL-REFERENCE.md#4-judges) explains them.
+    - **Thinking is off** (1 January 2027). A model that can't switch it off runs at its lowest level. The level stands beside every reading, and two levels are never shown as one. Readings from before this rule keep the level they had.
+    - **A reading with any other request is no baseline.** Compare the text of the request before the run and repair it then. It is not enough to write the difference down.
 3. **Why:** the model already has strong priors, its base knowledge. A graph and a tree do not teach it the basics. They add only what it still gets wrong, and its mistakes show where that is ([the core idea](DESIGN-priors-and-fundamental-rules.md)).
 4. **One method for every model.** The start, the examples, the writer, the checks, the limits and the final images are fixed before any result is known. After that only the model changes, or only the writer, never both. Nothing is tuned for a single model.
 5. **The same comparison every time, on the same images:** the simple question, the grown graph, the grown tree. One image per request, and no labeled example images beside it. The growths with Qwen 4, until 28 December, had similar labeled digits beside each digit in doubt. There the graph and the tree get credit only for what they repair beyond these.
