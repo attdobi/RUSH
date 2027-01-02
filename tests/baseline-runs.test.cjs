@@ -33,6 +33,17 @@ test('the page shows the baseline prompt word for word, and the label, the confi
   }
 });
 
+test('the chart of the AI photos says why it is no ranking of companies, and every prompt says what comes first', async () => {
+  for (const area of areas) {
+    const { host } = await drawn(area), page = text(host.innerHTML), { caution } = data.areas[area];
+    assert.equal(host.innerHTML.split('class="ui-caution"').length - 1, caution ? 1 : 0, area);
+    // Where no fair ranking is possible, the page names no best model.
+    assert.equal(page.includes('The best: '), !caution, area);
+    if (caution) for (const words of ['They found between 18 and 190 of the 200 AI pictures and flagged between 1 and 128 of the 200 real photos.', `${caution.text} ${caution.act}`]) assert.ok(page.includes(words), words);
+    assert.ok(page.includes('The image comes before the question. The order is the same for every model.'));
+  }
+});
+
 test('every model has one point in the chart and one run in the list, in both datasets', async () => {
   for (const area of areas) {
     const { host, chart } = await drawn(area), { runs } = data.areas[area];

@@ -2230,3 +2230,32 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** The file is written from the saved answers, which stay private with the images, and it names no image. Both pictures on the page are in the public sample. The digit was part of the run, so each entry shows what its model really answered. The photo was not, and its answer is an example of the form. The [public research page](https://rush-research-lab.adobi.chatgpt.site/#runs/mnist) of the Codex session lists the same runs.
 
 **Left.** A release with pictures before and after, and the owner's yes to it. After that, a baseline run that starts from the Run page, because the owner wants everything run through the site. Three things are missing there: a fixed list of images as a local plan, sending the image file as it is, and booking every request at its highest price before it goes out.
+
+### 2 January 2027 · "Out of the box" in the menu, and why the photo results are no ranking of companies
+
+<a id="out-of-the-box-menu"></a>Claude thread, branch `claude/project-thread-wr0z11`. Tried on a local copy of the site. No model was asked. Not live before the owner's yes to a release.
+
+**Why.** The owner wants the comparison of all models to have a tab of its own. And the owner asked whether that comparison is fair to every company. On the AI photos it isn't.
+
+**What is live:** public commit `ceb37cb` with all 20 models, since 2 January 2027, 14:12 UTC. [Pull request 93](https://github.com/attdobi/RUSH/pull/93) is merged.
+
+**Two faults in the photo comparison,** both from choices of the Claude session on 23 December. [The whole story with its counts](EXPERIMENTS.md#no-ranking-of-companies).
+
+1. GPT-6 Luna alone had decided which pictures count as photographs. AI pictures that don't look like photographs to an OpenAI model are missing, so the ones that are left may be the hardest for OpenAI's models.
+2. Every model got the image before the question. That was set from Claude Haiku's answers alone. Anthropic recommends this order, Google the opposite.
+
+**What was checked.** All 400 saved photo requests of GPT-6.3 Astra were rebuilt from the saved pictures and words, by the Claude session and by the Codex session. Each one has the fingerprint that was saved when it was sent. No reply was refused, cut off or unreadable. So its 81 of 200 is counted right. The saved requests, replies and pictures of all paid runs are private. The notes that both sessions share say where they are and how to count them again.
+
+**What is new:**
+
+- **Out of the box** is the fifth entry of the menu. It opens `web/zero-shot.html` for the dataset on show. That page has the same menu now, in the place of its link back to Results ([guide](docs/web-app-guide.md#baseline-comparison)). The menu stands in two files, `web/index.html` and `web/zero-shot.html`, so a new entry goes into both.
+- **A caution beside the AI photos** in the four places where models stand side by side. Its words are `caution` in `web/baseline-runs.json`.
+- **No winner on the AI photos.** The site's sentences there give the range of all 20 models. None of them names a best company or sets two companies' models against each other.
+- **From the Codex session:** a tap in the chart of the Run history picks the nearest point, also on a phone, where the touch areas of two points overlap. A model with the same result stands beside it as a button. Every model on the comparison page leads to its own run.
+- [Rule 2 for every experiment](docs/COORDINATION.md#baseline-request) names the order of image and question, and asks of [every choice whose models it can help](docs/COORDINATION.md#whom-it-helps).
+
+**Tests.** `tests/baseline-summary.test.cjs` compares the two menus, and the caution in all its places with the file and with the results page. `tests/baseline-runs.test.cjs` reads it in the Run history.
+
+**Good to know.** The verdicts of [graph against tree](docs/graph-vs-tree-rule.md) don't change, because each of them holds a model against itself.
+
+**Left.** A release with pictures before and after, and the owner's yes to it. By the owner's word of 2 January the Codex session leads the experiments, so a fair comparison is its plan and the owner's decision. The Claude session starts no run. A baseline run that starts from the Run page is built and tested on a local branch and not pushed. If the order or the photos change, it has to follow.

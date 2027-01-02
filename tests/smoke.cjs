@@ -67,8 +67,9 @@ async function testScreen(browser, width, height) {
     await checkTheme(theme);
     await fit(theme);
   };
-  // The menu has four items. Findings, Summary, Review and Benchmarks are the four pages under
-  // Results (it opens on Findings), and the row that switches between them shows on those pages only.
+  // The menu has four views, and a fifth entry that leads to the page with every model. Findings, Summary,
+  // Review and Benchmarks are the four pages under Results (it opens on Findings), and the row that switches
+  // between them shows on those pages only.
   const RESULTS = ['findings','summary','adjudicate','benchmarks'];
   const view = async name => {
     const under = RESULTS.includes(name);
@@ -94,7 +95,8 @@ async function testScreen(browser, width, height) {
     await go('/');
     // Light is the default. The switch in the header turns on the dark theme and the choice is kept.
     await checkTheme('light');
-    assert.equal(await at('#viewSwitcher [data-view]').count(), 4, 'The menu has four items');
+    assert.equal(await at('#viewSwitcher [data-view]').count(), 4, 'The menu has four views');
+    assert.match(await at('#viewSwitcher > :last-child').getAttribute('href'), /^zero-shot\.html\?demo=(genai|mnist)$/, 'and a page of its own for every model out of the box');
     assert.equal(await at('.intro-main').getAttribute('href'), '#lab', 'The main button on the home page opens the Prompt lab');
     await at('body.view-about .demo-action').first().waitFor();
     assert.equal(await at('.demo-action').first().getAttribute('href'), 'https://judge-learning-loop.adobi.chatgpt.site/');

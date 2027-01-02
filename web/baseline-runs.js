@@ -101,7 +101,7 @@
   const demo = window.rushActiveDemo?.();
   if (!host || !['genai', 'mnist'].includes(demo?.id) || window.rushArchive || window.rushSideTest) return;
   const area = demo.policyGraph.area, photos = area === 'Generative_AI', src = document.currentScript.src;
-  const { esc, count, pct, plural, beside, range } = window.rushStudyFormat;
+  const { esc, count, ends, pct, plural, beside, range, caution } = window.rushStudyFormat;
   const published = beside('baseline-runs.json', src);
   const images = photos ? 'pictures' : 'digits', SET = photos ? 'GenAI' : 'MNIST';
   const money = (usd) => `$${Number(usd).toFixed(usd > 0 && usd < 0.095 ? 3 : 2)}`;
@@ -141,7 +141,8 @@
 }]}</pre><p class="base-before">${picture.answered_by ? `What ${esc(data.models[picture.answered_by].name)} really sent back for this digit.` : 'An example of the form, not a model’s own answer.'}</p>
           <dl>${fields.map(([key, name, what]) => `<div><dt>${name} <code>${key}</code></dt><dd>${what}</dd></div>`).join('')}</dl></div>
       </div>
-      <ul class="base-rules"><li><b>One image in each request, one answer.</b> An answer counts when it is complete, with a reason of at most ${data.request.reason_tokens} tokens. If it isn’t, the model is asked once more. What is still missing then counts as wrong.</li>
+      <ul class="base-rules"><li><b>The image comes before the question.</b> The order is the same for every model.</li>
+        <li><b>One image in each request, one answer.</b> An answer counts when it is complete, with a reason of at most ${data.request.reason_tokens} tokens. If it isn’t, the model is asked once more. What is still missing then counts as wrong.</li>
         <li><b>Thinking is off or low.</b> Each run below says which.</li>
         <li><b>${inWords(pickers.length)} models pick from a list.</b> ${esc(list(pickers))} get the same image and the same question with ${photos ? '“yes” and “no”' : 'the ten digits'} to choose from. They return how likely each choice is and give no reason.</li></ul>
       <details class="base-differs"><summary>What can’t be the same for every model</summary><ul>${differs.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></details></section>`;
@@ -227,14 +228,16 @@
   }
 
   function show(data) {
-    const { runs, images: set, history } = data.areas[area], rows = runs.filter((r) => !r.beside), first = best(data, rows), free = best(data, rows.filter((r) => data.models[r.model].where === 'cards'));
-    const lead = `The best: ${first.names}, ${first.counts}.${first.all.includes(free.all[0]) ? '' : ` The best on our own cards: ${free.names}, ${free.counts}.`}`;
+    const { runs, images: set, history, caution: warned } = data.areas[area], rows = runs.filter((r) => !r.beside), first = best(data, rows), free = best(data, rows.filter((r) => data.models[r.model].where === 'cards'));
+    const lead = warned
+      ? `They found between ${ends(rows.map((r) => r.found)).join(' and ')} of the ${set.ai} AI pictures and flagged between ${ends(rows.map((r) => r.flagged)).join(' and ')} of the ${set.real} real photos.`
+      : `The best: ${first.names}, ${first.counts}.${first.all.includes(free.all[0]) ? '' : ` The best on our own cards: ${free.names}, ${free.counts}.`}`;
     const extras = runs.filter((r) => r.beside).map((r) => `${esc(nameOf(data, r))} with ${SHORT[r.thinking]}`);
     host.innerHTML = `<header><h3 id="baselineRunsTitle">Baseline runs</h3>
         <p>Every model out of the box, with one image and one simple question. No rules, no examples, no graph and no tree. Every graph and every tree is measured against these runs.</p></header>
       ${requestHtml(data)}
       <section class="base-chart" aria-labelledby="baseChart"><h4 id="baseChart">${SET}: every model out of the box</h4>
-        <p>${rows.length} models on ${esc(set.what)}. ${lead}</p>${legendHtml(data, rows)}
+        <p>${rows.length} models on ${esc(set.what)}. ${lead}</p>${warned ? caution(warned) : ''}${legendHtml(data, rows)}
         <div class="base-plot"></div><p class="base-picked" role="status"></p>
         <p class="base-chance">${photos ? 'One detection or false alarm changes its rate by 0.5 percentage points.' : 'One digit changes accuracy by 0.2 percentage points.'} Each run shows a 95% interval. To compare two models, check which images only one of them got right.</p></section>
       <section class="base-list" aria-labelledby="baseList"><h4 id="baseList">${plural(runs.length, 'run')}, best first</h4>

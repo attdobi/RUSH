@@ -1147,6 +1147,11 @@
   },
   "Generative_AI": {
    "history": "https://rush-research-lab.adobi.chatgpt.site/#runs/genai",
+   "caution": {
+    "text": "An OpenAI model helped to pick these photos: AI pictures that didn’t look like photographs to it were left out. So the ones here may be the hardest for OpenAI’s models. Every model also got the photo before the question. Anthropic recommends that, Google the opposite.",
+    "act": "Don’t read this as a ranking of companies.",
+    "more": "https://github.com/attdobi/RUSH/blob/main/EXPERIMENTS.md#no-ranking-of-companies"
+   },
    "differs": [
     "Thinking is off wherever a model can switch it off. Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low.",
     "Our own models answer at temperature 0. RUSH sends no temperature to these paid models.",

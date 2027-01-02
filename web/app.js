@@ -1825,6 +1825,9 @@ function applyDemoChrome() {
   setNodeText('qualitySub', copy.qualitySub);
   if (copy.policyGraphTitle) setNodeText('policyGraphTitle', copy.policyGraphTitle);
   if (copy.policyGraphBlurb) setNodeHtml('policyGraphBlurb', copy.policyGraphBlurb);
+  // The last entry of the menu is a page of its own. It opens on the dataset on show.
+  const outOfTheBox = document.getElementById('outOfTheBox');
+  if (outOfTheBox) outOfTheBox.href = `zero-shot.html?demo=${demo.id}`;
   // The switch in the bar and the two cards of the Overview show which dataset is open. The archived
   // side test belongs to neither.
   document.querySelectorAll('[data-demo-id]').forEach(button => {

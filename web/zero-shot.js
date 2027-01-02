@@ -60,9 +60,9 @@
       columns: ['Reader', '0','1','2','3','4','5','6','7','8','9','Misses']
     },
     genai: {
-      finding: 'Opus found 190 AI images with one false alarm. Sonnet and Astra each flagged 3 real photos, but Sonnet caught 91 more AI images.',
+      finding: 'The 20 models found between 18 and 190 of the 200 AI images and flagged between 1 and 128 of the 200 real photos.',
       prompt: 'Is this image AI-generated (made by a generative image model) rather than a real photograph?',
-      method: 'Each scene pairs one AI image with a real photograph. The 200 pairs cover five generators equally. Every reader saw the same 512 × 512 JPEGs. Each missed detection or false alarm changes its rate by half a percentage point.',
+      method: 'Each scene pairs one AI image with a real photograph. GPT-6 Luna had sorted the collection before: a pair stayed only if it called both pictures photographs. The 200 pairs cover five generators equally. Every reader saw the same 512 × 512 JPEGs. Each missed detection or false alarm changes its rate by half a percentage point.',
       scope: '400 photos · 200 AI and 200 real',
       legend: 'Blue shows recall on AI images. Orange shows false alarms on real photos. Both use a 0–100% scale.',
       coverage: 'Misses include 2 unanswered AI images for Inkling and 1 for Gemini Decision 2.',
@@ -144,12 +144,13 @@
     for (const id of ['finding', 'method', 'prompt', 'scope', 'legend', 'coverage']) {
       byId(id).textContent = panels[key][id];
     }
+    byId('caution').hidden = key !== 'genai';
     for (const dataset of Object.keys(panels)) {
       const link = byId(dataset + '-link');
       if (dataset === key) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
     }
-    byId('back').href = '/?demo=' + key + '#findings';
+    for (const link of document.querySelectorAll('[data-view]')) link.href = '/?demo=' + key + '#' + link.dataset.view;
     byId('chart').href = '/?demo=' + key + '#baselineRuns';
     byId('comparison').replaceChildren(comparison(key));
   }
