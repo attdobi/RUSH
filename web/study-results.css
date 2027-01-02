@@ -25,6 +25,8 @@ body[data-rush-task] .zero-shot-mnist {display:none}
 #studyStanding > :last-child {margin-bottom:0}
 /* One method for every model: a place of its own above the earlier experiment, with one part for each model. */
 .standing-method {margin-bottom:44px}
+/* On phones every section of the site gets a space at its sides. These two stand inside one that has it already. */
+:is(.standing-method,.standing-aside) {padding-inline:0}
 .standing-method > article {margin-top:26px}
 .standing-method > article + details {margin-top:14px}
 #studyStanding .standing-method .sr-head h3 {margin:7px 0 12px;font:var(--display-weight) clamp(21px,2.2vw,30px)/1.12 var(--font-display);letter-spacing:var(--display-tracking);text-wrap:balance}

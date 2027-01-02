@@ -78,6 +78,9 @@ test('a step that started again keeps its first try, with its cost and record', 
   const resumed = [{ at: '2026-12-22T21:00:00Z', git_commit: 'b'.repeat(40) }];
   const { host } = await page({ running: false, studies: [], records: [{ ...record, git_commit: 'a'.repeat(40), resumed, steps }] });
   assert.match(host.innerHTML, /run by [^,]*code version <code>aaaaaaa<\/code><\/a>, continued Dec 22, [^<]* by [^,]*code version <code>bbbbbbb<\/code>/);
+  // A release marks its own parts behind the number. The link leads to the commit all the same.
+  const marked = (await page({ running: false, studies: [], records: [{ ...record, git_commit: `${'c'.repeat(40)}+site`, steps }] })).host.innerHTML;
+  assert.ok(marked.includes(`/commit/${'c'.repeat(40)}"`) && !marked.includes('+site') && !marked.includes('%2Bsite'));
   assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
   assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?area=Generative_AI&run=exp-1#run-history">/);
 });

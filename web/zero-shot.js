@@ -7,6 +7,8 @@
     ["Frontier · Low",[
       ["Opus 5.6",[1,3,0,0,0,0,0,0,1,0],190,1],
       ["Gemini 4 Carbon",[2,2,0,0,0,0,0,0,3,0],177,68],
+      ["Sonnet 5.6",[1,0,0,0,0,1,0,0,3,0],172,3],
+      ["GPT-6.2 Sol",[2,0,0,0,0,0,0,1,4,1],115,7],
       ["GPT-6.3 Astra",[1,0,0,0,0,0,0,1,4,0],81,3]
     ]],
     ["Local · Low",[
@@ -38,7 +40,7 @@
 
   const panels = {
     mnist: {
-      finding: 'The three frontier models missed 5 to 7 of 500 digits. Gemma 4 31B missed 8. The gap is too small to establish a clear winner.',
+      finding: 'The five frontier models missed 5 to 8 of 500 digits. Gemma 4 31B missed 8. The gap is too small to establish a clear winner.',
       prompt: 'Review the image and return the digit in the image (0–9).',
       method: 'Each 28 × 28 digit was enlarged to a 280 × 280 JPEG. Every digit appears 50 times, so accuracy equals average recall across digits. This is a development sample from MNIST. The standard test set contains 10,000 images.',
       scope: '500 digits · 50 of each',
@@ -47,7 +49,7 @@
       columns: ['Reader', '0','1','2','3','4','5','6','7','8','9','Misses']
     },
     genai: {
-      finding: 'Opus found 190 of 200 AI images with one false alarm. Carbon found 177 with 68 false alarms. Astra found 81 with 3. Among local models, Glimmer found 135 with 9.',
+      finding: 'Opus found 190 of 200 AI images with one false alarm, and Sonnet 172 with 3. Carbon found 177 with 68 false alarms. Sol found 115 with 7 and Astra 81 with 3. Among local models, Glimmer found 135 with 9.',
       prompt: 'Is this image AI-generated (made by a generative image model) rather than a real photograph?',
       method: 'Each scene pairs one AI image with a real photograph. The 200 pairs cover five generators equally. Every reader saw the same 512 × 512 JPEGs. Each missed detection or false alarm changes its rate by half a percentage point.',
       scope: '400 photos · 200 AI and 200 real',

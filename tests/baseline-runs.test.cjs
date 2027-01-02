@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
 const web = (name) => readFileSync(join(__dirname, '..', 'web', name), 'utf8');
-const { place, axes, kindOf } = require('../web/baseline-runs.js');
+const { kindOf } = require('../web/baseline-runs.js');
 const data = JSON.parse(web('baseline-runs.json'));
 const DEMOS = { MNIST_Digits: 'mnist', Generative_AI: 'genai' }, areas = Object.keys(DEMOS);
 
@@ -63,16 +63,23 @@ test('the best run stands first, and a picture kind weighs as much as the other'
   }
 });
 
-test('no name in the chart lies on another name, on a phone and on a wide screen', () => {
-  for (const area of areas) for (const width of [320, 1000]) {
-    const rows = data.areas[area].runs.filter((r) => !r.beside), scale = axes(rows, area === 'Generative_AI'), box = { x0: 56, x1: width, y0: 24, y1: 380 };
-    const names = place(rows.map((r) => ({ x: 54 + scale.x(r.fpr) * (width - 62), y: 380 - scale.y(r.recall) * 350,
-      width: (data.models[r.model].short || data.models[r.model].name).length * 6.9 + 4 })), box);
+test('no name in the chart lies on another name, on a phone and on a wide screen', async () => {
+  for (const area of areas) for (const width of [290, 310, 320, 330, 340, 350, 360, 380, 400, 560, 700, 900, 1000, 1160]) {
+    const { chart } = await drawn(area, {}, { width }), names = [...chart.matchAll(/class="base-name" x="([-\d.]+)" y="([-\d.]+)">([^<]+)</g)].map(([, x, y, name]) => ({ name, x0: Number(x), x1: Number(x) + name.length * 6.9, y: Number(y) }));
+    assert.equal(names.length, Object.keys(data.models).length);
     names.forEach((a, i) => {
-      assert.ok(a, rows[i].model);
-      for (const b of names.slice(i + 1)) assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0, `${area} ${width} ${rows[i].model}`);
+      assert.ok(a.x0 >= 0 && a.x1 <= width + 1, `${area} ${width} ${a.name} runs out of the chart`);
+      for (const b of names.slice(i + 1)) assert.ok(a.x1 <= b.x0 + 0.2 || b.x1 <= a.x0 + 0.2 || Math.abs(a.y - b.y) >= 14.9, `${area} ${width}: ${a.name} lies on ${b.name}`);
     });
   }
+});
+
+test('models with the same count share the place of the best, and their names stand in one row of the chart', async () => {
+  const { host, chart } = await drawn('MNIST_Digits'), page = text(host.innerHTML);
+  assert.ok(page.includes('The best: Claude Opus 5.6 and Claude Sonnet 5.6, each 495 of 500 right. The best on our own cards: Gemma 4 31B, 492 of 500 right.'));
+  const [opus, sonnet] = ['Opus 5.6,', 'Sonnet 5.6'].map((name) => new RegExp(`x="([\\d.]+)" y="([\\d.]+)">${name}<`).exec(chart).slice(1).map(Number));
+  assert.equal(opus[1], sonnet[1]);
+  assert.ok(sonnet[0] > opus[0]);
 });
 
 test('the shape of a point says how the model answered', () => {
@@ -81,12 +88,12 @@ test('the shape of a point says how the model answered', () => {
   assert.equal(kindOf({}, { answers: 'choice' }), 'choice');
 });
 
-test('the list of every run gets one line for our own cards and one for each paid run, with its bill', async () => {
+test('the list of every run gets one line for our own cards and one for each paid run, with its models and its bill', async () => {
   for (const area of areas) {
-    const { rows } = await drawn(area), [cards, ...paid] = rows, words = { 2: 'Two', 6: 'Six' };
+    const { rows } = await drawn(area), [cards, ...paid] = rows, name = (key) => data.models[key].name;
     assert.deepEqual([cards.cost, cards.spend], [0, null]);
     assert.match(cards.setup, /^Ten open models on our own two cards/);
-    assert.deepEqual(paid.map((r) => r.setup.split(',')[0]), data.areas[area].sets.slice(1).map((s) => `${words[s.models.length]} paid models`));
+    assert.deepEqual(paid.map((r) => r.setup.split(',')[0]), data.areas[area].sets.slice(1).map((s) => (s.models.length === 2 ? s.models.map(name).join(' and ') : 'Six paid models')));
     assert.match(paid[0].result, /Claude Opus 5\.6/);
     for (const r of paid) assert.equal(r.cost, r.spend.total_usd);
   }

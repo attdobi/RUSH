@@ -11,6 +11,9 @@ const web = (name) => readFileSync(join(__dirname, '..', 'web', name), 'utf8');
 const data = JSON.parse(web('baseline-runs.json'));
 const runs = (area) => data.areas[area].runs.filter((run) => !run.beside), digits = runs('MNIST_Digits'), pictures = runs('Generative_AI');
 const missed = (run) => run.by_class.map((right) => run.images / 10 - right);
+// Who stands on a card: everyone with the best count, then the best on our own cards.
+const count = (run) => (run.right === undefined ? `${run.found} ${run.flagged}` : run.right), top = (list) => list.filter((run) => count(run) === count(list[0]));
+const best = (list) => [...new Set([...top(list), ...top(list.filter((run) => data.models[run.model].where === 'cards'))])];
 
 async function drawn(answer = { ok: true, json: async () => data }) {
   const section = { hidden: true }, jump = { hidden: true }, host = { innerHTML: '', closest: () => section };
@@ -27,11 +30,14 @@ test('the Overview shows the best of all models and the best on our own cards, w
   assert.deepEqual([section.hidden, jump.hidden, cards.length], [false, false, 2]);
   for (const [card, area, all] of [[cards[0], 'mnist', digits], [cards[1], 'genai', pictures]]) {
     const shown = [...card.matchAll(/#baseline-([\w-]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(shown, [all[0].model, all.find((run) => data.models[run.model].where === 'cards').model]);
+    assert.deepEqual(shown, best(all).map((run) => run.model));
     assert.ok(card.includes(`zero-shot.html?demo=${area}`) && card.includes(`All ${all.length} models`));
   }
   const numbers = [...cards[0].matchAll(/<i>(\d+)<\/i>/g)].map((m) => Number(m[1]));
-  assert.deepEqual(numbers, missed(digits[0]).concat(missed(digits.find((run) => data.models[run.model].where === 'cards'))).filter(Boolean));
+  assert.deepEqual(numbers, best(digits).flatMap(missed).filter(Boolean));
+  // Opus 5.6 and Sonnet 5.6 have the same count, so neither stands alone as the best.
+  assert.equal(cards[0].split('<small>tied for best</small>').length, 3);
+  assert.ok(cards[0].includes('<small>best free one</small>') && !cards[1].includes('tied'));
   assert.ok(cards[1].includes(`<b>${pictures[0].found}</b>`) && cards[1].includes(`<b>${pictures[0].flagged}</b>`));
 });
 

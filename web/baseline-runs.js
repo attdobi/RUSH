@@ -13,19 +13,21 @@
   const side = (l, x, y) => (l.x1 - l.x0) * (y - l.y0) - (l.y1 - l.y0) * (x - l.x0);
   const cross = (a, b) => side(a, b.x0, b.y0) * side(a, b.x1, b.y1) < 0 && side(b, a.x0, a.y0) * side(b, a.x1, a.y1) < 0;
   const through = (l, b) => { for (let i = 1; i < 12; i += 1) { const x = l.x0 + (l.x1 - l.x0) * i / 12, y = l.y0 + (l.y1 - l.y0) * i / 12; if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1) return true; } return false; };
-  // A point is a measurement and never moves. Its name takes the nearest place that is free of other names and points.
-  // The most crowded points choose first, and each name looks again when the others have their places.
+  // A point is a measurement and never moves. Its name takes the nearest place that is free of other names and points,
+  // and looks again when the others have their places. Who chooses first decides how well the others fit. So the most
+  // crowded points begin, and if that leaves names in each other's way, other orders are tried and the best one stays.
   function place(points, box) {
-    const dots = points.map((p) => ({ x0: p.x - 7, x1: p.x + 7, y0: p.y - 7, y1: p.y + 7 })), at = points.map(() => null);
-    const boxAt = (p, [ux, uy], d) => {
-      const x = p.x + ux * d, y = p.y + uy * d, x0 = ux > 0.3 ? x : ux < -0.3 ? x - p.width : x - p.width / 2, y0 = uy > 0.3 ? y : uy < -0.3 ? y - LINE : y - LINE / 2;
+    const dots = points.map((p) => ({ x0: p.x - 7, x1: p.x + 7, y0: p.y - 7, y1: p.y + 7 })), all = points.map((_, i) => i);
+    let at = [];
+    const boxAt = (p, [ux, uy], near) => {
+      const d = near + (p.wide || 0), x = p.x + ux * d, y = p.y + uy * d, x0 = ux > 0.3 ? x : ux < -0.3 ? x - p.width : x - p.width / 2, y0 = uy > 0.3 ? y : uy < -0.3 ? y - LINE : y - LINE / 2;
       return { x0, x1: x0 + p.width, y0, y1: y0 + LINE };
     };
-    const cost = (i, b, d) => {
+    const cost = (i, b, d, most = Infinity) => {
       if (b.x0 < box.x0 || b.x1 > box.x1 || b.y0 < box.y0 || b.y1 > box.y1) return Infinity;
       const line = leader(points[i], b), drawn = length(line) > 12;
       let sum = d;
-      for (let k = 0; k < points.length; k += 1) {
+      for (let k = 0; k < points.length && sum < most; k += 1) {
         const same = Math.hypot(points[k].x - points[i].x, points[k].y - points[i].y) < 7;
         if (meet(b, dots[k])) sum += 300;
         if (drawn && !same && through(line, dots[k])) sum += 60;
@@ -38,18 +40,25 @@
       return sum;
     };
     const near = points.map((p) => points.filter((o) => Math.hypot(o.x - p.x, o.y - p.y) < 45).length);
-    const order = points.map((_, i) => i).sort((a, b) => near[b] - near[a] || a - b);
-    for (let pass = 0; pass < 5; pass += 1) {
-      for (const i of order) {
-        let best = null;
-        for (const d of DISTANCES) DIRECTIONS.forEach((u, turn) => {
-          const b = boxAt(points[i], u, d), c = cost(i, b, d) + (turn % 4 ? 3 : 0);
-          if (c < Infinity && (!best || c < best.c)) best = { c, b };
-        });
-        if (best) at[i] = best.b;
+    let found = null;
+    for (const first of [(a, b) => near[b] - near[a] || a - b, (a, b) => points[a].y - points[b].y, (a, b) => points[b].y - points[a].y, (a, b) => points[a].x - points[b].x]) {
+      at = points.map(() => null);
+      const order = [...all].sort(first);
+      for (let pass = 0; pass < 5; pass += 1) {
+        for (const i of order) {
+          let best = null;
+          for (const d of DISTANCES) DIRECTIONS.forEach((u, turn) => {
+            const b = boxAt(points[i], u, d), c = cost(i, b, d, best?.c) + (turn % 4 ? 3 : 0);
+            if (c < Infinity && (!best || c < best.c)) best = { c, b };
+          });
+          if (best) at[i] = best.b;
+        }
       }
+      const wrong = all.reduce((sum, i) => sum + (at[i] ? cost(i, at[i], 0) : 1000), 0);
+      if (!found || wrong < found.wrong) found = { wrong, at };
+      if (!wrong) break;
     }
-    return at.map((b, i) => (b ? { ...b, line: length(leader(points[i], b)) > 12 ? leader(points[i], b) : null } : null));
+    return found.at.map((b, i) => (b ? { ...b, line: length(leader(points[i], b)) > 12 ? leader(points[i], b) : null } : null));
   }
   // Recall goes up and the false positive rate goes right, so better is up and to the left. Of photos some models flag
   // none and some flag half. Their lower axis is stretched near 0 and shows the real percentages.
@@ -87,6 +96,8 @@
   const SHORT = { ...THINKING, default: 'default thinking' };
   const counted = (run) => (photos ? `${count(run.found)} of ${count(run.ai)} AI pictures found, ${count(run.flagged)} of ${count(run.real)} real photos flagged` : `${count(run.right)} of ${count(run.images)} right`);
   const rates = (run) => `recall ${pct(run.recall)}, FPR ${pct(run.fpr)}`;
+  // The best of a list. Models with the same count share that place.
+  const best = (data, runs) => { const all = runs.filter((run) => counted(run) === counted(runs[0])); return { all, names: esc(list(all.map((run) => nameOf(data, run)))), counts: `${all.length > 1 ? 'each ' : ''}${counted(runs[0])}` }; };
   // What the same model would get on other images like these, 95 times in 100. Of the digits all ten kinds count together.
   const between = (part, all) => range(part, all).map((v) => pct(v)).join(' to ');
   // A model that writes gives a confidence score and a reason. One that picks gives a probability and no reason.
@@ -119,21 +130,34 @@
   }
 
   function chartSvg(data, rows, width) {
-    const phone = width < 560, height = phone ? 430 : 470, box = { x0: phone ? 54 : 66, x1: width - 8, y0: 30, y1: height - (phone ? 50 : 54) }, scale = axes(rows, photos), f = (n) => Math.round(n * 10) / 10;
+    const phone = width < 560, height = phone ? (photos ? 430 : 480) : 470, box = { x0: phone ? 54 : 66, x1: width - 8, y0: 30, y1: height - (phone ? 50 : 54) }, scale = axes(rows, photos), f = (n) => Math.round(n * 10) / 10;
     const pen = document.createElement('canvas').getContext?.('2d');
     if (pen) pen.font = `600 13px ${getComputedStyle(host).fontFamily}`;
     const X = (v) => box.x0 + scale.x(v) * (box.x1 - box.x0), Y = (v) => box.y1 - scale.y(v) * (box.y1 - box.y0);
+    const long = (words) => pen?.measureText(words).width || words.length * 6.9;
     const points = rows.map((run) => {
-      const model = data.models[run.model], name = model.short || model.name;
-      return { run, model, name, x: X(run.fpr), y: Y(run.recall), width: Math.ceil(pen?.measureText(name).width || name.length * 6.9) + 4 };
+      const model = data.models[run.model];
+      return { run, model, name: model.short || model.name, x: X(run.fpr), y: Y(run.recall) };
     });
-    const shared = points.map((p) => points.filter((o) => Math.hypot(o.x - p.x, o.y - p.y) < 3).sort((a, b) => (kindOf(b.run, b.model) === 'choice') - (kindOf(a.run, a.model) === 'choice')));
-    const size = (i) => 6.5 + 4.5 * (shared[i].length - 1 - shared[i].indexOf(points[i]));
-    const names = place(points, { x0: box.x0 + 2, x1: width - 1, y0: box.y0 - 6, y1: box.y1 - 2 });
+    // Models with the same counts share one place. There the one behind is drawn larger, and their names stand in a row.
+    const spots = [];
+    for (const p of points) {
+      const spot = spots.find((s) => Math.hypot(s.x - p.x, s.y - p.y) < 3);
+      if (spot) spot.all.push(p);
+      else spots.push({ x: p.x, y: p.y, all: [p] });
+    }
+    for (const spot of spots) {
+      const { all } = spot, back = [...all].sort((a, b) => (kindOf(b.run, b.model) === 'choice') - (kindOf(a.run, a.model) === 'choice'));
+      let end = 0;
+      all.forEach((p, i) => { p.words = `${p.name}${i < all.length - 1 ? ',' : ''}`; p.left = end; p.size = 6.5 + 4.5 * (all.length - 1 - back.indexOf(p)); end += long(`${p.words} `); });
+      Object.assign(spot, { width: Math.ceil(end - long(' ')) + 4, wide: 4.5 * (all.length - 1) });
+    }
+    const names = place(spots, { x0: box.x0 + 2, x1: width - 1, y0: box.y0 - 6, y1: box.y1 - 2 });
     const grid = scale.xs.map((t) => `<line class="base-grid${t ? '' : ' is-zero'}" x1="${f(X(t))}" x2="${f(X(t))}" y1="${box.y0}" y2="${box.y1}"/><text class="base-tick" x="${f(X(t))}" y="${box.y1 + 19}" text-anchor="${X(t) > width - 20 ? 'end' : 'middle'}">${pct(t)}</text>`).join('')
       + scale.ys.map((t) => `<line class="base-grid" x1="${box.x0}" x2="${box.x1}" y1="${f(Y(t))}" y2="${f(Y(t))}"/><text class="base-tick" x="${box.x0 - 8}" y="${f(Y(t) + 4.5)}" text-anchor="end">${pct(t)}</text>`).join('');
     const lines = names.map((n) => (n?.line ? `<line class="base-lead" x1="${f(n.line.x0)}" y1="${f(n.line.y0)}" x2="${f(n.line.x1)}" y2="${f(n.line.y1)}"/>` : '')).join('');
-    const marks = points.map((p, i) => [size(i), `<g class="base-point is-${p.model.where}" data-run="${esc(keyOf(p.run))}" role="button" tabindex="0" aria-label="${esc(`${nameOf(data, p.run)}: ${rates(p.run)}`)}"><circle class="base-hit" cx="${f(p.x)}" cy="${f(p.y)}" r="15"/>${mark(kindOf(p.run, p.model), f(p.x), f(p.y), size(i))}${names[i] ? `<text class="base-name" x="${f(names[i].x0 + 2)}" y="${f(names[i].y0 + 12)}">${esc(p.name)}</text>` : ''}</g>`]).sort(([a], [b]) => b - a).map(([, drawn]) => drawn).join('');
+    const named = (p, name) => (name ? `<text class="base-name" x="${f(name.x0 + 2 + p.left)}" y="${f(name.y0 + 12)}">${esc(p.words)}</text>` : '');
+    const marks = spots.flatMap(({ all }, i) => all.map((p) => [p.size, `<g class="base-point is-${p.model.where}" data-run="${esc(keyOf(p.run))}" role="button" tabindex="0" aria-label="${esc(`${nameOf(data, p.run)}: ${rates(p.run)}`)}"><circle class="base-hit" cx="${f(p.x)}" cy="${f(p.y)}" r="15"/>${mark(kindOf(p.run, p.model), f(p.x), f(p.y), p.size)}${named(p, names[i])}</g>`])).sort(([a], [b]) => b - a).map(([, drawn]) => drawn).join('');
     return `<svg class="base-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Recall and false positive rate of ${rows.length} models on the same ${count(data.areas[area].images.count)} ${images}">${grid}
       <text class="base-axis" x="${f((box.x0 + box.x1) / 2)}" y="${height - 6}" text-anchor="middle">False positive rate · lower is better${photos && !phone ? ' · stretched near 0' : ''}</text>
       <text class="base-axis" transform="translate(${phone ? 11 : 14} ${f((box.y0 + box.y1) / 2)}) rotate(-90)" text-anchor="middle">Recall · higher is better</text>
@@ -185,8 +209,8 @@
   }
 
   function show(data) {
-    const { runs, images: set, history } = data.areas[area], rows = runs.filter((r) => !r.beside), best = rows[0], free = rows.find((r) => data.models[r.model].where === 'cards');
-    const lead = best === free ? `The best: ${esc(nameOf(data, best))}, ${counted(best)}.` : `The best: ${esc(nameOf(data, best))}, ${counted(best)}. The best on our own cards: ${esc(nameOf(data, free))}, ${counted(free)}.`;
+    const { runs, images: set, history } = data.areas[area], rows = runs.filter((r) => !r.beside), first = best(data, rows), free = best(data, rows.filter((r) => data.models[r.model].where === 'cards'));
+    const lead = `The best: ${first.names}, ${first.counts}.${first.all.includes(free.all[0]) ? '' : ` The best on our own cards: ${free.names}, ${free.counts}.`}`;
     host.innerHTML = `<header><h3 id="baselineRunsTitle">Baseline runs</h3>
         <p>Every model out of the box, with one image and one simple question. No rules, no examples, no graph and no tree. Every graph and every tree is measured against these runs.</p></header>
       ${requestHtml(data)}
@@ -197,10 +221,10 @@
       <section class="base-list" aria-labelledby="baseList"><h4 id="baseList">${plural(runs.length, 'run')}, best first</h4>
         <p>${photos ? 'The order is recall minus FPR. ' : ''}Open a run for its date, settings, tokens, speed and cost. On our own cards there is no bill, only power.</p>
         <div class="base-runs"><p class="base-head" aria-hidden="true"><span>Model</span><span>Recall</span><span>FPR</span><span>Price of 1,000</span><span>${photos ? 'Pictures' : 'Digits'} a second</span></p>${runs.map((run) => rowHtml(data, run)).join('')}</div>
-        <p class="base-more">The same runs with every count: <a href="${esc(history)}" target="_blank" rel="noopener">RUSH Research ↗</a></p></section>`;
+        <p class="base-more">The same runs with every count: <a href="${esc(history)}" target="_blank" rel="noopener">RUSH Research&nbsp;↗</a></p></section>`;
     host.hidden = false;
     const plot = host.querySelector('.base-plot'), line = host.querySelector('.base-picked');
-    let picked = keyOf(best), drawn = 0;
+    let picked = keyOf(rows[0]), drawn = 0;
     const pick = (key) => {
       const run = rows.find((r) => keyOf(r) === key);
       if (!run) return;
@@ -240,11 +264,12 @@
 
   // The list of every run shows these runs in one line for our own cards and one for each paid run with its bill.
   window.rushBaselineRuns = published.then((data) => (data?.areas?.[area]?.sets || []).map((set) => {
-    const runs = data.areas[area].runs.filter((r) => set.models.includes(r.model) && !r.beside);
+    const runs = data.areas[area].runs.filter((r) => set.models.includes(r.model) && !r.beside), top = best(data, runs);
+    const who = runs.length < 4 ? list(set.models.map((model) => data.models[model].name)) : `${inWords(runs.length)} ${set.where === 'api' ? 'paid models' : 'open models on our own two cards'}`;
     return {
       id: set.id, name: 'Baseline', started: set.started, cost: set.cost_usd, trained: false, spend: set.spend || null,
-      setup: `${inWords(runs.length)} ${set.where === 'api' ? 'paid models' : 'open models on our own two cards'}, out of the box, on the same ${count(data.areas[area].images.count)} ${images}`,
-      result: `Best: <b>${esc(nameOf(data, runs[0]))}</b>, ${counted(runs[0])} · <span>recall ${pct(runs[0].recall)}</span> · <span>FPR ${pct(runs[0].fpr)}</span>`,
+      setup: `${who}, out of the box, on the same ${count(data.areas[area].images.count)} ${images}`,
+      result: `Best: <b>${top.names}</b>, ${top.counts} · <span>recall ${pct(runs[0].recall)}</span> · <span>FPR ${pct(runs[0].fpr)}</span>`,
       link: '<a href="#baselineRuns">See these runs ↑</a>'
     };
   }));

@@ -173,7 +173,11 @@
     return group ? `<section class="study-group"><h3>${esc(group)}</h3>${inner}</section>` : inner;
   });
 
-  const version = (commit) => `<a href="https://github.com/attdobi/RUSH/commit/${encodeURIComponent(commit)}" target="_blank" rel="noopener">code version <code>${esc(commit.slice(0, 7))}</code></a>`;
+  // A release can write a mark of its own behind the number of the commit. GitHub knows the number alone.
+  const version = (commit) => {
+    const number = /^[\da-f]{7,40}/.exec(commit)?.[0], name = `code version <code>${esc(commit.slice(0, 7))}</code>`;
+    return number ? `<a href="https://github.com/attdobi/RUSH/commit/${number}" target="_blank" rel="noopener">${name}</a>` : name;
+  };
 
   function recordHtml(record, at) {
     const running = record.status === 'running';

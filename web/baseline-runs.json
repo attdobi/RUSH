@@ -86,6 +86,19 @@
    "where": "api",
    "answers": "text"
   },
+  "sonnet": {
+   "name": "Claude Sonnet 5.6",
+   "short": "Sonnet 5.6",
+   "by": "Anthropic",
+   "where": "api",
+   "answers": "text"
+  },
+  "sol": {
+   "name": "GPT-6.2 Sol",
+   "by": "OpenAI",
+   "where": "api",
+   "answers": "text"
+  },
   "haiku": {
    "name": "Claude Haiku 5.5",
    "short": "Haiku 5.5",
@@ -124,9 +137,9 @@
   "MNIST_Digits": {
    "history": "https://rush-research-lab.adobi.chatgpt.site/#runs/mnist",
    "differs": [
-    "Thinking is off wherever a model can switch it off. Opus 5.6, GPT-6.3 Astra, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low. The list has its reading of the digits with thinking off too, from December.",
+    "Thinking is off wherever a model can switch it off. Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low. The list has its reading of the digits with thinking off too, from December.",
     "Our own models answer at temperature 0. RUSH sends no temperature to these paid models.",
-    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna and GPT-6.3 Astra are held to JSON only, and Opus 5.6 follows the words of the instruction.",
+    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna, GPT-6.3 Astra and GPT-6.2 Sol are held to JSON only. Opus 5.6 and Sonnet 5.6 follow the words of the instruction.",
     "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 8,192 for the paid models."
    ],
    "instruction": "Classify each image independently. Choose the label first. Use a single digit string \"0\" through \"9\" as the label. Never infer class balance or use other images as examples. Return only JSON with an items array in input order. Each item has exactly four fields. Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your confidence in the chosen label), then reasoning (one brief observable cue supporting the label, linked to a relevant knowledge graph rule when applicable). Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. No reasoning steps, quotes or node IDs are needed.",
@@ -272,6 +285,41 @@
        }
       ]
      }
+    },
+    {
+     "id": "baseline-20270102T062650",
+     "started": "2027-01-02T06:26:50Z",
+     "where": "api",
+     "models": [
+      "sol",
+      "sonnet"
+     ],
+     "cost_usd": 1.24336,
+     "spend": {
+      "schema": 1,
+      "total_usd": 1.24336,
+      "unattributed_usd": 0,
+      "rows": [
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "anthropic/claude-sonnet-5-6-low",
+        "calls": 500,
+        "input_tokens": 174500,
+        "output_tokens": 35776,
+        "cost_usd": 0.70676
+       },
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "openai/gpt-6.2-sol-low",
+        "calls": 500,
+        "input_tokens": 132500,
+        "output_tokens": 27160,
+        "cost_usd": 0.5366
+       }
+      ]
+     }
     }
    ],
    "runs": [
@@ -312,6 +360,44 @@
       "reasoning": "Long upper stroke curves down into a closed loop at bottom."
      },
      "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these images."
+    },
+    {
+     "model": "sonnet",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "10:28 PM",
+     "at_once": 8,
+     "per_second": 6.21,
+     "seconds": 1.17,
+     "tokens": {
+      "in": 349,
+      "out": 71.6,
+      "thinking": 9.2
+     },
+     "cost_usd": 0.70676,
+     "per_1000_usd": 1.41352,
+     "images": 500,
+     "right": 495,
+     "recall": 0.99,
+     "fpr": 0.001111,
+     "by_class": [
+      49,
+      50,
+      50,
+      50,
+      50,
+      49,
+      50,
+      50,
+      47,
+      50
+     ],
+     "example": {
+      "label": "6",
+      "conf_score": 0.99,
+      "reasoning": "Long upper stem curves down into a closed lower loop."
+     },
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It thought on 93 of the 500 digits, with at most 347 tokens."
     },
     {
      "model": "gpt63",
@@ -388,6 +474,44 @@
       "reasoning": "Slanted downward stem leads directly into a closed circular bottom loop."
      },
      "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these digits. Google’s half-price tier had no room, so all but one answer came at the normal price."
+    },
+    {
+     "model": "sol",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "10:28 PM",
+     "at_once": 8,
+     "per_second": 5.16,
+     "seconds": 1.53,
+     "tokens": {
+      "in": 265,
+      "out": 54.3,
+      "thinking": 0
+     },
+     "cost_usd": 0.5366,
+     "per_1000_usd": 1.0732,
+     "images": 500,
+     "right": 492,
+     "recall": 0.984,
+     "fpr": 0.001778,
+     "by_class": [
+      48,
+      50,
+      50,
+      50,
+      50,
+      50,
+      50,
+      49,
+      46,
+      49
+     ],
+     "example": {
+      "label": "6",
+      "conf_score": 0.999,
+      "reasoning": "A tall curved stroke ends in a closed lower loop."
+     },
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these digits. Sent with image detail “high”, as RUSH does for OpenAI’s chat models."
     },
     {
      "model": "gemma31",
@@ -1024,9 +1148,9 @@
   "Generative_AI": {
    "history": "https://rush-research-lab.adobi.chatgpt.site/#runs/genai",
    "differs": [
-    "Thinking is off wherever a model can switch it off. Opus 5.6, GPT-6.3 Astra, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low.",
+    "Thinking is off wherever a model can switch it off. Opus 5.6, Sonnet 5.6, GPT-6.3 Astra, GPT-6.2 Sol, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low.",
     "Our own models answer at temperature 0. RUSH sends no temperature to these paid models.",
-    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna and GPT-6.3 Astra are held to JSON only, and Opus 5.6 follows the words of the instruction.",
+    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna, GPT-6.3 Astra and GPT-6.2 Sol are held to JSON only. Opus 5.6 and Sonnet 5.6 follow the words of the instruction.",
     "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 8,192 for the paid models.",
     "OpenAI Decisions and Gemini Decision 2 return one probability that a picture is AI-made. From 0.5 on it counts as a yes. Our own models that pick from a list choose between yes and no."
    ],
@@ -1174,6 +1298,41 @@
        }
       ]
      }
+    },
+    {
+     "id": "baseline-20270102T062650",
+     "started": "2027-01-02T06:26:50Z",
+     "where": "api",
+     "models": [
+      "sol",
+      "sonnet"
+     ],
+     "cost_usd": 1.5167,
+     "spend": {
+      "schema": 1,
+      "total_usd": 1.5167,
+      "unattributed_usd": 0,
+      "rows": [
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "anthropic/claude-sonnet-5-6-low",
+        "calls": 400,
+        "input_tokens": 249200,
+        "output_tokens": 38050,
+        "cost_usd": 0.8789
+       },
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "openai/gpt-6.2-sol-low",
+        "calls": 400,
+        "input_tokens": 190400,
+        "output_tokens": 25700,
+        "cost_usd": 0.6378
+       }
+      ]
+     }
     }
    ],
    "runs": [
@@ -1199,6 +1358,29 @@
      "recall": 0.95,
      "fpr": 0.005,
      "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these images."
+    },
+    {
+     "model": "sonnet",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "10:29 PM",
+     "at_once": 8,
+     "per_second": 5.99,
+     "seconds": 1.15,
+     "tokens": {
+      "in": 623,
+      "out": 95.1,
+      "thinking": 20.6
+     },
+     "cost_usd": 0.8789,
+     "per_1000_usd": 2.19725,
+     "found": 172,
+     "ai": 200,
+     "flagged": 3,
+     "real": 200,
+     "recall": 0.86,
+     "fpr": 0.015,
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It thought on 121 of the 400 pictures, with at most 303 tokens."
     },
     {
      "model": "haiku",
@@ -1274,6 +1456,29 @@
      "recall": 0.885,
      "fpr": 0.34,
      "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these pictures. Google’s half-price tier had no room, so every answer came at the normal price."
+    },
+    {
+     "model": "sol",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "10:30 PM",
+     "at_once": 8,
+     "per_second": 4.37,
+     "seconds": 1.76,
+     "tokens": {
+      "in": 476,
+      "out": 64.2,
+      "thinking": 0
+     },
+     "cost_usd": 0.6378,
+     "per_1000_usd": 1.5945,
+     "found": 115,
+     "ai": 200,
+     "flagged": 7,
+     "real": 200,
+     "recall": 0.575,
+     "fpr": 0.035,
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these pictures. Sent with image detail “high”, as RUSH does for OpenAI’s chat models."
     },
     {
      "model": "inkling",

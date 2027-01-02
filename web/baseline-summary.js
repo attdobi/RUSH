@@ -19,13 +19,16 @@
   const pictures = (run) => bar(run.found, run.ai, 'found') + bar(run.flagged, run.real, 'flagged');
 
   function cardHtml(data, [set, name, area]) {
-    const photos = set === 'genai', { runs: all, images } = data.areas[area], runs = all.filter((run) => !run.beside), own = runs.find((run) => data.models[run.model].where === 'cards');
+    const photos = set === 'genai', { runs: all, images } = data.areas[area], runs = all.filter((run) => !run.beside), free = runs.filter((run) => data.models[run.model].where === 'cards');
+    // Two models with the same count share their place.
+    const level = (run) => (photos ? `${run.found} ${run.flagged}` : run.right), tied = (list) => list.filter((run) => level(run) === level(list[0]));
+    const first = tied(runs), own = tied(free).filter((run) => !first.includes(run)), named = (list, alone, shared) => list.map((run) => row(run, list.length > 1 ? shared : alone)).join('');
     const row = (run, what) => `<tr><th scope="row"><a href="?demo=${set}#baseline-${esc(run.model)}">${esc(data.models[run.model].short || data.models[run.model].name)}</a><small>${what}</small></th>${photos ? pictures(run) : digits(run)}</tr>`;
     const [low, high] = ends(runs.map((run) => (photos ? run.found : run.images - run.right)));
     const head = photos ? ['AI found <span aria-hidden="true">↑</span><span class="ui-sr">, more is better</span>', 'Real flagged <span aria-hidden="true">↓</span><span class="ui-sr">, fewer is better</span>'] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 'Misses'];
     return `<article class="zero-card"><h3>${name}</h3><p>${photos ? `${count(images.ai)} AI-made pictures and ${count(images.real)} real photos` : `${count(images.count)} handwritten digits, ${count(images.count / 10)} of each. Misses by true digit`}</p>
       <table class="zero-table is-${photos ? 'pictures' : 'digits'}"><thead><tr><th scope="col">Model</th>${head.map((one) => `<th scope="col">${one}</th>`).join('')}</tr></thead>
-        <tbody>${row(runs[0], `best of ${runs.length}`)}${own === runs[0] ? '' : row(own, 'best free one')}</tbody></table>
+        <tbody>${named(first, `best of ${runs.length}`, 'tied for best')}${named(own, 'best free one', 'tied for best free')}</tbody></table>
       <p>${photos ? `The ${runs.length} models find between ${low} and ${high} of the ${count(images.ai)} AI pictures.` : `The ${runs.length} models miss between ${low} and ${high} of the ${count(images.count)} digits.`}</p>
       <a class="ui-btn" href="zero-shot.html?demo=${set}">All ${runs.length} models side by side <span aria-hidden="true">→</span></a></article>`;
   }
