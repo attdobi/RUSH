@@ -125,6 +125,8 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
 
     def send_response(self, code: int, message: str | None = None) -> None:
         self._status = code
+        if self.command == "POST":  # What it changed shows at once, also to a visitor who asks right after this reply.
+            self.server.answers.forget()
         super().send_response(code, message)
 
     def _handle_download(self, *, method: str) -> bool:
@@ -233,7 +235,7 @@ class RushWebRequestHandler(SimpleHTTPRequestHandler):
             try:
                 handle_api(self, self.registry, method="POST")
             finally:
-                self.server.answers.forget()  # What it changed shows at once.
+                self.server.answers.forget()  # Also when it broke off without a reply.
             return
         self.send_error(405, "Method not allowed")
 
