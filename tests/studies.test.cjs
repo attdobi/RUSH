@@ -624,5 +624,12 @@ test('what growing and labeling cost stands apart for the agreed experiment and 
     assert.match(host.innerHTML, new RegExp(`${cells(name)}${usd.map((n) => `<td>\\$${n}(?:\\.00)?</td>`).join('')}`), `${name} ${usd}`);
   }
   assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*What the larger model says.*larger/s);
+  // To a computer three drafts of 10 cents are a hair more than 30 cents, and eight of them a hair less than 80.
+  for (const [usd, many] of [[0.3, 3], [0.8, 8]]) {
+    const rows = Array.from({ length: many }, () => ({ role: 'drafter', cost_usd: 0.1 }));
+    const drafts = step('graph', 0, 0, { cost_usd: usd, spend: { schema: 1, total_usd: usd, rows }, growth: { steps: 1, kept: 0 } });
+    const shown = (await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [], records: [ran('free', luna, [drafts])] }, { demo: 'genai' })).host.innerHTML;
+    assert.ok(shown.includes(`Growing graphs</th><td>$0.00</td><td>$${usd.toFixed(2)}</td>`), `${many} drafts and no reading`);
+  }
   assert.equal(host.innerHTML.split('What the larger model says').length, 2, 'the plan stands in one place');
 });

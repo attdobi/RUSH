@@ -60,7 +60,8 @@
     const partOf = (s) => (s.kind === 'final' || s.kind === 'tree' ? s.kind : s.kind === 'graph' && (s.growth || s.progress) ? 'graph' : 'label');
     const steps = records.flatMap((r) => r.steps.flatMap((s) => [s, ...(s.earlier_tries || [])].map((run) => ({ part: run === s ? partOf(s) : 'again', of: [oneMethod, agreed, aside].findIndex((one) => one(r)), usd: run.cost_usd || 0,
       wrote: (run.spend?.rows || []).filter((row) => row.role === 'drafter').reduce((sum, row) => sum + row.cost_usd, 0) }))));
-    const sum = (list, of) => window.rushSpend.money(list.reduce((all, one) => all + of(one), 0), 1);
+    // Reading is the total less the drafts. Such a difference can miss zero by a hair, so it is cut to a millionth of a dollar.
+    const sum = (list, of) => window.rushSpend.money(Math.max(0, Number(list.reduce((all, one) => all + of(one), 0).toFixed(6))), 1);
     const row = (name, list, head = false) => `<tr${head ? ' class="is-sum"' : ''}><th scope="row">${name}</th><td>${sum(list, (s) => s.usd - s.wrote)}</td><td>${sum(list, (s) => s.wrote)}</td><td>${sum(list, (s) => s.usd)}</td></tr>`;
     const block = (title, list) => (list.length ? `<tbody><tr class="is-reader"><th scope="rowgroup" colspan="4">${title}</th></tr>${
       Object.entries(PARTS).map(([part, name]) => [name, list.filter((s) => s.part === part)]).filter(([, own]) => own.some((s) => s.usd)).map(([name, own]) => row(name, own)).join('')}${row('Together', list, true)}</tbody>` : '');

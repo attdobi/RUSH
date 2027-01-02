@@ -219,7 +219,7 @@
     if (node?.kind === 'pair') {
       const [low, high] = node.between;
       return { name: 'Pair of digits', tone: 'shown-1', html: `<div class="web-card"><h3>${esc(node.title)}</h3>
-        <p>On ${plural(node.cases.length, 'training digit')} the model was in doubt between the two. When a new digit is in the same doubt, the model is asked again, next to the labeled digits of both answers that look most like it. They are picked from all training digits, not only from the ones below.</p>
+        <p>On ${plural(node.cases.length, 'training digit')} that ${node.cases.length === 1 ? 'is' : 'are'} ${an(low)} ${esc(low)} or ${an(high)} ${esc(high)}, the model was in doubt between the two. When a new digit is in the same doubt, the model is asked again, next to the labeled digits of both answers that look most like it. They are picked from all training digits, not only from the ones below.</p>
         ${node.words.length ? `<h4>${node.words.length === 1 ? 'A line' : `${count(node.words.length)} lines`} in words, read each time</h4><ol class="pair-lines">${node.words.map((line) => `<li data-rule-words="${esc(line.id)}"></li>`).join('')}</ol>` : ''}
         ${sideHtml(node, low)}${sideHtml(node, high)}${record(node)}</div>` };
     }
@@ -229,7 +229,7 @@
     if (node?.kind !== 'answer') return null;
     const pairs = bySize(pairsIn(model).filter((one) => one.between.includes(node.label)));
     return { name: 'Answer', tone: 'shown-answer', html: `<div class="web-card"><h3>The answer ${esc(node.label)}</h3>
-      ${pairs.length ? `<p>The doubts between ${an(node.label)} ${esc(node.label)} and another digit in training, the most frequent first:</p>${listHtml(pairs)}` : `<p>No doubt between ${an(node.label)} ${esc(node.label)} and another digit is on record in this step.</p>`}</div>` };
+      ${pairs.length ? `<p>The hard cases between ${an(node.label)} ${esc(node.label)} and another digit, the pair with the most first:</p>${listHtml(pairs)}` : `<p>No doubt between ${an(node.label)} ${esc(node.label)} and another digit is on record in this step.</p>`}</div>` };
   }
   const listHtml = (pairs) => `<ol class="pair-list">${pairs.map((node) => `<li><button type="button" data-node-id="${esc(node.id)}">${esc(node.title)}</button><span>${casesOf(node)}${linesOf(node)}</span></li>`).join('')}</ol>`;
 
