@@ -121,10 +121,10 @@ test('the line above the digits names the final test of the graph in front and l
   const study = { ...grew('MNIST_Digits', 'round-4', 3), started_at: '2026-12-23T09:41:13Z' };
   study.steps[0].records[0].id = 'exp-20261223T095940-d490fb';
   study.steps.push({ area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { verdicts: { 'graph against simple question': { verdict: 'better', right_before: 4673, right_after: 4866, n: 5000 } } } });
-  const line = async (search) => {
+  const line = async (search, records = [study]) => {
     const host = { hidden: true, dataset: {}, querySelectorAll: () => [], contains: () => false, addEventListener() {} };
     const parts = { labExperiment: host, policyEvolution: { dataset: { labMode: 'graph' }, addEventListener() {} } };
-    const window = { ...scoped(search, '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records: [study] }), rushActiveDemo: () => ({ policyGraph: { area: 'MNIST_Digits' } }) };
+    const window = { ...scoped(search, '#lab'), addEventListener() {}, rushStudies: Promise.resolve({ records }), rushActiveDemo: () => ({ policyGraph: { area: 'MNIST_Digits' } }) };
     const scope = { window, Intl, URLSearchParams, document: { getElementById: (id) => parts[id] } };
     for (const name of ['study-format.js', 'lab-experiments.js']) runInNewContext(source(name), scope);
     await new Promise((done) => setTimeout(done));
@@ -135,6 +135,11 @@ test('the line above the digits names the final test of the graph in front and l
   assert.equal(JSON.stringify(now.first), '{"graph":"exp-20261223T095940-d490fb","tree":"texp-20261223T095940-f4b462"}', 'Run, Judge and the traces show the same run');
   assert.match(then.html, /Example from an earlier run, Jul \d+:<\/b> 10 rules from an AI draft; the run added 3 and reworded 2\..*Newest run: 4,673 → 4,866 of 5,000 right <.*example=1#lab">Back to the newest graph </);
   assert.equal(then.first, undefined);
+  // A newer run takes the link. The result of the graph in front stays in front of it.
+  const newer = { ...grew('MNIST_Digits', 'qwen', 2), experiment: 'one method', learner: 'local/qwen4-35b-a3b' };
+  const { html } = await line('?demo=mnist', [newer, study]);
+  assert.match(html, /all learned by the run\.<\/span> <span data-made="graph">Final test: 4,673 → 4,866 of 5,000 right<\/span> <a data-made="graph" [^>]*now=1#lab">Newest run, qwen4-35b-a3b <.*13 rules </);
+  assert.equal(html.match(/Final test/g).length, 1, 'that study has no tree with a final test');
 });
 
 test('the example says in one line what the run learned and leads to the newest run', async () => {
@@ -331,6 +336,40 @@ test('two studies of one dataset are told apart by the model that learns', async
   // The Run page's own picker puts it last by the same mark.
   assert.deepEqual(['exp-larger', 'exp-digits'].map((id) => window.rushLabNames(id).side), [true, false]);
   assert.match((await lab(larger, { studies, search: '?run=exp-larger' })).host.innerHTML, /Learned rules · .*The simple question alone.*Side test: claude-sonnet-5-6-low’s rules.*<b>Side test, outside the agreed experiment:<\/b> claude-sonnet-5-6-low labels in place of the cheap models\./s);
+});
+
+test('the lab counts a run of the one method from what similar digits alone get, and does not call it a side test', async () => {
+  const qwen = 'local/qwen4-35b-a3b', verdict = (right_before, right_after) => ({ right_before, right_after, n: 4000, verdict: 'better' });
+  const one = { ...grew('MNIST_Digits', 'method', 2), learner: qwen, experiment: 'one method', started_at: '2026-12-28T19:00:00Z' };
+  Object.assign(one.steps[0].growth, { second_look: 7947, before: { [qwen]: { right: 7792, n: 8210 } }, after: { [qwen]: { right: 8014, n: 8210 } } });
+  const more = { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (said) => said, unfinished: () => false } } };
+  const growing = await lab([one, grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.equal(growing.first.graph, 'exp-method', 'the newest agreed experiment opens first');
+  assert.match(growing.host.innerHTML, /selected>qwen4-35b-a3b’s rules · Dec 28 · 7,947 → 8,014 of 8,210 right</);
+  one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { primary_reader: qwen, verdicts: { 'graph against simple question': verdict(3814, 3940) }, against_level_0: { graph: verdict(3869, 3940) } } });
+  const { host, window } = await lab([one, grew('MNIST_Digits', 'digits', 2), baseline], { studies: learners, more });
+  assert.match(host.innerHTML, /3,869 → 3,940 of 4,000 right</);
+  assert.match(host.innerHTML, /<b>One method for every model:<\/b> what was learned counts only for what it adds to similar labeled digits alone\. <b>Graph:<\/b> qwen4-35b-a3b went from 3,869 to 3,940 of 4,000 final digits right \(better\)\./);
+  assert.doesNotMatch(host.innerHTML, /Side test|3,814/);
+  assert.equal(window.rushLabNames('exp-method').side, false);
+});
+
+test('a graph that kept only the second look it grew on is not said to have learned anything', async () => {
+  const qwen = 'local/qwen4-35b-a3b', beside = (right_after, verdict) => ({ right_before: 3869, right_after, n: 4000, verdict });
+  const one = { ...grew('MNIST_Digits', 'method', 1), learner: qwen, experiment: 'one method', started_at: '2026-12-28T19:00:00Z' };
+  const rates = { second_look: 7947, before: { [qwen]: { right: 7792, n: 8210 } }, after: { [qwen]: { right: 7947, n: 8210 } } };
+  Object.assign(one.steps[0].growth, rates, { learned: [] });
+  const more = { window: { rushStudyVerdicts: { joined: (steps) => steps, word: (said) => said, unfinished: () => false } } };
+  const alone = await lab([one, baseline], { studies: learners, more });
+  assert.match(alone.host.innerHTML, /<b>Graph:<\/b> kept no rule, so it answers like similar labeled digits alone\./);
+  assert.match(alone.host.innerHTML, /selected>qwen4-35b-a3b’s rules · Dec 28 · nothing learned</);
+  // Its tree did learn. The score in the list is the tree's, and never names the empty graph as the better one.
+  one.steps.push({ title: 'Tree', area: 'MNIST_Digits', kind: 'tree', status: 'completed', records: [{ kind: 'tree', id: 'texp-method' }],
+    growth: { steps: 4, kept: 4, ...rates, after: { [qwen]: { right: 7968, n: 8210 } }, learned: [{ k: 2, text: 'Is it round?' }] } });
+  one.steps.push({ title: 'Final', area: 'MNIST_Digits', kind: 'final', status: 'completed', final: { primary_reader: qwen, against_level_0: { graph: beside(3869, 'no answer'), tree: beside(3880, 'better') } } });
+  const both = (await lab([one, baseline], { studies: learners, more })).host.innerHTML;
+  assert.match(both, /3,869 → 3,880 of 4,000 right with the tree</);
+  assert.match(both, /<b>Graph:<\/b> kept no rule, so it answers like similar labeled digits alone\..*<b>Tree:<\/b> qwen4-35b-a3b went from 3,869 to 3,880 of 4,000 final digits right \(better\)\./s);
 });
 
 test('a graph that learned nothing says so in place of a diagram', async () => {

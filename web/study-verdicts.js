@@ -78,9 +78,11 @@
       // Until the later step is done, the first one stands alone.
       else if (step.final && !(tests[at].final && unfinished(step))) tests[at] = tests[at].final ? { ...tests[at], final: bothOf(tests[at].final, step.final) } : step;
     }
-    // A graph can hold labeled pictures and a tree cannot, which a comparison of the two has to say.
-    const shows = (test) => steps.some((s) => s.kind === 'graph' && s.area === test.area && (s.group || '') === (test.group || '') && s.growth?.learned?.some((rule) => rule.examples?.length));
-    return tests.map((test) => (test.final && shows(test) ? { ...test, pictures: true } : test));
+    // A graph can hold labeled pictures and a tree cannot, which a comparison of the two has to say. A question that
+    // sits in several branches of a tree counts once, as in the list of what the tree learned.
+    const grew = (test) => steps.filter((s) => s.area === test.area && (s.group || '') === (test.group || '') && s.growth?.learned);
+    return tests.map((test) => (!test.final ? test : { ...test, kept: Object.fromEntries(grew(test).map((s) => [s.kind, s.growth.learned.length])),
+      ...(grew(test).some((s) => s.kind === 'graph' && s.growth.learned.some((rule) => rule.examples?.length)) && { pictures: true }) }));
   }
   const isTable = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
   const bothOf = (first, later) => Object.fromEntries(Object.entries({ ...first, ...later }).map(([key, value]) => [key,
@@ -205,14 +207,69 @@
       <ul>${rows.map(([title, v]) => rowHtml(title, v)).join('')}</ul>${
         shown.length ? fold('pictures', step, 'The pictures it saw instead', shown.map(([title, one]) => picturesHtml(one, `${title}, each with its right answer`)).join('')) : ''}`;
   }
+  // Every model is compared in the same four ways, on the same digits (docs/COORDINATION.md, "frozen-method"). Similar
+  // labeled digits alone are the control: what a graph or a tree learned counts only for what it adds to them.
+  const ALIKE = 'second look, six similar digits';
+  const FOUR = { 'simple question': ['The simple question', 'the baseline'], [ALIKE]: ['Six similar labeled digits alone', 'what a graph or a tree has to beat'], graph: ['The graph on top'], tree: ['The tree on top'] };
+  // rows: [way, its right answers, how it does against the control, a note].
+  function waysTable(caption, n, rows, below) {
+    const tried = rows.filter(([, , v]) => v).length, against = tried > 0;
+    const note = against ? `Fixed / lost: digits that became right or wrong against similar digits alone. p: how likely chance alone is to do that${tried > 1 ? ', corrected for two comparisons, the graph’s and the tree’s' : ''}.` : below;
+    return `<div class="study-table"><table><caption>${caption}</caption><thead><tr><th scope="col">Way to ask</th><th scope="col">Right</th>${against ? '<th scope="col">Fixed / lost</th><th scope="col">p</th>' : ''}</tr></thead><tbody>${
+      rows.map(([way, right, v, said = FOUR[way][1]]) => `<tr><th scope="row">${FOUR[way][0]}${v ? ` ${chip(v.verdict)}` : ''}<small>${said}</small></th><td>${Number.isInteger(right) ? `${count(right)}<small>${pct(right / n)}</small>` : '—'}</td>${
+        !against ? '' : v ? `<td>${count(v.fixed)} / ${count(v.broken)}</td><td>${chance(v.p_adjusted ?? v.p).replace(/^p =? ?/, '')}</td>` : '<td></td><td></td>'}</tr>`).join('')}</tbody></table>${note ? `<p>${note}</p>` : ''}</div>`;
+  }
+  // The graph and the tree of such a comparison, and whether each beat similar digits alone. One that kept nothing is
+  // not read. It answers like them, and its comparison counts in the correction all the same.
+  const grownOf = ({ final: { policies, against_level_0: beside } }) => ['graph', 'tree'].map((arm) => policies?.find?.(({ name }) => name === arm)).filter(Boolean)
+    .map(({ name, learned }) => ({ arm: name, learned, v: beside?.[name] }));
+  const WORD = { graph: 'rule', tree: 'question' };
+  // What needs no words can explain a gain just as well.
+  const unsure = ({ final }, arm) => ['against_overruled', 'against_vote'].filter((key) => final[key]?.[arm] && final[key][arm].verdict !== 'better')
+    .map((key) => `${LOOKS[key]} (${count(final[key][arm].right_before)} right)`);
+  function fourWays(step) {
+    const { comparisons } = step.final, base = comparisons?.[ALIKE + SIMPLE];
+    if (!step.final.level_0_against || !base) return '';
+    const grew = grownOf(step), open = grew.filter(({ arm, v }) => v?.verdict === 'better' && unsure(step, arm).length);
+    const rivals = [...new Set(open.map(({ arm }) => list(unsure(step, arm))))];
+    return `${waysTable(`Four ways to ask about the same ${count(base.n)} digits`, base.n, [['simple question', base.right_before], [ALIKE, base.right_after],
+      ...grew.map(({ arm, learned, v }) => (learned ? [arm, v?.right_after, v, `${plural(step.kept?.[arm] || learned, WORD[arm])} kept${v ? '' : ', not read yet'}`]
+        : [arm, base.right_after, v && { ...v, verdict: 'did not grow' }, `it kept no ${WORD[arm]}, so it answers like similar digits alone`]))])}${
+      rivals.map((rival) => [rival, open.filter(({ arm }) => list(unsure(step, arm)) === rival)]).map(([rival, some]) => `<p>The ${some.map(({ arm }) => arm).join(' and the ')} did not surely beat ${rival}, so that may explain ${some.length > 1 ? 'both gains' : 'the gain'}.</p>`).join('')}`;
+  }
+  // What that says about one model, in one sentence.
+  function method(step) {
+    const grew = grownOf(step), who = `With ${readerName(step.final.primary_reader)}`, kept = grew.filter(({ learned }) => learned), won = kept.filter(({ v }) => v?.verdict === 'better');
+    const the = (some, word = 'the') => some.map(({ arm }) => `${word} ${arm}`).join(' and ');
+    if (unfinished(step)) return `${who} the final test is not finished`;
+    if (won.length) return `${who} ${won.length < grew.length ? 'only ' : ''}${the(won)} beat similar digits alone${won.every(({ arm }) => unsure(step, arm).length) ? ', but a simpler change may explain it' : ''}`;
+    const none = grew.filter((one) => !kept.includes(one)).map(({ arm }) => `the ${arm} kept no ${WORD[arm]}`).join(' and ');
+    if (!kept.length) return `${who} ${none}`;
+    return `${who} ${kept.length > 1 ? 'neither the graph nor the tree surely beat' : `${the(kept)} did not surely beat`} similar digits alone${none ? `, and ${none}` : ''}`;
+  }
+  // Before the final test there are the digits that a graph and a tree learn from and are checked on. `record` is the
+  // study that grows them, once it has begun.
+  function waysSoFar({ looks: found }, record) {
+    const { first, ways } = found || {};
+    if (!ways?.nearest) return '';
+    const far = (kind) => {
+      const step = record?.steps.find((s) => s.kind === kind), n = step?.growth?.learned?.length || 0;
+      if (step?.status === 'running') return step.progress?.of ? `growing now, ${window.rushStudyFormat.soFar(step)}` : 'growing now';
+      return step?.status === 'stopped' ? 'stopped early' : step?.growth?.steps ? `${n ? `${plural(n, kind === 'tree' ? 'question' : 'rule')} kept` : 'it kept nothing'}, final test still to come` : 'not grown yet';
+    };
+    return waysTable(`${count(first.images)} digits to learn from`, first.images, [['simple question', first.images - first.wrong], [ALIKE, ways.nearest.right_of_all],
+      ...['graph', 'tree'].map((kind) => [kind, null, null, far(kind)])], 'A graph and a tree learn from these digits and are checked on them. What counts is the final test, on other digits.');
+  }
   // What the second look does by itself, and what the graph's lines and the tree's questions add to it.
   function secondLook(step) {
     const { against_second_look: words, against_overruled: turned, against_vote: vote, against_level_0: beyond, level_0_against: alone, in_doubt: doubts, out_of_reach: lost, primary_reader: learner } = step.final;
     const said = (rows) => rows.filter(([, v]) => v && heard(step, v)).map(([title, v]) => rowHtml(title, v)).join('');
+    // A graph or tree that kept nothing has no words. Its comparison is there only for the correction.
+    const own = (arm) => (step.final.policies?.find?.(({ name }) => name === arm)?.learned === 0 ? null : words?.[arm]);
     const VOTE = 'its first answer, outvoted by the seven most similar digits', HARD = 'second look, six similar digits and hard cases';
     const ALONE = { 'most similar digit, without a model': 'the most similar labeled digit, without a model', 'simple question, outvoted by seven similar digits': VOTE,
       'second look, told only the two labels': 'a second question that only names the two labels', 'second look, six digits drawn by chance': 'six labeled digits drawn by chance' };
-    const added = said([['The graph, against the same look without its lines', words?.graph], ['The tree, against the same look without its questions', words?.tree],
+    const added = said([['The graph, against the same look without its lines', own('graph')], ['The tree, against the same look without its questions', own('tree')],
       ['The graph, against overruling that look where it was mostly wrong in training', turned?.graph], ['The tree, against overruling that look where it was mostly wrong in training', turned?.tree],
       [`The graph, against ${VOTE}`, vote?.graph], [`The tree, against ${VOTE}`, vote?.tree]]);
     const itself = said([...Object.entries(ALONE).map(([name, title]) => [`Six similar digits, against ${title}`, alone?.[name]]),
@@ -335,11 +392,12 @@
     const intro = !found.length ? !unfinished(step) && 'No run kept a rule, so the final images were read with the simple question alone.'
       : n && `${step.final.verdicts ? `${esc(readerName(step.final.primary_reader))} read ${count(n)} final images` : `The readers answered ${count(n)} final images`}${step.read_before ? '' : !step.used_before ? ' that no earlier step had used' : step.used_before < n ? `, ${count(n - step.used_before)} of them never used before` : ', all of them known from earlier tests'}${
         readings > 1 ? `, ${count(readings)} times with each policy` : ''}.${step.read_before ? ' An earlier final test had read the same images.' : ''}`;
-    const checked = checks(step);
+    const checked = checks(step), four = fourWays(step);
+    const every = `${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${secondLook(step)}${samePictures(step)}${bestStart(step)}
+      ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step, results)}`;
     return `<div class="study-verdicts">${unfinished(step) ? '<p><b>This test is not finished.</b> The numbers below come from the readings it has so far and decide nothing yet.</p>' : ''}${intro ? `<p>${intro}</p>` : ''}
       ${drifts(step) ? '<p>The simple question differs from itself between two readings, so none of these results is safe.</p>' : ''}
-      ${found.length ? `<ul>${found.map((row) => verdict(step, row)).join('')}</ul>` : ''}${harmed(step, results)}${secondLook(step)}${samePictures(step)}${bestStart(step)}
-      ${checked ? fold('checks', step, 'Controls and checks', checked) : ''}${secondary(step, results)}</div>`;
+      ${four ? `${four}${fold('every', step, 'Against the simple question, and every other comparison', every)}` : every}</div>`;
   }
 
   // The two labels in doubt that a line or a question was written for, where it is about two of them.
@@ -353,11 +411,12 @@
 
   // told: the verdict above already carries the remark on this step.
   function growth(step, told = false) {
-    const { steps, kept: nodes, learned, before, after, depth, grown } = step.growth || {};
+    const { steps, kept: nodes, learned, before, after, depth, grown, second_look: alike } = step.growth || {};
     if (!steps) return words(step);
     const word = step.kind === 'tree' ? 'question' : 'rule';
-    // One question can sit in several branches of a tree, and counts once.
-    const kept = learned?.length || nodes;
+    // One question can sit in several branches of a tree, and counts once. What grows on a second look keeps that look
+    // first, which is no rule.
+    const kept = learned?.length || (alike && learned ? 0 : nodes);
     const size = [kept && depth ? ` The tree is ${plural(depth, 'question')} deep.` : '',
       grown?.kept > nodes ? ` The largest tree on the way had ${plural(grown.questions || grown.kept, 'question')}${grown.depth ? ` and was ${grown.depth} deep` : ''}. ${kept ? 'The rest was not' : 'None of it was'} confirmed on validation images.` : ''].join('');
     const rows = Object.entries(before || {}).map(([reader, a]) => {
@@ -368,7 +427,7 @@
     }).join('');
     return `<div class="study-growth"><p>${kept ? `Kept ${plural(kept, word)} in ${plural(steps, 'iteration')}.` : `Kept no ${word} in ${plural(steps, 'iteration')}.`}${size}</p>
       ${words(step)}${!told && step.remarks?.[step.kind] ? `<p>${esc(step.remarks[step.kind])}</p>` : ''}
-      ${rows ? `<ul>${rows}</ul>` : ''}</div>`;
+      ${rows ? `<ul>${rows}</ul>` : ''}${alike ? `<p>Similar labeled digits alone, without what was learned, got ${count(alike)} of them right.</p>` : ''}</div>`;
   }
 
   const rate = (value, range) => `${pct(value)}${range ? `<small>${range.map((end) => pct(end).slice(0, -1)).join('–')}</small>` : ''}`;
@@ -425,5 +484,5 @@
     }).join('');
   }
 
-  window.rushStudyVerdicts = { final, growth, words, tables, looks, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
+  window.rushStudyVerdicts = { final, growth, words, tables, looks, method, waysSoFar, winners, gains, trades, doubts, duel, ahead, best, unfinished, tested, nothingToTest, joined, beside, besideHtml, carried, armName, word: (verdict) => WORDS[verdict]?.[0].toLowerCase() };
 })();

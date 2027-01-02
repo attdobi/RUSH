@@ -53,7 +53,7 @@ from .providers._config import resolve_temperature
 from .providers.base import LabelClient, LabelRequest, LabelResponse
 from .providers.batch_results import ask_again
 from .providers.pricing import compute_call_cost, PRICING_VERSION
-from .providers.registry import limit_on_record, local_at_once
+from .providers.registry import local_at_once, own_card_on_record
 from .providers.ontology import get_ontology
 from .scoring.cost_ledger import (
     build_cost_row,
@@ -95,7 +95,7 @@ DEFAULT_PROMPT_VERSION = "v0.1"
 
 # What a run must have in common with an earlier one to take its answers over.
 ASKED_ALIKE = ("area", "policy_graph_version", "prompt_version", "batch_size", "image_prep", "dry_run",
-               "max_tokens", "parts")
+               "max_tokens", "own_models", "parts", "google_system_text")
 
 # Provider tag for local GPU models (see pipeline/providers/registry.py).
 # Each local model runs on its OWN dedicated GPU card (Attila's rig: two RTX
@@ -644,7 +644,10 @@ def _initial_manifest(
             "errored_calls": 0,
         },
         "dry_run": dry_run,
-        **limit_on_record(m.model_id for m in models),
+        **own_card_on_record(m.model_id for m in models),
+        # Until 31 December 2026 Google's models got the fixed instruction behind a single picture, with the question.
+        **({"google_system_text": True} if picture_first(batch_size, prompt_version, area)
+           and any(m.model_id.startswith("google/") for m in models) else {}),
     }
     if split is not None:
         manifest["split"] = split
@@ -896,7 +899,8 @@ def run_labeling(
     Each image needs a request of its own, because the images of a shared one change each other's answers.
 
     ``half_price``: what the manifest says about the batches that the clients of this run have their answers from
-    (:mod:`pipeline.providers.anthropic_batches`).
+    (:mod:`pipeline.providers.anthropic_batches`), or about Google's tier (:class:`.gemini_client.Flex`), which
+    counts in it until the run has ended.
 
     ``parts``: a file that says which labeled pictures and lines go along with each image, behind those of the
     policy (:mod:`pipeline.experiment.look_again`). The run keeps a copy.

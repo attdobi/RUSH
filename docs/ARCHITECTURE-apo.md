@@ -157,7 +157,7 @@ The rule behind each step:
 - Every iteration records `learned` (the node or question it tried and whether it was kept), the gate's rates before and after, and `gate.flips` (which validation images went wrong to right and right to wrong). With one or two rules per step, the step's gain belongs to those rules, and the flipped images show what the rule fixed.
 - The site's 2D view (PR 9) shows a side panel per step: what led to it, what changed and why it was kept. The owner wants that panel to name the primary driver of each recall or FPR gain in one line.
 - Not built: attribution inside a stack of several rules. A cheap way is to re-read only the flipped validation images with each rule left out in turn.
-- A reference view the owner pointed to: changes plotted against a baseline at the origin, more recall up and more false positives right, so the better quadrant is upper left. Today's plot shows missed (1 - recall) against FPR, lower left better; both read the same data.
+- A reference view the owner pointed to: changes plotted against a baseline at the origin, more recall up and more false positives right, so the better quadrant is upper left. The plot is drawn this way since 29 December 2026. Before, it showed missed images (1 - recall) against FPR, with the lower left better.
 
 ## Node purity: where to grow
 

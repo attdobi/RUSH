@@ -3,7 +3,8 @@
 Three uses, all from the ``label_votes.jsonl`` files of ordinary judge passes:
 
 * **Evidence for the drafter.** Each example the tree drafter sees carries the
-  judges' label, confidence and short reason, as the graph drafter's do.
+  judges' label, confidence and short reason, as the graph drafter's do. A
+  Decisions model gives a probability for every label in place of a reason.
 * **The tree's first answers.** A graph and a tree read by the same judge can
   start from the very same answers to the simple question. The tree then asks
   that judge only its follow-up questions.
@@ -22,6 +23,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from pipeline.experiment import probabilities_shown
 from pipeline.providers.kg_label import BRIEF
 from pipeline.scoring import _common
 from pipeline.scoring.tasks import ScoringTask
@@ -74,7 +76,8 @@ def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str],
                      cut: Collection[tuple[str, str]] = ()) -> dict[str, list[dict[str, Any]]]:
     """``{image_id: [{model, label, confidence, justification}]}``, training only.
 
-    An image no judge answered is shown to the drafter without judges. ``cut``: see :func:`cut_digits`.
+    A Decisions model has ``probabilities`` in place of the ``justification``. An image no judge
+    answered is shown to the drafter without judges. ``cut``: see :func:`cut_digits`.
     """
     allowed = set(fit_ids)
     out: dict[str, list[dict[str, Any]]] = {}
@@ -84,8 +87,8 @@ def drafter_evidence(votes: Sequence[Mapping[str, Any]], fit_ids: Iterable[str],
             raise ValueError("judge evidence may come from training images only")
         out.setdefault(image_id, []).append({
             "model": _common.labeler_id_for(vote), "label": vote.get("label"),
-            "confidence": vote.get("confidence"),
-            "justification": vote.get("justification") or ""})
+            **(probabilities_shown(vote) if vote.get("probabilities") else
+               {"confidence": vote.get("confidence"), "justification": vote.get("justification") or ""})})
     for rows in out.values():
         rows.sort(key=lambda row: row["model"])
     missing = allowed - set(out) - {image_id for _, image_id in cut}

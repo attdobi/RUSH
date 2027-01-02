@@ -38,7 +38,8 @@ Then the study says so under ``fewer_labelers``, and its record repeats it.
 
 ``learner`` is the model that a study is about. A final reading names it as its primary reader, so
 only a study without one says it. If it is not one of the usual cheap models, the site lists the
-study as a side test.
+study as a side test, unless it is part of an ``experiment``. In ``one method`` every model takes the
+same frozen steps (docs/COORDINATION.md, "frozen-method"), and the site gives it a place of its own.
 
 ``max_usd`` is what the owner allows for the whole study, on top of the limit for the day. A step can have its own
 ``max_usd`` too, so that a graph and a tree may cost the same. A step that asks only models on our own cards costs
@@ -173,15 +174,19 @@ def _note(record: dict, runs: list[dict], spend: dict) -> None:
 def load_study(key: str, path: Path = STUDIES) -> dict:
     """The study with its settings. Growth steps have the same ones in every area.
 
+    They stand under ``growth_options`` for all studies. A study that grows in another way has its own there,
+    and then none of the usual ones hold.
+
     ``at_once`` is how many requests each of its judges, graph and tree steps keeps open. It
     follows from how long the provider takes for ten pictures of that area.
     """
     listed = _read(path)
     for study in listed["studies"]:
         if study["id"] == key:
+            growth = study.get("growth_options", listed["growth_options"])
             for step in study["steps"]:
                 if step["kind"] in ("graph", "tree") and "id" in step and "grows_on" not in step:
-                    step["options"] = [*listed["growth_options"][step["kind"]], *step.get("options", [])]
+                    step["options"] = [*growth[step["kind"]], *step.get("options", [])]
                 step.update({key: study[key] for key in ("at_once", "per_request") if key in study})
             return study
     raise KeyError(key)

@@ -21,8 +21,10 @@ learned has to beat that, too (``against_vote``). Level 0 is the second look beh
 anything was learned. It stands beside what comes after it (``against_level_0``) and beside what needs less than it
 (``level_0_against``).
 
-A graph or tree that kept no words is not read. The record is ``data/final-readings/<id>/final.json``, as for any final
-reading (``run_final_reading.py``), with every answer in ``answers.json``.
+A graph or tree that kept no words is not read: its answers are those of the second look alone. Its comparison with that
+look and with level 0 still counts when these are corrected for several tests, because both were planned before anything
+grew. Otherwise the other form would pass at half of its p value. The record is ``data/final-readings/<id>/final.json``,
+as for any final reading (``run_final_reading.py``), with every answer in ``answers.json``.
 
     python scripts/run_pair_final.py --area MNIST_Digits --split-plan FINAL-PLAN --manifest MANIFEST \\
         --models local/qwen4-35b-a3b --policy graph=exp-... --policy tree=texp-... --memory PLAN \\
@@ -53,7 +55,7 @@ from pipeline.experiment.spend import Spend, judge_rows, tree_spend  # noqa: E40
 from pipeline.experiment.split_plan import load_split_plan  # noqa: E402
 from pipeline.manifest import load_records  # noqa: E402
 from pipeline.policy_diff import _version_dir  # noqa: E402
-from pipeline.providers.registry import limit_on_record  # noqa: E402
+from pipeline.providers.registry import own_card_on_record  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.answers import RouterCall  # noqa: E402
 from pipeline.tree.crank import router_call_record, tree_experiments_root  # noqa: E402
@@ -122,7 +124,7 @@ class Reading:
             "schema": SCHEMA, "reading_id": self.folder.name, "area": args.area, "live": args.live, "grows": GROWS,
             "status": "running", "stop_reason": None, "started_at": exp.utcnow_iso(), "finished_at": None,
             "primary_reader": judge, "primary_readings": 1, "best_start": None, "per_request": 1,
-            **limit_on_record([judge]), "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
+            **own_card_on_record([judge]), "cap_usd": args.max_cost_usd, "cost_usd_total": 0.0,
             "split_fingerprint": self.plan["fingerprint"],
             "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
             "policies": self.policies, "written": {}, "cutoff": None, "runs": [],
@@ -171,14 +173,18 @@ class Reading:
             primary=self.judge.name, grew={one["name"]: one["learned"] > 0 for one in self.policies}))
         level_0, base = LOOKS[LEVEL_0], LOOKS[self.args.grew_on]
         grown = [one["name"] for one in self.policies]
-        for name, pairs in (
-                ("against_second_look", {arm: (base, arm) for arm in grown}),
-                ("against_overruled", {arm: (OVERRULED.format(base), arm) for arm in grown}),
-                ("against_vote", {arm: (VOTE, arm) for arm in dict.fromkeys((LOOKS["hard"], base, *grown))}),
-                ("against_level_0", {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
-                ("level_0_against", {other: (other, level_0) for other in (
+        # Both forms count in the two main comparisons, whatever they kept.
+        same = {one["name"]: self.said[base] for one in self.policies if not one["learned"] and base in self.said}
+        both = same | self.said
+        for name, said, pairs in (
+                ("against_second_look", both, {arm: (base, arm) for arm in grown}),
+                ("against_overruled", self.said, {arm: (OVERRULED.format(base), arm) for arm in grown}),
+                ("against_vote", self.said, {arm: (VOTE, arm) for arm in dict.fromkeys((LOOKS["hard"], base, *grown))}),
+                ("against_level_0", both,
+                 {arm: (level_0, arm) for arm in (LOOKS["hard"], base, *grown) if arm != level_0}),
+                ("level_0_against", self.said, {other: (other, level_0) for other in (
                     LOOKUP, VOTE, LOOKS["named"], LOOKS["random"])})):
-            if found := final.verdicts(self.truth, self.said, pairs, self.task):
+            if found := final.verdicts(self.truth, said, pairs, self.task):
                 self.state[name] = found
         self.save()
 

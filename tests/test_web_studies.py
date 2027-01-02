@@ -206,10 +206,12 @@ def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, t
         runs=[dict(experiment_id="exp-20261221T000000-bbbbbb", spend=block(5)),
               dict(experiment_id="exp-20260701T000000-aaaaaa", spend=block(100))],
         trees=[dict(runs=[dict(experiment_id="texp-20261221T000000-cccccc", spend=block(.5))])]))
+    # The baseline runs: the models on our own cards have no bill.
+    write(tmp_path / "web/baseline-runs.json", dict(areas=dict(A=dict(sets=[dict(cost_usd=0), dict(spend=block(.25))]))))
     after = total()
-    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.5, 1]
+    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.75, 1]
     assert [(r["role"], r["step"], r["calls"], r["cost_usd"]) for r in after["rows"] if r["model_id"].startswith("x/")] == [
-        ("judge", 0, 4, 2), ("drafter", 0, 2, 5.5)]
+        ("judge", 0, 4, 2), ("drafter", 0, 3, 5.75)]
 
 
 def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811
@@ -229,6 +231,9 @@ def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  
         **dict.fromkeys(("genai-growth-3", "mnist-growth-3", "genai-tree-4", "mnist-tree-5",
                          "mnist-graph-tree", "genai-round-4", "mnist-round-4", "mnist-graph-tree-4"),
                         "anthropic/claude-haiku-5-5-low")}
+    # The studies in which every model takes the same steps. The pages give them a place of their own.
+    assert {s["id"] for s in body["studies"] if s["experiment"] == studies.ONE_METHOD} == {
+        s["id"] for s in body["studies"] if s["id"].startswith("mnist-qwen4-")}
     # A record whose worker is gone must not read as running.
     assert [(r["study_id"], r["status"], r["stop_reason"]) for r in body["records"]] == [
         ("study-20261222T000001-abcdef", "stopped", "worker_ended")]
@@ -243,6 +248,32 @@ def test_a_record_says_who_learned_whatever_its_study_says_now():
     planned = next(studies._learner(s) for s in studies.definitions() if s["id"] == "genai-growth-3")
     assert studies._who_learned(record(steps=[step()])) == planned
     assert studies._who_learned(record(study="gone", steps=[step()])) is None
+
+
+def test_a_record_says_which_experiment_it_is_part_of(web_server, plans, tmp_path):  # noqa: F811
+    grew = dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", records=[],
+                answers_of={"grows_on": "study-1: It looks again"})
+    _record(tmp_path, 1, study="baseline")
+    _record(tmp_path, 2, study="mnist-qwen4-looks")
+    # A second model can run under a name that the list does not have. What it grew on tells.
+    _record(tmp_path, 3, study="mnist-haiku-growth", steps=[grew])
+    _record(tmp_path, 4, study="mnist-haiku-growth", steps=[grew | {"answers_of": {"start": "study-1: It reads"}}])
+    found = {one["study_id"][-8:]: one.get("experiment") for one in _request(web_server, "GET", "/api/studies")[1]["records"]}
+    assert [*found.values()] == [None, "one method", "one method", None]
+
+
+def test_growth_on_a_second_look_says_what_that_look_got_alone(web_server, plans, tmp_path):  # noqa: F811
+    cycle = lambda k, right, status="accepted": {"k": k, "status": status, "validation_panel": {"correct": right}}
+    learned = {"k": 2, "status": "accepted", "learned": [{"title": "4 or 9", "rule": "A 4 can be open.", "accepted": True}]}
+    for run, more in (("exp-1", {"grows": "pairs"}), ("exp-2", {})):
+        (tmp_path / "data/experiments" / run).mkdir(parents=True)
+        (tmp_path / "data/experiments" / run / "experiment.json").write_text(json.dumps({
+            "experiment_id": run, "cycles": [cycle(0, 7792, "baseline"), cycle(1, 7947), learned], **more}))
+    _record(tmp_path, 1, steps=[dict(title="Grow", kind="graph", area="MNIST_Digits", status="completed", growth={"steps": 2, "kept": 1},
+                                     records=[{"kind": "graph", "id": run}]) for run in ("exp-1", "exp-2")])
+    pairs, other = (step["growth"] for step in _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"])
+    assert pairs["second_look"] == 7947 and pairs["learned"][0]["text"] == "A 4 can be open."
+    assert "second_look" not in other
 
 
 def test_a_study_whose_worker_is_alive_reads_as_running(web_server, plans, tmp_path):  # noqa: F811
@@ -359,6 +390,29 @@ def test_a_step_with_a_practice_plan_says_that_it_reads_two_halves(web_server, p
     _record(tmp_path, 1, steps=[read(practice), read(other), read("gone.json"), read(practice, "final")])
     [study] = _request(web_server, "GET", "/api/studies")[1]["records"]
     assert [step.get("halves") for step in study["steps"]] == [True, None, None, None]
+
+
+def test_a_form_that_kept_nothing_counts_as_a_comparison_in_older_readings(web_server, plans, tmp_path):  # noqa: F811
+    row = dict(n=4000, readings=1, requests=4000, right_before=3800, right_after=3809, missing_before=0, missing_after=1,
+               fixed=13, broken=4, gain=9.0, p=0.049042, p_adjusted=0.049042, verdict="better", why="more images right",
+               accuracy=dict(change=0.00225, low=0.0002, high=0.0043))
+    other = "second look, six similar digits and hard cases"
+    read = lambda learned, rows: dict(title="Read", kind="final", area="MNIST_Digits", status="completed", records=[
+        dict(kind="final", id="final-1")], final=dict(policies=[dict(name=name, learned=n) for name, n in learned.items()],
+                                                      against_second_look=rows, against_level_0=rows, against_vote=rows))
+    _record(tmp_path, 1, steps=[read({"graph": 0, "tree": 3}, {"tree": row}), read({"graph": 2, "tree": 3}, {"tree": row}),
+                                read({"graph": 0, "tree": 3}, {"tree": row, other: row}), read({"graph": 0, "tree": 0}, {})])
+    found = [step["final"] for step in _request(web_server, "GET", "/api/studies")[1]["records"][0]["steps"]]
+    for name in ("against_second_look", "against_level_0"):
+        tree, graph = (found[0][name][arm] for arm in ("tree", "graph"))
+        assert (tree["verdict"], tree["p_adjusted"], tree["fixed"]) == ("no answer", 0.098084, 13)
+        assert (graph["right_before"], graph["right_after"], graph["fixed"], graph["p"]) == (3800, 3800, 0, 1)
+        # A graph that kept rules and was not read yet is no comparison, nor is one that may have grown on another look.
+        assert found[1][name] == {"tree": row} and found[2][name] == {"tree": row, other: row} and not found[3][name]
+    # What was compared besides stays as the reading wrote it, and so does its file.
+    assert found[0]["against_vote"] == {"tree": row}
+    assert json.loads(next(tmp_path.glob("data/studies/*/study.json")).read_text())["steps"][0]["final"][
+        "against_second_look"] == {"tree": row}
 
 
 def test_a_policy_tested_twice_on_the_same_images_counts_once(web_server, plans, tmp_path):  # noqa: F811

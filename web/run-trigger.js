@@ -115,9 +115,11 @@
   const FLASH_CHANGE_DATE = '2027-01-01';
   const PRICING_PER_MTOK = {
     "anthropic/claude-fable-5-2-high": {"input": 8.0, "output": 40.0},
+    "anthropic/claude-fable-5-2-low": {"input": 8.0, "output": 40.0},
     "anthropic/claude-haiku-4-5-low": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-4-5-medium": {"input": 1.0, "output": 5.0},
     "anthropic/claude-haiku-5-5-low": {"input": 0.1, "output": 0.5},
+    "anthropic/claude-haiku-5-5-none": {"input": 0.1, "output": 0.5},
     "anthropic/claude-opus-4-6": {"input": 5.0, "output": 25.0},
     "anthropic/claude-opus-4-7": {"input": 5.0, "output": 25.0},
     "anthropic/claude-opus-5-5-medium": {"input": 4.0, "output": 20.0},
@@ -134,6 +136,7 @@
     "google/gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5},
     "google/gemini-3.6-flash": {"input": 0.75, "output": 3.75},
     "google/gemini-3.8-flash-low": {"input": 0.75, "output": 3.75},
+    "google/gemini-4-carbon-low": {"input": 4.0, "output": 20.0},
     "google/gemini-4-carbon-medium": {"input": 4.0, "output": 20.0},
     "google/gemini-4-neon-medium": {"input": 3.0, "output": 15.0},
     "google/gemini-helium-low": {"input": 1.5, "output": 7.5},
@@ -160,6 +163,7 @@
     "openai/gpt-6-luna-none": {"input": 0.1, "output": 0.5},
     "openai/gpt-6.1-terra-low": {"input": 1.0, "output": 5.0},
     "openai/gpt-6.2-sol-medium": {"input": 2.0, "output": 10.0},
+    "openai/gpt-6.3-astra-low": {"input": 8.0, "output": 40.0},
     "openai/gpt-6.3-astra-medium": {"input": 8.0, "output": 40.0}
   };
   const SCHEDULED_PRICES = {
@@ -169,6 +173,7 @@
   };
   const LONG_RATES = {
     "anthropic/claude-haiku-5-5-low": {"limit": 100000, "input": 0.5, "output": 2.5},
+    "anthropic/claude-haiku-5-5-none": {"limit": 100000, "input": 0.5, "output": 2.5},
     "google/gemini-3.1-pro-preview": {"limit": 200000, "input": 4.0, "output": 18.0},
     "openai/gpt-5.5": {"limit": 272000, "input": 10.0, "output": 45.0},
     "openai/gpt-5.5-high": {"limit": 272000, "input": 10.0, "output": 45.0},
@@ -179,6 +184,7 @@
     "openai/gpt-6-luna-none": {"limit": 272000, "input": 0.2, "output": 0.75},
     "openai/gpt-6.1-terra-low": {"limit": 272000, "input": 2.0, "output": 7.5},
     "openai/gpt-6.2-sol-medium": {"limit": 272000, "input": 4.0, "output": 15.0},
+    "openai/gpt-6.3-astra-low": {"limit": 272000, "input": 16.0, "output": 60.0},
     "openai/gpt-6.3-astra-medium": {"limit": 272000, "input": 16.0, "output": 60.0}
   };
   // END generated rates
@@ -193,7 +199,7 @@
   }
 
   function displayName(id) {
-    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium)$/, '');
+    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium|minimal|none)$/, '');
     if (name.startsWith('gpt-')) return name.replace(/^gpt-/, 'GPT-')
       .replace(/-(luna|terra|astra|sol)$/, (_, family) => ' ' + family[0].toUpperCase() + family.slice(1))
       .replace('-mini', ' mini');

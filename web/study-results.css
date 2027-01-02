@@ -12,12 +12,28 @@
 .results-report {display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;max-width:1200px;margin:0 auto 28px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .results-report a {min-height:44px;text-decoration:none}
 .results-report span {flex:1 1 280px}
+body:not([data-rush-demo="mnist"]) .zero-shot-mnist,
+body:not([data-rush-demo="genai"]) .zero-shot-genai,
+body[data-rush-task] .zero-shot-mnist {display:none}
 .findings-parts {max-width:1200px;margin:0 auto 30px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .findings-parts > span {display:block}
 .findings-parts > span + span {margin-top:5px}
 .findings-parts b {font-weight:620;color:var(--text)}
 .findings-parts a {padding-block:8px;color:var(--action);font-weight:620;text-decoration:underline;text-underline-offset:3px}
 #studyStanding > article {margin-bottom:36px}
+/* The height that a tab keeps free has no room for a margin below the last part. */
+#studyStanding > :last-child {margin-bottom:0}
+/* One method for every model: a place of its own above the earlier experiment, with one part for each model. */
+.standing-method {margin-bottom:44px}
+/* On phones every section of the site gets a space at its sides. These two stand inside one that has it already. */
+:is(.standing-method,.standing-aside) {padding-inline:0}
+.standing-method > article {margin-top:26px}
+.standing-method > article + details {margin-top:14px}
+#studyStanding .standing-method .sr-head h3 {margin:7px 0 12px;font:var(--display-weight) clamp(21px,2.2vw,30px)/1.12 var(--font-display);letter-spacing:var(--display-tracking);text-wrap:balance}
+.standing-method .standing-words {margin-top:18px}
+.standing-earlier {margin-bottom:26px;padding-top:30px;border-top:1px solid var(--edge)}
+#studyStanding :is(.standing-method,.standing-earlier) > h2 {margin-bottom:10px}
+#studyStanding :is(.standing-method,.standing-earlier) > p {max-width:76ch;color:var(--text)}
 #studyStanding article :not(.sr-head) + h3 {margin-top:26px}
 :is(#studyStanding,#otherWays,#escalation) .sr-head + p {max-width:76ch;margin-bottom:16px;color:var(--text)}
 #studyStanding :is(.study-table,.study-verdicts) {max-width:900px}

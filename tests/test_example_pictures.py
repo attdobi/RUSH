@@ -14,7 +14,7 @@ from pipeline.experiment.rule_writer import RuleWriter
 from pipeline.manifest import SampleRecord, load_policy_markdown
 from pipeline.providers import kg_label
 from pipeline.providers.kg_label import AFTER_EXAMPLES, BEFORE_EXAMPLES, BRIEF, LABEL_ONLY
-from pipeline.providers.ontology import MNIST_ONTOLOGY, QUESTION_AREA
+from pipeline.providers.ontology import GENAI_ONTOLOGY, MNIST_ONTOLOGY, QUESTION_AREA
 from pipeline.tree.question_pool import Kind, Sheet
 from pipeline.web.handlers_runs import _judge_text
 from tests.test_provider_image_batches import FLASH, HAIKU, LUNA, _blocks, _mock_client, _requests, _sent
@@ -66,7 +66,32 @@ def test_the_site_shows_the_instructions_that_come_with_pictures(tmp_path):
 def _said(model, params):
     """The parts of a request in order: the words, or the word picture."""
     words = [part.get("text") or "picture" for part in _blocks(model, params)]
-    return [w.partition("\n\n")[2] or w for w in words] if model == FLASH else words
+    # Google's request opens with the fixed instruction, unless that is the system text.
+    joined = model.startswith("google/") and "system_instruction" not in params["config"]
+    return [w.partition("\n\n")[2] or w for w in words] if joined else words
+
+
+@pytest.mark.parametrize("model", ["anthropic/claude-fable-5-2-low", "anthropic/claude-opus-5-6-low",
+                                   "openai/gpt-6.3-astra-low", "google/gemini-4-carbon-low", HAIKU, LUNA, FLASH,
+                                   "anthropic/claude-haiku-5-5-none", "openai/gpt-6-luna-none"])
+@pytest.mark.parametrize("ontology", [MNIST_ONTOLOGY, GENAI_ONTOLOGY], ids=["mnist", "genai"])
+def test_a_single_image_gets_the_same_request_at_every_provider(tmp_path, model, ontology):
+    """The baseline: the fixed instruction as the system text, one image, then the question, word for word."""
+    policy = load_policy_markdown(SEEDS / ontology.area / "v0.0")
+    first = runner.picture_first(1, BRIEF, ontology.area, model)
+    (image,) = _requests(tmp_path, model, 1, ontology)
+    client, send = _mock_client(model, {"items": [
+        {"image_id": "img001", "label": ontology.l1_classes[0], "conf_score": .9, "reasoning": "A loop."}]})
+    (vote,) = client.batch_label([replace(image, prompt_version=BRIEF, policy_markdown=policy, pictures_first=first)])
+    assert (vote.label, vote.confidence, vote.justification) == (ontology.l1_classes[0], .9, "A loop.")
+    params = send.call_args.kwargs
+    system, question = kg_label.brief_prompt(policy, area=ontology.area)
+    assert _said(model, params) == ["IMAGE 1 image_id=img001", "picture", question]
+    assert {"anthropic": lambda: params["system"], "openai": lambda: params["messages"][0]["content"],
+            "google": lambda: params["config"]["system_instruction"]}[model.partition("/")[0]]() == system
+    if model.endswith("-none"):
+        # Thinking is off wherever a model lets us. Claude thinks unless it is told not to.
+        assert params.get("reasoning_effort", params.get("thinking")) in ("none", {"type": "disabled"})
 
 
 @pytest.mark.parametrize("model", [LUNA, FLASH, HAIKU])

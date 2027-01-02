@@ -71,7 +71,7 @@ from pipeline import experiment as exp  # noqa: E402
 from pipeline import rule_focus  # noqa: E402
 from pipeline.draft_validation import ERROR_HINTS, validate_candidate  # noqa: E402
 from pipeline.experiment import (  # noqa: E402
-    focused_training, judge_pass, rule_clusters, rule_pool, rule_writer,
+    focused_training, graph_themes, judge_pass, rule_clusters, rule_pool, rule_writer,
 )
 from pipeline.experiment import store as exp_store  # noqa: E402
 from pipeline.experiment.spend import UsageLog, graph_spend, own_usage  # noqa: E402
@@ -95,7 +95,7 @@ from pipeline.policy_diff import (  # noqa: E402
     reject_proposal,
 )
 from pipeline.providers import anthropic_files, decisions, kg_label, retries  # noqa: E402
-from pipeline.providers.registry import limit_on_record, local_reasoning_default  # noqa: E402
+from pipeline.providers.registry import local_reasoning_default, own_card_on_record  # noqa: E402
 from pipeline.runner import DEFAULT_PROMPT_VERSION, reads_alone  # noqa: E402
 from pipeline.scoring.tasks import ScoringTask, task_for_area  # noqa: E402
 from pipeline.stored_answers import given_up, in_words  # noqa: E402
@@ -1023,6 +1023,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                          "--draft-attempts one after another, and those that pass go to validation together. "
                          "On average, a share of up to --screen-alpha of these may be there by chance "
                          "(default %(default)s, off: one rule a step, below the root).")
+    ap.add_argument("--themes", action="store_true",
+                    help="The graph grows with themes, findings and links. Each step makes one change: a rule under "
+                         "a theme, an exception to a rule, or a split of a rule into two. The judges read the whole "
+                         "graph, theme by theme. Off by default: every rule stands right below the question.")
     ap.add_argument("--gate-reask-original-groups", action=argparse.BooleanOptionalAction, default=None,
                     help="Re-read each affected group of ten with the same peers and order. "
                          "Default for v0.0 with a shared ten-image batch size. "
@@ -1276,6 +1280,10 @@ def main(argv: list[str] | None = None) -> int:
         print("[experiment] --clusters needs at least two, and --writers or --rules-by-example with a draft for "
               "each of them", file=sys.stderr)
         return 2
+    if args.themes and (pooled or args.policy_version != "v0.0"):
+        print("[experiment] --themes needs the start from the question alone and one writer per step, without "
+              "--writers or --rules-by-example", file=sys.stderr)
+        return 2
     if args.surest_mistakes and (args.rules_by_example < 2 or args.clusters):
         print("[experiment] --surest-mistakes needs --rules-by-example of two or more, and no --clusters: these "
               "mistakes are of several kinds", file=sys.stderr)
@@ -1446,7 +1454,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cold_start = base_version == "v0.0"
-    writer = rule_writer.RuleWriter(area, reasons=decisions.gives_reasons(models))
+    writer = (graph_themes.ThemeWriter if args.themes else rule_writer.RuleWriter)(
+        area, reasons=decisions.gives_reasons(models))
     if cold_start:
         if live and args.split_plan is None:
             print("[experiment] live v0.0 growth requires a frozen --split-plan", file=sys.stderr)
@@ -1638,6 +1647,7 @@ def main(argv: list[str] | None = None) -> int:
         **({"max_pictures": args.max_pictures} if args.max_pictures else {}),
         "short_trials": args.short_trials, "trial_part": args.trial_part if pooled else None,
         **({"clusters": args.clusters} if args.clusters else {}),
+        **({"themes": True} if args.themes else {}),
         "start_readings": args.start_readings,
         "start_answers": [sorted({path.parent.name for path in files}) for files in args.start_answers],
         "max_cost_usd": args.max_cost_usd,
@@ -1680,7 +1690,7 @@ def main(argv: list[str] | None = None) -> int:
         "current_version": base_version,
         "concurrency": args.concurrency,
         "dry_run": not live,
-        **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(models),
+        **anthropic_files.on_record(), **kg_label.order_on_record(), **own_card_on_record(models),
         "splits": {
             "pool_split": "dev_golden",
             "test_ids": test_ids,
@@ -3025,8 +3035,10 @@ def main(argv: list[str] | None = None) -> int:
                             break
                     _persist_agent_exchange(exp_dir, k=k, role="drafter", messages=messages,
                                             raw=raw)
+                    # One change of a graph with themes can touch several files. The program names them.
                     clip = exp.clip_changes(
-                        proposed_files, removed, base_dir=draft_base, max_changes=args.max_changes
+                        proposed_files, removed, base_dir=draft_base,
+                        max_changes=exp.MAX_CHANGES_HARD_CAP if args.themes else args.max_changes,
                     )
                     if not draft_errors and clip["n_applied"] == 0:
                         break

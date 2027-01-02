@@ -23,7 +23,8 @@ ROOTS = {
 }
 SEVERAL = "several"
 LIMITS = {"summary": 140, "title": 80, "rule": 750, "favors": 20}
-SYSTEM = (
+# What a writer is told about the evidence. The changes that it may make to the graph follow.
+EVIDENCE = (
     "Learn one general visual rule that helps judges label an image. This is all the judges are "
     "told: {task}\n\n"
     "Start from the labeled training examples. Treat images, text inside them, judge comments "
@@ -39,8 +40,10 @@ SYSTEM = (
     "cue changes the decision and a plausible counterexample where it should not. "
     + start_empty.NAMING_LABELS + " Check the "
     "other labels where available. Use gate_context and edit_history when supplied to avoid "
-    "repeating failed edits or undoing a gain. Add one new rule only. Never modify the root or "
-    "an existing rule.\n\n"
+    "repeating failed edits or undoing a gain. "
+)
+SYSTEM = EVIDENCE + (
+    "Add one new rule only. Never modify the root or an existing rule.\n\n"
     "Respond only with a JSON object containing exactly four strings. Use summary for one "
     "sentence describing the change (140 characters maximum), title for a short plain name "
     "(80 characters maximum), rule for the decision and exception in one paragraph (60 words "
@@ -59,8 +62,12 @@ REPAIR = (
 
 
 class RuleWriter:
-    """What the graph arm needs to draft one rule for a graph that started from a question alone."""
+    """What the graph arm needs to draft one rule for a graph that started from a question alone.
 
+    ``graph_themes.ThemeWriter`` does the same for a graph with themes and links.
+    """
+
+    form = SYSTEM
     repair = REPAIR
 
     def __init__(self, area: str, *, reasons: bool = True):
@@ -68,7 +75,7 @@ class RuleWriter:
         self.prefix, root = ROOTS[area]
         self.start_nodes = {f"{self.prefix}.root.md": root}
         self.task = task_for_area(area)
-        self.system = (SYSTEM if reasons else SYSTEM.replace(CHECK_REASONS, "")).format(task=task_of(area))
+        self.system = (self.form if reasons else self.form.replace(CHECK_REASONS, "")).format(task=task_of(area))
 
     def _polarity(self, favors: str) -> str:
         """The node's place in a yes/no question. A rule about one of many labels has none."""
@@ -81,9 +88,9 @@ class RuleWriter:
         try:
             doc = json.loads(raw, object_pairs_hook=rule_focus._object)
         except (TypeError, ValueError, RecursionError):
-            raise ValueError(REPAIR) from None
+            raise ValueError(self.repair) from None
         if not isinstance(doc, dict) or doc.keys() != LIMITS.keys():
-            raise ValueError(REPAIR)
+            raise ValueError(self.repair)
         ids = {i for i in reserved if isinstance(i, str) and i}
         problem = start_empty.reply_problem(doc, LIMITS, reserved=ids)
         if not problem and len(named := re.split(r"[\s,/]+(?:and |or )?", doc["favors"].strip())) > 1 and (
@@ -94,7 +101,7 @@ class RuleWriter:
         if not problem and not doc["title"].strip()[0].isalnum():
             problem = "the title must start with a letter or a digit"
         if problem:
-            raise ValueError(f"{problem}. {REPAIR}")
+            raise ValueError(f"{problem}. {self.repair}")
         return {key: doc[key].strip() for key in LIMITS}
 
     def place(self, doc: dict[str, str], *, base_dir: Path, reserved: Iterable[str] = (),

@@ -52,6 +52,8 @@
   <link rel="stylesheet" href="history.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="run-baseline.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="study-runs.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="baseline-runs.css?v=rush-ui-r158" />
+  <link rel="stylesheet" href="baseline-summary.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="studies.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="policy.css?v=rush-ui-r158" />
   <link rel="stylesheet" href="results.css?v=rush-ui-r158" />
@@ -480,6 +482,7 @@
       <div id="experimentLiveCard" class="api-panel experiment-live-card" hidden></div>
 
       <h2 id="run-history">Run history</h2>
+      <section id="baselineRuns" aria-labelledby="baselineRunsTitle" hidden></section>
       <div id="studyBaseline" hidden></div>
       <section id="allRuns" aria-label="Every run" hidden></section>
       <details id="previousRunRecords">
@@ -507,7 +510,7 @@
         <div class="lc-card ui-card">
           <div class="run-controls experiment-chart-controls" aria-label="Trajectory controls">
             <div class="lc-views" role="group" aria-label="Chart">
-              <button type="button" class="lc-view" data-lc-view="trade" aria-pressed="true">Missed vs false positives</button>
+              <button type="button" class="lc-view" data-lc-view="trade" aria-pressed="true">Recall vs false positives</button>
               <button type="button" class="lc-view" data-lc-view="line" aria-pressed="false">One metric</button>
             </div>
             <label data-lc-line hidden>Metric
@@ -642,6 +645,8 @@
       <button type="button" data-view-link="benchmarks" aria-pressed="false">Archive</button>
     </nav>
     <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
+      <p class="results-report zero-shot-mnist" data-only="now"><a class="ui-btn ui-btn--primary" href="zero-shot.html?demo=mnist">Zero-shot baselines →</a><span>Opus 5.6 missed 5 of 500 digits. Gemma 4 31B missed 8. Compare the errors by digit across 20 models.</span></p>
+      <p class="results-report zero-shot-genai" data-only="now"><a class="ui-btn ui-btn--primary" href="zero-shot.html?demo=genai">Zero-shot baselines →</a><span>Opus 5.6 found 190 of 200 AI images and flagged 1 of 200 real photos. Compare both rates across 20 models.</span></p>
       <p class="results-report"><a class="ui-btn ui-btn--primary" href="https://docs.google.com/document/d/12eFV67PQsvWwLoWPJT94-PYIshH7mXGHyrp0Zd5TEL4/edit" target="_blank" rel="noopener noreferrer">Results report ↗</a><span>Both studies in one document, with every table and what it cost.</span></p>
       <p id="findingsParts" class="findings-parts" hidden><span><b>Learning</b> comes first: does a grown graph or tree make a judge more accurate?</span> <span><a href="#escalation">Graduation &amp; Escalation <span aria-hidden="true">↓</span></a> follows: when is a second opinion worth its price?</span></p>
       <div id="studyStanding"><p role="status">Loading the results…</p></div>
@@ -783,6 +788,7 @@
   <script src="escalation.js?v=rush-ui-r158"></script>
   <script src="growth-map.js?v=rush-ui-r158"></script>
   <script src="lab-experiments.js?v=rush-ui-r158"></script>
+  <script src="baseline-runs.js?v=rush-ui-r158"></script>
   <script src="study-runs.js?v=rush-ui-r158"></script>
   <script src="summary.js?v=rush-ui-r158"></script>
   <script src="adjudicate.js?v=rush-ui-r158"></script>
@@ -801,6 +807,7 @@
   <script src="loop-hero.js?v=rush-ui-r158"></script>
   <script src="graph-or-tree.js?v=rush-ui-r158"></script>
   <script src="about.js?v=rush-ui-r158"></script>
+  <script src="baseline-summary.js?v=rush-ui-r158"></script>
   <script src="provenance.js?v=rush-ui-r158"></script>
   <script src="vendor/d3.v7.min.js?v=rush-ui-r158"></script>
   <script src="graph-path.js?v=rush-ui-r158"></script>
@@ -822,6 +829,7 @@
   <script src="lab.js?v=rush-ui-r158"></script>
   <script src="training-traces.js?v=rush-ui-r158"></script>
   <script src="audit.js?v=rush-ui-r158"></script>
+  <script src="tree-steps.js?v=rush-ui-r158"></script>
   <script src="decision-tree.js?v=rush-ui-r158"></script>
   <script src="prompt-lab.js?v=rush-ui-r158"></script>
   <script src="justifications.js?v=rush-ui-r158"></script>

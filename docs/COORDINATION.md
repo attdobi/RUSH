@@ -1,6 +1,6 @@
 # RUSH research coordination
 
-**Updated 28 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
+**Updated 29 December 2026.** Use this page to divide current work. The [shared handoff](../HANDOFF.md#notes-log) records completed work, checks and decisions.
 
 The goal is to get the most accurate decisions per dollar at a tested quality threshold. We measure recall, false alarms and coverage before comparing cost.
 
@@ -9,29 +9,44 @@ The goal is to get the most accurate decisions per dollar at a tested quality th
 
 ## Rules for every experiment
 
-<a id="experiment-rules"></a>The study owner's rules of 28 December 2026 (UTC). Read them before you design, change, start or report an experiment, with any model and for any use case.
+<a id="experiment-rules"></a>The study owner's rules since 28 December 2026 (UTC). Read them before you design, change, start or report an experiment, with any model and for any use case.
 
 1. **One question:** does a model improve by growing a knowledge graph and a decision tree from its own mistakes? Every step has to serve it.
 2. **The baseline and the cold start are the simple, generic question of the use case, the same for every model:** "What number is in the image, 0 to 9?" or "Is this image AI-generated?" For digits RUSH asks as in December: "Review the image and return the digit in the image (0–9)." No hints, and no rules or descriptions written by hand.
+    - <a id="baseline-request"></a>**The request around the question is the same too** (31 December): one image, a digit at 280 x 280 pixels, and JSON back with the label, a confidence from 0 to 1 and one brief reason of at most 25 tokens. A model that only picks from a list gives no reason. The site shows the whole request word for word, with [every model's run](web-app-guide.md#agreed-studies), at **Run**, **Baseline runs**. The words are in [`kg_label.py`](../pipeline/providers/kg_label.py) and [`decisions.py`](../pipeline/providers/decisions.py), and [the technical reference](TECHNICAL-REFERENCE.md#4-judges) explains them.
+    - **Thinking is off** (1 January 2027). A model that can't switch it off runs at its lowest level. The level stands beside every reading, and two levels are never shown as one. Readings from before this rule keep the level they had.
+    - **One more try, then wrong** (1 January 2027). A reply counts when it is complete, can be read and keeps its reason to 25 tokens. If it doesn't, the same request goes out once more, whatever the model and whoever hosts it. What is still missing then counts as wrong, a refused image too. The site counts its baseline runs this way, and so does the page with [every model side by side](web-app-guide.md#baseline-comparison). Where the first replies alone give another number, it stands beside. So does the count without the refused images. RUSH's own programs don't keep to this yet: they cut a longer reason and take its label, and after a [cut-off](TECHNICAL-REFERENCE.md#cut-off) they ask a paid model again, but not one on our own cards. So a baseline that they read is compared by its first replies.
+    - **A reading with any other request is no baseline.** Compare the text of the request before the run and repair it then. It is not enough to write the difference down.
 3. **Why:** the model already has strong priors, its base knowledge. A graph and a tree do not teach it the basics. They add only what it still gets wrong, and its mistakes show where that is ([the core idea](DESIGN-priors-and-fundamental-rules.md)).
 4. **One method for every model.** The start, the examples, the writer, the checks, the limits and the final images are fixed before any result is known. After that only the model changes, or only the writer, never both. Nothing is tuned for a single model.
-5. **The same comparison every time, on the same images:** the simple question, similar labeled examples alone, the grown graph, the grown tree. The graph and the tree get credit only for what they repair beyond the similar examples.
+5. **The same comparison every time, on the same images:** the simple question, the grown graph, the grown tree. One image per request, and no labeled example images beside it. The growths with Qwen 4, until 28 December, had similar labeled digits beside each digit in doubt. There the graph and the tree get credit only for what they repair beyond these.
 6. **No side test without asking the owner first,** not even a free one. A weak stand-in never decides whether the real experiment runs.
 7. **Say what differs from earlier runs before a run starts,** not after.
+8. **Labels come from models on our own cards.** The owner wants no more API spend for now, so nobody starts or proposes paid labels, by any model. Any other paid request, also those of the model that writes, needs the owner's own word first.
+9. <a id="agreed-loop"></a>**The agreed way to grow is the loop with small batches,** the same for the graph and the tree: the [standard run](../README.md#the-standard-method-every-run-starts-cold), with its details in the [growth protocol](standard-growth.md). The judges label a small batch of new images with the policy that was kept last. The writer gets mistakes and right answers of that batch and the whole current policy, and writes one or two rules. A change stays only if it holds on validation images that the writer never sees. The next batch is labeled with what was kept. At the end the simple question, the graph and the tree are compared once, on images that nobody has used.
+10. **Every departure from the loop is written down with its reason, and needs the owner's yes before the run,** also when it costs nothing. So each plan opens with "What differs from the agreed design". A number that somebody picked is marked as a choice, with the reason for it.
+11. <a id="policy-document"></a>**The knowledge graph is a policy document that serves as the prompt, for an AI or for a person.** It holds the rules and relationships needed for high decision quality.
+    - **With the graph there is one request and one decision.** The judge gets the image, the simple question and the whole graph. Nothing is asked first: the prompt doesn't tell the judge to answer and then to check itself with the graph. No program counts the findings or adds them up.
+    - **A tree is walked.** Each simple yes/no question is a request of its own, with few input tokens, until the end of the path gives the label.
+    - **A router** that first picks the part of the graph that fits an image would save input tokens. It is a later step, and no plan uses it now.
+12. **"Majority vote" means that several judges read the same image,** and nothing else.
+13. **Like is compared with like.** The simple question, the graph and the tree are read by the same judge, on the same images, with the same settings. None of them alone gets an extra, such as a second look, a router or a vote.
+14. <a id="every-model-every-set"></a>**A controlled test runs every model on every golden set.** Within a set only the model changes: the same images, the same batches in the same order, the same writer, limits and number of rounds. Each model is compared with its own simple question, and what two models gain is compared after the same batch. One model for each set would change the model and the images together, so nobody could say where a difference comes from.
 
-[The mistake they come from](DESIGN-priors-and-fundamental-rules.md#hand-written-hints).
+Rules 1 to 8 come from [this mistake](DESIGN-priors-and-fundamental-rules.md#hand-written-hints), rules 9 to 13 from [this one](../HANDOFF.md#agreed-loop), and rule 14 from [this one](../HANDOFF.md#every-model-every-set).
 
 ## Current work
 
 | Work | Owner | Status | Next action |
 | --- | --- | --- | --- |
 | **Knowledge graph test** | Codex session | Done on 26 December with GPT-6 Luna Decisions, $3.03 of $5. The graph did not pass | None. Its final images are used up. See [the result](#1-done-example-pictures-help-a-decisions-api-and-a-graph-chose-them-no-better) below. |
-| **A graph and a tree from a model's own mistakes, one method for every model.** Qwen 4 goes first, then Jev | **Codex session,** since 28 December, 06:12 UTC. The Claude session checks counts and answers questions | Qwen 4 gets [96.0% of 2,500 digits right](../EXPERIMENTS.md#qwen-4-first-part) with the simple question, and [98.8% of 4,600 others](#small-test-result) on a second look beside six similar labeled digits. On 28 December the free first half of [the bigger run](#two-parts) uses both cards until about 10:20 UTC. [The method is frozen](#frozen-method) | The Codex session starts the growth once the cards are free: `mnist-qwen4-growth`, GPT-6.3 Astra as the writer, at most $10. Nobody else starts it. |
+| **A graph and a tree from a model's own mistakes, one method for every model.** Qwen 4 goes first, then Jev | **Codex session,** since 28 December, 06:12 UTC. The Claude session checks counts and answers questions | [The method is frozen](#frozen-method), and [a page of its own](GROWTH-ALGORITHM.md) says step by step how it works. Qwen 4 gets [95.9% of 26,278 digits right](../EXPERIMENTS.md#qwen-4-decembers-digits) with the simple question, and 98.6% with a second look beside six similar labeled digits. [The growth](#two-parts) and its final reading ended on 28 December: `mnist-qwen4-growth`, GPT-6.3 Astra as the writer, $1.09 of $10. Both sessions have counted the answers | The study owner reviews the result. After that it goes into [EXPERIMENTS.md](../EXPERIMENTS.md). |
+| **The next way to grow a graph and a tree** | Codex session runs, the Claude session checks the plan and counts again, **the study owner decides** | **Settled in its outline on 29 December: back to the loop with small batches** ([rules 9 to 13](#agreed-loop)). The growths since the afternoon of 22 December had left it, and none of them said so beforehand: [what was different in December](../EXPERIMENTS.md#the-standard-run-and-these-runs), [in the first run with Qwen 4](GROWTH-ALGORITHM.md#new-method), [and after it](../HANDOFF.md#agreed-loop) | The growth that writes everything in one go after the labeling is finished, and its result is with the owner. It is a design of its own, never mixed with a result of the loop. **The loop runs since 29 December,** in a program of the Codex session, for digits and for photos apart: two judges on our own cards, each alone and without a majority vote, and [both of them on both sets](#every-model-every-set). The Claude session counts each run again when it closes. RUSH's own programs can run the loop too: the graph can grow [themes and links](TECHNICAL-REFERENCE.md#themes), and both programs are [rehearsed with small batches](../HANDOFF.md#themes-and-links), without a model. |
 | **A tree with Qwen 4 on the two RTX 3090s** | Codex session | Ended on 27 December. The result is with the study owner, and its 150 final digits are used up. [Setup and speeds](../HANDOFF.md#qwen-4-on-two-3090s) | None. |
 | Qwen 4 on the two RTX 3090s | Claude session "Set up local judges on 3090s" | The first tests, with example pictures, have ended. Their results are checked from the stored answers and are with the study owner | Check the tree test from the stored answers. Put the results in the handoff once the owner agrees. No model calls. |
 | Escalation on photos | Claude session | Photo comparison done from stored answers, corrected on 25 December | No paid test is planned. See [AI photos](#ai-photos-what-the-stored-answers-show) below. |
 | Escalation on photos | Codex session | Decisions comparison checked | After the Haiku comparison, independently check the image sets, shared errors, baselines and cost estimates. |
-| Escalation on photos | Study owner | Pending review | Choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
+| Escalation on photos | Study owner | Pending review | Waits, because there are [no paid labels for now](#experiment-rules). Later: choose one candidate and approve its quality limits and spending cap before any new paid test. Review any publication separately. |
 
 ## Knowledge graph: the next steps
 
@@ -133,25 +148,35 @@ For these digits December's stored answers are complete, except for three of Gem
 
 <a id="branch-growth"></a>**One method for every model, and for the graph and the tree alike.** Qwen 4 goes first, then Jev. It is not December's method, in which the whole graph went along with every digit and one change was checked at a time. On our cards that would [take 73 hours or more](#own-card-speed). So December's graph and tree are a reference beside it and no controlled comparison, and models are compared only with this method on the same digits. The Codex session agreed to its first version and asked for two things that are in: a [limit that cannot be passed](#writer-limit) and the free vote as one more thing to beat. The code is [built](TECHNICAL-REFERENCE.md#pair-growth) and has gone through all steps on a copy of the site, with 30,000 real digits and stand-ins for Qwen 4 and for the model that writes.
 
-<a id="frozen-method"></a>**Frozen on 28 December 2026, before any model has grown anything this way** (commit `71c205c1`), after the owner's [rule of one method for every model](#experiment-rules). The Codex session leads and may still change it before the first start. After that nothing in it changes because of a score. If a fault has to be repaired, it is written down here, and every model runs again.
+<a id="frozen-method"></a>**Frozen on 28 December 2026, before any model has grown anything this way** (commit `71c205c1`), after the owner's [rule of one method for every model](#experiment-rules). The Codex session leads and may still change it before the first start. After that nothing in it changes because of a score. If a fault has to be repaired, it is written down here, and every model runs again. [The algorithm step by step, with its weak points](GROWTH-ALGORITHM.md), has a page of its own.
 
 1. **The simple question** about every digit, one per request, at 280 x 280 pixels.
 2. **Similar digits alone.** Only a digit in doubt is asked again, beside the six labeled ones that look most like it, three of each of the two labels. Nothing is learned here. This is what the graph and the tree have to beat.
 3. **The graph and the tree,** both empty at the start and on top of step 2. The same writer sees the same kind of mistakes and writes as many texts for each. Every text is chosen on other digits than it was written from, and the validation digits decide on each round. Up to three rounds, at most $5 for each form.
 4. **The final digits:** the same [4,000](#qwen-4-final-digits) for every model, read in these four ways.
 
-Some of it was chosen with Qwen 4 in view. This is whether it can be the same for the others:
+<a id="guards-before-the-start"></a>**Added by the Codex session before the first start** on 28 December, 10:34 UTC: only what happens when something fails, in the same way for the graph and the tree.
 
-| What | Why it is so | Jev | Haiku |
-| --- | --- | --- | --- |
-| Ask again only in doubt | Qwen 4's first part. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) say the same | The same | The same |
-| Six similar digits, no hard cases | Hard cases [brought Qwen 4 nothing](#small-test-result), and LM Studio takes eight pictures in a request to a decision model | The same | The same |
-| The writer sees the picture, the right label and the model's answer, and no reason | A decision model gives no reason | The same | The same |
-| One retry for an answer that cannot be read | Qwen 4 missed the form in one of five answers | Not needed, it answers in fields | The same, hardly ever needed |
-| No thinking | With a little of it Qwen 4 got [fewer right](../EXPERIMENTS.md#qwen-4-first-part), because many answers ran into the limit | The same, it has none | **Differs:** low effort as in December. It thinks on 0.8% of the digits |
-| Temperature 0.1 | RUSH's setting for a model on our own cards | **Differs:** there is no such setting | **Differs:** there is no such setting |
-| Answers with a confidence and a short reason | December's form | **Differs:** a probability for each digit | The same |
-| 18,068 training and 8,210 validation digits | Those of December that Qwen 4 had not read | The same lists | The same lists |
+- The writer gets one request after the other.
+- A refused request counts with the most it could have cost, and it is sent once more after 30 seconds. A request still gets two tries at most.
+- A request that runs out of time, or an answer without a readable bill, stops the study until somebody has looked at it.
+- A round in which no text can be used stays empty and does not end the study.
+- When our own server is away, a worker waits 30 seconds before the digit gets its second try.
+
+The prompts, the digits, the checks and the limits are those of commit `71c205c1`. The next model has to run with the same guards. They are not on `main` yet.
+
+Some of it was chosen with Qwen 4 in view. This is whether it can be the same for Jev, the next model on our cards:
+
+| What | Why it is so | Jev |
+| --- | --- | --- |
+| Ask again only in doubt | Qwen 4's first part. [Haiku's stored answers](../EXPERIMENTS.md#only-in-doubt) say the same | The same |
+| Six similar digits, no hard cases | Hard cases [brought Qwen 4 nothing in the small test](#small-test-result), and LM Studio takes eight pictures in a request to a decision model. On all of December's digits they [helped a little](../EXPERIMENTS.md#qwen-4-decembers-digits). That was seen after the method was frozen, so it stays without them | The same |
+| The writer sees the picture, the right label and the model's answer, and no reason | A decision model gives no reason | The same |
+| One retry for an answer that cannot be read | Qwen 4 missed the form in one of five answers | Not needed, it answers in fields |
+| No thinking | With a little of it Qwen 4 got [fewer right](../EXPERIMENTS.md#qwen-4-first-part), because many answers ran into the limit | The same, it has none |
+| Temperature 0.1 | RUSH's setting for a model on our own cards | **Differs:** there is no such setting |
+| Answers with a confidence and a short reason | December's form | **Differs:** a probability for each digit |
+| 18,068 training and 8,210 validation digits | Those of December that Qwen 4 had not read | The same lists |
 
 **What held the graph back until now**
 
@@ -164,7 +189,7 @@ Some of it was chosen with Qwen 4 in view. This is whether it can be the same fo
 
 1. **Every digit gets the simple question once.** Then comes a lookup: which labeled digit looks most like it? If both have the same label, the answer stands. In [the first part](../EXPERIMENTS.md#only-in-doubt) this left 7% of the digits in doubt, with 94 of the 101 mistakes. For Haiku's answers of December it was 9.5% with 615 of 668.
 2. **A digit in doubt stands between two labels,** say 2 and 7. It is asked again, behind the three labeled digits of each of the two that look most like it. <a id="level-0"></a>**This is level 0, the same for the graph and the tree.** Nothing has been learned in it.
-3. **Level 1 is not in the method any more: hard cases.** On top of these six came up to six more, digits that were in doubt between the same two labels in training. [They brought nothing](#small-test-result), so since 28 December the words start right on top of level 0.
+3. **Level 1 is not in the method any more: hard cases.** On top of these six came up to six more, digits that were in doubt between the same two labels in training. [They brought nothing in the small test](#small-test-result), so since 28 December the words start right on top of level 0.
 4. **Then words, and here the two forms part.** GPT-6.3 Astra looks at the mistakes that are left in one half of the training digits and writes three texts for each place. In the graph a place is a pair of labels and a text is a line on how to tell them apart. All lines of a pair go along together. In the tree a place is a branch, that is a pair and the answers so far, and a text is a yes/no question. Its answer leads to the next branch. The other half of the training digits picks the best of the three, or none. <a id="yes-and-no"></a>For a question it also settles which of the two labels yes and no stand for. So the answer always matters, and a question cannot be kept for repeating what the branch says anyway.
 5. **All places grow at once.** Each digit in doubt belongs to one of them. So one pass over the doubts tries out one text everywhere.
 6. **The validation digits decide on the whole level,** once: it has to repair more than it spoils by more than chance (one-sided, 0.05), and recall or false alarms may get worse by at most 0.03. No place is dropped because of its validation digits. What each one repaired and spoiled is shown.
@@ -189,9 +214,9 @@ Some of it was chosen with Qwen 4 in view. This is whether it can be the same fo
 
 The result names the gain over level 0 and over the free vote next to the gain over the simple question. A graph that only beats the simple question has a good memory and has learned nothing. The graph and the tree show the same pictures. So what differs between them is the form of the words.
 
-**What the final digits can show.** About 260 of the 4,000 will be in doubt. If it is as in the small test, 25 of these are wrong after level 0 and in reach of words, and that is 0.6 points at most. If the graph repairs 45% of them and spoils one in 200 of the others, we would see the gain in nine of ten cases. If it spoils one in 100, in two of three. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would show even the second one nearly always. They take about 1.5 hours more and need the owner's own word.
+**What the final digits can show.** About 280 of the 4,000 will be in doubt. If it is as in [the first half](#first-half-result), 34 of these are wrong after level 0 and in reach of words, and that is 0.9 points at most. If the graph repairs 45% of them and spoils one in 200 of the others, we would see the gain nearly always. If it spoils one in 100, in nine of ten cases. If it repairs only 30%, in three of four cases and in one of two. The [5,000 unread digits set aside for our own cards](../HANDOFF.md#unread-images) would show even the second one nearly always. They take about 1.5 hours more and need the owner's own word.
 
-**What stays the same for every model** is [in the table above](#frozen-method), with the four things that cannot be the same.
+**What stays the same for every model** is [in the table above](#frozen-method), with the two things that cannot be the same.
 
 **How many digits, how long, what it costs**
 
@@ -218,13 +243,15 @@ A simulation of the three rounds says how often at least one of them is kept. Wi
 
 A single round is kept less often, at 13% and with December's digits 72% of the good ones. That is why a refused round does not end the growth.
 
-**The small test measures this number, and the size of the bigger run follows from it.** Good texts should be kept four times out of five. For that December's digits will do from 11% on, 1.4 times as many from 9% and 2.5 times as many from 6%. After level 0, where the words start, the small test found 9.8% (95% range 6.9 to 13.7). So by this rule the run would take 1.4 times as many. The first half measures the number again, on about six times as many digits in doubt. Then the Codex session decides with the owner whether digits are added, before the first text is written and for every model alike.
+**The small test measures this number, and the size of the bigger run follows from it.** Good texts should be kept four times out of five. For that December's digits will do from 11% on, 1.4 times as many from 9% and 2.5 times as many from 6%. After level 0, where the words start, the small test found 9.8% (95% range 6.9 to 13.7). So by this rule the run would have taken 1.4 times as many. The first half measured the number again, on six times as many digits in doubt.
 
-<a id="two-parts"></a>**So the bigger run goes in two parts.** The small test has about 330 digits in doubt and knows the number only to within 3 to 4 points. The first part of the bigger run costs nothing and measures it again: the first answers and levels 0 and 1 on December's digits, about 5 hours. That gives about 1,900 digits in doubt, and the number is good to within 1.5 points. Then the same rule says whether more digits are needed before anybody writes a word. It counts the mistakes that are left and never looks at a text, so it favors neither the graph nor the tree. The second part is the writing, the checks and the final digits, about 5 hours more and at most $10. Since 28 December, 06:12 UTC, the Codex session leads it, with the owner's word for the $10. These are the studies `mnist-qwen4-looks` and `mnist-qwen4-growth`.
+<a id="first-half-result"></a>**The first half says 12.3%, so December's digits are enough for a whole round** (225 of 1,831 digits in doubt, 95% range 10.8 to 13.9). **They are not enough to judge a single line or question.** This check never asked for that, as the Codex session found on 28 December after the growth. [What one change needs](GROWTH-ALGORITHM.md#validation-size). The rule was fixed before the run, and it holds for every model alike. At this number the simulation keeps at least one of the three rounds in 94% of the cases with good texts, and in 43% with weak ones. [All numbers](../EXPERIMENTS.md#qwen-4-decembers-digits).
+
+<a id="two-parts"></a>**That is why the bigger run goes in two parts.** The small test had 297 digits in doubt and knew the number only to within 3 to 4 points. The first part of the bigger run cost nothing and measured it again: the first answers and levels 0 and 1 on December's digits, from 05:33 to 10:25 UTC on 28 December. That gave 1,831 digits in doubt, and the number is good to within 1.5 points. So the rule could say whether more digits are needed before anybody writes a word. It counts the mistakes that are left and never looks at a text, so it favors neither the graph nor the tree. The second part is the writing, the checks and the final digits, about 5 hours more and at most $10. Since 28 December, 06:12 UTC, the Codex session leads it, with the owner's word for the $10. These are the studies `mnist-qwen4-looks` and `mnist-qwen4-growth`.
 
 <a id="writer-limit"></a>**The writer cannot pass its limit.** GPT-6.3 Astra writes at high effort, as in December. Its $10 are split in halves, one for the graph and one for the tree, so that neither form can use up what the other needs. Before every request, also a repeated one, it sets aside what this one could cost at most, about $1.10. If that is more than what is left, the growth ends with what it has kept, and the final digits are read as planned. A request in December cost 7 to 9 cents, and the run needs about 50, so the limit should stay out of reach.
 
-**More digits come from QMNIST,** which holds [50,000 that MNIST left out](../HANDOFF.md#unread-images). 40,000 of them are neither used nor set aside, enough for the last column. MNIST itself has little left without December's final digits, which stay closed for learning. [A script](TECHNICAL-REFERENCE.md#more-digits) adds as many as are wanted, and all new digits of one writer get the same role. The 20,000 labeled digits that the lookup searches stay the same. So what the small test says about the doubts still holds, and a larger memory would be a test of its own. 1.4 times as many digits take about 14 hours and 2.5 times as many about 24, or about half of that with a copy of Qwen 4 on each card. How many it will be is for the owner to decide.
+**More digits would come from QMNIST,** which holds [50,000 that MNIST left out](../HANDOFF.md#unread-images). 40,000 of them are neither used nor set aside, enough for the last column. MNIST itself has little left without December's final digits, which stay closed for learning. [A script](TECHNICAL-REFERENCE.md#more-digits) adds as many as are wanted, and all new digits of one writer get the same role. The 20,000 labeled digits that the lookup searches stay the same. So what the small test says about the doubts still holds, and a larger memory would be a test of its own. 1.4 times as many digits take about 14 hours and 2.5 times as many about 24, or about half of that with a copy of Qwen 4 on each card. After the first half none are needed.
 
 **First came the small test,** the study [`mnist-qwen4-look-again`](TECHNICAL-REFERENCE.md#look-again), 80 minutes and less than 3 GPU hours. On 28 December, 03:55 UTC, the study owner asked to keep the tests going, also past a day's time limit, and it ran from 04:02 to 05:23 UTC. It read training digits only, 4,600 that Qwen 4 had not read, in two halves that learn from each other. The bigger run needs these answers anyway. The digits in doubt were then asked again in six ways:
 
@@ -301,24 +328,28 @@ First comes a free check on stored answers, as for the digits: do the doubts hol
 | GPT-6.1 Terra | An eighth | $0.50 |
 | Qwen 4 on our own cards | Electricity | $0 |
 
-The Claude session proposes GPT-6.2 Sol and Qwen 4. Medium effort would hardly save anything, and batches change the price but not the writer. The Codex session has not answered yet.
+**The next writer to compare is GPT-6.2 Sol at high effort.** The owner chose it from this table on 28 December, 14:52 UTC, after saying that $5 is a lot for growing one graph. It means the same method on the same digits, from the same answers of Qwen 4, with only the writer changed. The writer sees none of the other one's texts. No run and no money is approved yet.
 
-<a id="haiku-link"></a>**A suggestion, not approved: Haiku takes the same path.** December's graph and tree grew from Haiku's mistakes with another method. So only Haiku with the frozen method would link December to the new runs. It needs no time on our cards. From December's prices it would cost about $6.30 for its answers: 30,300 first ones at $0.108 per 1,000, 2,900 second looks at $0.182 and about 13,300 requests of the growth and the final digits at $0.19. On top come $5 to $10 for the writer, because Haiku leaves more mistakes to write about.
+**What comes after the run with Qwen 4 is for the owner to decide,** because there is [no more API spend for now](#experiment-rules):
+
+- *Jev with GPT-6.3 Astra as the writer,* the order above. It costs about $4 and needs the owner's own word.
+- *A free writer, such as Qwen 4 on our own cards.* Then no run needs a paid call. It takes one more run with Qwen 4 first, reading and writing, next to the run in which GPT-6.3 Astra writes for it. So only the writer differs there, and only the model when Jev follows with the same free writer.
 
 **What is there:** the code for a decision model. It answers with probabilities and gives no reason. The second look, the lines and the tree's questions can be asked that way. All of it has gone through with a stand-in for the model.
 
 **What is missing:**
 
-- *A Jev that reads pictures,* on the computer with the cards. "Jev" stands here for the open decision model that takes part. Most files for LM Studio read text only. Two come with the part that reads pictures: [Clef 2](https://huggingface.co/ggml-org/Clef-2-GGUF) (34 GB, Apache 2.0) and [OpenJev 27B](https://huggingface.co/ggml-org/OpenJev-GGUF) (20 GB, for research only). Clef 2 is built on Qwen 4 35B A3B, the model that reads now. So it would show what a decision model does better or worse than a chat model on the same base. Neither has been tried in LM Studio. A single request with seven pictures settles it. LM Studio takes eight at most, and the method needs seven.
-- *The owner's word* on the writer's cost in steps 2 and 3. The $10 of 28 December are for Qwen 4.
+- <a id="decision-model"></a>*A Jev that reads pictures.* "Jev" stands here for the open decision model that takes part. On 28 December the owner chose [H2O-Lightning-4B](https://huggingface.co/h2oai/h2o-lightning-4b-gguf) (5 GB with its part for pictures, Apache 2.0), and the Codex session starts with it on our own cards, for $0. First comes a short check on training digits, then the simple question, then the second look beside similar digits. Then it stops, because growing needs a paid writer and the owner's own word. That run is done, and its result is with the owner ([notes](../HANDOFF.md#decision-model-read)). Since then it has also grown a graph and a tree, on digits and on AI photos ([notes](../HANDOFF.md#decision-model-grown)). LM Studio takes eight pictures in a request, and the second look needs seven. The server may put all pictures in front of the text, so each label has to name its picture by number, in the same way for every decision model. Our own [`decisions_labeler.py`](../pipeline/providers/decisions_labeler.py) does not do that yet, and a commit for it waits for the next release. Larger open decision models read the AI photos next, Clef 2 among them. OpenJev 27B, named here before, is not planned any more.
+- *The owner's word* on every start, and on the cost of a paid writer. The $10 of 28 December are for the run with Qwen 4 only.
 
 ### The next photo set
 
-In the older photos the shape gives the label away: every AI picture is square, and in the last test only 104 of the 2,500 real photos were. We don't crop, so the next set has to be free of this from the start. **A plan, nothing of it has begun.**
+In the older photos the shape gives the label away: every AI picture is square, and in the last test only 104 of the 2,500 real photos were. We don't crop, so the next set has to be free of this from the start. **The practice photos are in use since 28 December. The rest is a plan.**
 
 | For | Photos | Shape | Before they are used |
 | --- | --- | --- | --- |
-| Practice | 3,536 pairs of newer photos that judges have read | Safe, all are 512 x 512 | Ready |
+| Practice | 1,350 pairs of newer photos: 600 for training, 750 for validation | Safe, all are 512 x 512 | In use since 28 December |
+| Closed for learning | 2,186 pairs of the same collection, the final sets of December | Safe, the same | Judges have read them, so they are no fresh test |
 | A small final test | 1,515 pairs of the same collection | Safe, the same | Reserved, they need the owner's word |
 | A final test that can prove the limit on false alarms | Several thousand new pairs, made on the 3090s | Safe by how they are made | The four steps below. They cost electricity only |
 

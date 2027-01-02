@@ -24,7 +24,10 @@
   const state = { sig: '', growthSig: '', token: 0, sizes: new Map(), resize: null, titles: new Map(), tradeWho: 'system', tradeTol: 0.03 };
   // The recall-against-false-positives plot can be drawn in more than one place: the Audit here
   // and the Run page's learning curve (mountTrade below). Each place has its own root and state.
-  const MAIN = { root: host, st: state, idp: 'audit', opens: 'its trail' };
+  // A place can bring a run of its own (source), the words for what a step adds and for the whole
+  // (thing, whole), and what a step learned from what (tell). The tree does (tree-steps.js).
+  const MAIN = { root: host, st: state, idp: 'audit', opens: 'its trail', thing: 'edit', whole: 'policy' };
+  const apiOf = (ctx) => (ctx.source ? ctx.source() : api());
 
   const DECISION = {
     accept: ['Kept', 'is-kept'],
@@ -455,9 +458,13 @@
       rEnd = { recall: null, fpr: null };
     }
     const open = exp.status === 'running' ? (exp.cycles || []).filter((c) => c.k > 0 && c.status === 'open').length : 0;
-    const title = grew
-      ? `It <em>learned</em> ${esc(a.policyName(endVersion))} in ${plural(edits.length, 'iteration')}`
-      : `It kept <em>nothing</em> in ${plural(edits.length, 'iteration')}`;
+    // A graph of pairs begins with a step of the program itself. Only what came after it was learned in words.
+    const look = edits.find((c) => c.status === 'accepted' && a.pairsAdded?.(c)), held = look ? a.policyParts(endVersion) : null;
+    const title = held && !held.rules ? `It kept <em>no rule</em> in ${plural(edits.length, 'iteration')}`
+      : grew ? `It <em>learned</em> ${esc(held?.rules || a.policyName(endVersion))} in ${plural(edits.length, 'iteration')}`
+        : `It kept <em>nothing</em> in ${plural(edits.length, 'iteration')}`;
+    const writes = look ? `In iteration ${esc(look.k)} every image in doubt between two answers is read again, next to the labeled images of both answers that look most like it. The graph notes these doubts as ${esc(a.pairsAdded(look))}, with their hard cases. After that the drafter writes rules from the mistakes that are left. Each change stays only if it also helps on validation images.`
+      : `Each iteration, ${exp.writers === 0 && exp.pool ? 'the program itself puts labeled training images together as a change' : 'the drafter writes a change from the judges’ mistakes on training images'}. The change stays only if it also helps on validation images.`;
     const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'iteration')} still running.` : ''}`;
     const flow = (name, b, v, lowerBetter, title) => (b === null ? ''
       : v === null ? `<span class="audit-fact" title="${esc(title)}"><i>${esc(name)}${grew ? '' : ' at the start'}</i><b>${fmtPct(b, rateDigits(b))}</b></span>`
@@ -477,7 +484,7 @@
         <div class="audit-head-copy">
           <p class="ui-kicker">Step by step${exp.dry_run ? ' · dry run' : ''}</p>
           <h3 class="audit-title" id="labAuditTitle">${title}</h3>
-          <p class="audit-sub">Each iteration, ${exp.writers === 0 && exp.pool ? 'the program itself puts labeled training images together as a change' : 'the drafter writes a change from the judges’ mistakes on training images'}. The change stays only if it also helps on validation images.</p>
+          <p class="audit-sub">${writes}</p>
           <details class="audit-exact"><summary>The exact check</summary><p>${gate}</p></details>
           ${a.leftOutWords && a.leftOutWords(exp).length ? `<p class="audit-note audit-panel-note">${a.leftOutWords(exp).map(esc).join(' ')}</p>` : ''}
         </div>
@@ -636,7 +643,7 @@
       const size = sizes.get(el.dataset.version);
       if (el.dataset.auditSize === 'tokens') {
         el.textContent = size?.tokens ? tokensShort(size.tokens) : '—';
-        if (size?.tokens) el.title = `About ${size.tokens.toLocaleString('en-US')} tokens in the question and all its rules`;
+        if (size?.tokens) el.title = `About ${size.tokens.toLocaleString('en-US')} tokens in the question and ${a.policyParts?.(el.dataset.version).pairs ? 'all that was added to it' : 'all its rules'}`;
       } else if (el.dataset.auditSize === 'delta') {
         const prev = el.dataset.prev ? sizes.get(el.dataset.prev) : null;
         const diff = prev?.tokens && size?.tokens ? size.tokens - prev.tokens : 0;
@@ -646,11 +653,10 @@
     });
   }
 
-  // ---- missed against false positives ---------------------------------------------------
-  // Plot recall as its miss rate (1 − recall, the false negative
-  // rate) so that both axes are lower-is-better and the bottom left is better; bigger, with cleaner
-  // arrows and an interactive summary of what led to each change. One point per policy in force
-  // (the start, then each kept edit), plus hollow points for dropped candidates.
+  // ---- recall against false positives ---------------------------------------------------
+  // Recall goes up and the false positive rate goes right, so the top left is best. Bigger, with
+  // cleaner arrows and an interactive summary of what led to each change. One point per policy in
+  // force (the start, then each kept edit), plus hollow points for dropped candidates.
   // The dashed path follows time. Arrows show comparisons to the parent. The panel beside the
   // plot tells the picked (or hovered) cycle's story: what moved, what the edit changed, and why the
   // gate decided. Around the step the picked cycle started from, a shaded area shows where the gate
@@ -738,8 +744,6 @@
     const lead = ex.kind === 'gained' ? 'What it now says' : ex.section ? ex.section : 'What it says';
     quote.innerHTML = `<small>${esc(lead)}</small><ul>${ex.lines.map((l) => `<li>${esc(window.rushStudyFormat?.inWords(l) ?? l)}</li>`).join('')}</ul>${ex.more ? `<small>and ${plural(ex.more, 'more line')}</small>` : ''}`;
   }
-  const missOf = (p) => (p && typeof p.recall === 'number' ? 1 - p.recall : null);
-
   function axisControls() {
     const fields = (id, name) => {
       const input = (side, label) => `<label><span>${side === 'min' ? 'Min' : 'Max'} %</span>
@@ -753,7 +757,7 @@
       <details class="audit-ranges">
         <summary>Axis ranges <span data-scale-mode>Auto</span></summary>
         <div class="audit-range-row audit-range-head" aria-hidden="true"><span></span><span>Min %</span><span>Max %</span></div>
-        ${fields('x', 'FPR')}${fields('y', 'Missed')}
+        ${fields('x', 'FPR')}${fields('y', 'Recall')}
         <div class="audit-range-buttons">
           <button type="button" data-scale-full>Show 0–100%</button>
           <button type="button" data-scale-apply>Apply ranges</button>
@@ -793,7 +797,7 @@
     }
     if (fresh) error.hidden = true;
     controls.querySelector('[data-scale-mode]').textContent = ranges.x || ranges.y
-      ? ranges.x && ranges.y ? 'Manual' : ranges.x ? 'Manual FPR' : 'Manual missed' : 'Auto';
+      ? ranges.x && ranges.y ? 'Manual' : ranges.x ? 'Manual FPR' : 'Manual recall' : 'Auto';
     const note = controls.querySelector('[data-scale-note]');
     note.textContent = outside ? `${plural(outside, 'point')} outside the displayed range. Reset to see all points.` : constants;
     note.hidden = !note.textContent;
@@ -804,7 +808,7 @@
         try {
           next[id] = RushRateAxes.parse(field(id, 'min').value, field(id, 'max').value);
         } catch (err) {
-          error.textContent = (id === 'x' ? 'FPR. ' : 'Missed. ') + err.message;
+          error.textContent = (id === 'x' ? 'FPR. ' : 'Recall. ') + err.message;
           error.hidden = false;
           return;
         }
@@ -844,26 +848,26 @@
     const tol = onlyStart ? '' : rg
       ? `<span class="audit-trade-tol" title="The tolerance this run's gate used">Gate tolerance: ${esc(tolLabel(rg))}</span>`
       : `<label class="audit-trade-tol">What-if tolerance <select data-trade-tol>${[0, 0.01, 0.02, 0.03, 0.05].map((t) => `<option value="${t}"${t === st.tradeTol ? ' selected' : ''}>${t ? `${+(t * 100).toFixed(0)} point${t === 0.01 ? '' : 's'}` : 'none'}</option>`).join('')}</select></label>`;
-    const what = cls ? `the share of ${classItems(cls)} it missed (1 − recall)` : 'the share of items it missed, averaged over the classes (1 − macro recall)';
+    const what = cls ? `recall, the share of ${classItems(cls)} it caught` : 'recall, averaged over the classes (macro recall)';
     const note = onlyStart ? 'This run read its starting policy and tried no edits, so its gate had nothing to decide.'
       : rg && !gateTrade(a, exp, cycles) ? 'No draft reached the gate, so only the start is plotted.'
       : rg ? `The panel's points are the gate's own numbers before and after each step${gateBasis(rg) === 'all' ? ', on every validation image (an undecided one counts as not flagged)' : ', on the images both versions decided'}. A judge's view uses that judge's own validation scores.`
-      : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}, so the shaded area is a what-if: where a missed and false positive gate with the tolerance above would have let a candidate through. It is a view, not the run's decision.`;
+      : `This run's gate ${exp.gate_mode === 'agent_only' ? 'was its agent alone' : exp.gate_mode === 'off' ? 'was off' : 'decided on macro F1'}, so the shaded area is a what-if: where a recall and false positive gate with the tolerance above would have let a candidate through. It is a view, not the run's decision.`;
     return `<section class="audit-trade" aria-labelledby="${ctx.idp}TradeTitle">
         <div class="audit-trade-head">
           <div>
-            <h4 id="${ctx.idp}TradeTitle">Missed against false positives</h4>
-            <p>The vertical axis shows ${esc(what)}. The horizontal axis shows the false positive rate (FPR). Lower is better on both.${onlyStart ? '' : ' Tap a point to see what changed.'}</p>
+            <h4 id="${ctx.idp}TradeTitle">Recall against false positives</h4>
+            <p>The vertical axis shows ${esc(what)}. The horizontal axis shows the false positive rate (FPR). The top left is best.${onlyStart ? '' : ' Tap a point to see what changed.'}</p>
           </div>
           <div class="audit-trade-controls">
-            <div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>
+            ${ctx.source && ordered.length === 1 ? '' : `<div class="audit-segs" role="group" aria-label="Whose rates to plot">${who}</div>`}
             ${tol}
           </div>
         </div>
         <div class="audit-trade-body">
           <div class="audit-trade-plot">
             ${axisControls()}
-            <svg class="audit-trade-svg" role="group" aria-label="Missed against false positive rate for each iteration"></svg>
+            <svg class="audit-trade-svg" role="group" aria-label="Recall against false positive rate for each iteration"></svg>
             <div class="audit-gains" role="group" aria-label="Largest improvements on validation" hidden></div>
           </div>
           <aside class="audit-story" aria-live="polite" aria-label="What led to the picked iteration"></aside>
@@ -872,7 +876,7 @@
           <p class="audit-trade-key"></p>
           <p class="audit-trade-note">${esc(note)} <span class="audit-trade-missing"></span></p>
         </details>
-        ${exp.area === 'MNIST_Digits' ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
+        ${exp.area === 'MNIST_Digits' && !ctx.source ? '<section class="digit-matrix" aria-label="Digit confusions on validation images"></section>' : ''}
       </section>`;
   }
 
@@ -1001,7 +1005,8 @@
     }
     const clean = pairs.filter(row => row.recall >= -eps && row.fpr >= -eps);
     if (clean.length) pairs.splice(0, pairs.length, ...clean);
-    const size = v => Number((Math.abs(v) * 100).toPrecision(6));
+    // The stored rates are rounded to six decimals, so more digits than these would be noise.
+    const size = v => Number((Math.abs(v) * 100).toPrecision(3));
     const gains = new Map();
     for (const metric of ['recall', 'fpr']) {
       const best = Math.max(0, ...pairs.map(row => row[metric]));
@@ -1033,15 +1038,15 @@
     return { stackKs, groups, summary };
   }
 
-  function gainsHtml(a, cycles, gains, selectedK) {
+  function gainsHtml(a, cycles, gains, selectedK, { thing, whole } = MAIN) {
     if (!gains.size) return cycles.some(c => c.k > 0 && c.status === 'accepted')
-      ? '<p>No kept edit with comparable readings improved recall or FPR on validation.</p>' : '';
+      ? `<p>No kept ${thing} with comparable readings improved recall or FPR on validation.</p>` : '';
     const buttons = [...gains.values()].map(({ p, labels, cost }) => {
       const { c } = p;
       const { stackKs, groups, summary } = stepRules(c, cycles);
       const title = stackKs ? `Shared result for iterations ${stackKs.join(', ')}`
-        : groups.length > 1 ? `Shared result for ${groups.length} guidelines`
-          : titled(summary) || groups[0]?.title || 'View the edit';
+        : groups.length > 1 ? `Shared result for ${a.pairsAdded?.(c) || `${groups.length} guidelines`}`
+          : titled(summary) || groups[0]?.title || `View the ${thing}`;
       return `<button type="button" data-story-step="${c.k}" aria-pressed="${c.k === selectedK}">
         <span>Iteration ${c.k} · ${a.esc(a.policyName(p.from.version))} → ${a.esc(a.policyName(p.version))}</span>
         ${labels.map(label => `<b>${a.esc(label)}</b>`).join('')}
@@ -1049,8 +1054,8 @@
         <span>${a.esc(title)}</span></button>`;
     }).join('');
     const traded = [...gains.values()].some(({ cost }) => cost);
-    return `<p>${traded ? 'These kept edits improved one validation rate at some cost to the other, as shown.'
-      : 'These kept edits improved one validation rate without worsening the other.'} Changes are in percentage points (pp) from the previous policy. Select an edit to see its evidence.</p>${buttons}`;
+    return `<p>These kept ${thing}s improved one validation rate ${traded ? 'at some cost to the other, as shown.'
+      : 'without worsening the other.'} Changes are in percentage points (pp) from the previous ${whole}. Select ${thing === 'edit' ? 'an edit' : `a ${thing}`} to see its evidence.</p>${buttons}`;
   }
 
   // The images behind the kept changes (change-images.js), with what each change did to the two rates.
@@ -1075,10 +1080,10 @@
     if (rule && typeof rule.recall_slack === 'number' && typeof rule.fpr_slack === 'number') {
       return { recall: rule.recall_slack, fpr: rule.fpr_slack, recorded: true };
     }
-    if (ctx.st.tradeWho !== 'system' || !from || runRateGate(api().run())) return null;
+    if (ctx.st.tradeWho !== 'system' || !from || runRateGate(apiOf(ctx).run())) return null;
     const t = ctx.st.tradeTol;
     if (!t) return null;
-    const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(api()?.run()));
+    const unit = imageUnits(from.c?.metrics?.test?.system, positiveClass(apiOf(ctx)?.run()));
     return { recall: Math.max(t, unit.recall), fpr: Math.max(t, unit.fpr), recorded: false };
   }
   // One image's worth of each rate on a scored set, as the gate's image floor works it out.
@@ -1101,7 +1106,7 @@
   }
 
   function drawTrade(ctx = MAIN) {
-    const a = api();
+    const a = apiOf(ctx);
     const exp = a?.run();
     const svg = ctx.root.querySelector('.audit-trade-svg');
     if (!a || !exp || !svg) return;
@@ -1124,7 +1129,7 @@
     const gains = largestGains(exp, cycles, steps);
     if (group) {
       const focusK = group.contains(document.activeElement) ? document.activeElement.dataset.storyStep : ctx.st.focusGain;
-      const markup = gainsHtml(a, cycles, gains, selectedK);
+      const markup = gainsHtml(a, cycles, gains, selectedK, ctx);
       group.hidden = !markup;
       group.innerHTML = markup;
       if (focusK != null) group.querySelector(`[data-story-step="${Number(focusK)}"]`)?.focus({ preventScroll: true });
@@ -1141,14 +1146,14 @@
     // is a shaded overlay, never a measurement that widens the data range.
     const observations = known.concat(known.map(p => p.from).filter(Boolean));
     const fprs = observations.map(p => p.fpr);
-    const misses = observations.map(missOf);
+    const recalls = observations.map(p => p.recall);
     const st = ctx.st;
     const series = `${exp.experiment_id}/${st.tradeWho}`;
     if (st.rangeSeries !== series) {
       st.rangeSeries = series;
       st.ranges = {};
     }
-    const ya = RushRateAxes.scale(misses, st.ranges.y, narrow ? 5 : 6);
+    const ya = RushRateAxes.scale(recalls, st.ranges.y, narrow ? 5 : 6);
     const labelWidth = axis => Math.max(...axis.labels.map(v => v.length)) * 8;
     const m = { l: Math.max(54, 44 + labelWidth(ya)), t: 20, b: 58 };
     let count = narrow ? 4 : 6;
@@ -1164,26 +1169,28 @@
     const left = m.l, right = width - m.r, top = m.t, bottom = height - m.b;
     const x = v => left + xa.fraction(v) * (right - left);
     const y = v => bottom - ya.fraction(v) * (bottom - top);
-    const inside = p => xa.contains(p.fpr) && ya.contains(missOf(p));
+    const inside = p => xa.contains(p.fpr) && ya.contains(p.recall);
     const f = n => Math.round(n * 10) / 10;
     const pct = v => `${RushRateAxes.percent(v)}%`;
     const constant = (values, title) => known.length > 1 && values.every(v => Math.abs(v - values[0]) < 1e-12)
       ? `${title} stayed at ${pct(values[0])}.` : '';
     syncAxes(ctx, exp, xa, ya, known.filter(p => !inside(p)).length,
-      [constant(fprs, 'FPR'), constant(misses, 'Missed')].filter(Boolean).join(' '));
-    const xTitle = width < 340 ? 'False positive rate' : 'False positive rate · lower is better';
-    const yTitle = narrow ? 'Missed (1 − recall)' : 'Missed (1 − recall) · lower is better';
+      [constant(fprs, 'FPR'), constant(recalls, 'Recall')].filter(Boolean).join(' '));
+    const xTitle = width < 290 ? 'False positive rate' : 'False positive rate · lower is better';
+    const yTitle = 'Recall · higher is better';
     const grid = xa.ticks.map((v, i) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${f(x(v))}" x2="${f(x(v))}" y1="${top}" y2="${bottom}"/><text class="audit-tt" x="${f(x(v))}" y="${bottom + 31 + (stagger && i ? 16 : 0)}" text-anchor="middle">${xa.labels[i]}</text>`).join('')
       + ya.ticks.map((v, i) => `<line class="audit-tg${v === 0 ? ' is-zero' : ''}" x1="${left}" x2="${right}" y1="${f(y(v))}" y2="${f(y(v))}"/><text class="audit-tt" x="${left - 21}" y="${f(y(v) + 4)}" text-anchor="end">${ya.labels[i]}</text>`).join('')
       + `<text class="audit-ta" x="${f(width / 2)}" y="${height - 4}" text-anchor="middle">${xTitle}</text>`
       + `<text class="audit-ta" transform="translate(10 ${f((bottom + top) / 2)}) rotate(-90)" text-anchor="middle">${yTitle}</text>`;
-    // Intersect the tolerance overlay with the visible part of the rate plane.
+    // One rate has to get better, and only then may the other slip by its tolerance. So the corner
+    // where both are worse is cut out. Only the visible part of the rate plane is shaded.
     let band = '';
     if (slack && pickedFrom) {
-      const x1 = x(Math.min(xa.max, pickedFrom.fpr + slack.fpr));
-      const y1 = y(Math.min(ya.max, missOf(pickedFrom) + slack.recall));
-      if (x1 > left && y1 < bottom) {
-        band = `<rect class="audit-band${slack.recorded ? ' is-recorded' : ''}" x="${left}" y="${f(y1)}" width="${f(x1 - left)}" height="${f(bottom - y1)}"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for iteration ${picked.k}. Missed may rise ${pct(slack.recall)} or false positives ${pct(slack.fpr)} if the other rate improves.</title></rect>`;
+      const seenX = v => Math.min(right, Math.max(left, x(v))), seenY = v => Math.min(bottom, Math.max(top, y(v)));
+      const x0 = seenX(pickedFrom.fpr), x1 = seenX(pickedFrom.fpr + slack.fpr);
+      const y0 = seenY(pickedFrom.recall), y1 = seenY(pickedFrom.recall - slack.recall);
+      if ((x1 > left && y0 > top) || (x0 > left && y1 > top)) {
+        band = `<path class="audit-band${slack.recorded ? ' is-recorded' : ''}" d="M${left},${top}H${f(x1)}V${f(y0)}H${f(x0)}V${f(y1)}H${left}Z"><title>${slack.recorded ? "The gate's room" : 'What-if tolerance'} for iteration ${picked.k}. One rate has to get better. Then recall may fall by ${pct(slack.recall)} or false positives may rise by ${pct(slack.fpr)}.</title></path>`;
       }
     }
 
@@ -1193,7 +1200,7 @@
       .filter(item => inside(item.p));
     // Never move a measurement. If the numbered tags collide, only move the tag
     // and connect it to a dot at the actual reading. Arrows use the dot.
-    const anchors = plotted.map(({ p }) => ({ px: x(p.fpr), py: y(missOf(p)) }));
+    const anchors = plotted.map(({ p }) => ({ px: x(p.fpr), py: y(p.recall) }));
     const placed = [];
     const pointers = [];
     plotted.forEach((item, index) => {
@@ -1222,7 +1229,7 @@
     });
     const at = p => {
       const tag = plotted.find(item => item.p === p);
-      return { px: x(p.fpr), py: y(missOf(p)), r: tag && !tag.offset ? tag.r : 3 };
+      return { px: x(p.fpr), py: y(p.recall), r: tag && !tag.offset ? tag.r : 3 };
     };
     // Arrows end at the edge of the point they reach, with a head; a short one keeps its head only.
     const arrow = (p0, p1, cls, head) => {
@@ -1243,7 +1250,7 @@
     const rebased = [...steps, ...tries].filter((p) => p.from?.rebased && p.prev && p.recall !== null);
     const rebases = rebased.map((p) => {
       const s0 = at(p.prev);
-      return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(missOf(p.from)))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(missOf(p.from)))}" r="3.5"><title>The gate measured the policy in force here before iteration ${p.c.k}</title></circle>`;
+      return `<path class="audit-rebase" d="M${f(s0.px)},${f(s0.py)}L${f(x(p.from.fpr))},${f(y(p.from.recall))}"/><circle class="audit-rebase-pt" cx="${f(x(p.from.fpr))}" cy="${f(y(p.from.recall))}" r="3.5"><title>The gate measured the policy in force here before iteration ${p.c.k}</title></circle>`;
     }).join('');
     // The chronological path includes rejected proposals. Their scores never
     // become the baseline for the gain calculation. Leave unscored gaps open.
@@ -1274,7 +1281,7 @@
     const hits = plotted.map(({ p, kind, px, py, hitR, offset }) => {
       const k = p.c.k;
       const label = k === 0 ? 'Start' : `Iteration ${k}, ${kind === 'step' ? `kept, ${a.policyName(p.version)}` : 'not kept'}`;
-      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}${gains.has(k) ? ', ' + gains.get(k).labels.join(', ') : ''}: missed ${pct(missOf(p))}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
+      return `<circle class="audit-hit" cx="${f(px)}" cy="${f(py)}" r="${f(hitR)}" tabindex="0" role="button" data-trade-k="${k}" data-trade-kind="${kind}" aria-label="${a.esc(`${label}${gains.has(k) ? ', ' + gains.get(k).labels.join(', ') : ''}: recall ${pct(p.recall)}, false positive rate ${pct(p.fpr)}${offset ? ', label connected to the measured point' : ''}. Shows what led to it.`)}"/>`;
     }).join('');
     // Text only where it helps: the start's name and each kept version, placed off the points and arrows.
     const boxes = plotted.map((item) => ({ x: item.px - item.r - 2, y: item.py - item.r - 2, w: 2 * item.r + 4, h: 2 * item.r + 4 }));
@@ -1307,19 +1314,19 @@
     };
     const labels = plotted.filter((item) => item.kind === 'step')
       .map((item) => labelAt(item.p.c.k === 0 ? 'Start' : a.policyName(item.p.version), item, item.p.c.k === 0 ? 'audit-tl is-base' : 'audit-tl')).join('');
-    // "Better" points to the bottom left from the first free corner.
-    const betterSpots = [[left + 4, bottom - 6, 'start'], [right, top + 12, 'end'], [left + 4, top + 12, 'start'], [right, bottom - 6, 'end']];
+    // "Better" points to the top left from the first free corner.
+    const betterSpots = [[left + 4, top + 12, 'start'], [right, bottom - 6, 'end'], [left + 4, bottom - 6, 'start'], [right, top + 12, 'end']];
     const betterAt = betterSpots.find(([bx, by, anchor]) => !overlaps(boxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }) && !overlaps(lineBoxes, { x: anchor === 'start' ? bx : bx - 70, y: by - 12, w: 70, h: 16 }));
-    const better = betterAt ? `<text class="audit-better" x="${f(betterAt[0])}" y="${f(betterAt[1])}" text-anchor="${betterAt[2]}">↙ better</text>` : '';
+    const better = betterAt ? `<text class="audit-better" x="${f(betterAt[0])}" y="${f(betterAt[1])}" text-anchor="${betterAt[2]}">↖ better</text>` : '';
     // A re-draw (after Enter or Space, a resize, a new render) keeps the keyboard on its point.
     const active = document.activeElement;
     const keep = active instanceof Element && svg.contains(active) && active.dataset.tradeK !== undefined
       ? { k: active.dataset.tradeK, kind: active.dataset.tradeKind } : ctx.st.focusPoint;
     // Dashed lines through the start, using the initial rates as a baseline:
-    // a point below and left of both is better than the start on both rates.
+    // a point above and left of both is better than the start on both rates.
     const start = steps[0];
     const base = start && start.c.k === 0 && inside(start)
-      ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(top)}" y2="${f(bottom)}"/><line class="audit-base" x1="${f(left)}" x2="${f(right)}" y1="${f(y(missOf(start)))}" y2="${f(y(missOf(start)))}"/>`
+      ? `<line class="audit-base" x1="${f(x(start.fpr))}" x2="${f(x(start.fpr))}" y1="${f(top)}" y2="${f(bottom)}"/><line class="audit-base" x1="${f(left)}" x2="${f(right)}" y1="${f(y(start.recall))}" y2="${f(y(start.recall))}"/>`
       : '';
     svg.innerHTML = `${defs}${grid}${band}${base}<g clip-path="url(#${idp}-plot)">${order}${rebases}${legs}${path}</g>${pointers.join('')}${pointMarks}${labels}${better}${hits}`;
     if (keep) {
@@ -1329,12 +1336,12 @@
     const key = ctx.root.querySelector('.audit-trade-key');
     if (key) {
       key.innerHTML = [
-        order ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-order" d="M1,5H29"/></svg>iteration order, including dropped edits</span>' : '',
-        cycles.length > 1 ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept edit</span>' : '',
+        order ? `<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-order" d="M1,5H29"/></svg>iteration order, including dropped ${ctx.thing}s</span>` : '',
+        cycles.length > 1 ? `<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-step-leg" d="M1,5H22"/><path class="audit-ah is-kept" d="M21,1L29,5L21,9z"/></svg>kept ${ctx.thing}</span>` : '',
         tries.some((t) => t.recall !== null) ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-try-leg" d="M1,5H22"/><path class="audit-ah is-try" d="M21,1.5L28,5L21,8.5z"/></svg>dropped candidate</span>' : '',
         band ? `<span><i class="audit-key-band${slack.recorded ? ' is-recorded' : ''}"></i>${slack.recorded ? `where the gate could keep iteration ${a.esc(picked.k)}’s candidate` : 'where a what-if gate would keep it'}</span>` : '',
         rebased.length ? '<span><svg viewBox="0 0 30 10" aria-hidden="true"><path class="audit-rebase" d="M1,5H29"/></svg>measured again by the gate</span>' : '',
-        base ? '<span><i class="audit-key-base"></i>the start: below and left of both lines is better on both</span>' : '',
+        base ? '<span><i class="audit-key-base"></i>the start: above and left of both lines is better on both</span>' : '',
         pointers.length ? '<span>Lines connect crowded labels to their measured positions</span>' : '',
         gains.size ? '<span>Dashed rings mark the largest improvements</span>' : '',
         cycles.length > 1 ? '<span>Numbers are iterations</span>' : ''
@@ -1367,8 +1374,15 @@
           : c.status === 'no_misalignments' ? '<span class="ui-chip">nothing to fix</span>'
             : '<span class="ui-chip ui-chip--risk">not kept</span>';
     const parts = [];
+    // A step of the program itself, which adds pairs of labels with their hard cases and not a word.
+    const pairs = a.pairsAdded?.(c) || '';
+    const own = pairs ? {
+      learned: `<h5>${kept ? 'Kept together' : 'Tried together'}</h5><p class="audit-story-key-title"><i>+</i><b>${esc(pairs)}</b></p><p class="audit-story-small">The measured change comes from the second look: an image in doubt is read again, next to labeled images of both answers. The pairs only note where the model was in doubt.</p>`,
+      cause: 'No model wrote this change. Each pair holds its hard cases: labeled training images on which the model was in doubt between the two.'
+    } : c.k > 0 ? ctx.tell?.(c, kept) : null;
+    if (own?.learned) parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}">${own.learned}</div>`);
     // The key rule first: what this step learned, in the policy's own words (filled in below).
-    const key = keyRuleOf(groups);
+    const key = own ? null : keyRuleOf(groups);
     // No draft passed the training check, or the run stopped first: no rule reached a gate.
     const noGate = c.k > 0 && !kept && c.status !== 'stacked' && !Object.keys(c.gate || {}).length;
     const structureFailed = noGate && c.draft_validation?.at(-1)?.passed === false;
@@ -1391,12 +1405,12 @@
     }
     if (p && p.recall !== null) {
       const from = c.k === 0 ? null : p.from;
-      const row = (name, b, v) => {
+      const row = (name, b, v, lowerBetter) => {
         const d = rateDigits(b, v);
-        return `<div class="audit-story-rate"><i>${name}</i><b>${from ? `${flowHtml(fmtPct(b, d), fmtPct(v, d))} ${deltaChip(b, v, { lowerBetter: true, digits: d })}` : fmtPct(v, d)}</b></div>`;
+        return `<div class="audit-story-rate"><i>${name}</i><b>${from ? `${flowHtml(fmtPct(b, d), fmtPct(v, d))} ${deltaChip(b, v, { lowerBetter, digits: d })}` : fmtPct(v, d)}</b></div>`;
       };
-      parts.push(`<div class="audit-story-rates">${row('Missed', missOf(from), missOf(p))}${row('False positives', from?.fpr, p.fpr)}</div>`);
-      if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : p.ties ? `On all ${p.n.toLocaleString('en-US')} validation images. A tie counts as a miss` : `On the ${p.n.toLocaleString('en-US')} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? 'the policy before it' : 'the policy it was tried on'}` : ''}.</p>`);
+      parts.push(`<div class="audit-story-rates">${row('Recall', from?.recall, p.recall, false)}${row('False positives', from?.fpr, p.fpr, true)}</div>`);
+      if (typeof p.n === 'number') parts.push(`<p class="audit-story-small">${p.gate ? `As the gate measured them, on ${p.basis === 'all' ? `all ${esc(p.n)} validation images` : `the ${esc(p.n)} validation images both versions decided`}` : p.ties ? `On all ${p.n.toLocaleString('en-US')} validation images. A tie counts as a miss` : `On the ${p.n.toLocaleString('en-US')} validation images ${ctx.st.tradeWho === 'system' ? 'the panel' : 'this judge'} decided`}${from ? `, from ${kept || c.k === 0 ? `the ${ctx.whole} before it` : `the ${ctx.whole} it was tried on`}` : ''}.</p>`);
     }
     if (c.k === 0) {
       parts.push(`<p>What the run started from: ${esc(a.startName(exp))}.${cycles.length > 1 ? ' Every later point is measured against the step before it.' : ''}</p>`);
@@ -1404,7 +1418,7 @@
       // What led to it: the training mistakes the drafter worked from.
       const nWrong = typeof c.n_misaligned === 'number' ? c.n_misaligned : null;
       const shown = Array.isArray(c.anchors) ? c.anchors.length : Array.isArray(c.anchor_ids) ? c.anchor_ids.length : null;
-      const cause = [];
+      const cause = own?.cause ? [own.cause] : [];
       const packet = c.drafter_evidence;
       const lasting = c.repeated_mistakes;
       // Since the second growth round many writers draft at once, each from its own kind of mistake,
@@ -1412,9 +1426,13 @@
       const pooled = exp.pool?.length > 0, sheets = c.pool?.sheets?.length;
       // The program makes the rules that count and those that show labeled images. No model writes them.
       const made = pooled ? exp.pool.filter((d) => d.step === c.k && (d.by_example || d.by_count)) : [], shows = made.filter((d) => d.by_example).length;
+      // In a run on pairs of labels each writer has one pair and hands in up to three texts (docs/GROWTH-ALGORITHM.md).
+      const onPairs = pooled && (exp.cycles || []).map((one) => one.status === 'accepted' && a.pairsAdded?.(one)).find(Boolean);
+      const wrote = onPairs ? exp.pool.filter((d) => d.step === c.k).length : 0, alone = sheets === 1;
       if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. ${pooled && !sheets ? 'Only mistakes that repeated were used to make a rule.' : 'The drafter saw only mistakes that repeated.'}`);
       else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
-      if (pooled) cause.push(sheets ? `${sheets === 1 ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : made.length ? '' : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
+      if (onPairs && sheets) cause.push(`${alone ? 'One writer' : `${sheets} writers`} drafted ${plural(wrote, 'rule')}${alone ? '' : ', each writer'} for one pair of ${onPairs.split(' of ')[1]}, from mistakes that were left there and images that were read right.`);
+      else if (pooled && !pairs) cause.push(sheets ? `${alone ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : made.length ? '' : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
       else if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
       if (made.length) cause.push(`The program itself made ${[shows && `${plural(shows, sheets ? 'more draft' : 'draft')} with labeled training images`, made.length > shows && `${plural(made.length - shows, sheets && !shows ? 'more draft' : 'draft')} on how sure a judge must be`].filter(Boolean).join(' and ')}.`);
       if (packet?.mode === 'text_only') cause.push('This draft used text alone.');
@@ -1431,14 +1449,14 @@
       if (drafts) parts.push(`<div class="audit-story-sec">${drafts}</div>`);
       // Every change, when there is more than the key rule; a stacked gate judged the drafts of
       // several cycles together.
-      if (groups.length > 1) {
+      if (!own && groups.length > 1) {
         parts.push(`<div class="audit-story-sec"><h5>All ${groups.length} changes${stackKs ? ` · drafts of iterations ${esc(stackKs.join(', '))}` : ''}</h5><ul class="audit-story-rules">${groups.slice(0, 6).map((r) => `<li><i title="${esc(r.change || '')}">${esc(CHANGE_MARK[r.change] || '·')}</i><span>${esc(r.title)}${stackKs ? ` <small>${r.ks.length > 1 ? 'iterations' : 'iteration'} ${esc(r.ks.join(', '))}</small>` : ''}</span></li>`).join('')}${groups.length > 6 ? `<li><i>·</i><span>${groups.length - 6} more</span></li>` : ''}</ul></div>`);
       }
       // Why the gate decided.
       const reason = rateGate(c.gate)?.rule?.reason;
       const why = c.status === 'stacked'
         ? `Its draft waited for the next drafts${typeof c.stack_gated_at === 'number' ? `; the gate judged the stack in iteration ${c.stack_gated_at}${c.stack_outcome ? `: ${c.stack_outcome}` : ''}` : ''}.`
-        : ruleWords(reason) || c.gate?.rationale || failure(c)?.long || '';
+        : ruleWords(reason) || c.gate?.rationale || failure(c)?.long || own?.why || '';
       // The rule's reason has the counts already, except when only a rate decided.
       const facts = /image\(s\)/.test(reason) ? null : flipFacts(c.gate);
       const flips = !facts ? '' : facts.sum
@@ -1459,7 +1477,7 @@
   function renderStory(ctx = MAIN) {
     const box = ctx.root.querySelector('.audit-story');
     if (!box) return;
-    const a = api();
+    const a = apiOf(ctx);
     const exp = a?.run();
     if (!a || !exp) { box.innerHTML = ''; return; }
     const cycles = closed(exp);
@@ -1744,6 +1762,8 @@
     // The mistakes to learn from can come from a part of the batch. The rest only checks the drafts.
     const [alone, ...more] = Object.entries(c.metrics?.train || {}).filter(([who]) => who !== 'system').map(([, scores]) => scores);
     const partly = c.repeated_mistakes && alone && !more.length && (1 - alone.accuracy) * alone.n > c.repeated_mistakes.wrong_once * 1.2;
+    // A step of the program itself, which adds pairs of labels with their hard cases and not a word.
+    const pairs = a.pairsAdded?.(c) || '';
     const drafter = exp.drafter_model ? a.modelHtml(a.withEffort(exp.drafter_model, exp.drafter_effort)) : 'The drafter';
     // A draft that the program made itself: its labeled images, or a count of how sure a judge must be.
     const byProgram = (screen) => { const draft = screen?.rule_id && exp.pool?.find((d) => d.rule_id === screen.rule_id); return draft?.by_example ? 'images' : draft?.by_count ? 'count' : ''; };
@@ -1765,8 +1785,8 @@
       </ol>`;
     }
     return `${head}<ol class="audit-steps">
-      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : 'Training batch.'} ${wrong === null ? (c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.${partly ? ' They come from the part of the batch that new rules are made from. The other images only check the drafts.' : ''}`}`, '')}
-      ${step(2, 'evidence', 'Evidence', exp.pool?.length && !stored ? c.status === 'stopped' ? 'The run stopped before it had tried out the drafts.' : 'No draft did well enough to be checked, so there is no evidence to look at.' : `${shown ? 'The program made the first draft to be checked from these labeled images. The judge had read them wrong again and again' : exp.pool?.length ? 'What the writer of the first draft to be checked had seen: images that were read wrong at that time. A rule kept since then may have put some of them right' : 'The wrong answers the edit had to fix'}${!exp.pool?.length && stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
+      ${step(1, 'batch', 'Training batch', `${batch ? `${plural(batch, 'training image')}, labelled by ${judges || 'the judges'}.` : pairs ? 'No batch of its own.' : 'Training batch.'} ${wrong === null ? (pairs ? 'The program went through the model’s first answers to the training images.' : c.status === 'stopped' ? 'The run stopped before the batch was scored.' : 'No count of wrong answers was stored.') : `<b>${esc(wrong)}</b> ${wrong === 1 ? 'image' : 'images'} got at least one answer that disagreed with the SME label${c.repeated_mistakes ? ` in all ${c.repeated_mistakes.readings} readings. The first reading alone had ${c.repeated_mistakes.wrong_once}` : ''}.${partly ? ' They come from the part of the batch that new rules are made from. The other images only check the drafts.' : ''}`}`, '')}
+      ${pairs ? step(2, 'evidence', 'Evidence', 'Each pair has its hard cases: labeled training images on which the model was in doubt between the two.' + (kept ? ' The graph shows them.' : ''), '') : step(2, 'evidence', 'Evidence', exp.pool?.length && !stored ? c.status === 'stopped' ? 'The run stopped before it had tried out the drafts.' : 'No draft did well enough to be checked, so there is no evidence to look at.' : `${shown ? 'The program made the first draft to be checked from these labeled images. The judge had read them wrong again and again' : exp.pool?.length ? 'What the writer of the first draft to be checked had seen: images that were read wrong at that time. A rule kept since then may have put some of them right' : 'The wrong answers the edit had to fix'}${!exp.pool?.length && stored && typeof wrong === 'number' && stored < wrong ? `: the run kept ${stored} of the ${wrong} images as evidence${exp.max_anchors ? ` (at most ${esc(exp.max_anchors)} an iteration)` : ''}` : ''}. Open a picture for every judge's reasoning.`,
         `<div class="audit-anchors" data-audit-anchors><p class="hint">Loading the evidence…</p></div>
          ${aligned.length ? `<details class="audit-aligned"><summary>${a.icon('chevron')}${shown ? `${plural(aligned.length, 'image')} of the same draft that the judge read right` : `${plural(aligned.length, 'agreed example')} kept in view, so the edit would not break them`}</summary><div class="audit-aligned-body">${a.renderAnchorCards(aligned)}</div></details>` : ''}`)}
       ${c.status === 'stopped' && !(c.edit_summary || []).length
@@ -1775,7 +1795,7 @@
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
         : failed && !(c.edit_summary || []).length
         ? step(3, 'edit', 'Edit', esc(failed.long), '')
-        : step(3, 'edit', 'Edit', `${byProgram(screens.at(-1)) ? 'The program itself, without a model,' : drafter} proposed ${plural(proposed, 'change')}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.${thought ? ` It spent ${thought.toLocaleString('en-US')} tokens on reasoning.` : ''}`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
+        : step(3, 'edit', 'Edit', `${pairs || byProgram(screens.at(-1)) ? 'The program itself, without a model,' : drafter} ${pairs ? `added ${esc(pairs)}` : `proposed ${plural(proposed, 'change')}`}${applied !== proposed ? `, ${applied} applied` : ''}${c.edit_clipped ? ' (clipped to the size limit)' : ''}.${thought ? ` It spent ${thought.toLocaleString('en-US')} tokens on reasoning.` : ''}`, (structureCheck(c) ? `<p class="hint">${esc(structureCheck(c))}</p>` : '') + draftsHtml(c, esc) + editHtml(a, c, after))}
       ${step(4, 'gate', 'Check on validation images', c.gate ? `<b class="audit-decision ${decisionCls}">${esc(decision)}</b> ${esc(a.DECIDED_BY[g.decided_by] || '')}.` : `<b class="audit-decision is-none">${c.status === 'stopped' ? 'Stopped' : 'No decision'}</b>`, gateHtml(a, exp, c))}
       ${step(5, 'effect', 'Effect on each judge', kept ? 'Validation scores of the policy before and after the edit.' : c.metrics?.test_candidate ? 'What the candidate scored, against the policy in force. The panel stayed on the policy before it.' : 'No candidate was scored.', effectHtml(a, exp, c, prev))}
       ${record(6)}
@@ -2065,13 +2085,13 @@
   // The plot in another part of the page: the Run page's learning curve shows it by default
   // Clicking a point picks that cycle everywhere
   // (Prompt lab graph, Audit); the story's "Open" button calls onPick, so the Run page can open its row.
-  function mountTrade(root, { onPick, onSeriesChange, opens = 'its iteration' } = {}) {
-    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens };
-    const pick = (k) => { ctx.st.previewK = null; api()?.select(k); };
+  function mountTrade(root, { onPick, onSeriesChange, opens = 'its iteration', thing = 'edit', whole = 'policy', source, tell } = {}) {
+    const ctx = { root, st: { tradeWho: 'system', tradeTol: 0.03, focusPoint: null, previewK: null }, idp: root.id || 'trade', opens, thing, whole, source, tell };
+    const pick = (k) => { ctx.st.previewK = null; apiOf(ctx)?.select(k); };
     const pointOf = (event) => (event.target instanceof Element ? event.target.closest('[data-trade-k]') : null);
     root.addEventListener('click', (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      const a = api();
+      const a = apiOf(ctx);
       if (!target || !a) return;
       const point = target.closest('[data-trade-k]');
       if (point) { pick(Number(point.dataset.tradeK)); return; }
@@ -2110,7 +2130,7 @@
     return {
       // Returns false when the run has no recall and false positive scores to plot.
       render() {
-        const a = api();
+        const a = apiOf(ctx);
         const exp = a?.run();
         if (!a || !exp) { root.innerHTML = ''; return false; }
         const cycles = closed(exp);
@@ -2125,7 +2145,7 @@
       draw: () => drawTrade(ctx),
       // The plotted points, for the data table under the chart.
       rows() {
-        const a = api();
+        const a = apiOf(ctx);
         const exp = a?.run();
         if (!a || !exp) return null;
         const { steps, tries, cls } = tradeData(a, exp, closed(exp), ctx.st.tradeWho);

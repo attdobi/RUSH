@@ -49,7 +49,7 @@ from pipeline.experiment.pair_records import GraphRecord, Scores, TreeRecord  # 
 from pipeline.experiment.split_plan import load_split_plan, plan_summary  # noqa: E402
 from pipeline.manifest import load_records  # noqa: E402
 from pipeline.providers.kg_label import MNIST_QUESTION  # noqa: E402
-from pipeline.providers.registry import limit_on_record  # noqa: E402
+from pipeline.providers.registry import own_card_on_record  # noqa: E402
 from pipeline.scoring.tasks import task_for_area  # noqa: E402
 from pipeline.tree.crank import mint_tree_experiment_id  # noqa: E402
 from pipeline.tree.question_pool import half_to_look_at  # noqa: E402
@@ -110,7 +110,7 @@ class Growth:
         args = self.args
         about = {
             "area": args.area, "seed": args.seed, "drafter_model": args.writer, "max_cost_usd": args.max_cost_usd,
-            "dry_run": not self.live, "split_plan": plan_summary(plan), **limit_on_record([self.judge.name]),
+            "dry_run": not self.live, "split_plan": plan_summary(plan), **own_card_on_record([self.judge.name]),
             "notes": {"first_answers": [run.name for run in args.first_answers],
                       "looked_again": [run.name for run in args.looked_again]}}
         if isinstance(self.form, Tree):

@@ -4,7 +4,7 @@ The running record for everyone who works on RUSH: Claude Code threads, Codex se
 
 The repository is public. Keep personal names, home folders, host names and machine commands out of tracked files ([AGENTS.md](AGENTS.md); `tests/test_public_hygiene.py` checks). Machine notes go in `local-notes/` or a `*.local.md` file, which git ignores.
 
-**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
+**Current research.** See [research coordination](docs/COORDINATION.md) for active comparisons, responsibilities and pending decisions, and **read its [rules for every experiment](docs/COORDINATION.md#experiment-rules) first.** Does a model improve by growing a graph and a tree from its own mistakes? Since 28 December the Codex session leads that experiment, with one method for every model and Qwen 4 on our own cards as the first: [the handover on one page](#one-method-handover). **On 29 December the owner went back to the agreed loop with small batches,** and every departure from it needs the owner's yes before a run: [what was wrong, and what counts now](#agreed-loop). [How the first run on our own cards worked, and what was weak in it](docs/GROWTH-ALGORITHM.md) is a record now. Newest results: Qwen 4 gets [96.0% of 2,500 digits right](#qwen-4-first-part-done) with the simple question, and [98.8% of 4,600 others](docs/COORDINATION.md#small-test-result) with a second look beside six similar labeled digits. Newest code: [growth for all pairs of digits at once](#pair-growth-built), [growth with decision models and with models on our own cards](#growth-with-other-models), [limits for models that think](#own-card-limits), [trees for models on our own cards](#own-card-tree), [the form of their answers](#own-card-form) and [a second look at the digits in doubt](#second-look-built). Record completed checks in the [notes log](#notes-log).
 
 ## Taking over · 23 December 2026
 
@@ -41,7 +41,7 @@ Enough to go on without the people and agents who did the work so far. Everythin
 
 **The owner's rules for any next run.** The [standing decisions](#standing-decisions-set-by-the-project-owner) hold too.
 
-- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** of 28 December come first: the simple, generic question as the start, one method for every model, no side test without asking.
+- **The [rules for every experiment](docs/COORDINATION.md#experiment-rules)** come first: the simple, generic question as the start, [one request for every model](docs/COORDINATION.md#baseline-request) with thinking off, the loop with small batches, one method for every model, every departure agreed beforehand, no side test without asking, and labels from models on our own cards. The points below on the three paid labelers hold again when the owner wants paid labels.
 - No paid call without the owner's word. After it, $60 a day.
 - Every labeler labels every training, validation and final image: Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite. Their majority is scored, and the drafter gets the images it gets wrong and those on which the vote is split. That is the standard run in the [README](README.md#the-standard-method-every-run-starts-cold).
 - Only these three label. A dearer labeler, or any other change to the standard run, is asked about before the run, with its price.
@@ -52,6 +52,8 @@ Enough to go on without the people and agents who did the work so far. Everythin
 - Results go into the [table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence), whichever way they point.
 
 ## What is left
+
+There are [no paid labels for now](docs/COORDINATION.md#experiment-rules), so points 1 and 2 wait.
 
 **1. Improve the decision quality of a group of labelers.** Planned, not started, and it needs the owner's word. The growth loops already take several labelers per step (`models` in `scripts/studies.json`) and then decide by their majority. A paid study that leaves out one of the three does not start ([pull request 48](https://github.com/attdobi/RUSH/pull/48), on `main`, not yet on the host). What the code still lacks:
 
@@ -1021,7 +1023,7 @@ Claude thread "Continue policy learning experiments", branch `claude/project-thr
   - The drawing with every labeled digit as a node (`web/digit-web.js`) takes every node but the question for one step of the run. It would count a cluster as a step, and two rules of one step as two.
   - The pictures of a kept rule are looked up by step, as if a step could keep only one (`_kept_words` in `pipeline/web/studies.py`).
   - The download of a single step leaves the setting out (`web/audit.js`).
-- **Left.** A run with it, on the owner's word. Ideas that are not built: exceptions below a rule, headings for the judges, and a judge that reads only the rules of the clusters that fit an image.
+- **Left.** A run with it, on the owner's word. Exceptions below a rule and headings for the judges came on 29 December, [as a setting of its own](#themes-and-links). Not built: a judge that reads only the rules of the clusters that fit an image.
 
 ### 23 December 2026 · A new README, and its older sections in docs/RUN-HISTORY.md
 
@@ -1370,7 +1372,7 @@ Thread "Plan knowledge graph growth for Decisions API", branch `claude/project-t
 | Older photos of Stable Diffusion 1.4 | 5,860 of 12,000 | 2,948 real, 2,912 AI. 5,000 are set aside for the test above. Every AI photo is square and only 117 of the real ones are, so the shape alone tells most of them apart |
 | Newer photos | 1,515 pairs | Reserved. They need the owner's word. GPT-6 Luna saw them once, only to sort out paintings and drawings |
 
-**After the final reading of the same day** ([its result](#example-pictures-against-a-simpler-choice)) 45,000 QMNIST digits and 860 older photos are left. The other two rows are unchanged. 5,000 of the QMNIST digits are set aside for a final reading with open models on the 3090s, on the owner's word.
+**After the final reading of the same day** ([its result](#example-pictures-against-a-simpler-choice)) 45,000 QMNIST digits and 860 older photos are left. The other two rows are unchanged. 5,000 of the QMNIST digits are set aside for a final reading with open models on the 3090s, on the owner's word. *Counted on 28 December:* the same 488 people wrote these 5,000 and the 40,000 that are free, so a split by people has to come before any new use of either.
 
 The official MNIST test digits are used and stay closed.
 
@@ -1685,7 +1687,7 @@ These three came after pull request 89, on the same branch.
 
 **The counts in it** ("our own arithmetic") are worked out from the numbers on the page about today's algorithm, which comes with pull request 93. If they change there, they change here too.
 
-**Left.** The Codex session keeps its remarks on this in private notes. It drafts the method, and the owner settles it. When pull request 93 is on `main`, the link to `docs/GROWTH-ALGORITHM.md` can point to the file itself.
+**Left.** The Codex session keeps its remarks on this in private notes. It drafts the method, and the owner settles it. The page and [the one on today's algorithm](docs/GROWTH-ALGORITHM.md) link to each other since pull request 93.
 
 ### 28 December 2026 · Handover: the Codex session leads, with one method for every model
 
@@ -1697,7 +1699,7 @@ These three came after pull request 89, on the same branch.
 
 **The owner's rules** now stand [at the top of the coordination page](docs/COORDINATION.md#experiment-rules), with [the mistake they come from](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints). The free test of other words by hand is dropped.
 
-**What runs.** The free first half, `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, on both cards until about 10:20 UTC. Its answers lie where those of every study lie, in the data folder of the machine that serves the site. The growth takes all of them over and asks nobody again.
+**What ran.** The free first half, `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, on both cards until 10:25 UTC ([its result](#first-half-done)). Its answers lie where those of every study lie, in the data folder of the machine that serves the site. The growth takes all of them over and asks nobody again.
 
 **The method** is [frozen at commit `71c205c1`](docs/COORDINATION.md#frozen-method), before anything has grown. The Codex session may still change it before the first start. New in it since pull request 91:
 
@@ -1714,6 +1716,517 @@ These three came after pull request 89, on the same branch.
 
 **Left.**
 
-- The closing note after the first half, with the count of the mistakes in reach. [It says whether more digits are needed](docs/COORDINATION.md#in-reach), and that has to be settled with the owner before the start, for every model alike.
+- Done: the count after the first half. [December's digits are enough](docs/COORDINATION.md#first-half-result), for every model alike.
 - The growth, by the Codex session. Its pages need a site release. Until then it shows under Run as a side test.
-- Suggestions that nobody has approved: [Haiku with the same method](docs/COORDINATION.md#haiku-link), as the link to December, and one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway.
+- A suggestion that nobody has approved: one more control, the same writer without a single mistake on its sheet. It would show whether a gain comes from the model's mistakes or from what the writer knows about digits anyway. Haiku with the same method stood here as well. [The owner has dropped it](#own-cards-only).
+
+### 28 December 2026 · The one method for every model gets a place of its own on the site
+
+<a id="one-method-on-the-site"></a>Branch `claude/project-thread-wr0z11`, from `main` after pull request 92. Page code only. **Not live:** it needs a site release, and each release needs the owner's yes.
+
+**Why.** Qwen 4 is not one of December's cheap models, so its studies stood under "Side tests, outside the agreed experiment", with the line that they do not count for the question. [The growth](#one-method-handover) would have stood there too, although it is the main experiment now. And its title would have named the win over the simple question first, while a graph or a tree [counts only for what it adds to similar labeled digits alone](docs/COORDINATION.md#experiment-rules).
+
+**What changed.**
+
+- **A study can name the experiment it is part of:** `"experiment": "one method"` in `scripts/studies.json`, for the four studies of Qwen 4. The next model's studies need the same line. The server also adds it to any record that grew on a second look (`_part_of` in `pipeline/web/studies.py`). In the pages `oneMethod`, `agreed` and `aside` (`web/study-format.js`) tell the three kinds apart.
+- **Findings opens with "One method for every model",** one part for each model, above "The earlier experiment". The title says whether the graph or the tree beat similar digits alone. The first table holds [the four ways to ask](docs/web-app-guide.md#findings) on the same digits. All other comparisons wait behind one title. Before the final test the table shows how far things are.
+- **Run, the cost table, Prompt lab and the list of runs** follow the same order. Prompt lab counts a run of this method from what similar digits alone get, and a growth step says that number too (`second_look`). The drawings stay as they are. The line above them names the newest run with its model, and the final test of the graph on show stays beside it.
+- **The Overview** says it in one sentence on the card of the digits.
+- Studies with Sonnet and Opus stay side tests. The pages of the photos do not change.
+
+**Checked** on made-up records of a rehearsal, at desktop and phone width: a finished growth, one that is running, one in its final test, one that broke off, one whose tree kept nothing, and the first half alone. New page tests cover each title and each state.
+
+**Left.** The owner's yes for a release, best before the growth starts, so that it is followed in the right place. When a second model has a final reading, one table with a row for each model would be the next step.
+
+### 28 December 2026 · The free first half has ended, and December's digits are enough
+
+<a id="first-half-done"></a>Same thread and branch. Study `mnist-qwen4-looks`, record `study-20261228T053355-8de559`, 05:33 to 10:25 UTC, all three steps complete, $0.
+
+- **Result:** on 26,278 digits the simple question gets 25,210 right, and with a second look beside six similar labeled digits it is 25,900. 378 mistakes are left, 225 of them in reach of a line or a question. [All numbers](EXPERIMENTS.md#qwen-4-decembers-digits).
+- **Size:** that is 12.3% of the digits in doubt, and [the rule](docs/COORDINATION.md#first-half-result) asks for more digits only below 11%. So the growth takes December's 18,068 training and 8,210 validation digits, for every model alike.
+- **Counted three times:** with `python -m scripts.compare_looks`, on the machine from the stored answers, and once more in this thread from the raw answers with a lookup of its own. All agree.
+- **The growth ran from 10:34 UTC** ([it has ended](#both-forms-count)), started by the Codex session, one time: `mnist-qwen4-growth`, record `study-20261228T103436-96e028`, at most $10. Both cards are its own until it has ended. This thread has read what differs from commit `71c205c1`: [only what happens when something fails](docs/COORDINATION.md#guards-before-the-start). The comparison stays fair, and this thread touches nothing.
+
+**Left.**
+
+- The growth and its final reading, by the Codex session. After it, this thread counts the final digits once more from the raw answers.
+- The guards have to come to `main`, because the next model runs with the same ones.
+- The [page fix](#one-method-on-the-site) waits for the owner's yes, and for the end of the growth, because the Codex session asked for no release while it runs.
+
+### 28 December 2026 · Labels come from models on our own cards
+
+<a id="own-cards-only"></a>Same thread and branch, docs only. A Claude session had suggested to run Haiku with the one method too, as a link to December. The owner said no on 28 December, 11:24 UTC: Haiku has had its run, and the goal is no more API spend for now, above all none for labels.
+
+- **A new [rule 8](docs/COORDINATION.md#experiment-rules)** for every experiment: labels come from models on our own cards. Any other paid request needs the owner's own word first.
+- **Dropped:** Haiku with the one method. **Waiting:** a group of paid labelers and half-price readings ([what is left](#what-is-left)), and any paid test of escalation on photos.
+- **Not affected:** the growth with Qwen 4 that runs. Its writer stays within the $10 that the owner had approved before.
+- **The plan for Jev** now names [two ways](docs/COORDINATION.md#cheaper-writer): the paid writer as before, or a free one on our own cards with one more run as its control. The owner decides, nothing of it is approved.
+
+**Left.** As in [the entry above](#first-half-done).
+
+### 28 December 2026 · How the graph and the tree grow, on one page
+
+<a id="growth-algorithm"></a>Same thread and branch. Docs and one small test, no run.
+
+**The owner's word, 28 December, 11:39 and 11:43 UTC.** The way to grow is settled before the next model. It has to be one standard algorithm. Every learned rule is one change of the graph: a node, an edge, or a split into a new node. A validation set that is big enough has to judge it, for the graph and for the tree. And the technical details of the algorithm belong in a file of their own.
+
+- **The file is [docs/GROWTH-ALGORITHM.md](docs/GROWTH-ALGORITHM.md).** It describes the method exactly as it ran on 28 December: the steps, what creates a node, an edge and a split, how texts are written, chosen and accepted, the sizes, limits and stops, and where the graph and the tree differ. It lists thirteen weak points and has [an open place for the new method](docs/GROWTH-ALGORITHM.md#new-method). `tests/test_growth_algorithm.py` compares its numbers with the code.
+- **Correction: December's validation digits were not enough.** [The size check](docs/COORDINATION.md#first-half-result) had asked how often a whole round is kept, and never whether one line or one question can be judged by itself. The Codex session found this. Counted from the free first half, one good line needs about 8,300 validation digits for 0 and 6, 19,000 for 2 and 7, and 30,000 to 57,000 for the next four pairs. With the free digits, single questions can be judged for four pairs of digits and single lines for two or three. The same people wrote the free digits and those set aside for a final reading, so the people have to be divided first ([the table](docs/GROWTH-ALGORITHM.md#validation-size)).
+- **Good to know:** the nodes and edges of the graph have no effect on any answer. Only the words of a kept line would reach the model, and none was kept.
+- **Who does what.** The Codex session drafts the new method and counts the graph's eight lines one by one. This thread checks that count against the raw answers and reads the draft for fairness. An industry review, how others grow and accept rules, is being written in `docs/INDUSTRY-REVIEW.md` on a branch of its own.
+
+**Left.**
+
+- Both counts are done, and [the next steps](#both-forms-count) stand below.
+
+### 28 December 2026 · The first growth has ended, and the pages count both forms
+
+<a id="both-forms-count"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Page and counting code, no run. **Not live:** it needs a site release, and each release needs the owner's yes.
+
+**Where the experiment stands.** The growth with Qwen 4 (`study-20261228T103436-96e028`) and its final reading have ended, for $1.09 of $10. The graph kept no line, the tree kept three questions ([the rounds](docs/GROWTH-ALGORITHM.md#first-run)). Both sessions have counted the final answers from the raw records. **The scores on the final digits stay out of the repository until the owner has reviewed them.**
+
+**What was wrong on the pages,** found when the graph came back empty:
+
+- **The tree's p was half of what it should be.** The graph and the tree are tested together, so both comparisons count in the correction. A form that had kept nothing was not read and was left out. Now it counts with p = 1, in new readings (`scripts/run_pair_final.py`) and in the ones on record (`_count_both_forms` in `pipeline/web/studies.py`).
+- **An empty graph was shown as one kept rule.** What it had kept is the second look it grew on, and that is no rule. The pages say now that it kept no rule and answers like similar labeled digits alone, with that score in its row.
+- **"Beat" and "did not beat" were too short.** Without proof the headline says "did not surely beat similar digits alone".
+
+**Checked:** page tests for a study in which one form or both kept nothing, Python tests for the correction, and the owner's record on a copy of the site.
+
+**What comes next.** The owner has said more about [the next way to grow](docs/GROWTH-ALGORITHM.md#new-method), and allowed the code and a one-page plan for the next test on 28 December, 13:36 UTC. The Codex session writes the core of the method. This thread builds what connects it to RUSH: asking the models, the record, the start from the Run page and the pages, first with stand-ins only. That goes into a pull request of its own.
+
+**Left.**
+
+- The owner's review of the final result. Then it goes into [EXPERIMENTS.md](EXPERIMENTS.md) and [the table of hypotheses](docs/DESIGN-priors-and-fundamental-rules.md#hypotheses-next-to-the-evidence).
+- The owner's yes for a release of these pages. The build that was prepared before (`07da536`) is replaced and must not go live.
+- The guards for failed requests have to come to `main`. They are the Codex session's work.
+
+### 28 December 2026 · The limits are set, and a small rehearsal of the new method has run
+
+<a id="small-rehearsal"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only, no run by this thread.
+
+**The owner's word, 28 December.**
+
+- **The limits,** 14:19 UTC: in 1,000 images of any digit, one change may cost at most 5 more misses, and the whole graph or tree at most 10. False alarms are held to a matching limit ([the list](docs/GROWTH-ALGORITHM.md#new-method)).
+- **One small rehearsal,** 14:20 UTC: training digits only, no paid labels, at most $1 for the model that writes. This is no yes to the test itself, to other spending, or to the next model.
+
+**The rehearsal ran at 14:28 UTC,** started by the Codex session, one time. The whole chain worked with the real models and stopped by itself, far below its limit. Both sessions have counted it from the raw answers, with the same numbers. It was one try for the graph and one for the tree, so it says nothing about growth. The result is with the owner and stays out of the repository until then.
+
+**What it means for the test.**
+
+- **The start is read again first.** A change is compared with similar digits alone in exactly the same form of the question, read at the same time. An older answer in another form is no control: the form by itself can move answers.
+- **Then the mistakes that are left are counted,** before the writer costs anything. The better the start, the fewer digits a graph or a tree can repair, and with too few left no test can show a gain.
+
+**Built, not in this pull request.** A step for a study in which a growth method decides and RUSH does the asking: each paid request goes out one time only, limits for money and time are hard, every answer is kept, and a stopped run goes on where it was. It has 30 tests with stand-ins and has never asked a model. It waits on a local branch until both sessions have agreed whose connection the test uses, so nothing is built twice.
+
+**The repaired results page is ready and not live.** The package is built from commit `129f9fbe` and checked against the owner's record. It waits for the owner's yes. The one before it (`07da536`) must not go live.
+
+**Left.**
+
+- The Codex session's answers on the test: the start, the smallest number of mistakes worth a run, the limits for money and time, and who writes which part.
+- Three small things on the pages, for the release after this one: a table on Findings says 8,209 validation images, because one digit never got an answer. On a phone the block for the one method stands 14 pixels further in than the rest. The Prompt lab names the newest run after its rules, also when it kept questions only.
+- The rehearsal is not on the site yet.
+- Everything under [the entry above](#both-forms-count) that waits for the owner.
+
+### 28 December 2026 · Why a control has to be read twice, and what runs next
+
+<a id="read-the-control-twice"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only, no run by this thread.
+
+**The owner's word, 28 December.**
+
+- 14:47 UTC: find out why the new form of the question moved answers, read the digits in doubt again for free, and finish the code for the test. Experiments and what we learn from them come first, a site release and work on the pages wait.
+- 14:50 UTC: $5 is a lot for growing one graph, so it has to be worth it.
+- 14:52 UTC: GPT-6.2 Sol at high effort is [the next writer to compare](docs/COORDINATION.md#cheaper-writer). This approves no run.
+
+**What was found.** A reading that chooses where a change applies cannot also be the one that the change is compared with. At such a place stand the digits with one particular answer, many of them mistakes, and some mistakes come right when the model is simply asked again.
+
+- **How often Qwen 4 changes its answer by itself:** the small test and the free first half read the same 297 digits in doubt, with the same question beside the same six pictures in another order. 25 answers differ: 8 repaired, 13 spoiled, and 4 went from one wrong digit to another. With exactly the same request and the simple question, about 3 in 100 answers differ.
+- **At the two branches with the most mistakes** 6 of 34 mistakes came right in the other reading, and none of 16 right answers broke. So a change that says nothing would repair more than it spoils there most of the time.
+- **What follows:** a second, separate reading of the start is the control. It costs time on our own cards and no money. The Codex session has taken this over for the new method.
+- **The first growth had the same fault** in its tree ([weak point 15](docs/GROWTH-ALGORITHM.md#same-reading)). What its three questions add beyond asking twice is open. Its graph is hardly affected, because a line goes to all digits in doubt of its pair, whatever the model had said.
+
+**Also new:** [the industry review](docs/INDUSTRY-REVIEW.md) is on `main` since 14:50 UTC (pull request 94), and this branch holds it too.
+
+**Left.**
+
+- **Both steps have run since.** The free reading ended at 15:03 UTC, the small growth at 15:08 UTC, far below its limit. This thread has counted both from the raw answers, with the same numbers as the Codex session. The results are with the owner, and what they change in the method is under discussion. A second small growth needs the owner's own yes.
+- Everything under [the entry above](#small-rehearsal).
+
+### 28 December 2026 · What the first growth's stored answers say, and a free test of its findings comes next
+
+<a id="findings-worth"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. No model was asked, nothing was paid, and no final digit was looked at.
+
+**What was found,** counted afterwards from the stored answers to training digits, so these are hints and no results:
+
+- **Nearly all the harm of the graph's lines comes from one direction.** They repaired 59 digits and spoiled 5 where Qwen 4 had given the answer that is often wrong, and repaired none and spoiled 85 where it had given the other one ([weak point 16](docs/GROWTH-ALGORITHM.md#one-direction)).
+- **All 35 questions of the tree together know hardly more than turning the answers of a branch:** 108 against 106 of 139 digits right ([weak point 18](docs/GROWTH-ALGORITHM.md#all-questions)).
+- **The graph and the tree get their turn late.** Similar digits have repaired about two thirds of the mistakes by then ([weak point 17](docs/GROWTH-ALGORITHM.md#late-turn)).
+
+**What comes next:** a free test of the 40 yes/no questions the writer has produced so far, on our own cards and on training digits only. The owner chose it on 28 December, after a small check by the Codex session, which has run. The Codex session starts the test, and it takes two to three hours. It has three steps, and what counts as a result is fixed before it starts:
+
+1. *Is the finding true?* Does Qwen 4 see the sign clearly more often in the one digit than in the other, on digits that look much alike? This step also picks the questions that go on. If hardly any is true, the test ends here.
+2. *Does it help beside six similar digits?* Each true finding is used in two ways, read as a line and asked as a question. Reading has to beat a second reading without it and a line that names no sign. Asking has to beat turning the answers.
+3. *Does it help on the simple question alone,* without any labeled digit, for every digit with that first answer? That is how December's rules helped Claude Haiku.
+
+**Left.**
+
+- The result of that test. It decides how the graph uses a finding, and whether more of them are worth paying for.
+- Everything under [the entry above](#read-the-control-twice).
+
+### 28 December 2026 · The free test has run, and a small decision model reads next
+
+<a id="decision-model-next"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The free test of the 40 questions has run,** in the three steps of [the entry above](#findings-worth), from 16:29 to 17:31 UTC on our own cards. Both sessions have counted it from the raw answers, with the same numbers. The result is with the owner, and it stays out of Git until the owner has looked at it.
+
+**Three rules for the next version, the same for every model.** This thread broke the first two in its own plan for that test:
+
+1. *Choose a finding by what it brings at its place:* the mistakes it would repair there minus the right answers it would break. The difference it shows between two digits is no measure for that, because there can be many right answers for each mistake.
+2. *Measure a finding in exactly the form in which it is used.* A model can answer the same question differently when labeled pictures stand beside the image.
+3. *Read every chat model's replies with one reader.* A reply counts if it holds exactly one allowed answer, whatever stands around it.
+
+**Built, not in this pull request:** our own reader keeps to the third rule. It now also takes an answer in a list of one, in braces, as in `{"6"}`, and under a name of its own, as in `{"digit": "6"}`. Two different answers stay unclear. Both commits wait on a local branch for the next release, because the one that is ready was built and checked without them.
+
+**What reads next,** chosen by the owner: [a small open decision model](docs/COORDINATION.md#decision-model), on our own cards and for $0. It gives a probability for each answer and no words. The method stays as it is, and only the model changes. The Codex session starts everything.
+
+**Left.**
+
+- Compare the frozen version of that run with our notes, look for lost answers in the first few hundred, and count it again when it ends.
+- Give the labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) the number of their picture, in the form that the run has shown to work.
+- Everything under [the entry above](#findings-worth), apart from the test itself.
+
+### 28 December 2026 · The small decision model has read the training digits
+
+<a id="decision-model-read"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The run of [the entry above](#decision-model-next) is done,** on our own cards and for $0. The Codex session ran it, and it stopped before any growth. No answer was lost. Both sessions have counted it from the raw answers, with the same numbers. The result is with the owner, and it stays out of Git until the owner has looked at it.
+
+**Three checks for every model that gets several labeled pictures in one request.** They are free, and they come before anything is grown on such a request:
+
+1. *Read the same pictures in another order,* on a few hundred training digits. What counts is what the order costs in recall and FPR, and not only how many answers change.
+2. *Count the second look by the place of the pictures.* How often does the model name the label of the first one, and of the last one? A total can look normal while the order decides many answers.
+3. *Store the probability of every answer,* if the model gives one. Count the mistakes by it, and compare it with the doubt sign that we already use, a most similar digit with another label.
+
+**Left.**
+
+- The next step. Each session has made suggestions, and they become one plan. Nothing starts without the owner's own word.
+- The labels in [`decisions_labeler.py`](pipeline/providers/decisions_labeler.py) carry the number of their picture on a local branch. That commit waits for the next release, like the two for the reader.
+- Everything else under [the entry above](#decision-model-next).
+
+### 28 December 2026 · The small decision model has grown a graph and a tree, on digits and on AI photos
+
+<a id="decision-model-grown"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**Both runs are done.** The Codex session ran them on our own cards, each with the owner's own yes for the paid writer: first on digits, then on [AI photos](docs/COORDINATION.md#the-next-photo-set). [The model](docs/COORDINATION.md#decision-model) read one picture in each request. From its mistakes GPT-6.2 Sol wrote signs, each in two forms: a sentence under the simple question for the graph, and a yes/no question for the tree. Both sessions counted the answers, with the same numbers. The results are with the owner, and they stay out of Git until the owner has looked at them.
+
+**What the next growth needs before it starts,** the same for every model:
+
+1. *The free control uses everything the first answer holds.* A decision model gives a probability for every class. A small formula over all of them, learned on the images that the writer may see, is the reference that words have to beat.
+2. *A second look without learned words stands beside every sign.* It must not repeat the first question word for word, because such a model answers the same request with the same numbers.
+3. *Every class has a limit for misses and one for false alarms,* and the plan says what they are counted against.
+4. *Made-up signs go through all rules of the plan first,* for $0. If even a very good sign can't win, the plan changes before the first paid request.
+5. *With two classes, a cutoff is one point on a curve.* Moving it trades misses for false alarms. A gain means that both rates get better, or more recall at the same false alarm rate.
+6. *Every ending has a name and a next step.* It wins, it helps but doesn't win, it doesn't help, or there are too few mistakes to tell.
+7. *A filter that throws out signs reports each one.* A search for single words can also hit a harmless sentence, and a sign that was never tried isn't a sign that failed.
+8. *Signs are added up.* In made-up growths on photos, a sign that has to win alone hardly ever wins, however good it is, because it changes only its few surest answers. So every sentence of the graph becomes a piece of evidence with a learned weight. Looser limits hardly help, so the owner's limits stay. They hold the working point back and never throw a sign out. Many weak signs can do what a few good ones can, and their number is fixed before the growth.
+9. *The structure gets a control of its own.* The graph's sentences are also asked as a flat list, without edges. The edges earn credit only if the graph does better than the list, or as well with fewer requests. An edge asks what is in the picture, such as lettering, hands or light, or which digits are in question. It never goes by the side of the cutoff on which the first answer lies, because that takes half of the evidence away. One tree stays one tree, and many small trees added up are a second row with their own name.
+
+10. *Graph, list and tree use the same answers.* Every sentence is asked once and in one form. The three differ only in how they put the answers together, so a difference can only come from the structure.
+11. *A check comes before any new picture.* The growth is learned on the images that the writer may see, frozen, and used once on practice images that the writer never saw. New images are opened only if a gain is shown there. The plan names three outcomes: shown, ruled out, and not shown. The last one closes nothing.
+12. *The number of questions follows from how the model reads them.* Some decision models decide all questions of a request in one pass, others take a pass for each question ([vLLM's list](https://docs.vllm.ai/en/latest/models/structured_decisions_models/)). LM Studio reused nothing when our models were asked about the same picture again.
+13. *The free steps come before the writer.* The simple question alone shows how much a model sees, whether its doubt points at its mistakes, and how many mistakes a free correction leaves. A gain also has to be visible: a growth that fixes three mistakes for each right answer it breaks needs about 30 changed answers in the final test to show it in 8 of 10 cases. If too few mistakes are left for that, no growth starts with this model. The number that decides is fixed before the first answer.
+14. *What is left is looked at before anything grows.* After the free correction four counts say whether a sign has a place at all: how many mistakes sit in the same mix-up, how many every model makes with the same wrong answer, in how many the right class is the second guess, and how often a close second guess is wrong. Images that every model gets wrong in the same way may be hard to read or labeled wrong, so a person looks at them first. A cutoff may also be "no change" where none brings a gain.
+15. *Routing gets a number of its own, from the same answers.* A small model can finish an image alone only if it is nearly always right when it is sure. So every model is also counted on the half of the images it is surest about. If it makes many mistakes there, a stronger model behind it never sees them.
+16. *A model that thinks before it answers needs two more rules.* Often only one of the two words still gets a probability. Then the image goes to that end of the ranking and isn't thrown out. And many images can share the same top value, so the plan says which cutoff counts if none gives exactly the agreed number of false alarms.
+17. *"Proven" is defined before the run.* The range of a lead looks up the cutoff again in every draw of images. With the cutoff held fixed the range is too narrow, because it leaves out the chance in picking the cutoff.
+18. *Only models that fit on our two cards as a whole are run.* One that lay partly in the PC's memory was far too slow.
+19. *The pass mark is tried before the run.* Saved answers of a better reader stand in for the signs and go through the rules as they are written. If even those don't pass, the mark is wrong, because a "no" would then say nothing about growing.
+20. *A sign has to fit many images.* A writer who sees single images easily describes one scene. So the request asks for a kind of evidence, never for the scene, the clothes or the objects of one picture. What a sign needs must be there in at least 30 of 600 practice images, counted from the picture descriptions before the first image is read.
+
+Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 are of this session. They count once the owner approves a growth that uses them. Point 18 is the owner's own rule. **On 29 December the owner decided against points 8 to 10:** [the whole graph is the prompt, and nothing is added up](#agreed-loop).
+
+**Photos on our own cards.** LM Studio can't open progressive JPEGs with this model loaded, although the files are intact. They are saved again as baseline JPEGs, every decoded pixel is compared with the original, and an interrupted step starts again from zero. The [table of photo sets](docs/COORDINATION.md#the-next-photo-set) now says which pairs are for practice and which are closed for learning.
+
+**Left.**
+
+- Three larger open decision models have read the simple question on the same training photos, for $0, with the owner's yes of 28 December. The Codex session ran them, and both sessions counted the answers with the same numbers. The results are with the owner.
+- **Photos are open again, and digits are closed,** both on the owner's word later on 28 December. Two more free models got the same simple question on the same training photos, for $0, and the Codex session ran them. What each result would mean was written down before the first answer was scored. Both are closed: one is counted by both sessions with the same numbers, the other gave no result, because it thought too long on its test photos. The results are with the owner. The Codex session has started a small growth on the training photos, and its notes record the owner's approval and a cost limit for the paid writer. This session has reviewed the plan (points 19 and 20 come from that) and counts the answers again once the run is closed.
+- The saved answers also went into a count of routing: can a small model finish part of the photos alone, so that only the doubtful ones go to a stronger one? It asked no model and cost nothing. The marks were fixed before the count, and the results are with the owner.
+- Two of these models have also read the practice digits with the simple question, for $0, on the owner's word to the Codex session. The run asked whether a better reader is worth more than a grown structure on digits too, and whether enough mistakes are left there to learn from. The numbers that decide were written down before this session had seen an answer. Both sessions counted the answers with the same numbers, and the results are with the owner.
+- What comes after these two models is the owner's choice.
+- The commits under [the entry above](#decision-model-read) still wait for the next release.
+
+### 29 December 2026 · Back to the agreed loop with small batches
+
+<a id="agreed-loop"></a>Branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. This thread asked no model and paid nothing.
+
+**The mistake.** The growths since the afternoon of 22 December had left the agreed loop with small batches, and none of them said so beforehand. The README describes that loop as the [standard run](README.md#the-standard-method-every-run-starts-cold). The owner noticed it on 29 December. Three things had changed one after the other:
+
+- *All or nearly all images were labeled first.* The graph or the tree was written afterwards, so no batch was labeled with what the batch before had taught.
+- *One judge learned alone.* With one judge there is no majority vote.
+- *Since 28 December the whole graph was no longer the prompt.* First a judge got only the lines for one pair of digits. Later it got each finding in a request of its own, and a program decided from the answers. December's graphs still went along whole.
+
+**What the owner decided on 29 December,** now [rules 9 to 13 for every experiment](docs/COORDINATION.md#agreed-loop). Later the same day the owner made point 3 more precise and chose who labels: [the graph is a policy document](#policy-document).
+
+1. *Growth goes back to the loop with small batches,* for the graph and for the tree, on digits and on photos, each as a study of its own.
+2. *Before that, one growth that writes everything in one go after the labeling is finished once.* The owner calls it post-labeling bulk growth. It is a design of its own, and its result is never mixed with one of the loop.
+3. *The whole graph is the prompt, and the judge decides itself.* Only to save cost may a router first pick a part of the graph. *A tree is walked,* question by question, and the end of the path is the label.
+4. *"Majority vote"* is said only of several judges on the same image.
+5. *Every plan opens with what differs from the agreed design.* A departure waits for the owner's yes, also a free one.
+
+**What this replaces.** Points 8 to 10 of [the entry before this one](#decision-model-grown), on signs that a program adds up, no longer hold. [The page on the first algorithm](docs/GROWTH-ALGORITHM.md) is a record now, with a table of [where that run had left the loop](docs/GROWTH-ALGORITHM.md#new-method), and there won't be a second version of it. The README, the [growth protocol](docs/standard-growth.md) and the [table of December's differences](EXPERIMENTS.md#the-standard-run-and-these-runs) now say that the loop works with small batches and that December's studies did not.
+
+**Where growth stands.** The small growth on photos named above has ended, and its result is with the owner. After it a first graph was written in one go. The owner stopped its reading, because the run had left the loop without saying so. The bulk growth of point 2 has a graph and a tree, and its prompts wait for the owner's look. Neither has a result. The Codex session runs it.
+
+**Left.**
+
+- The owner's look at the prompts of the bulk growth. No photo is read before that.
+- The plan for the loop, for digits and for photos apart. The owner chooses who labels: one judge on our own cards, or several with a majority vote. The plan has to say how many validation images are enough to judge a single rule. 200 were too few.
+- The drivers of the loop are in the repository: `scripts/run_experiment.py` for the graph and `scripts/run_tree_experiment.py` for the tree, with `--batch-n` for the images of a round and `--k-max` for the rounds. Whether they run with a judge on our own cards and small batches as they are has to be rehearsed first, without a model call.
+- Everything else under [the entry before this one](#decision-model-grown).
+
+### 29 December 2026 · The graph can grow themes and links, and the loop is rehearsed with small batches
+
+<a id="themes-and-links"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked and nothing was paid. Nothing is live, and no real run has used it.
+
+**Why.** The agreed design describes the graph as themes, the findings under them, and the links between them, such as exceptions. Each change has to be a node, a link, or the split of a node in two. The program hung every rule right under the question, without links.
+
+**What is built.** `--themes` for `scripts/run_experiment.py`, off by default. A step makes one change, and the writer says which: a finding under a theme, an exception to a finding, or a split. The judges read the simple question and then the whole graph, theme by theme, with no other sentence, so an empty graph is exactly the baseline. [How it works](docs/TECHNICAL-REFERENCE.md#themes). It is also in the [growth protocol](docs/standard-growth.md#themes). Without the setting a run asks, checks and stores what it did before.
+
+- `pipeline/experiment/graph_themes.py` is new: the writer's instructions, the check of a reply, and the files of a change.
+- `kg_label.py` sorts the judges' text, `draft_validation.py` and `start_empty.py` allow the nodes, `rule_clusters.py` lends its form of a file, and `rule_writer.py` has its instructions in two parts, word for word as before.
+- `learned_from_edit` in `pipeline/experiment/__init__.py` leaves the headings out, so the site counts rules. `_kept_words` in `pipeline/web/studies.py` lists a rule once, with the text that it has now.
+- `web/policy-graph.js`, `policy.css` and `graph-glow.css`: a theme is a grey node with its name, also on a phone. An exception hangs from the rule that it limits. The list "What the judges read" has the order of their text. The 11 stored graphs are drawn exactly as before, on a wide screen and on a phone.
+
+**Rehearsed with small batches,** both programs, one judge under a name from the registry and made-up answers: ten rounds with 20 photos each, and for the graph also with 100 digits each. Both run as they are. So the point under [the entry before this one](#agreed-loop) is done. Two things came out that the plan has to settle:
+
+- *The tree's check is much stricter than the graph's.* Before validation a question has to beat chance on the training images. With small batches that stops most good questions: of 100 made-up ones that set 2% of all images right and spoil 0.4%, 42 got through after 100 photos. The graph's rule only has to set more right than it spoils there, and 90 got through. With `--examples-per-class 10 --chance-alpha 0 --min-leaf 1 --min-gain 0` the tree gets the graph's check. That is a departure from the agreed design, so it needs the owner's yes.
+- *200 validation images are too few to judge one rule.* The same good rule is kept in 35 of 100 cases with 200 images, in 78 with 600 and in 90 with 1,000. A rule that does nothing passes in 1 to 7 of 100 at every size.
+
+**Tests.** `tests/test_graph_themes.py` (44) and `tests/graph-themes.test.cjs` (4) are new. The whole suite passes: 3,467 Python tests and 360 page tests.
+
+**Left.**
+
+- The owner's yes to the plan for the loop. A draft is with the owner, for digits and for photos apart. It opens with what differs from the agreed design.
+- After that yes, a study with these steps in `scripts/studies.json`, so that the run starts from the site and is on record there.
+- The release that waits for the owner's yes was built before this change and does not contain it. The pages change only for a graph with themes, and there is none yet.
+- Whether a real writer uses all three kinds of change, and whether the judges read exceptions as meant, only a real run can show. With 20 photos a round a batch holds few real photos that a rule flags by mistake, so expect more findings than exceptions.
+
+
+### 29 December 2026 · The graph is a policy document, and one judge labels in the next loop
+
+<a id="policy-document"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Docs only. No model was asked and nothing was paid.
+
+**What a knowledge graph is, in the owner's words:** "a knowledge graph is just a policy document and that serves as a prompt for the AI or human brains. The rules and relationships needed for high decision quality."
+
+**What follows from it,** now in [rules 11 and 13 for every experiment](docs/COORDINATION.md#policy-document):
+
+1. *With the graph there is one request and one decision,* with the full graph as the prompt. Nothing is asked first, and the prompt doesn't tell the judge to answer and then to check itself with the graph.
+2. *The tree is walked with simple questions,* each a request of its own with few input tokens, until a decision is made.
+3. *No router for now.* Picking a part of the graph to save input tokens is a later step.
+4. *Like is compared with like:* the simple question, the graph and the tree, with the same judge, the same images and the same settings.
+
+**Who labels in the next loop:** one judge in each of the two studies, without a majority vote. The agreed design has two to five judges, so this is a departure. The owner chose it before any run, and the count behind it is with the owner.
+
+**What changed in the documents.** The definition opens the parts on the graph in the [README](README.md#the-research-question-what-is-the-best-way-to-write-the-rules) and its [glossary](README.md#glossary), the [growth protocol](docs/standard-growth.md) and the rules.
+
+**Where growth stands.** The owner has seen the prompts of the bulk growth and said yes to its comparison. The Codex session runs it. It has no result yet.
+
+**Left.**
+
+- The owner's yes to the rest of the plan for the loop.
+- ~~The loop's tree program doesn't take an open decision model as its judge yet, while the graph program does.~~ Done, see [the next entry](#loop-on-own-cards).
+
+### 29 December 2026 · The small-batch loop runs with a model on a card of your own, rehearsed from the first batch to the final comparison
+
+<a id="loop-on-own-cards"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked and nothing was paid. Nothing is live, and no study was added to the list.
+
+**Why.** The next growth has one judge on our own cards: an open decision model for the digits and a chat model for the photos. The tree program didn't take the first one, and the registry doesn't have the second.
+
+**What is built.**
+
+- *A tree grows with an open decision model,* `decisions/local/<name>`, with `--question-shape alone`: one image and one question in each request, and a probability of one half or more means yes. The writer of the next question sees its probabilities in place of a reason. The final reading takes such a tree too. [How it works](docs/TECHNICAL-REFERENCE.md#decision-tree).
+- *A private file can name more chat models,* `local-notes/models.json`, which Git ignores. An entry can hold a line for the front of every system prompt, because some models turn their thinking down only there. The records keep the settings, and a fingerprint in place of the model's name on the server. [How it works](docs/TECHNICAL-REFERENCE.md#own-models).
+- *A study can have `growth_options` of its own,* so that a loop with small batches doesn't inherit the settings of December's studies.
+
+**Rehearsed as whole studies** with `scripts/run_study.py`, against stand-ins for the two judges and for the writer on the same computer: first answers, the graph with `--themes`, the tree, and the comparison on fresh images. The digits had three rounds of 100 with 600 for validation, the photos three rounds of 20 with 300. Both studies ended without an error. All 9,395 requests of the judges were looked at:
+
+- With an empty graph a request holds the simple question and nothing of a graph. With a graph it holds every finding, and one answer comes back.
+- In the tree each request is one image and one short question.
+- The line of the private file comes first in every request to the chat model, and never in one to the writer.
+- The judges cost nothing on record, and no record holds the private model's name on the server.
+
+**Not tried.** No real model has answered in this form. Before a run with the chat model, a handful of photos has to show two things: that it still thinks little when the usual instructions follow the line, and how long an answer with a confidence and a short reason takes it. That is a reading, so it waits for the owner's yes, like the plan.
+
+**Left.**
+
+- The owner's yes to the plan for the loop. It stays as it is until the bulk growth has its result.
+- After that yes, one entry for each of the two studies in `scripts/studies.json`, so that the site shows every round.
+- For the page: after every round, recall and FPR on images that never decide about a change, beside the one rule, link or question that was added.
+
+### 29 December 2026 · A tree's growth as a path: missed images against false positives, question by question
+
+<a id="tree-path"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Built and tested with made-up answers. Not live.
+
+**Why.** The owner wants to watch a graph and a tree grow batch by batch: what each batch did to recall and to the false positive rate, and the rule, link or question behind it. The Run page has that plot for a graph. A tree had the same numbers only as a list in a fold.
+
+**What is built.** Under the tree in the Prompt lab, [How it learned, step by step](docs/web-app-guide.md#tree-steps). `web/tree-steps.js` puts a tree run into the shape of a graph run and hands it to the plot in `web/audit.js` (`mountTrade`), which now takes the run, the words and the story of a step from outside. The graph's own plot and its words are as before.
+
+**Checked** with the records of [both rehearsals](#loop-on-own-cards), in the light and the dark theme, on a wide screen and on a phone: every point, the way from step to step, the tree in the drawing above, and the row in the list below. A run with two checks in one iteration and a run judged on F1 don't get the plot. New tests: `tests/tree-steps.test.cjs`.
+
+**Left.**
+
+- Pictures before and after with the site's own trees, then the owner's yes, as for every release.
+- For both plots: the same path on images that never decide about a change. The plan for the loop has to say which images those are.
+
+### 29 December 2026 · Every model runs on every golden set
+
+<a id="every-model-every-set"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**What was wrong.** The plan for the loop with small batches had one model for each golden set, the better or the faster one. Both sessions had planned it like that. The owner stopped it before any run: without the other model on the same images there is no control. The model and the images would have changed together, so nobody could have said where a difference comes from.
+
+**The rule,** now [rule 14 for every experiment](docs/COORDINATION.md#every-model-every-set): every model runs on every golden set. Within a set only the model changes. The images, the batches and their order, the writer, the limits and the number of rounds stay the same. Each model is compared with its own simple question, and gains are compared after the same batch.
+
+"One judge labels", as an [earlier entry](#policy-document) says, means that a run takes no vote. It doesn't mean one model for each set.
+
+**Where growth stands.** The growth that wrote everything in one go is finished, and its result is with the owner. The loop with small batches runs since 29 December, in a program of the Codex session and not in RUSH's own.
+
+**Left.**
+
+- Count each run of the loop again when it closes.
+- For RUSH's own programs: after every round, recall and FPR on images that never decide about a change, beside the rule, link or question that was added. They can't read such images yet.
+
+### 29 December 2026 · Ten checks before the rules of a growth are frozen
+
+<a id="checks-before-a-freeze"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** A growth can end empty because its sizes and rules leave no room for a change. That says nothing about graphs or trees, and it shows only after the run.
+
+**What is new.** The growth protocol lists ten checks: [before the rules of a growth are frozen](docs/standard-growth.md#before-the-freeze). They use stored answers and made-up rules. The loop itself stays as it was agreed.
+
+**Good to know.** `--drafter-feedback` tells the writer how a change is judged and what became of the earlier ones. It is on by default for the graph and off for a single tree, so a plan that follows the standard has to switch it on for the tree.
+
+**Left.** The same as in the [entry before](#every-model-every-set).
+
+### 29 December 2026 · Recall goes up and false positives go right, so the top left is best
+
+<a id="top-left-is-best"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Built and tested with made-up answers. Not live.
+
+**Why.** The plots drew missed images upward, with the best corner at the bottom left. The owner read such a picture as recall going down. From now on every 2D picture has recall on the vertical axis and the false positive rate (FPR) on the horizontal one. This replaces the owner's wish of 20 December.
+
+**What changed on the site.**
+
+- The path of a graph on the Run page and in Traces, and the path of a tree in the Prompt lab. All three are drawn by `web/audit.js`. The manual limits of the vertical axis are limits for recall now.
+- The shaded area in these plots shows where the gate could keep a change. One rate has to get better before the other may slip by its tolerance, so the corner where both get worse is no longer shaded.
+- The cards of the iterations say Recall instead of Missed. The table under the plot keeps all three columns, with Recall first.
+- The chart of the six rule proposals in the archive (`web/rule-study.js`) and the explanation on the About page.
+
+**Found on the way.** On screens up to 1,250 pixels wide the tables of the older studies in the archive had lost their column heads, and their titles ran down the page in single letters. The cards for the table of runs in `web/results.css` had reached them as well. They now apply to that table only.
+
+**Checked** with the records of [both rehearsals](#loop-on-own-cards): graph and tree, digits and photos, the light and the dark theme, a wide screen and a phone. No page error, and nothing runs off the side. All 47 tables of the archive were measured on a phone and a tablet. Summary, the review queue and the table of runs look the same as before, pixel by pixel.
+
+**Left.** A release with pictures before and after, and the owner's yes to it.
+
+### 30 December 2026 · Before a growth is frozen: a control that is known to help
+
+<a id="control-known-to-help"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** A graph can stay empty because its rules are bad, or because the judge can't use a rule's text. Without a graph that is known to help, nobody can tell the two apart.
+
+**What is new** in [the checks before a freeze](docs/standard-growth.md#before-the-freeze):
+
+- An eleventh check: a judge that has never read a helpful graph reads one first. For digits it is the graph of the third round of 23 December. AI photos have none yet.
+- Check 6 asks for more: a rule that has worked before has to get through the writer's answer form. The digit rules that stayed in December say when to choose the one digit and when to keep the other.
+
+**Good to know.** RUSH's own writer has room for both sides of a rule (`pipeline/experiment/rule_writer.py`). A program written for one study may not.
+
+**Left.** The same as in the [entry before](#top-left-is-best).
+
+### 30 December 2026 · Before a growth is frozen: ask where a rule applies
+
+<a id="where-a-rule-applies"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** The judge reads the whole graph with every image, so it also reads a rule beside images that the rule has nothing to say about. The two digit rules of 23 December cost a few right answers at almost every digit they are not about.
+
+**What is new** in [the checks before a freeze](docs/standard-growth.md#before-the-freeze): a twelfth check. A rule has to say which images it is for, and what holds for all others. Answers broken outside its own classes are counted by themselves.
+
+**Good to know.** The judges on our own cards have read the [control](#control-known-to-help) by now, on digits. The counts are in the private experiment log and come here once the owner has reviewed them, so nobody has to read it again.
+
+**Left.** The same as in the entry on [recall and false positives](#top-left-is-best), and those counts.
+
+### 31 December 2026 · One request for a single image, at every provider
+
+<a id="one-request-for-a-single-image"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). No model was asked.
+
+**Why.** The baseline is one request for every model. With one image per request Google's models got the same words in another order: the fixed instruction stood after the image, in one text with the question.
+
+**What is new:**
+
+- Google's client sends the fixed instruction as the system text when a request holds one image (`batch_label` in `pipeline/providers/gemini_client.py`). Requests with several images are unchanged.
+- A test compares the one-image request of seven models from three providers with the text in `pipeline/providers/kg_label.py`, for digits and for AI photos (`tests/test_example_pictures.py`).
+- The record of such a run says `google_system_text`. Older answers of Google's models to single images are not taken over as [stored answers](docs/TECHNICAL-REFERENCE.md#studies), because they belong to the older form.
+- Three new entries in the registry, at the lowest level of thinking: `anthropic/claude-fable-5-2-low`, `openai/gpt-6.3-astra-low` and `google/gemini-4-carbon-low`. They are there to read single images beside the cheap and the local judges, and they are [not in the pickers](docs/model-check.md#what-changed-in-the-catalog).
+
+**Good to know.** Older one-image readings by Google's models had the same words and keep their numbers. Name the form beside them.
+
+**Left.** A first real call with each of the three new entries. Otherwise the same as in the entry on [recall and false positives](#top-left-is-best): a release with pictures before and after, and the owner's yes to it.
+
+### 1 January 2027 · The baseline: one request for every model, and thinking off
+
+<a id="thinking-off"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Documents only. No model was asked.
+
+**Why.** Two readings can be compared only if the models were asked the same thing. The rules named the question, but not the request around it, and nothing said how much a model may think.
+
+**What is new** in [rule 2 for every experiment](docs/COORDINATION.md#baseline-request), all of it decided by the owner:
+
+- The whole request belongs to the baseline: one image, a digit at 280 x 280 pixels, and JSON back with the label, a confidence and one brief reason. Models that only pick from a list give no reason.
+- Thinking is off. A model that can't switch it off runs at its lowest level.
+- A reading with any other request is no baseline. The difference is repaired before the run.
+
+**Good to know.** Readings from before the rule keep the level they had, and the level stands beside them. Inkling 2 Mini has a setting "none", but it still thinks with it, and [even more than on low](docs/runbook-tree-vs-graph.md). So it runs on low.
+
+**Left.** The same as in the [entry before](#one-request-for-a-single-image).
+
+### 1 January 2027 · Half price at Google too, and Haiku with thinking off
+
+<a id="half-price-at-google"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Tested with a made-up server. No model was asked.
+
+**Why.** A reading that can wait should cost half at every provider that offers it. And a [baseline](docs/COORDINATION.md#baseline-request) asks without thinking, but Haiku 5.5 had no entry for that.
+
+**What is new:**
+
+- `run_bulk_labeling.py --half-price` also takes a run of Google's models alone. They answer on Google's flex tier ([how it works](docs/TECHNICAL-REFERENCE.md#half-price-google)). The request is the same, with one more field for the tier. Only an answer that Google itself marks as flex is booked at half price.
+- `anthropic/claude-haiku-5-5-none` in the registry: Haiku with thinking off, otherwise like the low entry. `openai/gpt-6-luna-none` was there already. Both get the same one-image request as the other models (`tests/test_example_pictures.py`).
+- Added in the afternoon: RUSH finds the name of the tier in two places, the header `x-gemini-service-tier` and the field `serviceTier` beside the token counts. Google describes the header for its priority tier, and its library knows the field only from version 3.8 on. Ours is older and drops it, so `_tier_into_header` in `gemini_client.py` reads it first.
+
+**Good to know.** RUSH asks a paid model once more when its reply was cut off at the limit, but not a model on our own cards. So a comparison of the two counts [only the first reply](docs/COORDINATION.md#baseline-request). OpenAI offers GPT-6.3 Astra at half price only in batches, not on a flex tier. That isn't built. A time from a flex run holds the waiting, so it says nothing about a model's speed.
+
+**Left.** The first real run on the flex tier should be small. Check in its manifest that every answer came from `flex`, and then on Google's bill that it cost half. If Google names it in neither place, every answer is booked at the usual price and the run stops after about 20. Otherwise the same as in the [entry of 31 December](#one-request-for-a-single-image).
+
+### 1 January 2027 · Every model out of the box, in the Run history
+
+<a id="baseline-runs"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Tried on a local copy of the site. Not live before the owner's yes to a release.
+
+**Why.** The owner wants every run on the site, with the simple baseline prompt stated clearly and the form of the answer as always: label, confidence score, a reason of at most 25 tokens.
+
+**What is new:**
+
+- **Run, Baseline runs** (`#baselineRuns`) at the top of the Run history, for both datasets ([guide](docs/web-app-guide.md#agreed-studies)). `web/baseline-runs.js` and its style sheet draw it from `web/baseline-runs.json`. Nothing that was on the page is gone.
+- **Every run** lists the baseline too: one line for our own cards, and one with its bill for each time that paid models were asked. A program of its own sent these requests, so the site has no record of them. `GET /api/spending` adds their $17.43 from the file.
+- **Overview, Baselines** (`#about-baselines`): two cards, one for each dataset, with the best of all 20 models and the best on our own cards ([guide](docs/web-app-guide.md#baseline-comparison)). `web/baseline-summary.js` draws them from the same file, so they follow when a model is added.
+- **All models side by side** is the page of the Codex session, `web/zero-shot.html` with its script and style sheet. Findings and the two cards lead to it. Its files are taken over as they are, with one row each added for Claude Sonnet 5.6 and GPT-6.2 Sol. When a model is added, its row goes into `web/zero-shot.js`, and the number of models into that page and into the two links in `web/index.html`.
+- **The count is the stricter one everywhere:** one more try, then wrong ([rule 2](docs/COORDINATION.md#baseline-request)). It gives other numbers than the first replies alone only for Qwen 4, for Inkling 2 Mini on photos and for Gemini Decision 2 on photos. Their entries name both.
+- An address into the Run history stays where it points while the rest of the page loads. Before, `#run-history` landed one to two screens off.
+- A link to one run opens it, also when the visitor is already on that page. The list clips its corners with `overflow:clip`. With `hidden` the browser treats the list as a part that scrolls by itself, and a link to its first run stopped behind the bar at the top.
+- A model with thinking off reads "no thinking" in the spending tables, not "none".
+- Models with the same count share their place. On the cards they read "tied for best", and in the chart their names stand in one row. The chart tries several orders for its names, because 20 models lie close together.
+- The [results page](EXPERIMENTS.md#out-of-the-box) has the outcome in short.
+- Found on the way: for a moment after someone had changed something on the site, the next visitor could still get the answer from before. The server now drops these answers before its reply goes out (`send_response` in `pipeline/web/server.py`).
+- Three more small faults, found when the release was checked. The link to a study's code version led to "page not found" when a release had put its own mark behind the number of the commit (`version` in `web/studies.js`). And on phones "One method for every model" stood 14 pixels further in than the rest of the page. A cost of nothing could read "$-0.00" in the table of what growing and labeling cost, because of rounding.
+- **A run that grew for pairs of labels speaks of pairs** ([guide](docs/web-app-guide.md#graph-of-pairs)). With the new order of the runs, Qwen 4’s run of 28 December is the first one that a visitor meets, and the site called its 43 pairs of digits “43 rules”, although it kept no rule in words. Graph, Traces, Run and Summary now say that the program itself added the pairs, without a model, and that no rule was kept. The line beside the graph says that the model is asked again only in doubt, next to the labeled digits that look most like the new one. [The pair’s own digits don’t go along](docs/GROWTH-ALGORITHM.md#nodes). The tree counts steps, because its first one is the program’s own and no question. The Judge part showed an error for such a graph, because no request holds all of it. Now it shows the files.
+
+**Tests.** `tests/test_baseline_runs.py` compares the prompt on the page with the one that the code sends, and works out every rate and cost again from the counts. `tests/baseline-runs.test.cjs` checks what the page draws. `tests/baseline-summary.test.cjs` does so for the two cards, and compares every row of `web/zero-shot.js` with the file. `tests/pair-growth-words.test.cjs` reads what the pages say about a run that grew for pairs.
+
+**Good to know.** The file is written from the saved answers, which stay private with the images, and it names no image. Both pictures on the page are in the public sample. The digit was part of the run, so each entry shows what its model really answered. The photo was not, and its answer is an example of the form. The [public research page](https://rush-research-lab.adobi.chatgpt.site/#runs/mnist) of the Codex session lists the same runs.
+
+**Left.** A release with pictures before and after, and the owner's yes to it. After that, a baseline run that starts from the Run page, because the owner wants everything run through the site. Three things are missing there: a fixed list of images as a local plan, sending the image file as it is, and booking every request at its highest price before it goes out.

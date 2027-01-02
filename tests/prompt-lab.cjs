@@ -150,7 +150,7 @@ async function checkDataset(page, demo, label, other, source) {
     for (const step of ['batch', 'evidence', 'edit', 'gate', 'effect', 'record']) {
       assert.ok(await at('#labAudit .audit-step--' + step).isVisible(), 'The case file has the ' + step + ' step');
     }
-    // The missed against false positives plot has one point per kept step and per scored candidate,
+    // The recall against false positives plot has one point per kept step and per scored candidate,
     // and a point picks its cycle.
     await at('#labAudit .audit-trade-svg .audit-hit').first().waitFor();
     const hits = await at('#labAudit .audit-trade-svg .audit-hit').count();
@@ -160,12 +160,12 @@ async function checkDataset(page, demo, label, other, source) {
     await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').click();
     await page.waitForFunction(() => document.querySelector('#labAudit .audit-col[aria-pressed="true"]')?.dataset.auditK === '0');
     // The story beside the plot tells the picked cycle; hovering another point shows that one.
-    assert.match(await at('#labAudit .audit-story').innerText(), /Start[\s\S]*Missed[\s\S]*False positives/);
+    assert.match(await at('#labAudit .audit-story').innerText(), /Start[\s\S]*Recall[\s\S]*False positives/);
     await at('#labAudit .audit-col[data-audit-k="' + cycle + '"]').click();
     await page.waitForFunction((k) => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Iteration ' + k, cycle);
     await at('#labAudit .audit-trade-svg .audit-hit[data-trade-k="0"]').hover();
     await page.waitForFunction(() => document.querySelector('#labAudit .audit-story-head b')?.textContent === 'Start');
-    console.log(demo, 'missed against false positives:', hits, 'points, a point picks its cycle and the story follows');
+    console.log(demo, 'recall against false positives:', hits, 'points, a point picks its cycle and the story follows');
     await at('#labAudit [data-audit-anchors] .experiment-anchor-card, #labAudit [data-audit-anchors] .hint').first().waitFor();
     await at('#labAudit [data-audit-diff] > summary').click();
     await at('#labAudit .audit-diff-body .experiment-diff-block, #labAudit .audit-diff-body .hint:not(:first-child), #labAudit .audit-diff-body code').first().waitFor();

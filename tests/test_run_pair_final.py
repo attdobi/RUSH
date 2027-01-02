@@ -156,14 +156,22 @@ def test_the_record_names_the_runs_of_each_policy(grown):
     assert all(len(run["ids"]) == (run["kind"] == "judges") for run in runs)
 
 
-def test_a_form_that_kept_no_words_is_not_read(grown, monkeypatch):
+def test_a_form_that_kept_no_words_is_not_read_but_counts_as_a_comparison(grown, monkeypatch):
     path = grown.root / "data/tree-experiments" / grown.runs["tree"] / "tree.final.json"
     path.write_text((path.parent / "trees/t1.json").read_text())
     assert grown.read() == 0
     record = _record(grown)
     assert record["verdicts"][f"tree against {final.SIMPLE}"]["verdict"] == "did not grow"
-    assert "tree" not in {row["policy"] for row in record["results"]} | record["against_second_look"].keys()
+    assert "tree" not in {row["policy"] for row in record["results"]} | record["against_vote"].keys()
     assert [one["learned"] for one in record["policies"]] == [3, 0]
+    # It answers like the second look it grew on. The graph's p value is corrected for both.
+    graph, tree = (record["against_second_look"][arm] for arm in ("graph", "tree"))
+    assert (tree["right_before"], tree["right_after"], tree["fixed"], tree["broken"], tree["p"]) == (30, 30, 0, 0, 1)
+    assert graph["p_adjusted"] == pytest.approx(2 * graph["p"]) and tree["verdict"] == "no answer"
+    level_0 = record["against_level_0"]
+    assert {arm: (one["right_after"], one["fixed"]) for arm, one in level_0.items()} == {
+        HARD: (30, 0), "graph": (48, 18), "tree": (30, 0)}
+    assert level_0["graph"]["p_adjusted"] == pytest.approx(3 * level_0["graph"]["p"])
 
 
 def test_a_stop_keeps_what_was_read(grown):

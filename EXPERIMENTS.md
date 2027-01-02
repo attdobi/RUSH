@@ -266,11 +266,22 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 | What decides | The majority vote | Haiku's answers | No rule was tried on the vote before it was kept |
 | What a rule can be | A sentence with its exception | The same. In digit test 3 the graph could also keep labeled digits, the tree could not | Test 3 does not say which shape is better |
 | Images per request | Ten | Ten in tests 1 and 2, one in test 3 | Test 3 has its own simple question to beat, and other prices |
-| Image sets | 200 training digits in 5 steps of 40, or 80 photos in 5 steps of 16, and 200 validation images | 20,000 and 10,000 digits, 5,760 and up to 5,000 photos, all of them in every step | Gains below one point can be measured. Each step costs more |
+| Image sets | 200 training digits in 5 steps of 40, or 80 photos in 5 steps of 16, and 200 validation images | 20,000 and 10,000 digits, 5,760 and up to 5,000 photos, all of them in every step. So there were no small batches of new images | Gains below one point can be measured. Each step costs more. The runs don't show how a policy improves while new images come in |
 | Drafts | One per step and one retry, medium effort | Up to twelve at a time, at most one kept per step, high effort | More ideas tried, more money for the drafter |
 | Chance | A change must be unlikely as chance, p up to 0.10 | p up to 0.05, counted by request | Small real gains may have been refused |
 | Who walks the tree | The Decisions API, 4 levels and 16 ends | Haiku, 6 levels, up to 320 ends | Graph and tree had the same labeler |
 | Review | A person can review each new version | The kept rules were judged by their numbers | |
+
+## Every model out of the box · 1 January 2027
+
+<a id="out-of-the-box"></a>**Which model reads images best before it has learned anything here?** Twenty models got the [baseline request](docs/COORDINATION.md#baseline-request), the same words with one image at a time: 500 handwritten digits, 50 of each, and 400 pictures, 200 made by AI and 200 real photos. Ten are open models on our own two graphics cards. Ten are paid, and their 9,000 requests cost $17.43. The two datasets have separate answers.
+
+- **Digits.** Claude Opus 5.6 and Claude Sonnet 5.6 got 495 of 500 right, GPT-6.3 Astra 494, Gemini 4 Carbon 493 and GPT-6.2 Sol 492. Gemma 4 31B, the best of our own models, got 492 too. Chance alone can explain these gaps. The five cheap paid models got 457 to 482.
+- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. It is clearly ahead of every other model. Sonnet 5.6 comes next with 172 and 3, then Claude Haiku 5.5 with 167 and 11, then Muse Glimmer 1.5, the best of our own, with 135 and 9. Being large isn't enough: Gemini 4 Carbon found 177 and flagged 68, GPT-6.2 Sol found 115 and flagged 7, and GPT-6.3 Astra flagged only 3 but found 81.
+- **How they are counted.** A reply that is cut off, can't be read or gives a reason of more than 25 tokens is asked for once more. What is still missing counts as wrong.
+- **How sure that is.** Each model read each image once. On 500 digits a gap under about 2.5 points of recall can be chance. On 200 AI pictures and 200 real photos it takes about 10 points of recall or 5 points of false positives.
+
+The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All models side by side stand on [a page of their own](https://rush.attiladobi.com/zero-shot.html?demo=mnist). All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
 
 ## Graduation & Escalation: know when to pay for a second opinion · 24 December 2026
 
@@ -385,6 +396,22 @@ This is what the [next growth method](docs/COORDINATION.md#branch-growth) builds
 - **29 of these 54 are in reach of words,** because the right label is one of the two in question. So a graph or a tree can add 0.6 points at most here.
 - **The words by hand say nothing about learned rules.** They were [a mistake in the design](docs/DESIGN-priors-and-fundamental-rules.md#hand-written-hints).
 - **The limits.** These are training digits, read once by one model. Beside them the vote of the seven most similar digits, which asks no model again, gets 4,509 right.
+
+<a id="qwen-4-decembers-digits"></a>**The same on all of December's digits that the graph and the tree may learn from: 98.6% right in place of 95.9%.** Study `study-20261228T053355-8de559`, 28 December, free, 4 hours and 51 minutes on our own cards. The 4,600 from above are among the 26,278, and 1,831 (7.0%) are in doubt. Two separate counts from the raw answers agree.
+
+| What Qwen 4 gets | Right of 26,278 | Repaired / spoiled against the question |
+| --- | ---: | ---: |
+| The simple question | 25,210, 95.9% | |
+| *No model:* the label of the most similar digit | 25,285, 96.2% | 898 / 823 |
+| *No model:* seven similar digits that all agree outvote Qwen 4 | 25,720, 97.9% | 609 / 99 |
+| **Similar digits alone,** six labeled ones beside each digit in doubt | 25,900, 98.6% | 707 / 17 |
+| On top of them six hard cases | 25,940, 98.7% | 739 / 9 |
+
+- **378 mistakes are left, and a line or a question can repair at most 225 of them,** 151 in training and 74 in validation. There the right label is one of the two in question. Another 93 are in doubt between two wrong labels, and 60 are never in doubt.
+- **So December's digits are enough.** The 225 are 12.3% of the digits in doubt (95% range 10.8 to 13.9), and [the rule fixed before the run](docs/COORDINATION.md#in-reach) asks for more digits only below 11%. That holds for every model alike. *Corrected later that day:* the rule looked at a whole round of growth. To judge a single line or question they are [not enough](docs/GROWTH-ALGORITHM.md#validation-size).
+- **Most of them go one way.** Qwen 4 says 6 for 52 zeros, 16 eights and 15 fives, and 2 for 35 sevens. These four make up more than half of the 225.
+- **Hard cases help a little after all.** They get 87 digits right that similar digits alone get wrong, and lose 47 (p 0.0007). In the small test it was 10 and 9. [The method](docs/COORDINATION.md#frozen-method) was frozen without them before this was known, and it stays that way for every model.
+- **Three digits have no first answer** and count as wrong. No request was lost.
 
 ## Baseline on 1,000 images · 22 December 2026
 

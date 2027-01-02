@@ -45,7 +45,7 @@ from pipeline import experiment as exp
 from pipeline.experiment import cue_bank, judge_pass
 from pipeline.experiment.spend import Spend, own_usage, tree_stage, with_effort
 from pipeline.providers import anthropic_files, kg_label
-from pipeline.providers.registry import limit_on_record
+from pipeline.providers.registry import on_our_own_card, own_card_on_record
 from pipeline.scoring.tasks import ScoringTask
 from pipeline.tree import drafter_quality, first_answer, growth, question_pool, trace
 from pipeline.tree.answers import (
@@ -55,7 +55,6 @@ from pipeline.tree.answers import (
     AnswerStore,
     ImageGroup,
     ImageRef,
-    LOCAL_ROUTER_PREFIX,
     ProviderGuard,
     Question,
     Router,
@@ -510,7 +509,9 @@ def router_call_counts(call: RouterCall) -> dict[str, int]:
     # An HTTP success may consist entirely of refusals or missing answers.
     # It still needs billable usage. Transport failures follow the usual guard.
     replied = not call.error or call.error == "no_usable_answers" or bool(call.question_errors)
+    # A Decisions model on a server of our own costs nothing, so its zero is a price.
     unpriced = (call.source == "live" and call.model_id.startswith(DECISIONS_PREFIX)
+                and not on_our_own_card(call.model_id)
                 and replied and (not call.input_tokens or call.input_tokens < 0
                                  or not call.cost_usd or call.cost_usd < 0
                                  or not math.isfinite(call.cost_usd)))
@@ -1144,12 +1145,16 @@ class TreeCrank:
             target.put(self._settled.answer(first.get(image.key, root, model_id), qid))
 
     def _reads_in_groups(self, router: Router) -> bool:
-        """Chat judges can. A Decisions model reads one image per call, and so does a local model.
+        """Hosted chat judges can. A hosted Decisions API reads one image per call, and so does a local model.
 
-        In the shape "alone" a group is one image, so there a local model gets the request of the other judges.
+        In the shape "alone" a group is one image. There a model of our own, whether it chats or only decides,
+        gets the request of the other judges.
         """
-        return (self.config.question_shape != "single" and not router.model_id.startswith(DECISIONS_PREFIX)
-                and (self._one_by_one or not router.model_id.startswith(LOCAL_ROUTER_PREFIX)))
+        if self.config.question_shape == "single":
+            return False
+        if on_our_own_card(router.model_id):
+            return self._one_by_one
+        return not router.model_id.startswith(DECISIONS_PREFIX)
 
     def _calls_for(self, router: Router, question: Question, images: Sequence[ImageRef],
                    node_id: str) -> list[Job]:
@@ -3118,7 +3123,7 @@ class TreeCrank:
             "seed": cfg.seed,
             "config": asdict(cfg),
             "judge_models": list(cfg.models),
-            **anthropic_files.on_record(), **kg_label.order_on_record(), **limit_on_record(cfg.models),
+            **anthropic_files.on_record(), **kg_label.order_on_record(), **own_card_on_record(cfg.models),
             "drafter_model": cfg.drafter_model,
             "k_max": cfg.k_max,
             "batch_n": cfg.batch_n,

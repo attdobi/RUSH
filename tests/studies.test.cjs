@@ -78,6 +78,9 @@ test('a step that started again keeps its first try, with its cost and record', 
   const resumed = [{ at: '2026-12-22T21:00:00Z', git_commit: 'b'.repeat(40) }];
   const { host } = await page({ running: false, studies: [], records: [{ ...record, git_commit: 'a'.repeat(40), resumed, steps }] });
   assert.match(host.innerHTML, /run by [^,]*code version <code>aaaaaaa<\/code><\/a>, continued Dec 22, [^<]* by [^,]*code version <code>bbbbbbb<\/code>/);
+  // A release marks its own parts behind the number. The link leads to the commit all the same.
+  const marked = (await page({ running: false, studies: [], records: [{ ...record, git_commit: `${'c'.repeat(40)}+site`, steps }] })).host.innerHTML;
+  assert.ok(marked.includes(`/commit/${'c'.repeat(40)}"`) && !marked.includes('+site') && !marked.includes('%2Bsite'));
   assert.match(host.innerHTML, /Read twice<\/b><span>Done · \$1\.20<\/span>/);
   assert.match(host.innerHTML, /An earlier try stopped · \$0\.74<\/span><a href="\?area=Generative_AI&run=exp-1#run-history">/);
 });
@@ -509,6 +512,11 @@ test('a graph and a tree that grew on a second look answer for what their words 
   assert.match(tree, /It did not surely beat the same second look without its words or overruling that look where it was mostly wrong, so that may explain the gain\./);
   assert.match(html, /<li><b>4 or 9:<\/b> <q>A 4 can be open\.<\/q>.*<li><b>3 or 5, 4 or 9:<\/b> <q>Is it round\?<\/q> Asked in 2 branches\..*<li><q>Look twice\.<\/q>/s);
   assert.doesNotMatch(await shown({}), /second look/);
+  // A graph that kept nothing has no words to compare. What it kept is the second look, which is no rule.
+  const none = await shown({ policies: [{ name: 'graph', learned: 0 }, { name: 'tree', learned: 1 }],
+    against_second_look: { graph: v(3877, 3877, 'no answer'), tree: v(3877, 3900, 'better') } }, []);
+  assert.doesNotMatch(none, /The graph, against the same look without its lines/);
+  assert.match(none, /The tree, against the same look without its questions<\/b><span class="ui-chip ui-chip--good">Better</);
 });
 
 test('a model on a computer of our own is not called an API', async () => {
@@ -579,6 +587,29 @@ test('a policy read several times is shown as an average, with what moved most f
   assert.doesNotMatch(host.innerHTML, /path=c\.png/);
 });
 
+test('the one method for every model stands first and apart, and never under the side tests', async () => {
+  const cost = (drafter) => ({ cost_usd: drafter, spend: { schema: 1, total_usd: drafter, rows: [{ role: 'drafter', cost_usd: drafter }] } });
+  const step = (kind, drafter = 0, more = {}) => ({ title: `${kind} step`, area: 'MNIST_Digits', kind, status: 'completed', records: [], ...cost(drafter), ...more });
+  const qwen = 'local/qwen4-35b-a3b', method = { experiment: 'one method', learner: qwen };
+  const ran = (study_id, learner, steps, more) => ({ ...record, study: study_id, study_id, title: `Record ${study_id}`, learner, status: 'completed', stop_reason: null, spend: undefined, results: [], steps, ...more });
+  const plan = (id, more) => ({ ...study, id, title: `Plan ${id}`, steps: [step('judges')], ...more });
+  const grew = step('graph', 3, { growth: { steps: 4, kept: 1, second_look: 7947, learned: [{ k: 2, text: 'A 4 can be open.' }], before: { [qwen]: { right: 7792, n: 8210 } }, after: { [qwen]: { right: 8014, n: 8210 } } } });
+  const records = [ran('grow', qwen, [grew], method), ran('agreed', 'anthropic/claude-haiku-5-5-low', [step('graph', 2, { growth: { steps: 3, kept: 1 } })]), ran('larger', 'anthropic/claude-opus-5-6-low', [step('judges')])];
+  const studies = [plan('grow', { ...method, waits_for: 'the owner’s word' }), plan('agreed', { learner: 'anthropic/claude-haiku-5-5-low' }), plan('larger')];
+  const { host } = await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies, records }, { demo: 'mnist' });
+  const parts = host.innerHTML.split(/<h2 class="study-results">/).slice(1).map((part) => [part.split('</h2>')[0], [...part.matchAll(/(?:Plan|Record) \w+/g)].map(([name]) => name)]);
+  assert.deepEqual(parts, [['One method for every model', ['Record grow', 'Plan grow']], ['The earlier experiment', ['Plan agreed', 'Record agreed']], ['Side tests, outside the agreed experiment', ['Plan larger', 'Record larger']]]);
+  assert.match(host.innerHTML, /What a graph or a tree learned counts only for what it adds to similar labeled digits alone\./);
+  assert.match(host.innerHTML, /claude-opus-5-6-low labels in place of the cheap models\./, 'only the larger model is a side test');
+  assert.match(host.innerHTML, /7,792 → 8,014 of 8,210 validation images right.*<p>Similar labeled digits alone, without what was learned, got 7,947 of them right\.<\/p>/s);
+  const empty = step('graph', 3, { growth: { ...grew.growth, learned: [], after: { [qwen]: { right: 7947, n: 8210 } } } });
+  assert.match((await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies, records: [ran('grow', qwen, [empty], method)] }, { demo: 'mnist' })).host.innerHTML,
+    /Kept no rule in 4 iterations\.<\/p>.*7,792 of 8,210 validation images right.*Similar labeled digits alone, without what was learned, got 7,947 of them right\./s);
+  assert.match(host.innerHTML, /One method for every model<\/th><\/tr><tr><th scope="row">Growing graphs<\/th><td>\$0(?:\.00)?<\/td><td>\$3(?:\.00)?<.*The earlier experiment<\/th><\/tr><tr><th scope="row">Growing graphs<\/th><td>\$0(?:\.00)?<\/td><td>\$2(?:\.00)?</s);
+  // The other dataset has no such study, and keeps the names it had.
+  assert.match((await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [], records: records.slice(1) }, { demo: 'mnist' })).host.innerHTML, /<h2 class="study-results">Results<\/h2>/);
+});
+
 test('what growing and labeling cost stands apart for the agreed experiment and for larger models', async () => {
   const cost = (judge, drafter) => ({ cost_usd: judge + drafter, spend: { schema: 1, total_usd: judge + drafter, rows: [{ role: 'judge', cost_usd: judge }, { role: 'drafter', cost_usd: drafter }] } });
   const step = (kind, judge, drafter, more = {}) => ({ title: kind, area: 'Generative_AI', kind, status: 'completed', records: [], ...cost(judge, drafter), ...more });
@@ -593,5 +624,12 @@ test('what growing and labeling cost stands apart for the agreed experiment and 
     assert.match(host.innerHTML, new RegExp(`${cells(name)}${usd.map((n) => `<td>\\$${n}(?:\\.00)?</td>`).join('')}`), `${name} ${usd}`);
   }
   assert.match(host.innerHTML, />Results<.*agreed.*Side tests, outside the agreed experiment<.*claude-opus-5-6-low labels in place of the cheap models\..*What the larger model says.*larger/s);
+  // To a computer three drafts of 10 cents are a hair more than 30 cents, and eight of them a hair less than 80.
+  for (const [usd, many] of [[0.3, 3], [0.8, 8]]) {
+    const rows = Array.from({ length: many }, () => ({ role: 'drafter', cost_usd: 0.1 }));
+    const drafts = step('graph', 0, 0, { cost_usd: usd, spend: { schema: 1, total_usd: usd, rows }, growth: { steps: 1, kept: 0 } });
+    const shown = (await page({ day: { spent_usd: 0, limit_usd: 60 }, running: false, studies: [], records: [ran('free', luna, [drafts])] }, { demo: 'genai' })).host.innerHTML;
+    assert.ok(shown.includes(`Growing graphs</th><td>$0.00</td><td>$${usd.toFixed(2)}</td>`), `${many} drafts and no reading`);
+  }
   assert.equal(host.innerHTML.split('What the larger model says').length, 2, 'the plan stands in one place');
 });

@@ -280,7 +280,9 @@
     if (!exp || !cycle) { host.innerHTML = ''; return; }
     const gate = cycle.gate || {};
     const holds = (version) => esc(window.rushRunAudit.policyName(version, exp));
-    const before = holds(/(v\d+(?:\.\d+)*)$/.exec(String(cycle.generator_before || ''))?.[1] || exp.base_version);
+    // A dropped iteration of a graph of pairs doesn't name the policy it met: it is the last one kept before it.
+    const last = (exp.cycles || []).filter((c) => c.k < cycle.k && c.status === 'accepted' && c.new_version).at(-1)?.new_version;
+    const before = holds(/(v\d+(?:\.\d+)*)$/.exec(String(cycle.generator_before || ''))?.[1] || last || exp.base_version);
     const after = holds(cycle.new_version);
     const num = (x) => typeof x === 'number';
     const pts = (a, b) => {

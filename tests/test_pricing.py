@@ -208,11 +208,12 @@ def test_cache_billing_for_new_options() -> None:
         ("google/gemini-helium-low", .075),
         ("google/gemini-4-neon-medium", .15),
         ("google/gemini-4-carbon-medium", .20),
+        ("openai/gpt-6.3-astra-low", .40),
+        ("google/gemini-4-carbon-low", .20),
     ):
         assert compute_call_cost(model, 1000, 0, cached_input_tokens=1000) == pytest.approx(rate / 1000)
-    assert compute_call_cost(
-        "anthropic/claude-fable-5-2-high", 0, 0, cached_input_tokens=1000,
-    ) == pytest.approx(.20 / 1000)
+    for model in ("anthropic/claude-fable-5-2-high", "anthropic/claude-fable-5-2-low"):
+        assert compute_call_cost(model, 0, 0, cached_input_tokens=1000) == pytest.approx(.20 / 1000)
 
     # Every GPT-6 tier bills the default 30-minute cache write at 1.25x input.
     assert compute_call_cost(

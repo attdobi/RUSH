@@ -180,9 +180,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Labeled training pictures and lines for each image, in its request alone. Needs one "
                              "image per request (pipeline/experiment/look_again.py).")
     parser.add_argument("--half-price", action="store_true",
-                        help="Claude only, with a brief prompt: send all requests in batches and wait for the "
-                             "answers. That costs half and takes up to an hour, rarely a day "
-                             "(pipeline/providers/anthropic_batches.py).")
+                        help="Half the price for a run that can wait, with a brief prompt. Claude gets all requests "
+                             "in batches and takes up to an hour, rarely a day "
+                             "(pipeline/providers/anthropic_batches.py). Google's models answer on the flex tier, "
+                             "mostly within 15 minutes (pipeline/providers/gemini_client.py).")
     parser.add_argument("--allow-holdout", action="store_true",
                         help="Required to dispatch against a locked benchmark (test) split (holdout or validation).")
     parser.add_argument("--live", action="store_true",
@@ -308,6 +309,16 @@ def _resolve_factory(
     return _factory
 
 
+def _label_on_googles_flex_tier(options: dict[str, Any]) -> RunSummary:
+    """The same run as always, with requests that can wait."""
+    from pipeline.providers.gemini_client import Flex
+    from pipeline.providers.registry import build_client
+
+    flex = Flex()
+    return run_labeling(**options, client_factory=lambda spec: build_client(spec.model_id, flex=flex),
+                        half_price=flex.record)
+
+
 def _label_at_half_price(options: dict[str, Any], folder: Path) -> RunSummary:
     """Write all requests down, have them answered in batches, and label with those answers."""
     from pipeline.providers import anthropic_batches, anthropic_files
@@ -410,9 +421,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             enriched.append(ModelSpec(model_id=mid, resolved_temperature=resolve_temperature(mid)))
     model_specs = enriched
+    half_price_from = {spec.provider for spec in model_specs} if args.half_price else set()
     if args.half_price and not (args.live and args.prompt_version in kg_label.VERSIONS
-                                and all(spec.provider == "anthropic" for spec in model_specs)):
-        print("[X2] --half-price needs --live, Claude models and a brief prompt", file=sys.stderr)
+                                and half_price_from in ({"anthropic"}, {"google"})):
+        print("[X2] --half-price needs --live, a brief prompt, and either Claude or Google's models alone",
+              file=sys.stderr)
         return 2
     sample_ids = (
         [s.strip() for s in args.sample_ids.split(",") if s.strip()]
@@ -507,7 +520,9 @@ def main(argv: list[str] | None = None) -> int:
         stored_answers=args.stored_answers,
         parts=args.parts,
     )
-    if args.half_price:
+    if half_price_from == {"google"}:
+        summary = _label_on_googles_flex_tier(options)
+    elif args.half_price:
         from pipeline.experiment.judge_pass import REFUSED_FOR_MONEY
         from pipeline.providers.anthropic_batches import RefusedForMoney
 

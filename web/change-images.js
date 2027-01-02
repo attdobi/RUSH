@@ -49,6 +49,8 @@
   // What a change was written from. A pool of drafts (writers side by side) stores the images of the first
   // draft that was checked, and a draft without words is its labeled images. Drafts that were checked as one
   // stack (`parts`) have their images in the iterations that wrote them.
+  // A step of the program itself, such as the second look of a pair growth, says what it did and names no images.
+  const byProgram = (c, parts) => Boolean(c.note) && !parts.some((part) => (part.anchors || []).some((one) => one.repo_rel_path || one.sme_truth));
   function source(exp, c, parts) {
     const run = exp.experiment_id, screens = c.draft_screen?.screens || [];
     const draft = exp.pool?.find((one) => one.rule_id && one.rule_id === screens.at(-1)?.rule_id);
@@ -59,8 +61,7 @@
     if (draft?.by_example && labeled.length) {
       return { title: `The change is ${these(labeled.length, 'labeled image')}`, note: 'The model had misread them. Now it sees them, with their right answers, before every image.', cards: cards(labeled) };
     }
-    // A step of the program itself, such as the second look of a pair growth, says what it did.
-    if (!anchors.length && c.note) return { title: 'No model wrote this change', note: c.note, cards: [] };
+    if (byProgram(c, parts)) return { title: 'No model wrote this change', note: c.note, cards: [] };
     const beside = parts.reduce((n, part) => n + (part.aligned_anchors || []).length, 0);
     const kept = beside ? ` The writer also saw ${count(beside)} that were read right.` : '';
     return {
@@ -116,7 +117,7 @@
     }).join('');
     return `<section class="change-images" aria-labelledby="changeImagesTitle">
       <h4 id="changeImagesTitle">The images behind each kept change</h4>
-      <p>First the training images a change was written from, then other images, on which the run checked it, and whose answer turned. No record says which image of the first group led to which of the second. Select one to read every answer.</p>
+      <p>${kept.every(({ c, parts }) => byProgram(c, parts)) ? 'The images on which the run checked a change, and whose answer turned.' : 'First the training images a change was written from, then other images, on which the run checked it, and whose answer turned. No record says which image of the first group led to which of the second.'} Select one to read every answer.</p>
       ${cards}</section>`;
   }
   const addressOf = (exp) => `/api/experiments/${encodeURIComponent(exp.experiment_id)}/images${exp.status === 'running' ? `?at=${encodeURIComponent(exp.updated_at || '')}` : ''}`;

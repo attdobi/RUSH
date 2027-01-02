@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 
-from pipeline.providers.kg_label import CLUSTER, name_examples_by_label
+from pipeline.providers.kg_label import CLUSTER, THEME, name_examples_by_label
 
 ERROR_HINTS = {
     "unsafe_file": "Use a single plain .md filename per node, without directories or repeated edits.",
@@ -256,8 +256,9 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
               or (area == "Generative_AI" and (not key.startswith("GA.") or m.get("node_type") == "digit_class"))
               or (area == "Flagged_Digits" and not key.startswith("FD."))):
             errors.add("node_identity")
-        if not any(_DECISION.match(section) and section.partition("\n")[2].strip()
-                   for section in re.split(r"(?m)(?=^#{1,6}\s)", node.body)):
+        # A theme is a heading for the rules below it and says nothing itself.
+        if not THEME.fullmatch(key) and not any(_DECISION.match(section) and section.partition("\n")[2].strip()
+                                                for section in re.split(r"(?m)(?=^#{1,6}\s)", node.body)):
             errors.add("missing_decision")
         _check_links(key, nodes, errors)
         if root and parent not in ("null", "~"):
@@ -273,8 +274,8 @@ def _review(base_dir: Path, files: dict[str, str], removed: list[str]) -> tuple[
                 declared.append(dict(source_node_id=key, target_node_id=target, edge_type=kind,
                                      confidence=None, provenance="draft_frontmatter", version=m.get("version")))
         if not prior:
-            # Only the node of a cluster may join the graph in the same step as a node below it.
-            if (parent not in old and not (parent in edits and CLUSTER.fullmatch(parent))
+            # Only the node of a cluster or a theme may join the graph in the same step as a node below it.
+            if (parent not in old and not (parent in edits and (CLUSTER.fullmatch(parent) or THEME.fullmatch(parent)))
                     or any(e["source_node_id"] == key or e["target_node_id"] == key for e in manifest)):
                 errors.add("missing_parent_edge")
             _check_new_node(key, node, old, errors)

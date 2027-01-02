@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from pipeline import experiment as exp
-from pipeline.experiment import daily_limit
+from pipeline.experiment import daily_limit, verdict
 from pipeline.experiment.spend import Spend, SpendCount
 from pipeline.experiment.split_plan import load_split_plan
 from pipeline.scoring._common import labeler_id_for
@@ -27,6 +27,8 @@ _STUDY_ID = re.compile(r"study-\d{8}T\d{6}-[0-9a-f]{6}")
 _MIN_LEFT_USD = 0.05
 _RUN_FOLDERS = {"graph": ("experiments", "exp"), "tree": ("tree-experiments", "texp")}
 _FIRST_RUN = datetime(2026, 1, 1, tzinfo=timezone.utc)
+# The experiment in which every model takes the same frozen steps (docs/COORDINATION.md, "frozen-method").
+ONE_METHOD = "one method"
 # What a direct reading shows. Everything else in its files stays private.
 _READING_FIELDS = (
     "run_id", "status", "started_at", "finished_at", "git_commit", "area", "api", "provider_model",
@@ -75,6 +77,14 @@ def _who_learned(state: dict[str, Any]) -> str | None:
     if len(judges) == 1:
         return judges.pop()
     return next((_learner(study) for study in definitions() if study["id"] == state["study"]), None)
+
+
+def _part_of(state: dict[str, Any]) -> str | None:
+    """The larger experiment that this record is part of, as the list of studies names it. Whatever grew on a second look
+    is part of the one method for every model, also in a study that the list does not have."""
+    named = next((study.get("experiment") for study in definitions() if study["id"] == state.get("study")), None)
+    grew = any("grows_on" in (step.get("answers_of") or {}) for step in state["steps"])
+    return named or (ONE_METHOD if grew else None)
 
 
 def _running(registry: Any) -> list[dict[str, Any]]:
@@ -199,6 +209,9 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
     runs = [*published.get("runs", []), *(run for study in published.get("trees", []) for run in study["runs"])]
     elsewhere = [run["spend"] for run in runs
                  if not any((data / kind / run["experiment_id"]).is_dir() for kind in ("experiments", "tree-experiments"))]
+    # The baseline runs of every model had a sender of their own. Their bill is in the list that the Run page shows.
+    elsewhere += [part["spend"] for area in _json(Path(web_root) / "baseline-runs.json").get("areas", {}).values()
+                  for part in area["sets"] if part.get("spend")]
     # The first runs recorded a total only, without the model behind each cent.
     unsplit = sum((run_spend(repo_root, path.parent, _json(path)) or {}).get("unattributed_usd", 0)
                   for pattern in ("experiments/exp-*/experiment.json", "tree-experiments/texp-*/experiment.json",
@@ -256,15 +269,26 @@ def _kept_words(path: Path, _mtime_ns: int) -> list[dict[str, Any]]:
     # A rule can come with labeled pictures. The run keeps them with its drafts, one kept in a step.
     shown = {tried["step"]: rule["examples"] for rule in run.get("pool") or [] if rule.get("examples")
              for tried in rule["tried"] if tried["outcome"] == "kept"}
-    out = []
+    out = {}
     for cycle in run.get("cycles") or []:
-        for item in cycle.get("learned") or []:
+        for n, item in enumerate(cycle.get("learned") or []):
             if item.get("accepted") and item.get("rule"):
                 pictures = shown.get(cycle["k"])
-                out.append({"k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
-                    "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
-                    **({"between": [item["between"]]} if item.get("between") else {})})
-    return out
+                # With ``--themes`` a kept rule can get a narrower text later. That one takes the place of the first.
+                out[item.get("node_id") or (cycle["k"], n)] = {
+                    "k": cycle["k"], "title": item.get("title"), "text": item["rule"], **({
+                        "examples": study_images.with_sources(path.parents[3], run.get("area"), pictures)} if pictures else {}),
+                    **({"between": [item["between"]]} if item.get("between") else {})}
+    return list(out.values())
+
+
+@lru_cache(maxsize=64)
+def _second_look(path: Path, _mtime_ns: int) -> int | None:
+    """How many validation images were right after the second look that a graph or a tree of pairs grew on. What it
+    learned counts only beyond that, so the page says this number too."""
+    run = _json(path)
+    first = next((one for one in run.get("cycles") or [] if one.get("k") == 1 and one.get("status") == "accepted"), {})
+    return (first.get("validation_panel") or {}).get("correct") if run.get("grows") == "pairs" else None
 
 
 def _questions(folder: Path, tree: dict[str, Any]) -> list[dict[str, Any]]:
@@ -353,6 +377,20 @@ def _best_start_readings(state: dict[str, Any]) -> None:
                 row.get("step"), row["reader"], row["policy"], row.get("reading")) == (index, best, "simple question", 1)), None)
 
 
+def _count_both_forms(final: dict[str, Any]) -> None:
+    """A graph and a tree are tested together, so both comparisons count in the correction, also that of a form that
+    kept nothing. It answers like the similar digits it grew on. Readings until 28 December 2026 left it out, which
+    gives the other form half of its p value (scripts/run_pair_final.py)."""
+    learned = {one["name"]: one.get("learned") for one in final.get("policies") or []}
+    for name in ("against_second_look", "against_level_0"):
+        rows = final.get(name) or {}
+        left_out = [arm for arm, kept in learned.items() if kept == 0 and arm not in rows]
+        # With another second look among the rows, the two may have grown on that one.
+        if left_out and rows and {*rows} <= {*learned}:
+            same = verdict.unchanged(next(iter(rows.values())))
+            final[name] = verdict.decide({**rows, **dict.fromkeys(left_out, same)})
+
+
 def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[str, str]) -> None:
     """Add what each graph or tree learned, and the remark written about its run after it ended.
     The remark also stands beside the final reading of the same rule."""
@@ -365,11 +403,14 @@ def _explain_growth(repo_root: Path, steps: list[dict[str, Any]], remarks: dict[
             growth = step.get("growth") or {}
             if growth.get("kept") and path.is_file():
                 growth["learned"] = _kept_words(path, path.stat().st_mtime_ns)
+                if looked := _second_look(path, path.stat().st_mtime_ns):
+                    growth["second_look"] = looked
             if growth.get("grown"):
                 growth["grown"]["questions"] = len(_questions(path.parent, _json(path).get("grown_tree") or {}))
             if run in remarks:
                 about[step["kind"]] = remarks[run]
         if step["kind"] == "final" and step["records"]:
+            _count_both_forms(step.get("final") or {})
             path = repo_root / "data/final-readings" / step["records"][-1]["id"] / "final.json"
             due, step["reads"] = _final_facts(path, path.stat().st_mtime_ns) if path.is_file() else (None, [])
             # One that stopped counts once the model that learns has read everything as often as agreed.
@@ -387,6 +428,8 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
     found = records(repo_root, running={job.get("study") for job in jobs})
     for state in found:
         state["learner"] = _who_learned(state)
+        if part := _part_of(state):
+            state["experiment"] = part
         state["per_request"] = _images_per_request(Path(repo_root), state)
         _best_start_readings(state)
         _explain_growth(Path(repo_root), state["steps"], _agreed().get("remarks", {}))
@@ -398,7 +441,7 @@ def overview(repo_root: Path, registry: Any) -> dict[str, Any]:
         "running": bool(jobs),
         "day": today(repo_root),
         "studies": [{**{key: study.get(key) for key in (
-                         "id", "title", "asks", "estimate_usd", "waits_for")},
+                         "id", "title", "asks", "estimate_usd", "waits_for", "experiment")},
                      "learner": _learner(study),
                      "steps": [{key: step.get(key) for key in ("title", "group", "area", "kind")} for step in study["steps"]],
                      "ready": ready(study),

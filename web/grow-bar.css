@@ -71,9 +71,11 @@ html[data-theme] main #policyEvolution .grow-track > input:focus-visible {outlin
   #policy-tree .tv-key-how .for-mouse {display:none}
   #policy-tree .tv-key-how .for-touch {display:inline}
 }
-#policy-tree #tvList {border-top:1px solid var(--line);min-width:0}
-#policy-tree #tvList > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink);cursor:pointer}
+#policy-tree :is(#tvList,#tvPath) {border-top:1px solid var(--line);min-width:0}
+#policy-tree :is(#tvList,#tvPath) > summary {padding:15px 24px;font-weight:600;color:var(--nav-ink);cursor:pointer}
 #policy-tree .tv-list {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 24px 20px}
+#policy-tree #treeSteps {padding:0 24px 20px}
+#policy-tree #treeSteps .audit-gains button {justify-content:start}
 #policy-tree #tvDigitPanel:not(:empty) {padding:0 24px 16px}
 
 /* 4. Details: a second row of buttons, and what its parts leave out */
@@ -153,7 +155,7 @@ html:not([data-example]) #policy-tree :is(.tv-head label,.tv-elsewhere),
   #policyEvolution .policy-graph-block.is-expanded .policy-graph-canvas {height:max(300px,calc(100svh - 312px))}
   #policyEvolution :is(#policy-tree,#lab-history,#lab-drafter,#lab-prompt,#lab-sandbox) {padding-inline:0}
   #policy-tree .tv-head {padding:0 0 10px}
-  #policy-tree #tvList > summary, #policy-tree .tv-list, #policy-tree #tvDigitPanel:not(:empty) {padding-inline:0}
+  #policy-tree :is(#tvList,#tvPath) > summary, #policy-tree :is(.tv-list,#treeSteps), #policy-tree #tvDigitPanel:not(:empty) {padding-inline:0}
   #policy-tree.is-expanded .tv-body {padding:10px 12px 14px}
   #policy-tree.is-expanded .tv-canvas {height:max(300px,calc(100svh - 170px))}
 }

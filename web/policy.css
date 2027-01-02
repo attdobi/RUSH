@@ -19,7 +19,7 @@
 .policy-graph-block .kind-exception {--node-color:var(--pg-exception)}
 .policy-graph-block .kind-negative {--node-color:var(--pg-negative)}
 .policy-graph-block .kind-provenance {--node-color:var(--pg-provenance)}
-.policy-graph-block .kind-other {--node-color:var(--pg-other)}
+.policy-graph-block :is(.kind-theme,.kind-other) {--node-color:var(--pg-other)}
 .policy-graph-block .root-link {--link-color:var(--muted)}
 .policy-graph-block .same-family {--link-color:var(--green)}
 .policy-graph-block .cross-family {--link-color:var(--gold)}
@@ -197,6 +197,9 @@ html[data-theme] main #experiment #policyGraphSearch {width:100%;min-width:0;pad
 #policyGraphPanel .policy-rules li::marker {font-weight:640;color:var(--nav-ink)}
 #policyGraphPanel .policy-rules li button {min-height:0;margin:0 8px 0 0;padding:0;border:0;background:none;box-shadow:none;font:620 15.5px/1.45 var(--font-sans);color:var(--nav-ink);text-align:left;white-space:normal;cursor:pointer}
 #policyGraphPanel .policy-rules li p {margin:4px 0 0;font-size:15px;line-height:1.6;color:var(--text)}
+#policyGraphPanel .policy-rules h4 {margin:20px 0 0;font-size:16px}
+#policyGraphPanel .policy-rules h4 button {min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;font:620 16px/1.45 var(--font-sans);color:var(--text);text-align:left;white-space:normal;cursor:pointer}
+#policyGraphPanel .policy-rules h4 + ol {margin-top:8px}
 #policyGraphPanel .policy-panel-empty {display:grid;justify-items:center;align-content:center;gap:10px;min-height:100%;padding:26px 8px;text-align:center}
 #policyGraphPanel .policy-panel-empty-mark {
   position:relative;display:grid;place-items:center;width:56px;height:56px;margin-bottom:4px;border-radius:50%;

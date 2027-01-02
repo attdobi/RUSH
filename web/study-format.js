@@ -27,15 +27,20 @@
   // "gen_ai or not_gen_ai by example". Titles say them in words. The text of a rule stays as judges read it.
   const titled = (title) => String(title ?? '').replace(/labeled images of (?:not_gen_ai and gen_ai|gen_ai and not_gen_ai)\b/, 'labeled AI images and real photos').replace(/\b(not_)?gen_ai\b/g, (_, real, at) => (real ? `${at ? 'r' : 'R'}eal photo` : 'AI image'));
   const wordless = (markdown) => String(markdown || '').split(BY_EXAMPLE).length - 1;
-  // In the agreed experiment a cheap model labels, and a graph or a tree is grown for it. A study in which
-  // a larger model labels stands outside of it: it stays on record, but no headline may count it.
+  // In the agreed experiment of December a cheap model labels, and a graph or a tree is grown for it. A study in
+  // which a larger model labels stands outside of it: it stays on record, but no headline may count it.
+  // Since December 28 every model takes one frozen method. That is an experiment of its own (`experiment` in
+  // scripts/studies.json). It counts, in a place of its own, because its graphs and trees grow another way.
   const CHEAP = /^(?:panel$|decisions\/)|haiku|luna|flash-lite/;
-  const agreed = ({ learner }) => !learner || CHEAP.test(learner);
+  const oneMethod = ({ experiment }) => experiment === 'one method';
+  const agreed = (study) => !oneMethod(study) && (!study.learner || CHEAP.test(study.learner));
+  const aside = (study) => !oneMethod(study) && !agreed(study);
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
   window.rushStudyFormat = {
-    esc, count, pictureUrl, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed,
+    esc, count, pictureUrl, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed, oneMethod, aside,
+    METHOD: 'One method for every model',
     // What a prompt holds beside the question: the first file is the question, and some rules are pictures without words.
     promptGuidance({ body, files }) {
       const pictures = picturesIn(body), written = files - 1 - wordless(body);
@@ -112,6 +117,11 @@
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.
     pct: (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(n < 0.01 ? 2 : 1))}%` : '—'),
+    // The 95% range of a share counted on n images (Wilson), the same as rate_range in pipeline/experiment/verdict.py.
+    range(k, n) {
+      const z = 1.959964, p = k / n, scale = 1 + z * z / n, middle = p + z * z / (2 * n), half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+      return [Math.max(0, (middle - half) / scale), Math.min(1, (middle + half) / scale)];
+    },
     day: (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     clock: (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     label: (value) => LABELS[value] || value,

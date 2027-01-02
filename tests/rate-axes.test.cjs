@@ -21,17 +21,17 @@ function checkTicks(axis, intervals) {
   });
 }
 
-test('GenAI run 6 separates 59–63% misses while every panel FPR stays zero', () => {
+test('GenAI run 6 separates 37–41% recall while every panel FPR stays zero', () => {
   // The two paired gate readings are the before/after values at iterations 4 and 6.
-  const misses = [.40, .37, .41, .41].map(recall => 1 - recall);
+  const recalls = [.40, .37, .41, .41];
   const x = scale([0, 0, 0, 0], null, 4);
-  const y = scale(misses, null, 5);
+  const y = scale(recalls, null, 5);
   checkTicks(x, 4);
   checkTicks(y, 5);
   assert.equal(x.min, 0);
-  assert.ok(misses.every(y.contains));
-  assert.ok(y.fraction(.63) - y.fraction(.59) >= .5);
-  assert.deepEqual(scale([...misses].reverse(), null, 5).ticks, y.ticks);
+  assert.ok(recalls.every(y.contains));
+  assert.ok(y.fraction(.41) - y.fraction(.37) >= .5);
+  assert.deepEqual(scale([...recalls].reverse(), null, 5).ticks, y.ticks);
 });
 
 test('Auto resolves small changes around a nonzero false positive rate', () => {

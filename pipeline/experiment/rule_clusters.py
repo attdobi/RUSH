@@ -46,7 +46,8 @@ SMALL_WORDS = frozenset("""
     through throughout together toward towards typical typically under unnatural until unusual upon usual usually
     very visible visibly well were what when where whether which while whole with within without would yet your
 """.split())
-NODE = """---
+# A node that groups rules, here and in ``graph_themes``.
+HEADING = """---
 id: {id}
 version: {area}.v0.0
 title: {title}
@@ -62,11 +63,8 @@ edges:
 canonical_examples: []
 ---
 # {title}
-
-## Boundary
-
-{text}
 """
+NODE = HEADING + "\n## Boundary\n\n{text}\n"
 
 
 @dataclass(frozen=True)
@@ -131,6 +129,13 @@ def clusters(kinds: Sequence[Kind], reasons: Mapping[str, str], most: int, *, ta
     return sorted(found, key=lambda one: -len(one.mistakes))
 
 
+def placed_below(node: str, *, root: str, above: str, links: Sequence[tuple[str, str]] = ()) -> str:
+    """The file of a rule that stands below the question, moved below another node, with more links."""
+    edges = "".join(f"  - {{type: {kind}, to: {target}}}\n" for kind, target in (("subtype_of", above), *links))
+    return node.replace(f"\nparent: {root}\n", f"\nparent: {above}\n", 1).replace(
+        f"\n  - {{type: subtype_of, to: {root}}}\n", f"\n{edges}", 1)
+
+
 def under_its_cluster(files: Mapping[str, str], cluster: Cluster, *, base_dir: Path, prefix: str, area: str
                       ) -> dict[str, str]:
     """A new rule below the node of its cluster. Nodes that the graph does not have yet join with it."""
@@ -144,10 +149,7 @@ def under_its_cluster(files: Mapping[str, str], cluster: Cluster, *, base_dir: P
             known[title] = f"{prefix}.learned.cluster_{len(known) + 1:03d}"
             out[known[title] + ".md"] = NODE.format(id=known[title], area=area, title=title, above=above, text=text)
         above = known[title]
-    for name, node in files.items():
-        out[name] = node.replace(f"\nparent: {root}\n", f"\nparent: {above}\n", 1).replace(
-            f"\n  - {{type: subtype_of, to: {root}}}\n", f"\n  - {{type: subtype_of, to: {above}}}\n", 1)
-    return out
+    return out | {name: placed_below(node, root=root, above=above) for name, node in files.items()}
 
 
 def shared_level(chances: Sequence[float], alpha: float) -> float:

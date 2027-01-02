@@ -2,7 +2,8 @@
 import json
 import os
 import re
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 
 VERSION = "kg-label-v1"
@@ -39,6 +40,8 @@ BY_EXAMPLE = "Compare the image with the labeled examples of this rule."
 # With ``--clusters`` a graph sorts its rules under nodes of their own. They name the mistakes that a
 # group of rules is there for. The judges read the rules and not these.
 CLUSTER = re.compile(r"[A-Z]{2}\.learned\.cluster_\d{3,}")
+# With ``--themes`` a graph sorts its rules under themes and links them. This order the judges do read.
+THEME = re.compile(r"[A-Z]{2}\.learned\.theme_\d{3,}")
 _MNIST_ROOT = "<!-- MD.root.md -->\n---\nid: MD.root\nversion: MNIST_Digits.v0.0\n"
 COMPACT = (
     'Classify each image independently. Return only JSON {"items":[{"image_id":"img001",'
@@ -46,6 +49,14 @@ COMPACT = (
     'Use gen_ai for yes and not_gen_ai for no. Never infer class balance or use other images '
     'as examples.'
 )
+
+
+class Finding(str):
+    """The text of a rule that stands under a theme, with what its links say to the judges."""
+
+    theme = ""
+    lead = ""       # The labels that it tells apart, or that it is an exception.
+    below = False   # An exception stands right below the rule that it limits.
 
 
 def task_of(area: str) -> str:
@@ -60,7 +71,20 @@ def task_of(area: str) -> str:
 def task_with_rules(question: str, rules: list[str]) -> str:
     """The initial user prompt is the question alone. Preserve it across additions."""
     told = [rule for rule in rules if rule != BY_EXAMPLE]
-    return question if not told else question + "\n\nRules\n" + "\n".join("- " + r for r in told)
+    return question if not told else question + "\n\nRules\n" + "\n".join(_lines(told))
+
+
+def _lines(rules: list[str]) -> Iterator[str]:
+    """One line for each rule. In a graph with themes each theme is a heading over its own."""
+    heading = ""
+    for rule in rules:
+        if not isinstance(rule, Finding):
+            yield "- " + rule
+            continue
+        if rule.theme != heading:
+            heading = rule.theme
+            yield heading + ":"
+        yield ("  - " if rule.below else "- ") + rule.lead + rule
 
 
 def one_image_order(area: str) -> str | None:
@@ -172,26 +196,66 @@ def flag_start_prompt(policy: str) -> str:
     return task_with_rules(QUESTION, learned_rules(policy, "Flagged_Digits"))
 
 
+def _under_themes(rules: list[tuple[str, str, str]], themes: dict[str, str]) -> list[str]:
+    """The texts in the order in which the judges read them. ``rules`` are the name, file and text of each.
+
+    Without themes that is the order in which they came. With them it is theme by theme, and an exception
+    follows the rule that it limits, whatever joined the graph in between.
+    """
+    if not themes:
+        return [text for _, _, text in rules]
+    out, of_theme, exceptions = [], defaultdict(list), defaultdict(list)
+    for name, node, text in rules:
+        above = re.search(r"^parent: (\S+)$", node, re.M)
+        if not above or above[1] not in themes:
+            out.append(text)
+            continue
+        one = Finding(text)
+        one.theme = themes[above[1]]
+        links = dict(re.findall(r"^  - \{type: (\w+), to: (\S+)\}$", node, re.M))
+        if "exception_to" in links:
+            one.lead, one.below = "Exception: ", True
+            exceptions[links["exception_to"]].append(one)
+            continue
+        if (other := themes.get(links.get("confused_with"))):
+            one.lead = f"{one.theme.split()[-1]} or {other.split()[-1]}: "
+        of_theme[above[1]].append((name, one))
+    for theme in sorted(of_theme):
+        for name, one in of_theme[theme]:
+            out += [one, *exceptions.pop(name, ())]
+    if exceptions:
+        raise ValueError("An exception needs the rule that it limits")
+    return out
+
+
+def _title(node: str) -> str:
+    return re.search(r"^title: (.+)$", node, re.M)[1].strip()
+
+
 def _grown_rules(policy: str, *, prefix: str, root: str) -> list[str]:
     """The rules a graph for a yes/no question learned under its one root."""
-    rules = []
+    rules, themes = [], {}
     roots = 0
     for node in policy.strip().split("<!-- ")[1:]:
         name, _, body = node.partition(" -->\n")
         if name == f"{prefix}.root.md" and body.strip() == root.strip():
             roots += 1
             continue
-        if CLUSTER.fullmatch(name.removesuffix(".md")):
+        key = name.removesuffix(".md")
+        if CLUSTER.fullmatch(key):
+            continue
+        if THEME.fullmatch(key):
+            themes[key] = _title(body)
             continue
         if not re.fullmatch(rf"{prefix}\.learned\.rule_\d{{3,}}\.md", name):
             raise ValueError("Unexpected node in a graph grown from zero")
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:
             raise ValueError("Expected one short rule per learned node")
-        rules.append(rule)
+        rules.append((key, body, rule))
     if roots != 1:
         raise ValueError("Missing task root")
-    return rules
+    return _under_themes(rules, themes)
 
 
 def prompt(policy: str) -> tuple[str, str]:
@@ -211,13 +275,17 @@ def _mnist_rules(policy: str) -> list[str]:
 
     if _MNIST_ROOT not in policy:
         raise ValueError("MNIST brief judgments require a v0.0 task root")
-    seen, rules = set(), []
+    seen, rules, themes = set(), [], {}
     for node in policy.strip().split("<!-- ")[1:]:
         name, _, body = node.partition(" -->\n")
         if name in seen:
             raise ValueError("Duplicate MNIST node")
         seen.add(name)
-        if name in SEED and body.strip() == SEED[name].strip() or CLUSTER.fullmatch(name.removesuffix(".md")):
+        key = name.removesuffix(".md")
+        if name in SEED and body.strip() == SEED[name].strip() or CLUSTER.fullmatch(key):
+            continue
+        if THEME.fullmatch(key):
+            themes[key] = _title(body)
             continue
         # Graphs grown before 22 December 2026 name the two digits of each rule.
         pair = re.fullmatch(r"MD\.boundary\.([0-9])_vs_([0-9])\.md", name)
@@ -227,10 +295,10 @@ def _mnist_rules(policy: str) -> list[str]:
         rule = body.partition("\n## Decision rule\n")[2].strip()
         if not rule or "\n" in rule:
             raise ValueError("Expected one short rule per learned node")
-        rules.append(rule)
+        rules.append((key, body, rule))
     if "MD.root.md" not in seen:
         raise ValueError("Missing MNIST task root")
-    return rules
+    return _under_themes(rules, themes)
 
 
 def brief_prompt(policy: str, *, area: str | None = None, label_only: bool = False,

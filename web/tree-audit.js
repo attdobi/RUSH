@@ -116,6 +116,12 @@
     const { flips_good: good, flips_bad: bad } = best.extra.training_check;
     return `No question was good enough. Closest: “${best.question}”, ${good} fixed and ${bad} broken in training.`;
   }
+  // Why an iteration has no question to check.
+  function nothing(c, split) {
+    const candidates = split?.candidates || [];
+    if (split?.reason) return closest(candidates) || (candidates.length ? `“${candidates[0].question}” did not pass the first checks.` : NONE[label(split.reason)] || label(split.reason));
+    return !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.';
+  }
   // A question carried over from an earlier try at the leaf (--carry-over) is retested for chance only
   // on the answers added since (candidate extra.n_test, extra.test_gain).
   const CARRIED = 'Carried over from an earlier try at this leaf. Its chance test used only the answers added since.';
@@ -141,7 +147,7 @@
     return `<li class="tt-row tt-check ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${id}" aria-expanded="${open.has(id)}" aria-controls="tt-${c.k}-check">
           <span class="tt-k"><b>Validation</b><small>iteration ${esc(c.k)}</small></span>
-          <span class="tt-q">The questions of ${esc(judged(c))}, judged together</span>
+          <span class="tt-q">${c.splits?.length || c.stack_gate ? `The questions of ${esc(judged(c))}, judged together` : esc(nothing(c))}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${gateLine(c.gate)}</span>
           ${CHEVRON}
         </button>
@@ -175,8 +181,8 @@
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
-          <span class="tt-leaf"><i>Where</i><b>${places > 1 ? `in ${places} branches` : esc(place(split?.leaf_id))}</b><small>${split ? `${places > 1 ? `written for one with ` : ''}${count(split.n_samples)} answers` : 'none picked'}</small></span>
-          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(split?.reason ? closest(candidates) || (candidates.length ? `“${candidates[0].question}” did not pass the first checks.` : NONE[label(split.reason)] || label(split.reason)) : !split && c.note ? sentence(c.note) : closest(candidates) || 'No question was chosen.')}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'suggested question')} passed the first checks` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
+          <span class="tt-leaf"><i>Where</i><b>${places > 1 ? `in ${places} branches` : esc(place(split?.leaf_id))}</b><small>${split ? `${places > 1 ? `written for one with ` : ''}${count(split.n_samples)} answers` : c.note && c.status === 'accepted' ? '' : 'none picked'}</small></span>
+          <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(nothing(c, split))}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'suggested question')} passed the first checks` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
           <span class="tt-cost">${usd(c.cost_usd)}</span>
@@ -381,5 +387,6 @@
     }
   });
 
+  window.rushTreeTrail = { place, nothing };
   window.addEventListener('rush-tree-rendered', render);
 })();

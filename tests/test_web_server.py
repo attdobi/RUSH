@@ -476,6 +476,8 @@ def worked(monkeypatch):
         if handler.path == "/api/broken":
             raise RuntimeError("no answer")
         send_json(handler, 200, {"turn": turn})
+        if method == "POST":  # The reply is out before the server is done with the request.
+            threading.Event().wait(0.3)
 
     monkeypatch.setattr(web_server_module, "handle_api", slowly)
     return turns

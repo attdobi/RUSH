@@ -157,7 +157,7 @@ test('a question asked in several branches has one number and says where else it
   const {tree,numbers}=view.state.versions[1];
   assert.deepEqual(['r','r.1','r.9','r.0'].map(id=>numbers.get(id)).join(' '),'1 2 2 3','numbers follow the order in which the run added the questions');
   assert.deepEqual([tree.questions,tree.different].join(' '),'4 3');
-  assert.match(ids['#tvDepth'].textContent,/3 questions in 4 places · 13 paths · depth 2/);
+  assert.match(ids['#tvDepth'].textContent,/3 questions in 4 places · 13 paths · depth 2\. Depth counts the questions on the longest path\.$/);
   assert.equal(view.learnedCount(),2);
   const pick=id=>{ const target={dataset:{tvNode:id},closest(){return this;}}; Object.setPrototypeOf(target,Object.getPrototypeOf(ids['#tvPanel'])); ids['#tvPanel'].listeners.click({target}); };
   assert.equal(ids['#tvPanel'].classes['is-chosen'],false,'the card lies over the tree only for what the visitor chose');
@@ -181,7 +181,7 @@ test('a tree that grew on a second look names its doubts, and counts only what t
   const {numbers,tree:grown}=view.state.versions[2];
   assert.equal(['r','r.3.y','r.9.y','r.3'].map(id=>numbers.get(id)).join(' '),'1 2 3 ','the first question keeps its number when its wording changes');
   assert.equal([grown.questions,grown.places,grown.different].join(' '),'6 3 3');
-  assert.match(ids['#tvDepth'].textContent,/^3 questions · 15 paths · depth 3/);
+  assert.match(ids['#tvDepth'].textContent,/^3 questions · 15 paths · depth 3\. Depth counts the questions and checks on the longest path\.$/);
   assert.equal(view.learnedCount(),2);
   const note=(i)=>{ view.showVersion(i); return ids['#tvVersions'].innerHTML; };
   assert.match(note(0),/The start: 1 question\./);

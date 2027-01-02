@@ -175,12 +175,18 @@
     <section class="intro-experiments" id="introExperiments" aria-label="The two experiments" hidden></section>
     <nav class="about-jumps" aria-label="On this page">
       <span class="ui-kicker" aria-hidden="true">On this page</span>
+      <a href="#about-baselines" data-zero-jump hidden>${icon('M4 20V10m5.3 10V4m5.4 16v-7M20 20V7')}Baselines ${down}</a>
       <a href="#about-rules">${icon('M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8Z')}The core idea ${down}</a>
       <a href="#about-graph-tree">${icon('M12 5v5m0 0H6v4m6-4h6v4M12 5m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0m12 0m-2 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0')}Graph or tree ${down}</a>
       <a href="#about-example">${icon('M18 5a8 8 0 1 0 2 10M18 2v5h-5')}Review loop ${down}</a>
       <a href="#about-prices">${icon('M12 2v20m5-15H9a2.5 2.5 0 0 0 0 5h6a2.5 2.5 0 0 1 0 5H7')}Model costs ${down}</a>
       <a href="#about-details">${icon('M12 6C9 4 6 4 2 5v14q5-2 10 0 5-2 10 0V5q-6-1.5-10 1v13')}Technical reference ${down}</a>
     </nav>
+    <section class="topic" id="about-baselines" aria-labelledby="baselines-title" hidden>
+      ${head('Baseline comparison', 'How good is a model <em>out of the box</em>?', '', 'baselines-title')}
+      <p class="topic-lede" data-reveal>Zero-shot: a model gets one image and one simple question, with no rules and no examples. Every model here read the same images. A graph or a tree is worth its price only if it beats this.</p>
+      <div class="zero" data-zero-shot data-reveal></div>
+    </section>
     <section class="topic" id="about-rules" aria-labelledby="rules-title">
       ${head('The core idea', 'How a rule <em>generalizes</em>', '', 'rules-title')}
       <p class="topic-lede" data-reveal>Can a clearer policy help different people and AI models make better decisions? A useful edit defines a boundary, resolves an ambiguity or covers a case the policy missed. We test each reader separately because a group score can hide who improved and who lost ground.</p>

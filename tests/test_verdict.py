@@ -190,6 +190,21 @@ def test_digits_are_decided_on_right_answers():
     assert rows["up"]["p_adjusted"] == pytest.approx(4 * rows["up"]["p"])
 
 
+def test_a_policy_that_learned_nothing_counts_in_its_family():
+    truth = {f"d{i}": "3" for i in range(40)}
+    before = {i: "3" if n > 14 else "5" for n, i in enumerate(truth) if n}      # One is missing, 14 are wrong.
+    after = before | {f"d{i}": "3" for i in range(2, 15)} | {f"d{i}": "5" for i in range(15, 19)}
+    row = v.compare(truth, [before], [after], positive=None)
+    same = v.unchanged(row)
+    assert (row["fixed"], row["broken"], same["missing_after"]) == (13, 4, 1)
+    assert same == v.compare(truth, [before], [before], positive=None)
+    # Alone it would pass. The second comparison was planned as well, so the p value doubles.
+    assert v.decide({"tree": row})["tree"]["verdict"] == v.BETTER
+    both = v.decide({"tree": row, "graph": same})
+    assert {arm: one["verdict"] for arm, one in both.items()} == {"tree": v.NO_ANSWER, "graph": v.NO_ANSWER}
+    assert both["tree"]["p_adjusted"] == pytest.approx(2 * row["p"]) and both["graph"]["p_adjusted"] == 1
+
+
 def test_holm():
     assert v.holm([.01, .04, .03]) == pytest.approx([.03, .06, .06])
     assert v.holm([]) == []

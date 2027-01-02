@@ -676,7 +676,8 @@ class RegistryRouter:
     knowledge-graph judge call is the prompt.
 
     A Decisions model has the client of :mod:`pipeline.providers.decisions_labeler`. It answers
-    :meth:`ask_group`, where labeled pictures can go along with an image, and nothing else here.
+    :meth:`ask_group` and nothing else here: one image, before it the labeled pictures if some go along,
+    and after it the question. That is the request it gets for a graph, with the question in the policy's place.
     """
 
     def __init__(self, model_id: str, *, client: Any | None = None) -> None:
@@ -1335,8 +1336,12 @@ class GeminiDecisionsRouter:
 
 
 def build_router(model_id: str, *, client: Any | None = None) -> Router:
-    """Live router for ``model_id`` (``decisions/*`` or a registry id)."""
-    if model_id.startswith(DECISIONS_PREFIX):
+    """Live router for ``model_id``. The hosted Decisions APIs have routers of their own.
+
+    A Decisions model on a server of our own is asked like a judge from the registry
+    (:meth:`RegistryRouter.ask_group`), so it reads a tree only in the shape "alone".
+    """
+    if model_id.startswith(DECISIONS_PREFIX) and not on_our_own_card(model_id):
         if (DECISIONS_MODELS.get(model_id) or {}).get("provider") == "gemini":
             return GeminiDecisionsRouter(model_id, client=client)
         return DecisionsRouter(model_id, client=client)
@@ -1353,19 +1358,16 @@ def known_router_ids() -> list[str]:
 # Dispatch
 
 
-# A local model (LM Studio) sits on its own GPU card and answers one request
-# at a time, unless its server takes more (``registry.local_at_once``). So each
-# local model id is its own lane. Hosted routers share one lane of
-# ``concurrency`` workers. Same rule as the labeling runner; without
-# it a slow local model would hold every worker and hosted calls would queue
-# behind the GPU.
-LOCAL_ROUTER_PREFIX = "local/"
-
-
+# A local model, whether it chats or only decides, sits on a GPU card of our own
+# (LM Studio) and answers one request at a time, unless its server takes more
+# (``registry.local_at_once``). So each local model id is its own lane. Hosted
+# routers share one lane of ``concurrency`` workers. Same rule as the labeling
+# runner; without it a slow local model would hold every worker and hosted
+# calls would queue behind the GPU.
 def router_lane(router: Router) -> str | None:
     """Lane key of a router: its model id for a local model, None for hosted."""
     model_id = str(getattr(router, "model_id", "") or "")
-    if getattr(router, "provider", None) == "local" or model_id.startswith(LOCAL_ROUTER_PREFIX):
+    if getattr(router, "provider", None) == "local" or on_our_own_card(model_id):
         return model_id
     return None
 
@@ -1729,7 +1731,6 @@ __all__ = [
     "FakeRouter",
     "ImageGroup",
     "ImageRef",
-    "LOCAL_ROUTER_PREFIX",
     "Question",
     "RegistryRouter",
     "Router",

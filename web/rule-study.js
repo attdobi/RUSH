@@ -76,17 +76,17 @@
   function plot(chart, points, limits, selected, gains) {
     const width = Math.max(260, chart.clientWidth || 410), height = Math.min(410, Math.max(310, width * .74));
     const x = RushRateAxes.scale(points.map(p => p.false_alarms / 100), limits.x, width < 420 ? 3 : 5);
-    const y = RushRateAxes.scale(points.map(p => 1 - p.caught / 100), limits.y, 5);
+    const y = RushRateAxes.scale(points.map(p => p.caught / 100), limits.y, 5);
     const left = 34 + Math.max(...y.labels.map(s => s.length)) * 7, right = width - 27, top = 22, bottom = height - 58;
     const X = n => left + x.fraction(n) * (right - left);
     const Y = n => bottom - y.fraction(n) * (bottom - top);
     const grid = x.ticks.map((n, i) => `<path d="M${X(n)} ${top}V${bottom}"/><text x="${X(n)}" y="${bottom + 22}">${x.labels[i]}</text>`)
       .concat(y.ticks.map((n, i) => `<path d="M${left} ${Y(n)}H${right}"/><text x="${left - 9}" y="${Y(n) + 4}" text-anchor="end">${y.labels[i]}</text>`)).join('');
-    const visible = points.filter(p => x.contains(p.false_alarms / 100) && y.contains(1 - p.caught / 100))
-      .map(p => ({p, cx: X(p.false_alarms / 100), cy: Y(1 - p.caught / 100)}));
+    const visible = points.filter(p => x.contains(p.false_alarms / 100) && y.contains(p.caught / 100))
+      .map(p => ({p, cx: X(p.false_alarms / 100), cy: Y(p.caught / 100)}));
     // Connect measurements in display order, before moving labels apart.
     // Clip the original line when zoomed so off-screen points are never skipped.
-    const trail = points.map(p => X(p.false_alarms / 100) + ',' + Y(1 - p.caught / 100)).join(' ');
+    const trail = points.map(p => X(p.false_alarms / 100) + ',' + Y(p.caught / 100)).join(' ');
     const placed = [], lines = [], tags = [];
     for (const {p, cx, cy} of visible) {
       let tx = cx, ty = cy;
@@ -103,18 +103,23 @@
       }
       placed.push({tx, ty});
       if (tx !== cx || ty !== cy) lines.push(`<path d="M${cx} ${cy}L${tx} ${ty}"/><circle cx="${cx}" cy="${cy}" r="3"/>`);
-      const label = `${p.id ? 'Proposal ' + p.id : 'Starting policy'}, ${p.false_alarms}% false positives, ${100 - p.caught}% missed`;
+      const label = `${p.id ? 'Proposal ' + p.id : 'Starting policy'}, ${p.caught}% recall, ${p.false_alarms}% false positives`;
       const action = p.id ? `role="button" tabindex="0" data-proposal="${p.id}" aria-pressed="${selected === p.id}"` : 'role="img"';
       tags.push(`<g class="rs-mark${!p.id ? ' rs-start' : gains.has(p.id) ? ' rs-best' : ''}" transform="translate(${tx} ${ty})" ${action} aria-label="${label}">
         <title>${label}</title><circle class="rs-halo" r="16"/><circle r="12"/><text y="4.5">${p.id || 'B'}</text></g>`);
     }
+    // "Better" points to the top left from the first corner without a mark.
+    const corner = [[left + 6, top + 15, 1], [right - 4, bottom - 9, -1], [left + 6, bottom - 9, 1], [right - 4, top + 15, -1]]
+      .find(([u, v, side]) => placed.every(t => Math.abs(t.ty - v + 4) > 26 || Math.abs(t.tx - u - side * 28) > 48));
+    const better = corner ? `<text class="rs-better" x="${corner[0]}" y="${corner[1]}" text-anchor="${corner[2] > 0 ? 'start' : 'end'}">↖ better</text>` : '';
+    const roomy = width >= 380;
     chart.setAttribute('viewBox', `0 0 ${width} ${height}`);
     chart.innerHTML = `<g class="rs-grid" text-anchor="middle">${grid}
-      <text x="${(left + right) / 2}" y="${height - 9}">False positive rate (FPR)</text>
-      <text transform="translate(15 ${(top + bottom) / 2}) rotate(-90)">Missed (1 − recall)</text></g>
+      <text x="${(left + right) / 2}" y="${height - 9}">False positive rate (FPR)${roomy ? ' · lower is better' : ''}</text>
+      <text transform="translate(15 ${(top + bottom) / 2}) rotate(-90)">Recall · higher is better</text></g>
       <defs><clipPath id="rs-plot-clip"><rect x="${left}" y="${top}" width="${right-left}" height="${bottom-top}"/></clipPath></defs>
       <polyline class="rs-order" clip-path="url(#rs-plot-clip)" aria-hidden="true" points="${trail}"/>
-      <g class="rs-lines">${lines.join('')}</g>${tags.join('')}`;
+      <g class="rs-lines">${lines.join('')}</g>${better}${tags.join('')}`;
     return points.length - visible.length;
   }
 
@@ -201,7 +206,7 @@
   const axes = `<details class="rs-scale">
     <summary>Axis limits · <span data-mode>Auto</span></summary>
     <form>
-      ${[['x', 'FPR'], ['y', 'Missed']].map(([axis, name]) => `<div><b>${name} (%)</b>
+      ${[['x', 'FPR'], ['y', 'Recall']].map(([axis, name]) => `<div><b>${name} (%)</b>
         ${['min', 'max'].map(side => `<input inputmode="decimal" placeholder="${side}" name="${axis + side}"
           aria-label="${name} ${side} in percent">`).join('')}</div>`).join('')}
       <button type="submit">Apply</button><button type="reset">Reset both</button>
@@ -231,9 +236,9 @@
       <div class="rs-body">
         <div>
           <h4>Four images per draft · First reading</h4>
-          <p>B marks the starting policy. The dashed line follows proposal order. Each edit started from B. Select a number to see the rule and its repeat. Lower left is better.</p>
+          <p>B marks the starting policy. The dashed line follows proposal order. Each edit started from B. Select a number to see the rule and its repeat. The top left is best.</p>
           ${axes}
-          <svg class="rs-chart" role="group" aria-label="Six proposals against the starting policy, missed rate against false positive rate"></svg>
+          <svg class="rs-chart" role="group" aria-label="Six proposals against the starting policy, recall against false positive rate"></svg>
           <p class="rs-outside" role="status"></p>
           <div class="rs-picks" role="group" aria-label="Select a proposal">${picks}</div>
         </div>

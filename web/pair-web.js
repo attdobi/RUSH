@@ -1,8 +1,10 @@
 // A digit graph that grew on a second look (pipeline/experiment/pair_growth.py). The model is asked again
 // about a digit that it is in doubt about, always between two answers. So the ten digits stand in a ring, and
-// between two of them lies what the model learned for this pair: each dot is a labeled digit from training that
-// was in the same doubt, on the side of its right answer, and each small page is a line in words. The graph's
-// own files name them all. policy-graph.js draws it with the same parts as the web of digits (digit-web.js).
+// between two of them lies what is on record for this pair: each dot is a labeled digit from training that was
+// in this doubt, on the side of its right answer, and each small page is a line in words. The lines go along when
+// the model is asked again. The dots do not: it then sees the labeled digits that look most like the new one,
+// picked from all of them. The graph's own files name pairs, digits and lines. policy-graph.js draws them with the
+// same parts as the web of digits (digit-web.js).
 (() => {
   'use strict';
   const { esc, count, plural, pictureUrl } = window.rushStudyFormat;
@@ -217,7 +219,7 @@
     if (node?.kind === 'pair') {
       const [low, high] = node.between;
       return { name: 'Pair of digits', tone: 'shown-1', html: `<div class="web-card"><h3>${esc(node.title)}</h3>
-        <p>On ${plural(node.cases.length, 'training digit')} the model was in doubt between the two. When a new digit is in the same doubt, the model is asked again and sees those that look most like it, with their right answers.</p>
+        <p>On ${plural(node.cases.length, 'training digit')} that ${node.cases.length === 1 ? 'is' : 'are'} ${an(low)} ${esc(low)} or ${an(high)} ${esc(high)}, the model was in doubt between the two. When a new digit is in the same doubt, the model is asked again, next to the labeled digits of both answers that look most like it. They are picked from all training digits, not only from the ones below.</p>
         ${node.words.length ? `<h4>${node.words.length === 1 ? 'A line' : `${count(node.words.length)} lines`} in words, read each time</h4><ol class="pair-lines">${node.words.map((line) => `<li data-rule-words="${esc(line.id)}"></li>`).join('')}</ol>` : ''}
         ${sideHtml(node, low)}${sideHtml(node, high)}${record(node)}</div>` };
     }
@@ -227,7 +229,7 @@
     if (node?.kind !== 'answer') return null;
     const pairs = bySize(pairsIn(model).filter((one) => one.between.includes(node.label)));
     return { name: 'Answer', tone: 'shown-answer', html: `<div class="web-card"><h3>The answer ${esc(node.label)}</h3>
-      ${pairs.length ? `<p>The doubts between ${an(node.label)} ${esc(node.label)} and another digit in training, the most frequent first:</p>${listHtml(pairs)}` : `<p>No doubt between ${an(node.label)} ${esc(node.label)} and another digit is on record in this step.</p>`}</div>` };
+      ${pairs.length ? `<p>The hard cases between ${an(node.label)} ${esc(node.label)} and another digit, the pair with the most first:</p>${listHtml(pairs)}` : `<p>No doubt between ${an(node.label)} ${esc(node.label)} and another digit is on record in this step.</p>`}</div>` };
   }
   const listHtml = (pairs) => `<ol class="pair-list">${pairs.map((node) => `<li><button type="button" data-node-id="${esc(node.id)}">${esc(node.title)}</button><span>${casesOf(node)}${linesOf(node)}</span></li>`).join('')}</ol>`;
 
@@ -260,12 +262,12 @@
 
   // The side panel while nothing is chosen: the question, and the pairs with the most hard cases first.
   function panel(model, question) {
-    const pairs = bySize(pairsIn(model)), rest = pairs.slice(LISTED);
-    return `<div class="policy-rules web-card web-steps"><h3>What the model learned</h3>
+    const pairs = bySize(pairsIn(model)), rest = pairs.slice(LISTED), lines = pairs.some((node) => node.words.length);
+    return `<div class="policy-rules web-card web-steps"><h3>${pairs.length ? 'Where the model was in doubt' : 'What the model learned'}</h3>
       <p class="policy-rules-question">${esc(question || '')}</p>
-      ${pairs.length ? `<p>A digit is in doubt when the labeled digit that looks most like it has another label than the model’s answer. Then the model is asked again, with what it learned for these two digits.</p>
+      ${pairs.length ? `<p>A digit is in doubt when the labeled digit that looks most like it has another label than the model’s answer. Then the model is asked again, next to the labeled digits of both answers that look most like it${lines ? ', and with the lines in words for that pair' : ''}.</p>
       ${listHtml(pairs.slice(0, LISTED))}${rest.length ? `<details class="pair-more"><summary>${plural(rest.length, 'more pair')}</summary>${listHtml(rest)}</details>` : ''}
-      <p class="muted">Choose a pair to see its digits and its lines.</p>` : '<p class="muted">Nothing yet. The model gets only this question.</p>'}</div>`;
+      <p class="muted">Choose a pair to see its digits${lines ? ' and its lines' : ''}.</p>` : '<p class="muted">Nothing yet. The model gets only this question.</p>'}</div>`;
   }
 
   window.rushPairWeb = { name: 'pairs', LINKS, KEYS, weave, extend, layout, paint, card, tip, note, panel, reach, exampleLink };

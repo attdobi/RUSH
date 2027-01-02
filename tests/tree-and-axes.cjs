@@ -118,7 +118,7 @@ async function adjustAxes(page, width, demo, view, scope) {
   if (demo === 'genai' && await page.evaluate(() => window.rushRunAudit.run().experiment_id.endsWith('1b5796'))) {
     const x = await root.locator('.audit-hit').evaluateAll(els=>els.map(e=>e.getAttribute('cx')));
     assert.equal(new Set(x).size,1,'Every panel FPR was zero');
-    assert.ok(limits.every(l=>parseFloat(l)<2 || (parseFloat(l)>=50 && parseFloat(l)<=70)));
+    assert.ok(limits.every(l=>parseFloat(l)<2 || (parseFloat(l)>=30 && parseFloat(l)<=50)));
     assert.match(await at('[data-scale-note]').textContent(),/FPR stayed at 0%/);
   }
   await checkWidth(panel);
@@ -144,7 +144,7 @@ async function adjustAxes(page, width, demo, view, scope) {
   }
   if (!(await at('[data-axis-auto=x]').isVisible())) await at('.audit-ranges summary').click();
   await at('[data-axis-auto=x]').click();
-  assert.equal(await at('[data-scale-mode]').innerText(),'Manual missed');
+  assert.equal(await at('[data-scale-mode]').innerText(),'Manual recall');
   await at('[data-scale-full]').click();
   assert.equal((await ticks()).filter(s => parseFloat(s) === 100).length,2);
   assert.equal(await hits(), n);

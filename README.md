@@ -27,7 +27,7 @@ Picture a social platform that shows millions of images a day. Some break the ru
 RUSH compares two forms with a starting point that has no rules at all.
 
 - **The simple question.** One sentence, such as "Is this image AI-generated?" It is the score to beat.
-- **A knowledge graph.** Linked rules that a model reads together and applies freely.
+- **A knowledge graph.** A policy document: the rules and relationships needed for high decision quality. It serves as the prompt, for an AI or for a person.
 - **A decision tree.** Yes or no questions in a fixed order. It is more predictable, and it can run through the Decisions APIs from OpenAI and Google, which answer with a probability.
 
 ### How the graph differs from the tree
@@ -71,7 +71,7 @@ The site plays the same example [step by step, side by side](https://rush.attila
 4. **Check each change on images the drafter never saw.** In the December 23 studies a change stayed only if the labeler got more images right than chance would explain, first on training images and then on separate validation images. There, recall and the false positive rate could each slip by at most 0.03, and only one of the two. The Run page has [its own gate](#the-gate-recall-and-fpr-not-f1), with the same limits and a milder test against chance.
 5. **Test the result on fresh images** that played no part in the learning, and compare it with the baseline.
 
-**The standard run, agreed for every new study.** Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite label every image, and their majority vote is scored. The drafter gets the images that the majority got wrong, then those on which the three disagree, next to right answers. Each step tests one change. The studies of December 22 and 23 fixed one labeler instead ([what was different](EXPERIMENTS.md#the-standard-run-and-these-runs)). Any departure is agreed with the project owner before the run. [Growth protocol](docs/standard-growth.md)
+**The standard run, agreed for every new study.** Claude Haiku 5.5, GPT-6 Luna and Gemini 3.5 Flash-Lite label every image, and their majority vote is scored. The drafter gets the images that the majority got wrong, then those on which the three disagree, next to right answers. Each step labels a small batch of new images with the policy kept so far and tests one change. The studies of December 22 and 23 fixed one labeler instead and labeled all or nearly all images first ([what was different](EXPERIMENTS.md#the-standard-run-and-these-runs)). Any departure is agreed with the project owner before the run. [Growth protocol](docs/standard-growth.md)
 
 ## What the tests show so far
 
@@ -149,7 +149,7 @@ On December 24, 2026, GPT-6 Luna read 8,500 official MNIST test digits that no R
 | Prompt optimization | Improving the written instructions an AI model reads, while the model stays the same. |
 | Fine-tuning | Retraining a model so its internal numbers change. RUSH does not do this. |
 | Active learning | Asking experts to label only the hardest cases, because those teach the most. |
-| Knowledge graph | The policy as one page of linked rules, sometimes with labeled examples. The model reads all of it at once, applies what fits and answers once. [Next to the tree](#how-the-graph-differs-from-the-tree) |
+| Knowledge graph | A policy document that serves as the prompt, for an AI or for a person: the rules and relationships needed for high decision quality, sometimes with labeled examples. The model reads all of it at once, applies what fits and answers once. [Next to the tree](#how-the-graph-differs-from-the-tree) |
 | Decision tree | The policy as yes or no questions, asked one at a time. Each answer picks the next question. [Next to the graph](#how-the-graph-differs-from-the-tree) |
 | Golden set | Examples that experts have labeled yes or no. They are the ground truth. The current tests use public image sets that come with labels. |
 | Cold start | Starting a run from scratch: one simple question, no rules and nothing carried over from earlier runs. |
@@ -291,7 +291,7 @@ Why a tree run is slower than a graph run, call by call, what changed (`--concur
 
 A run begins with a scored, rule-free question. Each graph iteration tests one rule. Each ordinary tree growth step tests one split. A retained change becomes the next iteration’s starting point. A new run resets to the question, including after a successful run. The launcher checks that its training schedule fits the frozen pool without repeats.
 
-Read the chart as false positive rate against missed positives (1 − recall). Lower left means fewer errors of both kinds. Open an iteration to see the rule, paired corrections and losses, and gate decision. The [standard protocol](docs/standard-growth.md) describes which scores belong in the step-zero comparison.
+Read the chart as recall against the false positive rate. Up means more positives found, left means fewer false alarms, so the top left is best. Open an iteration to see the rule, paired corrections and losses, and gate decision. The [standard protocol](docs/standard-growth.md) describes which scores belong in the step-zero comparison.
 
 The separate [cascade](scripts/run_cascade.py) escalates ambiguous votes to a stronger judge and sends unresolved cases to expert review. Sample agreements and early exits too when estimating quality in live traffic. Track recall among positives, false positive rate among negatives, coverage, abstention and cost per completed decision. Keep failure counts visible.
 

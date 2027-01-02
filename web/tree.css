@@ -54,7 +54,7 @@ html[data-theme="light"] #policy-tree {--tv-series-1:#257de0; --tv-series-2:#f47
 #policy-tree #tvArchive > p {padding:0 24px;margin:0 0 12px}
 #policy-tree .tv-spend {padding:0 24px 20px}
 #policy-tree #tvReport {justify-self:start;color:var(--nav-ink);font-size:15px;font-weight:600}
-#policy-tree :is(#tvArchive,#tvCost,#tvReport)[hidden],#policy-tree #tvVersions:empty {display:none}
+#policy-tree :is(#tvArchive,#tvCost,#tvReport,#tvPath)[hidden],#policy-tree #tvVersions:empty {display:none}
 #policy-tree .tv-hint {font-size:14px;line-height:1.5;color:var(--muted);margin:0}
 #policy-tree .tv-branch-counts {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 18px;font-size:15px;text-align:center;font-variant-numeric:tabular-nums}
 #policy-tree.is-study .tv-hint {text-align:center}

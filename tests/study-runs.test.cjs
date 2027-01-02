@@ -125,15 +125,22 @@ test('the tree readings of a final test belong to their study', async () => {
   const walk = 'texp-20261223T071500-abcdef', lone = 'texp-20261223T071600-abcdef';
   const study = { study_id: 'study-20261223T070000-abcdef', title: 'A study', status: 'completed', started_at: '2026-12-23T07:00:00Z', steps: [
     { area: 'Generative_AI', kind: 'final', status: 'completed', cost_usd: 2, records: [{ kind: 'final', id: 'final-1' }], reads: [walk] }] };
-  const window = { rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), ...scoped(), rushAreaQuery: (area) => `area=${area}`,
+  const more = (study_id, about) => ({ ...study, study_id, ...about, steps: [{ ...study.steps[0], cost_usd: 0, records: [{ kind: 'final', id: `final-of-${study_id}` }], reads: [] }] });
+  const format = {};
+  runInNewContext(readFileSync(web('study-format.js'), 'utf8'), { window: format, Intl });
+  const local = 'local/qwen4-35b-a3b', [ours, apart] = ['study-20261228T070000-abcdef', 'study-20261228T080000-abcdef'], others = [more(ours, { learner: local, experiment: 'one method' }), more(apart, { learner: local })];
+  const window = { ...format, rushActiveDemo: () => ({ id: 'genai', policyGraph: { area: 'Generative_AI' } }), ...scoped(), rushAreaQuery: (area) => `area=${area}`,
     rushApiGetJson: async (path) => ({ experiments: path.startsWith('/api/tree-experiments') ? [walk, lone].map((id) => ({ experiment_id: id, area: 'Generative_AI', started_at: '2026-12-23T07:15:00Z', status: 'completed', k_max: 0, cost_usd_total: 0.5 })) : [] }),
-    rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve({ records: [study], studies: [] }) };
+    rushApiOnReady: (run) => { ready = run; }, rushSpend: spend(), rushStudies: Promise.resolve({ records: [study, ...others], studies: [] }) };
   const document = { currentScript: { src: 'https://site.test/study-runs.js?v=1' }, getElementById: () => host, querySelectorAll: () => [] };
   runInNewContext(readFileSync(web('study-runs.js'), 'utf8'), { window, document, URL, fetch: async () => ({ ok: true, json: async () => ({ ...list, runs: [], trees: [] }) }) });
   await window.rushStudyRuns;
   await ready();
-  assert.match(host.innerHTML, /2 runs, \$2\.50 in total/);
+  assert.match(host.innerHTML, /4 runs, \$2\.50 in total/);
   assert.doesNotMatch(host.innerHTML, new RegExp(walk));
+  // A model of our own is a side test, unless its study belongs to the one method for every model.
+  const nameOf = (id) => new RegExp(`data-run="${id}"[^]*?run-row-name"><b>([^<]+)<`).exec(host.innerHTML)[1];
+  assert.deepEqual([study.study_id, ours, apart].map(nameOf), ['Study', 'Study', 'Side test']);
 });
 
 test('the run pickers say where runs without a full record are', async () => {

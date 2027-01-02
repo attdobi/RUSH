@@ -7,7 +7,7 @@
   const demo = window.rushActiveDemo?.();
   if (!demo || !['genai', 'mnist'].includes(demo.id) || !window.rushStudies) return;
   const here = demo.policyGraph.area;
-  const { esc, count, day, pct, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, labelers, keepHeights } = window.rushStudyFormat;
+  const { esc, count, day, pct, area: areaName, readerName, simpleQuestion, soFar, learners, toBeat, refill, agreed, oneMethod, aside, METHOD, labelers, keepHeights } = window.rushStudyFormat;
   const noun = here === 'Generative_AI' ? 'images' : 'digits';
 
   // The newest study that read validation images with the simple question alone. A growth study can
@@ -121,7 +121,7 @@
   // The two experiments side by side: the question each starts from, what it gets right today and what
   // was learned from it since. The Overview opens with these.
   const BOTH = ['MNIST_Digits', 'Generative_AI'];
-  function experimentHtml(area, data, question) {
+  function experimentHtml(area, data, question, every) {
     const base = baseline(data, area), grown = newest(growth(data.records, area)), now = growing(data, area);
     // One sentence for each model that learned here, with the best of its final tests.
     const done = finished(grown), tests = done.flatMap(({ steps }) => steps), models = [...new Set(tests.map((s) => s.final.primary_reader))];
@@ -137,7 +137,7 @@
     return `<article class="standing-experiment"><h3>${esc(areaName(area))}</h3>
       ${question ? `<p>The judges get one question:</p><blockquote>${esc(question)}</blockquote>` : ''}
       ${base ? scoreHtml(base) : ''}${togetherHtml(data.records, area)}
-      ${said.map((text) => `<p>${text}</p>`).join('')}${now ? `<p>${nowHtml(now)}</p>` : ''}
+      ${said.map((text) => `<p>${text}</p>`).join('')}${now ? `<p>${nowHtml(now)}</p>` : ''}${methodLines(every, area)}
       <p><a href="?${window.rushAreaQuery(area)}#lab">Open in Prompt lab <span aria-hidden="true">→</span></a></p></article>`;
   }
   function scoreHtml({ numbers, record }) {
@@ -150,16 +150,16 @@
     return steps.map((step) => { const top = window.rushStudyVerdicts.best(step); return top && { ...top, step }; }).filter(Boolean).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || share(b) - share(a))[0];
   }
 
+  const learnedHtml = (step, record, records) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
+    .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
   function growthHtml({ record, steps, beside }, records) {
     const [won, gain, trade] = [beaten, gained, traded].map((find) => find(steps, 'the simple question'));
     // A study with several rules has no single outcome, so its question stands above them.
-    const title = steps.some((s) => s.group) ? record.title : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${beat(steps)}${but(steps)}` : gain ? `${gain}, not proven`
+    const title = steps.some((s) => s.group) ? record.title : oneMethod(record) ? window.rushStudyVerdicts.method(steps[0]) : steps.every(window.rushStudyVerdicts.unfinished) ? `${record.title}, final test not finished` : won ? `${won}${beat(steps)}${but(steps)}` : gain ? `${gain}, not proven`
       : trade ? `${trade}, but with more false alarms` : 'No learned rule beat the simple question';
-    const learnedHtml = (step) => armsOf(step).map((arm) => [arm, grownBy(record, step, arm), grownBefore(records, step, arm)]).filter(([, own, before]) => (own || before) && window.rushStudyVerdicts.words(own || before))
-      .map(([arm, own, before]) => `<div class="standing-words"><b>What the ${esc(arm)} learned${own ? '' : ' in an earlier experiment'}</b>${window.rushStudyVerdicts.words(own || before)}</div>`).join('');
-    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}${agreed(record) ? '' : `, labeled by ${esc(labelers([record]))}`}</div>
+    return `<header class="sr-head"><div class="sr-meta">${esc(areaName(here))} · ${esc(day(record.started_at))}${partly(record)}${alone(record)}${aside(record) ? `, labeled by ${esc(labelers([record]))}` : ''}</div>
         <h2>${esc(title)}</h2></header>
-      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s)}${window.rushStudyVerdicts.final(s, record.results)}`).join('')}${beside.map((s) => window.rushStudyVerdicts.besideHtml(s, record.results)).join('')}
+      ${steps.map((s) => `${s.group ? `<h3>${esc(s.group)}</h3>` : ''}${learnedHtml(s, record, records)}${window.rushStudyVerdicts.final(s, record.results)}`).join('')}${beside.map((s) => window.rushStudyVerdicts.besideHtml(s, record.results)).join('')}
       <p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
   }
 
@@ -203,10 +203,49 @@
       <p><a href="#agreedStudies">Every answer and what it cost <span aria-hidden="true">→</span></a></p>`;
   }
 
+  // Since December 28 every model takes one frozen method. What a graph or a tree learned counts there only beyond
+  // similar labeled digits alone, so these studies have a place of their own, with one part for each model.
+  const inMethod = (records, area) => records.filter((r) => oneMethod(r) && r.steps.some((s) => s.area === area));
+  const modelsOf = (records) => [...new Set(records.map((r) => r.learner))].map((learner) => records.filter((r) => r.learner === learner));
+  // Where one model stands: its newest final reading, its newest second looks, and the study that is on its way to a
+  // final reading. One that stopped on the way counts only until there is a final reading.
+  function stands(records, area) {
+    const [top] = growth(records, area), begun = records.find((r) => r.steps.some((s) => s.area === area && ['graph', 'tree'].includes(s.kind) && s.status !== 'waiting'));
+    return { top, seen: records.find((r) => r.looks), way: begun && !begun.steps.some((s) => s.final) && (begun.status === 'running' || !top) ? begun : null };
+  }
+  function saysHtml({ way, top }, learner) {
+    const name = readerName(learner), at = way?.steps.find((s) => s.status === 'running');
+    return esc(!way ? (top ? window.rushStudyVerdicts.method(top.steps[0]) : `With ${name} no graph or tree has grown yet`)
+      : way.status !== 'running' ? `With ${name} the growth stopped before its final test` : at?.kind === 'final' ? `With ${name} the final test is running now` : `${name} is growing ${at ? `a ${at.kind}` : 'from its mistakes'} now`);
+  }
+  const methodLines = (every, area) => modelsOf(inMethod(every, area)).map((records) => `<p><b>${METHOD}:</b> ${saysHtml(stands(records, area), records[0].learner)}. <a href="?${window.rushAreaQuery(area)}#findings">See how <span aria-hidden="true">→</span></a></p>`).join('');
+  function modelHtml(records, every) {
+    const { way, top, seen } = stands(records, here), { learner } = records[0], shown = way || top?.record, first = shown || seen, steps = '<p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>';
+    const { waysSoFar, looks, tables, words, final } = window.rushStudyVerdicts;
+    const main = way || !top ? `${seen ? waysSoFar(seen, way) : ''}${way ? way.steps.filter((s) => s.area === here && words(s)).map((s) => `<div class="standing-words"><b>What the ${s.kind} learned${s.status === 'running' ? ' so far' : ''}</b>${words(s)}</div>`).join('') : ''}`
+      : top.steps.map((s) => `${final(s, top.record.results)}${learnedHtml(s, top.record, every)}`).join('');
+    // What led up to it waits behind its title: the first reading of the simple question, the second looks, an earlier try.
+    const before = records.filter((r) => r !== shown).map((r) => {
+      const [tested] = growth([r], here), grew = r.steps.filter((s) => s.area === here && s.growth?.steps);
+      return !tested && grew.length ? stoppedHtml({ record: r, steps: grew }) : `<details class="results-folder"><summary data-keep="${esc(r.study_id)}">${r.status === 'running' ? 'Running now' : 'Before that'}, ${esc(day(r.started_at))}: ${esc(r.title)}</summary><article>${
+        tested ? growthHtml(tested, every) : `${looks(r) || tables((r.results || []).filter((row) => row.area === here), here, r.steps)}${steps}`}</article></details>`;
+    }).join('');
+    return `<article><header class="sr-head"><div class="sr-meta">${esc(areaName(here))}${first ? ` · ${esc(day(first.started_at))}${partly(first)}${alone(first)}` : ''}</div><h3>${saysHtml({ way, top }, learner)}</h3></header>${main}${steps}</article>${before}`;
+  }
+  function methodHtml(every) {
+    const mine = inMethod(every, here);
+    return mine.length ? `<section class="standing-method"><h2>${METHOD}</h2>
+      <p>Each model gets the same simple question, the same digits and the same steps. Where its answer is in doubt, it looks again beside six similar labeled digits. A graph and a tree start empty and grow from the mistakes that are left. They count only for what they add to the similar digits alone.</p>
+      ${modelsOf(mine).map((records) => modelHtml(records, every)).join('')}</section>` : '';
+  }
+
+  const EARLIER = `<header class="standing-earlier"><h2>The earlier experiment</h2>
+      <p>These studies began before December 27. Their graphs and trees grew in other ways and were held against the simple question, not against similar labeled digits. So their numbers do not compare with the ones above.</p></header>`;
+
   const asked = window.rushSideTest ? [] : BOTH.map(simpleQuestion);
   // Studies in which a larger model labels. They answer another question, so they wait below, by name.
   function asideHtml(records) {
-    const outside = records.filter((r) => !agreed(r) && r.steps.some((s) => s.area === here)), grown = growth(outside, here);
+    const outside = records.filter((r) => aside(r) && r.steps.some((s) => s.area === here)), grown = growth(outside, here);
     const said = (record) => grown.filter((one) => one.record === record).map((one) => growthHtml(one, records)).join('')
       || `<p>${esc(labelers([record]))} answered the simple question. No graph or tree was tested.</p><p><a href="#agreedStudies">Every step, answer and cost <span aria-hidden="true">→</span></a></p>`;
     return outside.length ? `<section class="standing-aside"><h2>Side tests, outside the agreed experiment</h2>
@@ -236,13 +275,14 @@
     const [first, ...rest] = last.map((one) => growthHtml(one, records));
     fill('introStanding', lineHtml(base, last, now));
     // Older studies wait behind their titles.
-    fill('studyStanding', ([now && !now.record.steps.some((s) => s.final) && growingHtml(now), first, ...carried.map(carriedHtml), ...rest, base && baselineHtml(base)].filter(Boolean)
+    const method = methodHtml(every), agreedHtml = [now && !now.record.steps.some((s) => s.final) && growingHtml(now), first, ...carried.map(carriedHtml), ...rest, base && baselineHtml(base)].filter(Boolean)
       .map((part) => `<article>${part}</article>`).join('') + older.map((one) => `<details class="results-folder">
-        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join('') + asideHtml(every))
+        <summary data-keep="${esc(one.record.study_id)}">Earlier study, ${esc(day(one.record.started_at))}: ${esc(one.record.title)}</summary><article>${growthHtml(one, records)}</article></details>`).join('') + stopped.map(stoppedHtml).join('');
+    fill('studyStanding', method + (method && agreedHtml ? EARLIER : '') + agreedHtml + asideHtml(every)
       || `<p>${data ? `No study has finished on ${esc(areaName(here))} yet.` : 'The studies could not be loaded. Reload the page to try again.'}</p>`);
     if (!records.length || window.rushSideTest) { fill('introExperiments', ''); return; }
     const questions = await Promise.all(asked);
-    fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, data, questions[at])).join('')}</div>`);
+    fill('introExperiments', `<h2 class="ui-kicker">Two experiments, each on its own</h2><div>${BOTH.map((area, at) => experimentHtml(area, data, questions[at], every)).join('')}</div>`);
   }
   // All of Findings comes in after the page has loaded, the studies and what stands below them. The side test is the
   // same dataset with a page of its own, so the heights go by area.
@@ -250,7 +290,7 @@
   if (findings) {
     const heights = keepHeights(`rush-findings-late-${here}`, ['findingsParts', 'studyStanding', 'otherWays', 'escalation'].map((id) => document.getElementById(id)));
     window.rushFindingsReturn = heights.returning;
-    new ResizeObserver(() => { if (findings.querySelector('#studyStanding > article')?.offsetHeight) heights.note(); }).observe(findings);
+    new ResizeObserver(() => { if (findings.querySelector('#studyStanding article')?.offsetHeight) heights.note(); }).observe(findings);
   }
   window.rushStudies.then(show);
   // While something runs, studies.js asks the server again and again.
