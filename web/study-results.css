@@ -15,6 +15,7 @@
 body:not([data-rush-demo="mnist"]) .zero-shot-mnist,
 body:not([data-rush-demo="genai"]) .zero-shot-genai,
 body[data-rush-task] .zero-shot-mnist {display:none}
+#findings > .ui-caution {max-width:1200px;margin:-14px auto 28px}
 .findings-parts {max-width:1200px;margin:0 auto 30px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .findings-parts > span {display:block}
 .findings-parts > span + span {margin-top:5px}

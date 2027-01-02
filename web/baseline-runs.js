@@ -75,7 +75,25 @@
   const kindOf = (run, model) => (model.answers === 'choice' ? 'choice' : !run.thinking || run.thinking === 'off' ? 'off' : 'low');
   const mark = (kind, x, y, r = 6.5) => (kind === 'choice' ? `<path class="base-dot is-choice" d="M${x},${y - r - 1}l${r + 1},${r + 1}l${-r - 1},${r + 1}l${-r - 1},${-r - 1}z"/>`
     : `<circle class="base-dot is-${kind}" cx="${x}" cy="${y}" r="${kind === 'low' ? r - 1 : r}"/>`);
-  const tests = { place, axes, kindOf, stretch };
+  // The transparent touch areas overlap on small screens. Resolve against the
+  // drawn centres, independent of which circle the browser painted last.
+  function nearestMarker(event, markers) {
+    const point = event.target.closest?.('.base-point');
+    if (!point || event.target.closest('.base-name') || (event.type === 'click' && !event.detail)) return point?.dataset.run;
+    const svg = point.ownerSVGElement, matrix = svg.getScreenCTM();
+    if (!matrix) return point.dataset.run;
+    const cursor = svg.createSVGPoint();
+    cursor.x = event.clientX;
+    cursor.y = event.clientY;
+    const { x, y } = cursor.matrixTransform(matrix.inverse());
+    let best = Infinity, key = point.dataset.run;
+    for (const marker of markers) {
+      const distance = Math.hypot(x - marker.x, y - marker.y);
+      if (distance < best) { best = distance; key = marker.key; }
+    }
+    return key;
+  }
+  const tests = { place, axes, kindOf, stretch, nearestMarker };
   if (typeof module !== 'undefined') module.exports = tests;
   if (typeof window === 'undefined') return;
 
@@ -83,7 +101,7 @@
   const demo = window.rushActiveDemo?.();
   if (!host || !['genai', 'mnist'].includes(demo?.id) || window.rushArchive || window.rushSideTest) return;
   const area = demo.policyGraph.area, photos = area === 'Generative_AI', src = document.currentScript.src;
-  const { esc, count, pct, plural, beside, range } = window.rushStudyFormat;
+  const { esc, count, ends, pct, plural, beside, range, caution } = window.rushStudyFormat;
   const published = beside('baseline-runs.json', src);
   const images = photos ? 'pictures' : 'digits', SET = photos ? 'GenAI' : 'MNIST';
   const money = (usd) => `$${Number(usd).toFixed(usd > 0 && usd < 0.095 ? 3 : 2)}`;
@@ -123,7 +141,8 @@
 }]}</pre><p class="base-before">${picture.answered_by ? `What ${esc(data.models[picture.answered_by].name)} really sent back for this digit.` : 'An example of the form, not a model’s own answer.'}</p>
           <dl>${fields.map(([key, name, what]) => `<div><dt>${name} <code>${key}</code></dt><dd>${what}</dd></div>`).join('')}</dl></div>
       </div>
-      <ul class="base-rules"><li><b>One image in each request, one answer.</b> An answer counts when it is complete, with a reason of at most ${data.request.reason_tokens} tokens. If it isn’t, the model is asked once more. What is still missing then counts as wrong.</li>
+      <ul class="base-rules"><li><b>The image comes before the question.</b> The order is the same for every model.</li>
+        <li><b>One image in each request, one answer.</b> An answer counts when it is complete, with a reason of at most ${data.request.reason_tokens} tokens. If it isn’t, the model is asked once more. What is still missing then counts as wrong.</li>
         <li><b>Thinking is off or low.</b> Each run below says which.</li>
         <li><b>${inWords(pickers.length)} models pick from a list.</b> ${esc(list(pickers))} get the same image and the same question with ${photos ? '“yes” and “no”' : 'the ten digits'} to choose from. They return how likely each choice is and give no reason.</li></ul>
       <details class="base-differs"><summary>What can’t be the same for every model</summary><ul>${differs.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></details></section>`;
@@ -159,7 +178,7 @@
     const named = (p, name) => (name ? `<text class="base-name" x="${f(name.x0 + 2 + p.left)}" y="${f(name.y0 + 12)}">${esc(p.words)}</text>` : '');
     const marks = spots.flatMap(({ all }, i) => all.map((p) => [p.size, `<g class="base-point is-${p.model.where}" data-run="${esc(keyOf(p.run))}" role="button" tabindex="0" aria-label="${esc(`${nameOf(data, p.run)}: ${rates(p.run)}`)}"><circle class="base-hit" cx="${f(p.x)}" cy="${f(p.y)}" r="15"/>${mark(kindOf(p.run, p.model), f(p.x), f(p.y), p.size)}${named(p, names[i])}</g>`])).sort(([a], [b]) => b - a).map(([, drawn]) => drawn).join('');
     return `<svg class="base-svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="Recall and false positive rate of ${rows.length} models on the same ${count(data.areas[area].images.count)} ${images}">${grid}
-      <text class="base-axis" x="${f((box.x0 + box.x1) / 2)}" y="${height - 6}" text-anchor="middle">False positive rate · lower is better${photos && !phone ? ' · stretched near 0' : ''}</text>
+      <text class="base-axis" x="${f((box.x0 + box.x1) / 2)}" y="${height - 6}" text-anchor="middle">${photos && phone ? 'FPR · lower is better · stretched near 0' : 'False positive rate · lower is better' + (photos ? ' · stretched near 0' : '')}</text>
       <text class="base-axis" transform="translate(${phone ? 11 : 14} ${f((box.y0 + box.y1) / 2)}) rotate(-90)" text-anchor="middle">Recall · higher is better</text>
       <text class="base-better" x="${box.x0}" y="16">↖ better</text>${lines}${marks}</svg>`;
   }
@@ -209,28 +228,33 @@
   }
 
   function show(data) {
-    const { runs, images: set, history } = data.areas[area], rows = runs.filter((r) => !r.beside), first = best(data, rows), free = best(data, rows.filter((r) => data.models[r.model].where === 'cards'));
-    const lead = `The best: ${first.names}, ${first.counts}.${first.all.includes(free.all[0]) ? '' : ` The best on our own cards: ${free.names}, ${free.counts}.`}`;
+    const { runs, images: set, history, caution: warned } = data.areas[area], rows = runs.filter((r) => !r.beside), first = best(data, rows), free = best(data, rows.filter((r) => data.models[r.model].where === 'cards'));
+    const lead = warned
+      ? `They found between ${ends(rows.map((r) => r.found)).join(' and ')} of the ${set.ai} AI pictures and flagged between ${ends(rows.map((r) => r.flagged)).join(' and ')} of the ${set.real} real photos.`
+      : `The best: ${first.names}, ${first.counts}.${first.all.includes(free.all[0]) ? '' : ` The best on our own cards: ${free.names}, ${free.counts}.`}`;
+    const extras = runs.filter((r) => r.beside).map((r) => `${esc(nameOf(data, r))} with ${SHORT[r.thinking]}`);
     host.innerHTML = `<header><h3 id="baselineRunsTitle">Baseline runs</h3>
         <p>Every model out of the box, with one image and one simple question. No rules, no examples, no graph and no tree. Every graph and every tree is measured against these runs.</p></header>
       ${requestHtml(data)}
       <section class="base-chart" aria-labelledby="baseChart"><h4 id="baseChart">${SET}: every model out of the box</h4>
-        <p>Each point is one model on ${esc(set.what)}. ${lead}</p>${legendHtml(data, rows)}
+        <p>${rows.length} models on ${esc(set.what)}. ${lead}</p>${warned ? caution(warned) : ''}${legendHtml(data, rows)}
         <div class="base-plot"></div><p class="base-picked" role="status"></p>
-        <p class="base-chance">${photos ? 'On 200 AI pictures and 200 real photos, a gap under about 10 points of recall or 5 points of FPR can be chance.' : 'On 500 digits, a gap under about 2.5 points of recall can be chance.'}</p></section>
+        <p class="base-chance">${photos ? 'One detection or false alarm changes its rate by 0.5 percentage points.' : 'One digit changes accuracy by 0.2 percentage points.'} Each run shows a 95% interval. To compare two models, check which images only one of them got right.</p></section>
       <section class="base-list" aria-labelledby="baseList"><h4 id="baseList">${plural(runs.length, 'run')}, best first</h4>
-        <p>${photos ? 'The order is recall minus FPR. ' : ''}Open a run for its date, settings, tokens, speed and cost. On our own cards there is no bill, only power.</p>
+        <p>${extras.length ? `The chart shows ${rows.length} models. This list also includes ${list(extras)}. ` : ''}${photos ? 'The order is recall minus FPR. ' : ''}Open a run for its date, settings, tokens, speed and cost. On our own cards there is no bill, only power.</p>
         <div class="base-runs"><p class="base-head" aria-hidden="true"><span>Model</span><span>Recall</span><span>FPR</span><span>Price of 1,000</span><span>${photos ? 'Pictures' : 'Digits'} a second</span></p>${runs.map((run) => rowHtml(data, run)).join('')}</div>
         <p class="base-more">The same runs with every count: <a href="${esc(history)}" target="_blank" rel="noopener">RUSH Research&nbsp;↗</a></p></section>`;
     host.hidden = false;
     const plot = host.querySelector('.base-plot'), line = host.querySelector('.base-picked');
-    let picked = keyOf(rows[0]), drawn = 0;
+    let picked = keyOf(rows[0]), drawn = 0, markers = [];
     const pick = (key) => {
       const run = rows.find((r) => keyOf(r) === key);
       if (!run) return;
       picked = key;
       for (const el of plot.querySelectorAll('.base-point')) el.classList.toggle('is-picked', el.dataset.run === key);
-      line.innerHTML = `<b>${esc(nameOf(data, run))}</b> ${counted(run)}: ${rates(run)}. <a href="#baseline-${esc(key)}">Open this run ↓</a>`;
+      const tied = rows.filter((other) => other !== run && counted(other) === counted(run));
+      const choices = tied.map((r) => `<button type="button" data-pick="${esc(keyOf(r))}">${esc(nameOf(data, r))}</button>`);
+      line.innerHTML = `<b>${esc(nameOf(data, run))}</b> ${counted(run)}: ${rates(run)}. <a href="#baseline-${esc(key)}">Open this run ↓</a>${choices.length ? `<span class="base-tied">Tied with ${choices.join(' ')}</span>` : ''}`;
     };
     const draw = () => {
       const width = Math.floor(plot.clientWidth);
@@ -238,6 +262,9 @@
       drawn = width;
       const used = plot.contains(document.activeElement) ? document.activeElement.dataset.run : '';
       plot.innerHTML = chartSvg(data, rows, width);
+      markers = Array.from(plot.querySelectorAll('.base-hit'), (dot) => ({
+        key: dot.parentNode.dataset.run, x: dot.cx.baseVal.value, y: dot.cy.baseVal.value
+      }));
       pick(picked);
       if (used) plot.querySelector(`[data-run="${CSS.escape(used)}"]`)?.focus({ preventScroll: true });
     };
@@ -249,11 +276,29 @@
       row.querySelector('summary').focus({ preventScroll: true });
     };
     const pointOf = (event) => event.target.closest?.('.base-point')?.dataset.run;
-    plot.addEventListener('click', (event) => { const key = pointOf(event); if (key) pick(key); });
-    plot.addEventListener('pointerover', (event) => { const key = event.pointerType === 'mouse' && pointOf(event); if (key) pick(key); });
+    plot.addEventListener('click', (event) => {
+      const key = nearestMarker(event, markers);
+      if (!key) return;
+      pick(key);
+      if (pointOf(event) !== key && plot.contains(document.activeElement)) plot.querySelector('.is-picked')?.focus({ preventScroll: true });
+    });
+    plot.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse') return;
+      const key = nearestMarker(event, markers);
+      if (key && key !== picked) pick(key);
+    });
     plot.addEventListener('focusin', (event) => { const key = pointOf(event); if (key) pick(key); });
     plot.addEventListener('keydown', (event) => { const key = pointOf(event); if (key && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(key); } });
-    line.addEventListener('click', (event) => { const link = event.target.closest('a'); if (link) { event.preventDefault(); open(link.hash.slice('#baseline-'.length)); } });
+    line.addEventListener('click', (event) => {
+      const other = event.target.closest('[data-pick]');
+      if (other) {
+        pick(other.dataset.pick);
+        line.querySelector('a').focus({ preventScroll: true });
+        return;
+      }
+      const link = event.target.closest('a');
+      if (link) { event.preventDefault(); open(link.hash.slice('#baseline-'.length)); }
+    });
     draw();
     if (window.ResizeObserver) new ResizeObserver(draw).observe(plot);
     document.fonts?.ready?.then(() => { drawn = 0; draw(); });

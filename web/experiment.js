@@ -96,7 +96,7 @@
   function applyView(view) {
     VIEWS.forEach((v) => document.body.classList.toggle(`view-${v}`, view === v));
     // "Results" stands for three views; the row under the bar picks one of them.
-    document.querySelectorAll('#viewSwitcher .view-switcher-option').forEach((button) => {
+    document.querySelectorAll('#viewSwitcher [data-view]').forEach((button) => {
       const views = (button.dataset.views || button.dataset.view).split(' ');
       button.setAttribute('aria-pressed', String(views.includes(view)));
     });
@@ -168,7 +168,7 @@
         if (refocus) refocus.focus({ preventScroll: true });
       }
     };
-    switcher.querySelectorAll('.view-switcher-option').forEach((button) => {
+    switcher.querySelectorAll('[data-view]').forEach((button) => {
       button.addEventListener('click', () => go(button.dataset.view, button));
     });
     document.querySelectorAll('#resultsNav [data-view-link]').forEach((button) => {

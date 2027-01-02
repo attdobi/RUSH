@@ -3,38 +3,82 @@
   color-scheme: light;
   --bg:#f7f5f0; --text:#14141b; --muted:#5d5c67; --edge:#dcd9d0; --track:#e1e0dc;
   --blue:#007bb1; --orange:#c75c16; --link:#4330e8;
-  --heat:#008dcc; --step:3.2%; --base:11%;
+  --heat:#008dcc; --step:3.2%; --base:11%; --warm:#fff3d4;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg:#090e14; --text:#f1f5fa; --muted:#afbac9; --edge:#26313e; --track:#27313b;
   --blue:#1eb8fc; --orange:#ff9958; --link:#65e6cc;
-  --heat:#00adf8; --step:2.45%; --base:10%;
+  --heat:#00adf8; --step:2.45%; --base:10%; --warm:#392d21;
 }
 * { box-sizing:border-box }
 body {
-  margin:0 auto; padding:0 clamp(12px,4vw,44px); max-width:1000px;
-  background:var(--bg); color:var(--text);
+  margin:0; background:var(--bg); color:var(--text);
   font:16px/1.47 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased;
 }
 a { color:inherit; text-decoration:none }
 :focus-visible { outline:3px solid var(--link); outline-offset:3px }
-header, nav, .brand { display:flex; align-items:center }
-header, footer { color:var(--muted); font-size:.91rem }
-header { gap:18px; padding:12px 0; border-bottom:1px solid var(--edge) }
-.brand { font-size:1.32rem; color:var(--text); gap:9px; letter-spacing:-.04em; font-weight:750; margin-right:auto }
-#back { padding:12px 0; font-weight:550 }
-#back:hover, summary:hover { text-decoration:underline }
-#themeToggle { width:44px; height:44px; display:grid; place-items:center; border:1px solid var(--edge); border-radius:50%; cursor:pointer; background:none; color:var(--text) }
+main, footer { width:calc(min(100%,1000px) - 2 * clamp(12px,4vw,44px)); margin-inline:auto }
+footer { color:var(--muted); font-size:.91rem }
+summary:hover { text-decoration:underline }
+
+/* The bar of the main site, in the type, colours and widths of interface.css and system.css. */
+@font-face { font-family:"Geist Variable"; font-weight:100 900; font-display:swap; src:url(vendor/fonts/geist-latin-wght-normal.woff2) format("woff2") }
+.topbar {
+  --quiet:#5d5c67; --line:#e5e1d8; --panel:#fff; --hover:#efece5; --raised:0 1px 2px #10213a14;
+  display:flex; align-items:center; gap:clamp(28px,4vw,64px); min-height:76px;
+  padding-inline:max(clamp(18px,5vw,84px),calc((100% - 1200px) / 2)); border-bottom:1px solid var(--line);
+  font:16px/1.5 "Geist Variable",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-feature-settings:"ss01","cv11";
+}
+[data-theme="dark"] .topbar { --quiet:#a4b1c1; --line:#26313e; --panel:#101720; --hover:#1a2531; --raised:inset 0 1px 0 #ffffff0a,0 1px 2px #00000059 }
+.brand, .tools { display:flex; align-items:center }
+.brand { gap:10px; font-size:23px; font-weight:780; letter-spacing:-.045em; line-height:1 }
+.brand svg { width:32px; color:var(--link) }
+.tabs { display:flex; gap:2px; padding:4px; border:1px solid var(--line); border-radius:99px; background:color-mix(in srgb,var(--panel) 72%,transparent); box-shadow:var(--raised) }
+.tabs a { display:flex; align-items:center; justify-content:center; min-height:36px; padding:0 16px; border-radius:99px; color:var(--quiet); font-size:14px; font-weight:540; letter-spacing:-.005em; white-space:nowrap }
+.tabs a:hover { background:var(--hover); color:var(--text) }
+.tabs a[aria-current] { background:var(--text); color:var(--bg); font-weight:600 }
+.tools { gap:5px; min-height:46px; margin-left:auto }
+.icon-link { display:flex; align-items:center; justify-content:center; width:40px; height:42px; padding:0; border:0; border-radius:10px; background:none; color:var(--quiet); cursor:pointer }
+.icon-link:hover { background:var(--hover); color:var(--text) }
+.glyph { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
+[data-theme="dark"] .moon, [data-theme="light"] .sun { display:none }
+@media(forced-colors:active) { .tabs a[aria-current] { background:Highlight; color:HighlightText } }
+@media(min-width:1001px) and (max-width:1180px) {
+  .topbar { gap:28px }
+  .tabs a { padding:0 12px }
+}
+@media(max-width:1000px) {
+  .topbar { display:grid; grid-template-columns:auto 1fr; gap:6px; padding-top:10px }
+  .tabs { grid-row:2; grid-column:1/-1; justify-content:space-between; min-height:48px }
+}
+@media(max-width:620px) {
+  .topbar { gap:3px; padding-top:9px }
+  .brand { gap:6px; font-size:19px }
+  .brand svg { width:25px }
+  .tools { gap:0 }
+  .icon-link { width:35px; height:40px }
+}
+@media(max-width:760px) {
+  .tabs { min-height:0; margin-bottom:8px }
+  .tabs a { flex:1 1 auto; min-width:42px; min-height:40px; padding:0 4px; font-size:clamp(11.5px,3.25vw,14px); letter-spacing:-.01em }
+}
+@media(max-width:380px) {
+  .brand { font-size:17px }
+  .icon-link { width:32px }
+}
+@media(max-width:345px) { .tabs a { min-width:0; padding:0 1px } }
 h1, h2, p, blockquote { margin:0 }
 h1 { font-size:clamp(1.75rem,5.6vw,3.4rem); line-height:1.08; letter-spacing:-.047em; margin:clamp(20px,4vw,44px) 0 10px }
 .intro { max-width:65ch; color:var(--muted); font-size:clamp(.97rem,2vw,1.12rem) }
-nav { margin:22px 0 16px; flex-wrap:wrap; gap:8px }
-nav a { display:grid; place-items:center; background:color-mix(in srgb,var(--text) 8%,transparent); padding:10px 20px; border-radius:24px; font-weight:600; font-size:.97rem; min-height:44px }
-nav a[aria-current] { background:var(--blue); color:white }
-[data-theme="dark"] nav a[aria-current] { color:var(--bg) }
+main nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:22px 0 16px }
+main nav a { display:grid; place-items:center; background:color-mix(in srgb,var(--text) 8%,transparent); padding:10px 20px; border-radius:24px; font-weight:600; font-size:.97rem; min-height:44px }
+main nav a[aria-current] { background:var(--blue); color:white }
+[data-theme="dark"] main nav a[aria-current] { color:var(--bg) }
 #finding { max-width:68ch; font-size:clamp(1rem,2vw,1.15rem); line-height:1.48 }
+#caution { max-width:70ch; margin-top:14px; padding:11px 14px; border-radius:10px; background:var(--warm); font-size:.94rem }
+#caution a { color:var(--link); font-weight:600; text-decoration:underline; text-underline-offset:.2em; white-space:nowrap }
 details { max-width:70ch }
 summary { color:var(--link); font-weight:550; cursor:pointer; width:fit-content; padding:12px 0 }
 blockquote { border-left:3px solid var(--blue); padding-left:14px; font-weight:570 }
@@ -43,6 +87,11 @@ h2 { margin:12px 0 3px; font-size:clamp(1.07rem,2.4vw,1.32rem); line-height:1.26
 #legend, #coverage { color:var(--muted); font-size:.91rem }
 #legend { margin-bottom:8px }
 #coverage { margin-top:18px }
+.run-guide { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:.9rem; color:var(--muted) }
+.run-guide a { flex-shrink:0; padding:12px 0; color:var(--link); font-weight:600 }
+.run-link { display:inline-flex; align-items:center; min-height:38px; text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--link) 50%,transparent); text-underline-offset:.22em }
+.run-link:is(:hover,:focus-visible) { color:var(--link); text-decoration-color:currentColor }
+th[scope="row"]:has(.run-link) { padding-block:0 }
 table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 th, td { padding:6px 0; text-align:center; font-weight:500; vertical-align:middle }
 thead th { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--edge); color:var(--muted); font-size:.9rem; padding:11px 0 }
@@ -69,9 +118,10 @@ tbody tr:has(td):hover { background:color-mix(in srgb,var(--text) 4%,transparent
 td:last-child .track span { background:var(--orange) }
 footer { border-top:1px solid var(--edge); padding:16px 0 36px; margin-top:24px }
 @media(max-width:600px) {
-  header { padding-block:7px }
-  nav { margin:16px 0 13px }
-  nav a { font-size:.9rem; padding:10px 15px }
+  .run-guide { font-size:.82rem }
+  .run-link { min-height:44px }
+  main nav { margin:16px 0 13px }
+  main nav a { font-size:.9rem; padding:10px 15px }
   table { font-size:clamp(.8rem,3.5vw,.94rem); line-height:1.32 }
   .reader { width:28% }
   .total { width:16% }

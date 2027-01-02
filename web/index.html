@@ -94,6 +94,8 @@
         <button class="view-switcher-option" type="button" data-view="lab" aria-pressed="false">Prompt lab</button>
         <button class="view-switcher-option" type="button" data-view="loop" aria-pressed="false">Run</button>
         <button class="view-switcher-option" type="button" data-view="findings" data-views="findings summary adjudicate benchmarks" aria-pressed="false">Results</button>
+        <!-- Every model side by side, before it has learned anything. It is a page of its own with the same bar. -->
+        <a class="view-switcher-option" id="outOfTheBox" href="zero-shot.html">Out of the box</a>
       </div>
       <div class="tools">
         <!-- Both datasets stand side by side on every page. The one on show is filled (app.js, applyDemoChrome). -->
@@ -646,7 +648,8 @@
     </nav>
     <section id="findings" data-view="findings" class="section api-section findings" aria-labelledby="findings-title">
       <p class="results-report zero-shot-mnist" data-only="now"><a class="ui-btn ui-btn--primary" href="zero-shot.html?demo=mnist">Zero-shot baselines →</a><span>Opus 5.6 missed 5 of 500 digits. Gemma 4 31B missed 8. Compare the errors by digit across 20 models.</span></p>
-      <p class="results-report zero-shot-genai" data-only="now"><a class="ui-btn ui-btn--primary" href="zero-shot.html?demo=genai">Zero-shot baselines →</a><span>Opus 5.6 found 190 of 200 AI images and flagged 1 of 200 real photos. Compare both rates across 20 models.</span></p>
+      <p class="results-report zero-shot-genai" data-only="now"><a class="ui-btn ui-btn--primary" href="zero-shot.html?demo=genai">Zero-shot baselines →</a><span>The 20 models found between 18 and 190 of 200 AI images and flagged between 1 and 128 of 200 real photos. Compare both rates.</span></p>
+      <p class="ui-caution zero-shot-genai" data-only="now">An OpenAI model helped to pick these photos: AI pictures that didn’t look like photographs to it were left out. So the ones here may be the hardest for OpenAI’s models. Every model also got the photo before the question. Anthropic recommends that, Google the opposite. <b>Don’t read this as a ranking of companies.</b> <a href="https://github.com/attdobi/RUSH/blob/main/EXPERIMENTS.md#no-ranking-of-companies" target="_blank" rel="noopener">What happened&nbsp;↗</a></p>
       <p class="results-report"><a class="ui-btn ui-btn--primary" href="https://docs.google.com/document/d/12eFV67PQsvWwLoWPJT94-PYIshH7mXGHyrp0Zd5TEL4/edit" target="_blank" rel="noopener noreferrer">Results report ↗</a><span>Both studies in one document, with every table and what it cost.</span></p>
       <p id="findingsParts" class="findings-parts" hidden><span><b>Learning</b> comes first: does a grown graph or tree make a judge more accurate?</span> <span><a href="#escalation">Graduation &amp; Escalation <span aria-hidden="true">↓</span></a> follows: when is a second opinion worth its price?</span></p>
       <div id="studyStanding"><p role="status">Loading the results…</p></div>

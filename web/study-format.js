@@ -6,6 +6,8 @@
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const count = (n) => Number(n).toLocaleString('en-US');
+  // The smallest and the largest number of a list.
+  const ends = (numbers) => [Math.min(...numbers), Math.max(...numbers)].map(count);
   // The question in everything a judge reads: it stands under "Question", before any learned rules.
   const questionIn = (text) => /\nQuestion\n\n([\s\S]+?)\s*(?:\n\nRules\n|$)/.exec(text)?.[1].trim() || '';
   const questions = new Map();
@@ -38,8 +40,10 @@
   const plural = (n, word) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
   // A control on a page that is written anew is known by its study, its kind and its data.
   const nameOf = (el) => [el.closest('[data-study]')?.dataset.study, el.tagName, el.getAttribute('href'), JSON.stringify({ ...el.dataset })].join(' ');
+  // Why a result proves less than it seems to. The last words say what to do with it, and the link tells the whole story.
+  const caution = ({ text, act, more }) => `<p class="ui-caution">${esc(text)} <b>${esc(act)}</b> <a href="${esc(more)}" target="_blank" rel="noopener">What happened&nbsp;↗</a></p>`;
   window.rushStudyFormat = {
-    esc, count, pictureUrl, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed, oneMethod, aside,
+    esc, count, ends, caution, pictureUrl, questionIn, picturesIn, picturesHtml, inWords, titled, wordless, agreed, oneMethod, aside,
     METHOD: 'One method for every model',
     // What a prompt holds beside the question: the first file is the question, and some rules are pictures without words.
     promptGuidance({ body, files }) {

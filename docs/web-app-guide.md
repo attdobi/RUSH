@@ -9,13 +9,13 @@ Every view has its own address, the part after `#`. You can open it in two place
 - **Hosted site.** Each section below has an "Open on the hosted site" link. The hosted site runs the last release, which can trail `main` by a few changes.
 - **Your own checkout.** Start the server as in the [README quickstart](../README.md#quickstart), then open `http://127.0.0.1:8876/web/` followed by the view's `?demo=…#…` part. That address exists only on the machine running the server, so it is not a link here.
 
-The site holds two separate experiments. `?demo=genai` opens GenAI images (AI-generated or a real photograph?) and `?demo=mnist` opens MNIST digits (which digit is it?). An address without this part opens the one you looked at last, and the page then adds it to its address, so Back and Reload show the same one again. Each has its own starting question, results and next step, and the switch at the top of every page, **GenAI images** and **MNIST digits**, changes between them and stays on the page you are on. The menu has four items: **Overview**, **Prompt lab**, **Run** and **Results**. Results holds three pages, Findings (it opens there), Summary and Review, and the way to the [Archive](#archive).
+The site holds two separate experiments. `?demo=genai` opens GenAI images (AI-generated or a real photograph?) and `?demo=mnist` opens MNIST digits (which digit is it?). An address without this part opens the one you looked at last, and the page then adds it to its address, so Back and Reload show the same one again. Each has its own starting question, results and next step, and the switch at the top of every page, **GenAI images** and **MNIST digits**, changes between them and stays on the page you are on. The menu has five items: **Overview**, **Prompt lab**, **Run**, **Results** and **Out of the box**. Results holds three pages, Findings (it opens there), Summary and Review, and the way to the [Archive](#archive). Out of the box is [every model side by side](#baseline-comparison), a page of its own with the same menu.
 
 The pages show only the experiments that began on 22 December 2026 or later. Everything older, and one side test with made-up labels, is in the Archive.
 
 | View | Menu | Address |
 | --- | --- | --- |
-| [Baseline comparison](#baseline-comparison) | Overview, then Baselines. All models side by side: Results, then Findings, then Zero-shot baselines | `#about-baselines`, `zero-shot.html?demo=mnist`, `zero-shot.html?demo=genai` |
+| [Baseline comparison](#baseline-comparison) | Out of the box. In short: Overview, then Baselines | `zero-shot.html?demo=mnist`, `zero-shot.html?demo=genai`, `#about-baselines` |
 | [The core idea](#the-core-idea) | Overview, then The core idea | `#about-rules` |
 | [Graph or tree](#graph-or-tree) | Overview, then Graph or tree | `#about-graph-tree` |
 | [About](#about) | Overview, then Review loop | `#about-example` |
@@ -37,11 +37,17 @@ One line below the cards says where the experiments stand for the dataset on scr
 
 ## Baseline comparison
 
-**Menu:** Overview, then **Baselines** under "On this page". **Address:** `#about-baselines`. [Open on the hosted site ↗](https://rush.attiladobi.com/?demo=mnist#about-baselines)
+**Menu:** **Out of the box** for every model, and Overview, then **Baselines** under "On this page", for the short form. **Address:** `zero-shot.html?demo=mnist` and `#about-baselines`. [Open on the hosted site ↗](https://rush.attiladobi.com/zero-shot.html?demo=mnist)
 
-How good is a model out of the box? Zero-shot means that it gets one image and one simple question, with no rules and no examples. A graph or a tree is worth its price only if it beats that. Two cards, one for each dataset, show the best of all models and the best one that runs for free on our own cards: for digits how many of each digit they missed, for photos how many AI pictures they found and how many real photos they flagged. A model's name leads to its entry in the [Run history](#agreed-studies).
+How good is a model out of the box? Zero-shot means that it gets one image and one simple question, with no rules and no examples. A graph or a tree is worth its price only if it beats that.
 
-**All models side by side** opens a page of its own, `zero-shot.html`, for the dataset of that card. **Zero-shot baselines** at the top of [Findings](#findings) leads there too. The cards read [`web/baseline-runs.json`](../web/baseline-runs.json), the file behind the Run history. The page holds its rows in `web/zero-shot.js`, and a test compares each of them with that file.
+**Out of the box** in the menu opens every model side by side for the dataset on show, with the question, what each model got right or wrong, and how it was counted. The page is a file of its own, `web/zero-shot.html`. It has the same menu as the rest of the site, written a second time in that file, so a new entry goes into both. A test compares the two. **All models side by side** on each card of the Overview and **Zero-shot baselines** at the top of [Findings](#findings) lead there too.
+
+**On the Overview** two cards, one for each dataset, show the best of all models and the best one that runs for free on our own cards: for digits how many of each digit they missed, for photos how many AI pictures they found and how many real photos they flagged. A model's name leads to its entry in the [Run history](#agreed-studies).
+
+**A caution stands beside the AI photos** wherever models are shown side by side: on that page, on the card, in Findings and in the Run history. It says why the photo results are [no ranking of companies](../EXPERIMENTS.md#no-ranking-of-companies). Its words are `caution` in `web/baseline-runs.json`, and a test compares the other places with them. For the same reason the sentences on the AI photos give the range of all models and name no winner.
+
+The cards read [`web/baseline-runs.json`](../web/baseline-runs.json), the file behind the Run history. The page of all models holds its rows in `web/zero-shot.js`, and a test compares each of them with that file.
 
 More in this repository: [Every model out of the box](../EXPERIMENTS.md#out-of-the-box) has the result in short, and [rule 2](COORDINATION.md#baseline-request) has the request and how an answer is counted.
 
@@ -181,7 +187,7 @@ A study is a fixed list of runs, such as the baseline of the simple question. **
 - The two short codes under a step identify its image split and image list. The record at the bottom names the study and the code version that ran it.
 - **Spending** splits the cost by agent and model.
 
-**Run history** (`#run-history`) starts with the **baseline runs** (`#baselineRuns`): every model out of the box, before any graph or tree. It shows the simple baseline prompt word for word, with the picture and the three things that come back: the label, the confidence score and a reason of at most 25 tokens. One chart holds every model, with recall up and the false positive rate to the right. Pick a point to read its result. Below it each run has an entry of its own with the date, the settings, the result and its 95% range, the tokens, the speed and the cost, and an address such as `#baseline-haiku`. An answer counts when it is complete and keeps its reason to 25 tokens. If it doesn't, the model is asked once more, and what is still missing counts as wrong. Where the first answers alone give another number, the entry names it too. Each dataset shows its own runs. The counts are in [`web/baseline-runs.json`](../web/baseline-runs.json).
+**Run history** (`#run-history`) starts with the **baseline runs** (`#baselineRuns`): every model out of the box, before any graph or tree. It shows the simple baseline prompt word for word, with the picture and the three things that come back: the label, the confidence score and a reason of at most 25 tokens. One chart holds every model, with recall up and the false positive rate to the right. Above the chart of the AI photos stands [the caution](#baseline-comparison). Pick a point to read its result. Below it each run has an entry of its own with the date, the settings, the result and its 95% range, the tokens, the speed and the cost, and an address such as `#baseline-haiku`. An answer counts when it is complete and keeps its reason to 25 tokens. If it doesn't, the model is asked once more, and what is still missing counts as wrong. Where the first answers alone give another number, the entry names it too. Each dataset shows its own runs. The counts are in [`web/baseline-runs.json`](../web/baseline-runs.json).
 
 Below that, the page compares the initial question with the last accepted edit. **Every run** lists the baseline runs, all graph runs, tree studies and tree forests of the dataset, newest first, with what each one kept and cost. July's runs were numbered from 1 again in December, so the older ones carry the month in their name.
 
