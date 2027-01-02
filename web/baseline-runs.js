@@ -257,9 +257,14 @@
     draw();
     if (window.ResizeObserver) new ResizeObserver(draw).observe(plot);
     document.fonts?.ready?.then(() => { drawn = 0; draw(); });
-    const asked = /^#baseline-([\w-]+)$/.exec(window.location.hash)?.[1];
-    if (asked) open(asked);
-    if (asked || ['#baselineRuns', '#run-history'].includes(window.location.hash)) stayAt(document.getElementById(window.location.hash.slice(1)));
+    // The address can name one run when the page loads, and later too: a link on the Overview leads here on the same page.
+    const arrive = () => {
+      const { hash } = window.location, key = /^#baseline-([\w-]+)$/.exec(hash)?.[1];
+      if (key) open(key);
+      if (key || ['#baselineRuns', '#run-history'].includes(hash)) stayAt(document.getElementById(hash.slice(1)));
+    };
+    arrive();
+    window.addEventListener('hashchange', arrive);
   }
 
   // The list of every run shows these runs in one line for our own cards and one for each paid run with its bill.

@@ -11,12 +11,12 @@ const { kindOf } = require('../web/baseline-runs.js');
 const data = JSON.parse(web('baseline-runs.json'));
 const DEMOS = { MNIST_Digits: 'mnist', Generative_AI: 'genai' }, areas = Object.keys(DEMOS);
 
-async function drawn(area, scope = {}, { answer = { ok: true, json: async () => data }, width = 340 } = {}) {
+async function drawn(area, scope = {}, { answer = { ok: true, json: async () => data }, width = 340, parts: named = {} } = {}) {
   const plain = { addEventListener() {}, querySelectorAll: () => [], contains: () => false };
   const parts = { '.base-plot': { ...plain, clientWidth: width, innerHTML: '' }, '.base-picked': { ...plain, innerHTML: '' } };
   const host = { hidden: true, innerHTML: '', querySelector: (name) => parts[name] };
-  const window = { rushActiveDemo: () => ({ id: DEMOS[area], policyGraph: { area } }), setTimeout: (run) => run(), location: { hash: '' }, ...scope };
-  const document = { getElementById: () => host, currentScript: { src: 'http://localhost/web/baseline-runs.js?v=1' }, createElement: () => ({}), activeElement: null };
+  const window = { rushActiveDemo: () => ({ id: DEMOS[area], policyGraph: { area } }), setTimeout: (run) => run(), addEventListener() {}, location: { hash: '' }, ...scope };
+  const document = { getElementById: (id) => named[id] || host, currentScript: { src: 'http://localhost/web/baseline-runs.js?v=1' }, createElement: () => ({}), activeElement: null };
   const page = { window, document, URL, fetch: async (url) => { assert.equal(String(url), 'http://localhost/web/baseline-runs.json?v=1'); return answer; } };
   runInNewContext(web('study-format.js'), page);
   runInNewContext(web('baseline-runs.js'), page);
@@ -97,6 +97,21 @@ test('the list of every run gets one line for our own cards and one for each pai
     assert.match(paid[0].result, /Claude Opus 5\.6/);
     for (const r of paid) assert.equal(r.cost, r.spend.total_usd);
   }
+});
+
+test('an address that names a run opens it and goes there, when the page loads and later on the same page', async () => {
+  const went = [], run = (key) => ({ open: false, scrollIntoView() { went.push(key); }, querySelector: () => ({ focus() {} }) });
+  const parts = { 'baseline-opus': run('opus'), 'baseline-luna': run('luna') }, location = { hash: '#baseline-opus' }, heard = {};
+  await drawn('MNIST_Digits', { location, addEventListener: (name, does) => { heard[name] = does; } }, { parts });
+  assert.deepEqual([went, parts['baseline-opus'].open, parts['baseline-luna'].open], [['opus'], true, false]);
+  location.hash = '#baseline-luna';
+  heard.hashchange();
+  assert.deepEqual([went, parts['baseline-luna'].open], [['opus', 'luna'], true]);
+  location.hash = '#about';
+  heard.hashchange();
+  assert.equal(went.length, 2);
+  // A list that counts as a part that scrolls by itself would hide its first run behind the bar at the top.
+  assert.match(web('baseline-runs.css'), /\.base-runs \{[^}]*overflow:clip\}/);
 });
 
 test('the part stays out of the archive, of side tests and of other datasets, and hides without its data', async () => {

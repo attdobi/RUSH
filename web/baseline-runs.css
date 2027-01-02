@@ -69,8 +69,9 @@ html[data-theme="light"] #experiment #baselineRuns {--base-api:#4330e8;--base-ca
 #experiment #baselineRuns .base-picked {max-width:none;min-height:24px;margin-top:10px;color:var(--text)}
 #experiment .base-picked a {white-space:nowrap}
 
-/* One row for each run, best first. */
-#experiment .base-runs {margin-top:12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);overflow:hidden}
+/* One row for each run, best first. With "hidden" a link to the first run would stop behind the bar at the top of the page,
+   because the list then counts as a part that scrolls by itself. Older browsers know only "hidden". */
+#experiment .base-runs {margin-top:12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;overflow:clip}
 #experiment #baselineRuns .base-head,#experiment .base-run > summary {display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 104px 120px 16px;align-items:center;gap:0 14px;padding:11px 16px}
 #experiment #baselineRuns .base-head {max-width:none;color:var(--muted);font:600 13px/1.35 var(--font-sans)}
 #experiment .base-head span:not(:first-child),#experiment .base-run > summary > span:not(:first-child) {text-align:right;font-variant-numeric:tabular-nums}

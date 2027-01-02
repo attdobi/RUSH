@@ -2217,6 +2217,7 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 - **All models side by side** is the page of the Codex session, `web/zero-shot.html` with its script and style sheet. Findings and the two cards lead to it. Its files are taken over as they are, with one row each added for Claude Sonnet 5.6 and GPT-6.2 Sol. When a model is added, its row goes into `web/zero-shot.js`, and the number of models into that page and into the two links in `web/index.html`.
 - **The count is the stricter one everywhere:** one more try, then wrong ([rule 2](docs/COORDINATION.md#baseline-request)). It gives other numbers than the first replies alone only for Qwen 4, for Inkling 2 Mini on photos and for Gemini Decision 2 on photos. Their entries name both.
 - An address into the Run history stays where it points while the rest of the page loads. Before, `#run-history` landed one to two screens off.
+- A link to one run opens it, also when the visitor is already on that page. The list clips its corners with `overflow:clip`. With `hidden` the browser treats the list as a part that scrolls by itself, and a link to its first run stopped behind the bar at the top.
 - A model with thinking off reads "no thinking" in the spending tables, not "none".
 - Models with the same count share their place. On the cards they read "tied for best", and in the chart their names stand in one row. The chart tries several orders for its names, because 20 models lie close together.
 - The [results page](EXPERIMENTS.md#out-of-the-box) has the outcome in short.
