@@ -48,10 +48,12 @@ test('without the data the part and its link stay hidden', async () => {
 
 test('the page with every model side by side shows each model once, with the numbers of the Run history', () => {
   const rows = runInNewContext(`(${/const groups = (\[[\s\S]*?\n {2}\]);/.exec(web('zero-shot.js'))[1]})`).flatMap(([, models]) => models);
+  const runKeys = runInNewContext(`(${/const runKeys = (\{[\s\S]*?\n {2}\});/.exec(web('zero-shot.js'))[1]})`);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), left = new Set(Object.keys(data.models));
   for (const [name, errors, found, flagged] of rows.filter((row) => row[1])) {
     const match = [...left].filter((key) => same(missed(digits.find((run) => run.model === key)), errors) && pictures.some((run) => run.model === key && run.found === found && run.flagged === flagged));
     assert.equal(match.length, 1, `${name} on zero-shot.html has other numbers than the Run history`);
+    assert.equal(runKeys[name], match[0], `${name} links to the wrong matched run`);
     left.delete(match[0]);
   }
   assert.deepEqual([...left], []);

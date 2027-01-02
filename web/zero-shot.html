@@ -15,8 +15,8 @@
     } catch {}
   </script>
   <script src="theme.js?v=rush-ui-r158"></script>
-  <link rel="stylesheet" href="zero-shot.css?v=1">
-  <script defer src="zero-shot.js?v=3"></script>
+  <link rel="stylesheet" href="zero-shot.css?v=2">
+  <script defer src="zero-shot.js?v=4"></script>
 </head>
 <body>
   <header>
@@ -31,7 +31,7 @@
   </header>
   <main>
     <h1>Zero-shot comparison</h1>
-    <p class="intro">All 20 models saw the same images, one at a time, with a single question and no examples or learned rules.</p>
+    <p class="intro">All 20 models saw the same images and question, one image at a time, without examples or learned rules.</p>
     <nav aria-label="Dataset">
       <a href="#mnist" id="mnist-link">MNIST digits</a>
       <a href="#genai" id="genai-link">GenAI photos</a>
@@ -47,6 +47,7 @@
     <section aria-labelledby="scope">
       <h2 id="scope"></h2>
       <p id="legend"></p>
+      <div class="run-guide"><span>Select a model for run details.</span><a id="chart" href="/#baselineRuns">View chart →</a></div>
       <div id="comparison"></div>
       <p id="coverage"></p>
     </section>

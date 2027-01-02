@@ -68,6 +68,10 @@ html[data-theme="light"] #experiment #baselineRuns {--base-api:#4330e8;--base-ca
 #experiment .base-point:focus-visible .base-hit {stroke:var(--nav-ink);stroke-width:2}
 #experiment #baselineRuns .base-picked {max-width:none;min-height:24px;margin-top:10px;color:var(--text)}
 #experiment .base-picked a {white-space:nowrap}
+#experiment .base-tied {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:6px}
+#experiment .base-tied button {min-height:40px;padding:6px 12px;border:1px solid var(--edge);border-radius:var(--r-lg);background:var(--panel);color:var(--text);cursor:pointer;font-weight:600}
+#experiment .base-tied button:hover {background:var(--hover)}
+#experiment .base-tied button:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px}
 
 /* One row for each run, best first. With "hidden" a link to the first run would stop behind the bar at the top of the page,
    because the list then counts as a part that scrolls by itself. Older browsers know only "hidden". */

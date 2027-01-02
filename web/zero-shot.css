@@ -43,6 +43,11 @@ h2 { margin:12px 0 3px; font-size:clamp(1.07rem,2.4vw,1.32rem); line-height:1.26
 #legend, #coverage { color:var(--muted); font-size:.91rem }
 #legend { margin-bottom:8px }
 #coverage { margin-top:18px }
+.run-guide { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:.9rem; color:var(--muted) }
+.run-guide a { flex-shrink:0; padding:12px 0; color:var(--link); font-weight:600 }
+.run-link { display:inline-flex; align-items:center; min-height:38px; text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--link) 50%,transparent); text-underline-offset:.22em }
+.run-link:is(:hover,:focus-visible) { color:var(--link); text-decoration-color:currentColor }
+th[scope="row"]:has(.run-link) { padding-block:0 }
 table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 th, td { padding:6px 0; text-align:center; font-weight:500; vertical-align:middle }
 thead th { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--edge); color:var(--muted); font-size:.9rem; padding:11px 0 }
@@ -69,6 +74,8 @@ tbody tr:has(td):hover { background:color-mix(in srgb,var(--text) 4%,transparent
 td:last-child .track span { background:var(--orange) }
 footer { border-top:1px solid var(--edge); padding:16px 0 36px; margin-top:24px }
 @media(max-width:600px) {
+  .run-guide { font-size:.82rem }
+  .run-link { min-height:44px }
   header { padding-block:7px }
   nav { margin:16px 0 13px }
   nav a { font-size:.9rem; padding:10px 15px }

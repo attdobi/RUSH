@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
 const web = (name) => readFileSync(join(__dirname, '..', 'web', name), 'utf8');
-const { kindOf } = require('../web/baseline-runs.js');
+const { kindOf, nearestMarker } = require('../web/baseline-runs.js');
 const data = JSON.parse(web('baseline-runs.json'));
 const DEMOS = { MNIST_Digits: 'mnist', Generative_AI: 'genai' }, areas = Object.keys(DEMOS);
 
@@ -86,6 +86,28 @@ test('the shape of a point says how the model answered', () => {
   assert.equal(kindOf({ thinking: 'off' }, { answers: 'text' }), 'off');
   assert.equal(kindOf({ thinking: 'default' }, { answers: 'text' }), 'low');
   assert.equal(kindOf({}, { answers: 'choice' }), 'choice');
+});
+
+test('a tap uses the closest SVG centre through overlapping targets, but labels and keyboard remain explicit', () => {
+  const point = { dataset: { run: 'carbon' }, ownerSVGElement: {
+    getScreenCTM: () => ({ inverse: () => ({ scale: 2 }) }),
+    createSVGPoint: () => ({ matrixTransform(m) { return { x: (this.x - 20) / m.scale, y: (this.y - 50) / m.scale }; } })
+  } };
+  const markers = [{ key: 'astra', x: 90, y: 65 }, { key: 'carbon', x: 94, y: 72 }];
+  const tap = { target: { closest: (selector) => selector === '.base-point' ? point : null }, type: 'click', detail: 1, clientX: 200, clientY: 180 };
+  assert.equal(nearestMarker(tap, markers), 'astra');
+  assert.equal(nearestMarker({ ...tap, clientY: 194 }, markers), 'carbon');
+  assert.equal(nearestMarker({ ...tap, target: { closest: () => point } }, markers), 'carbon');
+  assert.equal(nearestMarker({ ...tap, detail: 0 }, markers), 'carbon');
+});
+
+test('the selected point offers the other tied model and the list explains the additional Qwen run', async () => {
+  const { picked, host } = await drawn('MNIST_Digits');
+  assert.match(picked, /Tied with .*data-pick="sonnet">Claude Sonnet 5.6/);
+  assert.match(text(host.innerHTML), /The chart shows 20 models. This list also includes Qwen 4 35B with thinking off/);
+  const photos = await drawn('Generative_AI', {}, { width: 290 });
+  assert.match(photos.chart, /stretched near 0/);
+  assert.doesNotMatch(photos.picked, /data-pick=/);
 });
 
 test('the list of every run gets one line for our own cards and one for each paid run, with its models and its bill', async () => {

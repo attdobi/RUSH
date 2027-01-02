@@ -38,9 +38,20 @@
     ]]
   ];
 
+  // These are the matched entries in Run history. Qwen Off is a separate run.
+  const runKeys = {
+    'Opus 5.6': 'opus', 'Gemini 4 Carbon': 'carbon', 'Sonnet 5.6': 'sonnet',
+    'GPT-6.2 Sol': 'sol', 'GPT-6.3 Astra': 'gpt63', 'Qwen 4': 'qwen',
+    'Glimmer 1.5': 'glimmer', 'Inkling 2 Mini Q4': 'inkling', 'Gemma 4 31B': 'gemma31',
+    'Gemma 4 26B': 'gemma26', 'Nano Omni Q8': 'nemotron', 'Haiku 5.5 · Off': 'haiku',
+    'Flash-Lite · default': 'lite', 'Luna · Off': 'luna', 'D3 Flash': 'flash',
+    'Clef 2': 'clef', 'D3 27B': 'd3', 'H2O': 'h2o', 'Gemini Decision 2': 'gdec',
+    'OpenAI Decisions': 'odec'
+  };
+
   const panels = {
     mnist: {
-      finding: 'The five frontier models missed 5 to 8 of 500 digits. Gemma 4 31B missed 8. The gap is too small to establish a clear winner.',
+      finding: 'Opus and Sonnet each missed 5 digits. The best local model, Gemma 4 31B, missed 8. Three digits are too few to establish a clear winner.',
       prompt: 'Review the image and return the digit in the image (0–9).',
       method: 'Each 28 × 28 digit was enlarged to a 280 × 280 JPEG. Every digit appears 50 times, so accuracy equals average recall across digits. This is a development sample from MNIST. The standard test set contains 10,000 images.',
       scope: '500 digits · 50 of each',
@@ -49,11 +60,11 @@
       columns: ['Reader', '0','1','2','3','4','5','6','7','8','9','Misses']
     },
     genai: {
-      finding: 'Opus found 190 of 200 AI images with one false alarm, and Sonnet 172 with 3. Carbon found 177 with 68 false alarms. Sol found 115 with 7 and Astra 81 with 3. Among local models, Glimmer found 135 with 9.',
+      finding: 'Opus found 190 AI images with one false alarm. Sonnet and Astra each flagged 3 real photos, but Sonnet caught 91 more AI images.',
       prompt: 'Is this image AI-generated (made by a generative image model) rather than a real photograph?',
       method: 'Each scene pairs one AI image with a real photograph. The 200 pairs cover five generators equally. Every reader saw the same 512 × 512 JPEGs. Each missed detection or false alarm changes its rate by half a percentage point.',
       scope: '400 photos · 200 AI and 200 real',
-      legend: 'Blue shows recall. Orange shows the false-positive rate. Both scales run from 0% to 100%.',
+      legend: 'Blue shows recall on AI images. Orange shows false alarms on real photos. Both use a 0–100% scale.',
       coverage: 'Misses include 2 unanswered AI images for Inkling and 1 for Gemini Decision 2.',
       columns: ['Reader', 'AI found ↑', 'Real flagged ↓']
     }
@@ -105,7 +116,15 @@
       heading.scope = 'rowgroup';
       for (const [name, errors, found, flags] of readers) {
         const row = body.insertRow();
-        append(row, 'th', name).scope = 'row';
+        const heading = append(row, 'th');
+        heading.scope = 'row';
+        if (errors && runKeys[name]) {
+          const link = append(heading, 'a', name, 'run-link');
+          link.href = '/?demo=' + key + '#baseline-' + runKeys[name];
+          link.setAttribute('aria-label', name + ' — open ' + (key === 'mnist' ? 'MNIST' : 'GenAI') + ' run details');
+        } else {
+          heading.textContent = name;
+        }
         if (!errors) {
           append(row, 'td', 'Pending', 'pending').colSpan = columns.length - 1;
         } else if (key === 'mnist') {
@@ -131,6 +150,7 @@
       else link.removeAttribute('aria-current');
     }
     byId('back').href = '/?demo=' + key + '#findings';
+    byId('chart').href = '/?demo=' + key + '#baselineRuns';
     byId('comparison').replaceChildren(comparison(key));
   }
   window.addEventListener('hashchange', show);
