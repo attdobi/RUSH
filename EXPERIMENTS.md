@@ -277,11 +277,24 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 <a id="out-of-the-box"></a>**Which model reads images best before it has learned anything here?** Twenty models got the [baseline request](docs/COORDINATION.md#baseline-request), the same words with one image at a time: 500 handwritten digits, 50 of each, and 400 pictures, 200 made by AI and 200 real photos. Ten are open models on our own two graphics cards. Ten are paid, and their 9,000 requests cost $17.43. The two datasets have separate answers.
 
 - **Digits.** Claude Opus 5.6 and Claude Sonnet 5.6 got 495 of 500 right, GPT-6.3 Astra 494, Gemini 4 Carbon 493 and GPT-6.2 Sol 492. Gemma 4 31B, the best of our own models, got 492 too. Chance alone can explain these gaps. The five cheap paid models got 457 to 482.
-- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. It is clearly ahead of every other model. Sonnet 5.6 comes next with 172 and 3, then Claude Haiku 5.5 with 167 and 11, then Muse Glimmer 1.5, the best of our own, with 135 and 9. Being large isn't enough: Gemini 4 Carbon found 177 and flagged 68, GPT-6.2 Sol found 115 and flagged 7, and GPT-6.3 Astra flagged only 3 but found 81.
+- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. Sonnet 5.6 found 172 and flagged 3, Claude Haiku 5.5 167 and 11, Gemini 4 Carbon 177 and 68, GPT-6.2 Sol 115 and 7, GPT-6.3 Astra 81 and 3. Muse Glimmer 1.5 did best on our own cards, with 135 and 9. **This is [no ranking of companies](#no-ranking-of-companies):** two choices of ours can hold back the models of OpenAI and of others.
 - **How they are counted.** A reply that is cut off, can't be read or gives a reason of more than 25 tokens is asked for once more. What is still missing counts as wrong.
 - **How sure that is.** Each model read each image once. On 500 digits a gap under about 2.5 points of recall can be chance. On 200 AI pictures and 200 real photos it takes about 10 points of recall or 5 points of false positives.
 
-The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All models side by side stand on [a page of their own](https://rush.attiladobi.com/zero-shot.html?demo=mnist). All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
+The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All models side by side stand on [a page of their own](https://rush.attiladobi.com/zero-shot.html?demo=mnist), **Out of the box** in the menu. All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
+
+### The photo results are no ranking of companies · 2 January 2027
+
+<a id="no-ranking-of-companies"></a>An OpenAI model helped to pick these photos: AI pictures that didn't look like photographs to it were left out. So the ones here may be the hardest for OpenAI's models. Every model also got the photo before the question. Anthropic recommends that, Google the opposite. Don't read this as a ranking of companies.
+
+Both were choices of Claude, the Anthropic model that runs these experiments for the owner, made on 23 December. Each of them stood in our notes. But nobody had said that they can tilt a comparison between companies, until the owner asked whether this one is fair.
+
+- **Who picked the photos.** [The filter](docs/graph-vs-tree-rule.md#photos-of-newer-generators) was meant to keep photographs only. GPT-6 Luna saw each picture without its label, and a pair of a real and an AI picture stayed only if Luna called both a photograph. What that did can be counted on the first 1,832 pairs, where Luna was always asked about both. In 1,018 of them it called the real picture a photograph. In 421 of these, 41%, it said no to the AI picture, and the pair was dropped. No model has read the dropped pictures with our question, so nobody knows who would have found them.
+- **What came first.** Every model got the image first and then the question, photos and digits alike. Anthropic [recommends that](https://platform.claude.com/docs/en/build-with-claude/vision) for its models. For a single image Google [recommends the question first](https://ai.google.dev/gemini-api/docs/image-understanding). OpenAI names no order, and [its examples](https://developers.openai.com/api/docs/guides/images-vision) put the text first. We had set the order from the answers of Claude Haiku 5.5 alone, because it [flagged fewer real photos](#one-image-per-request--23-december-2026) that way. No model of another company has read enough images in both orders to say what this costs it.
+- **The order can move a model far.** On 1,000 of these newer photos Haiku found 398 of the 500 AI pictures and flagged 31 of the 500 real photos with the photo first. With the question first it was 448 and 69 ([the trial](#photos-of-newer-generators-a-trial--23-december-2026)). So it isn't clear that our order is the better one on these photos, even for Haiku.
+- **Digits.** Nothing was left out there, but the digit came before the question too. Only Haiku has been tried both ways: [9,330 of 10,000 digits right](#one-image-per-request--23-december-2026) with the digit first, 9,371 with the question first.
+- **What the counts still say.** Every model got the same images and the same words, and its count is right for them. They don't say which company's models see AI photos best. Asking once more with the same photos and the same request would keep both faults.
+- **What a fair comparison takes.** Photos that no compared model has picked, and no other model of its company either, each read by every model in both orders. That hasn't been done.
 
 ## Graduation & Escalation: know when to pay for a second opinion · 24 December 2026
 
@@ -613,7 +626,7 @@ On the photos so far little is left to learn. Their AI pictures come from Midjou
 | Z-Image | 84.5%, 77%, 8% | 87.0%, 88%, 14% |
 
 - **The two orders make the same opposite mistakes as before.** The photo first misses AI photos, the question first accuses real ones.
-- **Two traps in this collection.** All real pictures are already cut to 512 x 512, and the AI pictures have many shapes. In a sample the shape alone told 96.5% of them apart. And more than a third of the real pictures are paintings, drawings or renderings, not photographs. We use only pairs with a square AI picture, scaled as a whole, and only pairs in which GPT-6 Luna calls both a photograph.
+- **Two traps in this collection.** All real pictures are already cut to 512 x 512, and the AI pictures have many shapes. In a sample the shape alone told 96.5% of them apart. And more than a third of the real pictures are paintings, drawings or renderings, not photographs. We use only pairs with a square AI picture, scaled as a whole, and only pairs in which GPT-6 Luna calls both a photograph. That last rule is [a trap of its own](#no-ranking-of-companies) when models of several companies are compared.
 - **Nothing simple is left to go by:** the size of the files alone gets 53.1% right.
 - **GPT-6 Luna finds these photos harder still:** 74.2% right with the photo first, 74.6% recall and 26.2% false alarms.
 
@@ -1276,6 +1289,8 @@ They read the 1,000 photos of [the trial with Haiku](#photos-of-newer-generators
 | Claude Opus 5.6 | 959 | 93.0% | 1.2% | $4.04 |
 | GPT-6.1 Terra | 828 | 84.4% | 18.8% | $0.90 |
 | GPT-6 Luna | 742 | 74.6% | 26.2% | |
+
+This is [no ranking of companies](#no-ranking-of-companies): GPT-6 Luna had picked these photos, and every model got the photo before the question.
 
 **Sonnet sees the evidence and draws the line in the wrong place.** It misses 80 AI photos and accuses 8 real ones, and it is unsure about most of those it misses. Counting an answer as "AI" unless Sonnet is about 70% sure that the photo is real gets 960 of 1,000 right (recall 96.0%, false alarms 4.0%, cross-checked). The same trick gains nothing for Haiku or Opus.
 
