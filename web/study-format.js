@@ -117,6 +117,11 @@
     dollars: (n) => `$${Number(n).toFixed(Number.isInteger(n) ? 0 : 2)}`,
     // A false alarm rate of 0.02% must not read as 0%.
     pct: (n) => (Number.isFinite(n) ? `${Number((n * 100).toFixed(n < 0.01 ? 2 : 1))}%` : '—'),
+    // The 95% range of a share counted on n images (Wilson), the same as rate_range in pipeline/experiment/verdict.py.
+    range(k, n) {
+      const z = 1.959964, p = k / n, scale = 1 + z * z / n, middle = p + z * z / (2 * n), half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+      return [Math.max(0, (middle - half) / scale), Math.min(1, (middle + half) / scale)];
+    },
     day: (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
     clock: (iso) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
     label: (value) => LABELS[value] || value,

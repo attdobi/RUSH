@@ -42,6 +42,20 @@ test('every model has one point in the chart and one run in the list, in both da
   }
 });
 
+test('a missing answer counts as wrong, and the run says what the first answers alone give', async () => {
+  for (const area of areas) {
+    const { host } = await drawn(area), { runs } = data.areas[area], entry = (run) => text(host.innerHTML.split(`id="baseline-${run.model}${run.beside ? `-${run.thinking}` : ''}"`)[1].split('</details>')[0]);
+    assert.ok(runs.some((r) => r.no_answer) && runs.some((r) => r.first_answers) && runs.some((r) => r.asked_again));
+    for (const run of runs) {
+      const page = entry(run), missing = Object.values(run.no_answer || {});
+      assert.equal(page.split(', counted as wrong').length - 1, missing.length + (run.whole?.no_answer ? 1 : 0), `${area} ${run.model}`);
+      assert.equal(/First answers alone|Without the refused picture/.test(page), Boolean(run.first_answers), run.model);
+      assert.equal(page.includes('Asked once more'), Boolean(run.asked_again), run.model);
+      assert.match(page, /95% range/);
+    }
+  }
+});
+
 test('the best run stands first, and a picture kind weighs as much as the other', () => {
   for (const { runs } of Object.values(data.areas)) {
     const worth = runs.map((r) => r.recall - r.fpr);
@@ -67,14 +81,14 @@ test('the shape of a point says how the model answered', () => {
   assert.equal(kindOf({}, { answers: 'choice' }), 'choice');
 });
 
-test('the list of every run gets one line for our own cards and one for the paid models, with their bill', async () => {
+test('the list of every run gets one line for our own cards and one for each paid run, with its bill', async () => {
   for (const area of areas) {
-    const { rows } = await drawn(area), [cards, paid] = rows;
+    const { rows } = await drawn(area), [cards, ...paid] = rows, words = { 2: 'Two', 6: 'Six' };
     assert.deepEqual([cards.cost, cards.spend], [0, null]);
     assert.match(cards.setup, /^Ten open models on our own two cards/);
-    assert.match(paid.setup, /^Six paid models/);
-    assert.match(paid.result, /Claude Opus 5\.6/);
-    assert.equal(paid.cost, paid.spend.total_usd);
+    assert.deepEqual(paid.map((r) => r.setup.split(',')[0]), data.areas[area].sets.slice(1).map((s) => `${words[s.models.length]} paid models`));
+    assert.match(paid[0].result, /Claude Opus 5\.6/);
+    for (const r of paid) assert.equal(r.cost, r.spend.total_usd);
   }
 });
 

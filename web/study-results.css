@@ -12,6 +12,9 @@
 .results-report {display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;max-width:1200px;margin:0 auto 28px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .results-report a {min-height:44px;text-decoration:none}
 .results-report span {flex:1 1 280px}
+body:not([data-rush-demo="mnist"]) .zero-shot-mnist,
+body:not([data-rush-demo="genai"]) .zero-shot-genai,
+body[data-rush-task] .zero-shot-mnist {display:none}
 .findings-parts {max-width:1200px;margin:0 auto 30px;font-size:15.5px;line-height:1.5;color:var(--muted)}
 .findings-parts > span {display:block}
 .findings-parts > span + span {margin-top:5px}

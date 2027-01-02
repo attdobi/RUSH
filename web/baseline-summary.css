@@ -1,0 +1,47 @@
+/* Overview: how good a model is out of the box (web/baseline-summary.js). Blue counts, orange marks the real photos
+   flagged by mistake. Both colours are checked against the card of each theme. */
+#about-baselines {--zero-blue:#4a9df0;--zero-orange:#dd8238;--zero-track:color-mix(in srgb,var(--text) 13%,transparent);scroll-margin-top:calc(var(--topbar-h) + 14px)}
+html[data-theme="light"] #about-baselines {--zero-blue:#2a6fd1;--zero-orange:#c8641b}
+#about-baselines[hidden],.about-jumps a[hidden] {display:none}
+.zero {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:18px}
+.zero p {margin:0;color:var(--muted);font-size:15px;line-height:1.5}
+.zero-card {display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:clamp(16px,2.2vw,26px);border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);box-shadow:var(--shadow-2)}
+.zero-card h3 {margin:0 0 2px;font-size:20px;line-height:1.3}
+.zero-card .ui-btn {margin-top:auto;min-height:44px;text-decoration:none}
+.zero-table + p {margin-bottom:18px}
+.zero .zero-more {grid-column:1/-1}
+.zero-more a {color:var(--nav-ink);font-weight:600}
+
+main .zero-table {display:table;width:100%;margin:14px 0 12px;border-collapse:separate;border-spacing:0;table-layout:fixed;font:450 15px/1.3 var(--font-sans);font-variant-numeric:tabular-nums}
+.zero-table :is(th,td) {padding:0;border:0;background:none;text-align:left;vertical-align:middle;letter-spacing:normal;text-transform:none;white-space:normal}
+.zero-table thead th {padding:7px 0;border-bottom:1px solid var(--line);color:var(--muted);font-size:14px;font-weight:450}
+.zero-table tbody th {padding:10px 8px 10px 0;font-weight:560;overflow-wrap:anywhere}
+.zero-table tbody tr + tr > * {border-top:1px solid var(--line)}
+.zero-table a {color:var(--text);text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
+.zero-table a:is(:hover,:focus-visible) {color:var(--nav-ink);text-decoration-color:currentColor}
+.zero-table small {display:block;margin-top:1px;color:var(--muted);font-size:13px;font-weight:450}
+
+.is-digits thead th:first-child {width:29%}
+.is-digits thead th:last-child {width:14%;text-align:right}
+.is-digits thead th:not(:first-child,:last-child) {text-align:center}
+.zero-table .zero-cell {padding:0 1px}
+.zero-cell i {display:grid;place-items:center;height:36px;border-radius:5px;background:color-mix(in srgb,var(--zero-blue) var(--tint,4%),var(--well));color:var(--text);font-size:14px;font-style:normal}
+.zero-cell.is-none i {color:var(--muted)}
+.zero-table .zero-sum {text-align:right;white-space:nowrap}
+.zero-sum b,.zero-rate > span b {font-weight:620}
+.zero-sum span {display:block;margin-top:1px;color:var(--muted);font-size:13px}
+
+.is-pictures thead th:first-child {width:30%}
+.zero-table .zero-rate {padding:10px 0 12px 12px}
+.is-pictures thead th:not(:first-child) {padding-left:12px}
+.zero-rate > span {display:block;white-space:nowrap}
+.zero-rate > i {display:block;height:8px;margin-top:6px;border-radius:4px;background:var(--zero-track)}
+.zero-rate > i b {display:block;height:100%;min-width:2px;border-radius:4px;background:var(--zero-blue)}
+.zero-rate.is-flagged > i b {background:var(--zero-orange)}
+
+@media(max-width:640px) {
+  main .zero-table {font-size:14px}
+  .zero-table thead th,.zero-table small {font-size:12.5px}
+  .is-digits thead th:first-child {width:33%}
+  .zero-cell i {font-size:13px;border-radius:4px}
+}

@@ -74,7 +74,7 @@
   const demo = window.rushActiveDemo?.();
   if (!host || !['genai', 'mnist'].includes(demo?.id) || window.rushArchive || window.rushSideTest) return;
   const area = demo.policyGraph.area, photos = area === 'Generative_AI', src = document.currentScript.src;
-  const { esc, count, pct, plural, beside } = window.rushStudyFormat;
+  const { esc, count, pct, plural, beside, range } = window.rushStudyFormat;
   const published = beside('baseline-runs.json', src);
   const images = photos ? 'pictures' : 'digits', SET = photos ? 'GenAI' : 'MNIST';
   const money = (usd) => `$${Number(usd).toFixed(usd > 0 && usd < 0.095 ? 3 : 2)}`;
@@ -87,6 +87,8 @@
   const SHORT = { ...THINKING, default: 'default thinking' };
   const counted = (run) => (photos ? `${count(run.found)} of ${count(run.ai)} AI pictures found, ${count(run.flagged)} of ${count(run.real)} real photos flagged` : `${count(run.right)} of ${count(run.images)} right`);
   const rates = (run) => `recall ${pct(run.recall)}, FPR ${pct(run.fpr)}`;
+  // What the same model would get on other images like these, 95 times in 100. Of the digits all ten kinds count together.
+  const between = (part, all) => range(part, all).map((v) => pct(v)).join(' to ');
   // A model that writes gives a confidence score and a reason. One that picks gives a probability and no reason.
   const answer = ({ label, conf_score: sure, reasoning }) => `<b>${esc(label)}</b>, ${reasoning ? 'confidence' : 'probability'} ${Number(sure).toFixed(2)}, ${reasoning ? `“${esc(reasoning)}”` : 'no reason'}`;
 
@@ -110,7 +112,7 @@
 }]}</pre><p class="base-before">${picture.answered_by ? `What ${esc(data.models[picture.answered_by].name)} really sent back for this digit.` : 'An example of the form, not a model’s own answer.'}</p>
           <dl>${fields.map(([key, name, what]) => `<div><dt>${name} <code>${key}</code></dt><dd>${what}</dd></div>`).join('')}</dl></div>
       </div>
-      <ul class="base-rules"><li><b>One image in each request, one answer.</b> The first answer counts. Only an answer that can’t be read is asked for once more.</li>
+      <ul class="base-rules"><li><b>One image in each request, one answer.</b> An answer counts when it is complete, with a reason of at most ${data.request.reason_tokens} tokens. If it isn’t, the model is asked once more. What is still missing then counts as wrong.</li>
         <li><b>Thinking is off or low.</b> Each run below says which.</li>
         <li><b>${inWords(pickers.length)} models pick from a list.</b> ${esc(list(pickers))} get the same image and the same question with ${photos ? '“yes” and “no”' : 'the ten digits'} to choose from. They return how likely each choice is and give no reason.</li></ul>
       <details class="base-differs"><summary>What can’t be the same for every model</summary><ul>${differs.map((line) => `<li>${esc(line)}</li>`).join('')}</ul></details></section>`;
@@ -146,20 +148,23 @@
 
   // One run in the list. Best first: the most right answers, for pictures the two kinds weigh the same.
   function rowHtml(data, run) {
-    const model = data.models[run.model], key = keyOf(run), { whole, tokens, no_answer: none = {}, stricter } = run;
-    const says = { cut_off: 'cut off while it was thinking', unreadable: 'not readable', refused: 'refused by the provider', no_reply: 'without a reply' };
+    const model = data.models[run.model], key = keyOf(run), { whole, tokens, no_answer: none = {}, first_answers: first, asked_again: again } = run;
+    const says = { cut_off: 'cut off while it was thinking', long_reason: `with a reason over ${data.request.reason_tokens} tokens`, unreadable: 'not readable', refused: 'refused by the provider', no_reply: 'without a reply' };
+    const thought = Math.round(tokens?.thinking || 0);
     const facts = [
       ['When', `${date(run.day)}${run.closed ? `, done at ${run.closed} Pacific time` : ''}`],
       ['How', [model.where === 'api' ? `${model.by ? `${esc(model.by)}’s ` : ''}API, one request for each image` : `On our own two RTX 3090 cards, ${esc(run.loaded)}`, model.answers === 'choice' ? 'picks from a list' : THINKING[run.thinking]].join(', ')],
       ['Result', `${counted(run)}, ${rates(run)}`],
+      ['95% range', photos ? `Recall ${between(run.found, run.ai)}, FPR ${between(run.flagged, run.real)}` : `Recall ${between(run.right, run.images)}`],
       !photos && run.by_class && ['By digit', `<span class="base-digits">${run.by_class.map((n, d) => `<span${n < 45 ? ' class="is-low"' : ''}><b>${d}</b>${n}</span>`).join('')}</span><small>right of 50 each</small>`],
       run.example && ['The digit above', answer(run.example)],
-      whole && ['All it read', `${photos ? `${count(whole.found)} of ${count(whole.ai)} AI pictures found, ${count(whole.flagged)} of ${count(whole.real)} real photos flagged` : `${count(whole.right)} of ${count(whole.images)} digits right`}, ${rates(whole)}`],
-      tokens?.in && ['Tokens', `${count(Math.round(tokens.in))} in, ${count(Math.round(tokens.out))} out${tokens.thinking ? `, ${count(Math.round(tokens.thinking))} of them for thinking` : ''}, on average`],
-      (run.seconds || run.per_second) && ['Speed', [run.seconds && `${run.seconds} seconds for an answer, the median`, run.per_second && `${run.per_second} ${images} a second`].filter(Boolean).join('. ')],
+      whole && ['All it read', `${counted(whole)}, ${rates(whole)}${whole.no_answer ? `. ${count(whole.no_answer)} without an answer, counted as wrong` : ''}`],
+      tokens?.in && ['Tokens', `${count(Math.round(tokens.in))} in, ${count(Math.round(tokens.out))} out${thought ? `, ${count(thought)} of them for thinking` : ''}, on average`],
+      (run.seconds || run.per_second) && ['Speed', [run.seconds && `${run.seconds} seconds for an answer, the median`, run.per_second && `${run.per_second} ${images} a second${run.at_once ? `, ${inWords(run.at_once).toLowerCase()} requests at once` : ''}`].filter(Boolean).join('. ')],
       ['Cost', model.where === 'api' ? `${money(run.cost_usd)} for this run, ${money(run.per_1000_usd)} for 1,000 ${images}` : 'No bill, only the power of our own cards'],
-      ...Object.entries(none).map(([kind, n]) => ['Without an answer', `${count(n)} ${says[kind]}${['refused', 'no_reply'].includes(kind) ? ', left out of both rates' : ', counted as wrong'}`]),
-      stricter && ['A stricter count', `${none.refused ? 'The refused picture counts as wrong' : `A reason over ${data.request.reason_tokens} tokens counts as no answer, and every missing answer is asked for once more`}: ${photos ? counted(stricter) : `${count(stricter.right)} right`}, ${rates(stricter)}`],
+      again && ['Asked once more', `${plural(again, photos ? 'picture' : 'digit')}, because the first answer wasn’t complete`],
+      ...Object.entries(none).map(([kind, n]) => ['Without an answer', `${count(n)} ${says[kind]}, counted as wrong`]),
+      first && [none.refused ? 'Without the refused picture' : 'First answers alone', `${counted(first)}, ${rates(first)}`],
       run.note && ['Note', esc(run.note)]
     ].filter(Boolean);
     return `<details class="base-run is-${model.where}" id="baseline-${esc(key)}" data-run="${esc(key)}"><summary>
@@ -190,7 +195,7 @@
         <div class="base-plot"></div><p class="base-picked" role="status"></p>
         <p class="base-chance">${photos ? 'On 200 AI pictures and 200 real photos, a gap under about 10 points of recall or 5 points of FPR can be chance.' : 'On 500 digits, a gap under about 2.5 points of recall can be chance.'}</p></section>
       <section class="base-list" aria-labelledby="baseList"><h4 id="baseList">${plural(runs.length, 'run')}, best first</h4>
-        <p>${photos ? 'The order is recall minus FPR. ' : ''}Open a run for its date, settings, tokens, speed and cost. On our own cards there is no bill, only power. The paid models got eight requests at once.</p>
+        <p>${photos ? 'The order is recall minus FPR. ' : ''}Open a run for its date, settings, tokens, speed and cost. On our own cards there is no bill, only power.</p>
         <div class="base-runs"><p class="base-head" aria-hidden="true"><span>Model</span><span>Recall</span><span>FPR</span><span>Price of 1,000</span><span>${photos ? 'Pictures' : 'Digits'} a second</span></p>${runs.map((run) => rowHtml(data, run)).join('')}</div>
         <p class="base-more">The same runs with every count: <a href="${esc(history)}" target="_blank" rel="noopener">RUSH Research ↗</a></p></section>`;
     host.hidden = false;
@@ -233,9 +238,9 @@
     if (asked || ['#baselineRuns', '#run-history'].includes(window.location.hash)) stayAt(document.getElementById(window.location.hash.slice(1)));
   }
 
-  // The list of every run shows these runs in one line for our own cards and one for the paid models.
+  // The list of every run shows these runs in one line for our own cards and one for each paid run with its bill.
   window.rushBaselineRuns = published.then((data) => (data?.areas?.[area]?.sets || []).map((set) => {
-    const runs = data.areas[area].runs.filter((r) => data.models[r.model].where === set.where && !r.beside);
+    const runs = data.areas[area].runs.filter((r) => set.models.includes(r.model) && !r.beside);
     return {
       id: set.id, name: 'Baseline', started: set.started, cost: set.cost_usd, trained: false, spend: set.spend || null,
       setup: `${inWords(runs.length)} ${set.where === 'api' ? 'paid models' : 'open models on our own two cards'}, out of the box, on the same ${count(data.areas[area].images.count)} ${images}`,

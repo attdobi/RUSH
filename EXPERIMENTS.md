@@ -274,13 +274,14 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 
 ## Every model out of the box · 1 January 2027
 
-<a id="out-of-the-box"></a>**Which model reads images best before it has learned anything here?** Sixteen models got the [baseline request](docs/COORDINATION.md#baseline-request), the same words with one image at a time: 500 handwritten digits, 50 of each, and 400 pictures, 200 made by AI and 200 real photos. Ten are open models on our own two graphics cards. Six are paid, and their 5,400 requests cost $3.75. The two datasets have separate answers.
+<a id="out-of-the-box"></a>**Which model reads images best before it has learned anything here?** Eighteen models got the [baseline request](docs/COORDINATION.md#baseline-request), the same words with one image at a time: 500 handwritten digits, 50 of each, and 400 pictures, 200 made by AI and 200 real photos. Ten are open models on our own two graphics cards. Eight are paid, and their 7,200 requests cost $14.67. The two datasets have separate answers.
 
-- **Digits.** Claude Opus 5.6 got 495 of 500 right. Gemma 4 31B, the best of our own models, got 492, and chance alone can explain that gap. The five cheaper paid models got 457 to 482.
-- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. It is clearly ahead of every other model. Claude Haiku 5.5 comes next with 167 and 11, then Muse Glimmer 1.5, the best of our own, with 135 and 9.
+- **Digits.** Claude Opus 5.6 got 495 of 500 right, GPT-6.3 Astra 494 and Gemini 4 Carbon 493. Gemma 4 31B, the best of our own models, got 492. Chance alone can explain these gaps. The five cheap paid models got 457 to 482.
+- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. It is clearly ahead of every other model. Claude Haiku 5.5 comes next with 167 and 11, then Muse Glimmer 1.5, the best of our own, with 135 and 9. Being large isn't enough: Gemini 4 Carbon found 177 and flagged 68, and GPT-6.3 Astra flagged only 3 but found 81.
+- **How they are counted.** A reply that is cut off, can't be read or gives a reason of more than 25 tokens is asked for once more. What is still missing counts as wrong.
 - **How sure that is.** Each model read each image once. On 500 digits a gap under about 2.5 points of recall can be chance. On 200 AI pictures and 200 real photos it takes about 10 points of recall or 5 points of false positives.
 
-The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
+The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All models side by side stand on [a page of their own](https://rush.attiladobi.com/zero-shot.html?demo=mnist). All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
 
 ## Graduation & Escalation: know when to pay for a second opinion · 24 December 2026
 

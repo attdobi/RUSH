@@ -40,28 +40,35 @@ def test_every_rate_follows_from_its_counts(area):
     shown = DATA["areas"][area]
     assert {run["model"] for run in shown["runs"]} == set(DATA["models"])
     for run in shown["runs"]:
-        for count in filter(None, (run, run.get("whole"), run.get("stricter"))):
+        first = run.get("first_answers")
+        for count in filter(None, (run, run.get("whole"), first)):
             assert (count["recall"], count["fpr"]) == pytest.approx(_rates(count), abs=1e-6), run["model"]
+        # A missing answer counts as wrong, a refusal too, so every model is scored on the same images.
         refused = run.get("no_answer", {}).get("refused", 0)
         if area == "MNIST_Digits":
             assert run["images"] == shown["images"]["count"] and sum(run["by_class"]) == run["right"]
+            assert run["right"] + sum(run.get("no_answer", {}).values()) <= run["images"]
         else:
-            assert run["ai"] + run["real"] + refused == shown["images"]["count"]
+            assert run["ai"] + run["real"] == shown["images"]["count"]
+            assert not first or first["ai"] + first["real"] + refused == shown["images"]["count"]
 
 
 @AREAS
-def test_the_bill_is_split_by_model(area):
+def test_every_model_belongs_to_one_set_and_each_bill_is_split_by_model(area):
     shown = DATA["areas"][area]
-    runs = [run for run in shown["runs"] if DATA["models"][run["model"]]["where"] == "api"]
-    cards, paid = shown["sets"]
-    assert (cards["where"], cards["cost_usd"], paid["where"]) == ("cards", 0, "api")
-    spend = paid["spend"]
-    assert paid["cost_usd"] == spend["total_usd"] == pytest.approx(sum(row["cost_usd"] for row in spend["rows"]))
-    assert sorted(row["cost_usd"] for row in spend["rows"]) == sorted(run["cost_usd"] for run in runs)
-    assert {row["calls"] for row in spend["rows"]} == {shown["images"]["count"]}
-    for run in runs:  # A picture that the provider refused has no bill.
-        read = shown["images"]["count"] - run.get("no_answer", {}).get("refused", 0)
-        assert run["per_1000_usd"] == pytest.approx(run["cost_usd"] / read * 1000, abs=2e-6)
+    cards, *paid = shown["sets"]
+    assert (cards["where"], cards["cost_usd"]) == ("cards", 0)
+    assert sorted(model for one in shown["sets"] for model in one["models"]) == sorted(DATA["models"])
+    for bill in paid:
+        runs = [run for run in shown["runs"] if run["model"] in bill["models"]]
+        assert {DATA["models"][run["model"]]["where"] for run in runs} == {bill["where"]} == {"api"}
+        spend = bill["spend"]
+        assert bill["cost_usd"] == spend["total_usd"] == pytest.approx(sum(row["cost_usd"] for row in spend["rows"]))
+        assert sorted(row["cost_usd"] for row in spend["rows"]) == sorted(run["cost_usd"] for run in runs)
+        assert {row["calls"] for row in spend["rows"]} == {shown["images"]["count"]}
+        for run in runs:  # A picture that the provider refused has no bill.
+            read = shown["images"]["count"] - run.get("no_answer", {}).get("refused", 0)
+            assert run["per_1000_usd"] == pytest.approx(run["cost_usd"] / read * 1000, abs=2e-6)
 
 
 @pytest.mark.parametrize("area, shown, public", [
@@ -77,9 +84,9 @@ def test_the_picture_is_in_the_public_sample_and_looks_as_the_models_get_it(area
 
 
 def test_a_run_holds_counts_and_one_answer_to_the_public_digit_and_names_no_image():
-    fields = {"model", "thinking", "day", "closed", "loaded", "per_second", "seconds", "tokens", "cost_usd",
+    fields = {"model", "thinking", "day", "closed", "loaded", "at_once", "per_second", "seconds", "tokens", "cost_usd",
               "per_1000_usd", "held_usd", "example", "images", "right", "by_class", "found", "ai", "flagged", "real",
-              "recall", "fpr", "whole", "no_answer", "stricter", "note", "beside"}
+              "recall", "fpr", "whole", "no_answer", "asked_again", "first_answers", "note", "beside"}
     for shown in DATA["areas"].values():
         for run in shown["runs"]:
             assert set(run) <= fields, run["model"]

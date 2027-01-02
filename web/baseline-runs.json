@@ -1,6 +1,6 @@
 {
  "schema": "rush.baseline-runs/1",
- "about": "Every model out of the box: one image and one simple question, no rules, no examples, no graph and no tree. Counted from the saved first answers. recall and fpr are shares, for digits the mean over the ten digits. example is the answer each model gave to the digit in baseline-digit.jpg, which is in the public sample.",
+ "about": "Every model out of the box: one image and one simple question, no rules, no examples, no graph and no tree. Counted from the saved answers: one that is unreadable, cut off or has a reason over 25 tokens is asked for once more, and what is missing after that counts as wrong. first_answers is the count of the first answers alone, where it differs. recall and fpr are shares, for digits the mean over the ten digits. example is the answer each model gave to the digit in baseline-digit.jpg, which is in the public sample.",
  "request": {
   "image_line": "IMAGE 1 image_id=img001",
   "choice_line": "Look at the image and answer the question.",
@@ -74,6 +74,18 @@
    "where": "api",
    "answers": "text"
   },
+  "gpt63": {
+   "name": "GPT-6.3 Astra",
+   "by": "OpenAI",
+   "where": "api",
+   "answers": "text"
+  },
+  "carbon": {
+   "name": "Gemini 4 Carbon",
+   "by": "Google",
+   "where": "api",
+   "answers": "text"
+  },
   "haiku": {
    "name": "Claude Haiku 5.5",
    "short": "Haiku 5.5",
@@ -112,10 +124,10 @@
   "MNIST_Digits": {
    "history": "https://rush-research-lab.adobi.chatgpt.site/#runs/mnist",
    "differs": [
-    "Thinking is off wherever a model can switch it off. Opus 5.6, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 is in the chart with thinking off, read in December. The list has it on low too.",
+    "Thinking is off wherever a model can switch it off. Opus 5.6, GPT-6.3 Astra, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low. The list has its reading of the digits with thinking off too, from December.",
     "Our own models answer at temperature 0. RUSH sends no temperature to these paid models.",
-    "The server holds our own models, Haiku 5.5 and Flash-Lite to the form of the answer. Luna is held to JSON only, and Opus 5.6 follows the words of the instruction.",
-    "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 4,000 for the paid models."
+    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna and GPT-6.3 Astra are held to JSON only, and Opus 5.6 follows the words of the instruction.",
+    "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 8,192 for the paid models."
    ],
    "instruction": "Classify each image independently. Choose the label first. Use a single digit string \"0\" through \"9\" as the label. Never infer class balance or use other images as examples. Return only JSON with an items array in input order. Each item has exactly four fields. Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your confidence in the chosen label), then reasoning (one brief observable cue supporting the label, linked to a relevant knowledge graph rule when applicable). Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. No reasoning steps, quotes or node IDs are needed.",
    "question": "Review the image and return the digit in the image (0–9).",
@@ -137,12 +149,32 @@
      "id": "baseline-20270102T000200",
      "started": "2027-01-02T00:02:00Z",
      "where": "cards",
+     "models": [
+      "clef",
+      "d3",
+      "flash",
+      "gemma26",
+      "gemma31",
+      "glimmer",
+      "h2o",
+      "inkling",
+      "nemotron",
+      "qwen"
+     ],
      "cost_usd": 0
     },
     {
      "id": "baseline-20270102T015946",
      "started": "2027-01-02T01:59:46Z",
      "where": "api",
+     "models": [
+      "gdec",
+      "haiku",
+      "lite",
+      "luna",
+      "odec",
+      "opus"
+     ],
      "cost_usd": 1.766079,
      "spend": {
       "schema": 1,
@@ -205,6 +237,41 @@
        }
       ]
      }
+    },
+    {
+     "id": "baseline-20270102T041717",
+     "started": "2027-01-02T04:17:17Z",
+     "where": "api",
+     "models": [
+      "carbon",
+      "gpt63"
+     ],
+     "cost_usd": 5.661282,
+     "spend": {
+      "schema": 1,
+      "total_usd": 5.661282,
+      "unattributed_usd": 0,
+      "rows": [
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "openai/gpt-6.3-astra-low",
+        "calls": 500,
+        "input_tokens": 132500,
+        "output_tokens": 21763,
+        "cost_usd": 1.93052
+       },
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "google/gemini-4-carbon-low",
+        "calls": 500,
+        "input_tokens": 799500,
+        "output_tokens": 26825,
+        "cost_usd": 3.730762
+       }
+      ]
+     }
     }
    ],
    "runs": [
@@ -213,6 +280,7 @@
      "thinking": "low",
      "day": "2027-01-01",
      "closed": "6:10 PM",
+     "at_once": 8,
      "per_second": 4.31,
      "seconds": 1.8,
      "tokens": {
@@ -244,6 +312,82 @@
       "reasoning": "Long upper stroke curves down into a closed loop at bottom."
      },
      "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these images."
+    },
+    {
+     "model": "gpt63",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "8:29 PM",
+     "at_once": 8,
+     "per_second": 3.89,
+     "seconds": 2.0,
+     "tokens": {
+      "in": 265,
+      "out": 43.5,
+      "thinking": 0
+     },
+     "cost_usd": 1.93052,
+     "per_1000_usd": 3.86104,
+     "images": 500,
+     "right": 494,
+     "recall": 0.988,
+     "fpr": 0.001333,
+     "by_class": [
+      49,
+      50,
+      50,
+      50,
+      50,
+      50,
+      50,
+      49,
+      46,
+      50
+     ],
+     "example": {
+      "label": "6",
+      "conf_score": 0.999,
+      "reasoning": "A long curved upper stroke joins a closed lower loop."
+     },
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these digits. Sent with image detail “high”, as RUSH does for OpenAI’s chat models."
+    },
+    {
+     "model": "carbon",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "8:42 PM",
+     "at_once": 16,
+     "per_second": 2.52,
+     "seconds": 3.97,
+     "tokens": {
+      "in": 1599,
+      "out": 53.6,
+      "thinking": 0
+     },
+     "cost_usd": 3.730762,
+     "per_1000_usd": 7.461524,
+     "images": 500,
+     "right": 493,
+     "recall": 0.986,
+     "fpr": 0.001556,
+     "by_class": [
+      48,
+      48,
+      50,
+      50,
+      50,
+      50,
+      50,
+      50,
+      47,
+      50
+     ],
+     "example": {
+      "label": "6",
+      "conf_score": 0.99,
+      "reasoning": "Slanted downward stem leads directly into a closed circular bottom loop."
+     },
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these digits. Google’s half-price tier had no room, so all but one answer came at the normal price."
     },
     {
      "model": "gemma31",
@@ -437,9 +581,64 @@
      }
     },
     {
+     "model": "qwen",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "4:05 AM",
+     "loaded": "one copy over both cards, four requests at once",
+     "per_second": 0.34,
+     "seconds": 5.51,
+     "tokens": {
+      "in": 271.0,
+      "out": 607.5,
+      "thinking": 549.2
+     },
+     "cost_usd": 0,
+     "per_1000_usd": 0,
+     "example": {
+      "label": "6",
+      "conf_score": 0.98,
+      "reasoning": "White handwritten digit shows closed lower loop with ascending stroke."
+     },
+     "images": 500,
+     "right": 483,
+     "recall": 0.966,
+     "fpr": 0.003778,
+     "by_class": [
+      47,
+      50,
+      49,
+      50,
+      50,
+      49,
+      49,
+      47,
+      43,
+      49
+     ],
+     "whole": {
+      "images": 5000,
+      "right": 4784,
+      "recall": 0.9568,
+      "fpr": 0.0048,
+      "no_answer": 79
+     },
+     "asked_again": 19,
+     "no_answer": {
+      "cut_off": 6
+     },
+     "first_answers": {
+      "images": 500,
+      "right": 472,
+      "recall": 0.944,
+      "fpr": 0.006222
+     }
+    },
+    {
      "model": "gdec",
      "day": "2027-01-01",
      "closed": "6:01 PM",
+     "at_once": 8,
      "per_second": 9.61,
      "seconds": 0.75,
      "tokens": {
@@ -499,13 +698,15 @@
       "right": 4800,
       "recall": 0.96,
       "fpr": 0.004444
-     }
+     },
+     "beside": true
     },
     {
      "model": "haiku",
      "thinking": "off",
      "day": "2027-01-01",
      "closed": "6:05 PM",
+     "at_once": 8,
      "per_second": 7.65,
      "seconds": 0.95,
      "tokens": {
@@ -542,6 +743,7 @@
      "thinking": "default",
      "day": "2027-01-01",
      "closed": "6:07 PM",
+     "at_once": 8,
      "per_second": 5.87,
      "seconds": 1.28,
      "tokens": {
@@ -610,59 +812,6 @@
      }
     },
     {
-     "model": "qwen",
-     "thinking": "low",
-     "day": "2027-01-01",
-     "closed": "4:05 AM",
-     "loaded": "one copy over both cards, four requests at once",
-     "per_second": 0.34,
-     "seconds": 5.51,
-     "tokens": {
-      "in": 271.0,
-      "out": 607.5,
-      "thinking": 549.2
-     },
-     "cost_usd": 0,
-     "per_1000_usd": 0,
-     "example": {
-      "label": "6",
-      "conf_score": 0.98,
-      "reasoning": "White handwritten digit shows closed lower loop with ascending stroke."
-     },
-     "images": 500,
-     "right": 472,
-     "recall": 0.944,
-     "fpr": 0.006222,
-     "by_class": [
-      46,
-      49,
-      46,
-      48,
-      49,
-      49,
-      49,
-      47,
-      40,
-      49
-     ],
-     "whole": {
-      "images": 5000,
-      "right": 4729,
-      "recall": 0.9458,
-      "fpr": 0.006022,
-      "no_answer": 152
-     },
-     "no_answer": {
-      "cut_off": 19
-     },
-     "stricter": {
-      "right": 483,
-      "recall": 0.966,
-      "fpr": 0.003778
-     },
-     "beside": true
-    },
-    {
      "model": "glimmer",
      "thinking": "low",
      "day": "2026-12-31",
@@ -710,6 +859,7 @@
      "thinking": "off",
      "day": "2027-01-01",
      "closed": "6:03 PM",
+     "at_once": 8,
      "per_second": 6.66,
      "seconds": 1.08,
      "tokens": {
@@ -769,9 +919,9 @@
      "by_class": [
       47,
       48,
-      42,
+      41,
       46,
-      46,
+      47,
       48,
       50,
       49,
@@ -780,9 +930,14 @@
      ],
      "whole": {
       "images": 1000,
-      "right": 925,
-      "recall": 0.925,
-      "fpr": 0.008333
+      "right": 923,
+      "recall": 0.923,
+      "fpr": 0.008556,
+      "no_answer": 6
+     },
+     "asked_again": 11,
+     "no_answer": {
+      "long_reason": 2
      }
     },
     {
@@ -825,13 +980,15 @@
       "images": 5000,
       "right": 4635,
       "recall": 0.927,
-      "fpr": 0.008111
+      "fpr": 0.008111,
+      "no_answer": 1
      }
     },
     {
      "model": "odec",
      "day": "2027-01-01",
      "closed": "6:00 PM",
+     "at_once": 8,
      "per_second": 40.6,
      "seconds": 0.14,
      "tokens": {
@@ -867,10 +1024,10 @@
   "Generative_AI": {
    "history": "https://rush-research-lab.adobi.chatgpt.site/#runs/genai",
    "differs": [
-    "Thinking is off wherever a model can switch it off. Opus 5.6, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 has read the pictures only on low so far.",
+    "Thinking is off wherever a model can switch it off. Opus 5.6, GPT-6.3 Astra, Gemini 4 Carbon, Inkling 2 Mini and Muse Glimmer can’t, so they ran on low. Qwen 4 can, but it read both sets on low.",
     "Our own models answer at temperature 0. RUSH sends no temperature to these paid models.",
-    "The server holds our own models, Haiku 5.5 and Flash-Lite to the form of the answer. Luna is held to JSON only, and Opus 5.6 follows the words of the instruction.",
-    "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 4,000 for the paid models.",
+    "The server holds our own models, Haiku 5.5, Flash-Lite and Gemini 4 Carbon to the form of the answer. Luna and GPT-6.3 Astra are held to JSON only, and Opus 5.6 follows the words of the instruction.",
+    "The longest answer allowed is 4,096 tokens on our own cards and 2,000 to 8,192 for the paid models.",
     "OpenAI Decisions and Gemini Decision 2 return one probability that a picture is AI-made. From 0.5 on it counts as a yes. Our own models that pick from a list choose between yes and no."
    ],
    "instruction": "Classify each image independently. Choose the label first. Use gen_ai for yes and not_gen_ai for no. Never infer class balance or use other images as examples. Return only JSON with an items array in input order. Each item has exactly four fields. Copy image_id exactly. Return label, then conf_score (a number from 0 to 1 giving your confidence in the chosen label), then reasoning (one brief observable cue supporting the label, linked to a relevant knowledge graph rule when applicable). Use 8 to 12 plain English words, at most 25 tokens for reasoning alone. No reasoning steps, quotes or node IDs are needed.",
@@ -894,12 +1051,32 @@
      "id": "baseline-20270101T231800",
      "started": "2027-01-01T23:18:00Z",
      "where": "cards",
+     "models": [
+      "clef",
+      "d3",
+      "flash",
+      "gemma26",
+      "gemma31",
+      "glimmer",
+      "h2o",
+      "inkling",
+      "nemotron",
+      "qwen"
+     ],
      "cost_usd": 0
     },
     {
      "id": "baseline-20270102T015946",
      "started": "2027-01-02T01:59:46Z",
      "where": "api",
+     "models": [
+      "gdec",
+      "haiku",
+      "lite",
+      "luna",
+      "odec",
+      "opus"
+     ],
      "cost_usd": 1.988665,
      "spend": {
       "schema": 1,
@@ -962,6 +1139,41 @@
        }
       ]
      }
+    },
+    {
+     "id": "baseline-20270102T041717",
+     "started": "2027-01-02T04:17:17Z",
+     "where": "api",
+     "models": [
+      "carbon",
+      "gpt63"
+     ],
+     "cost_usd": 5.25242,
+     "spend": {
+      "schema": 1,
+      "total_usd": 5.25242,
+      "unattributed_usd": 0,
+      "rows": [
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "google/gemini-4-carbon-low",
+        "calls": 400,
+        "input_tokens": 634000,
+        "output_tokens": 23145,
+        "cost_usd": 2.9989
+       },
+       {
+        "step": 0,
+        "role": "judge",
+        "model_id": "openai/gpt-6.3-astra-low",
+        "calls": 400,
+        "input_tokens": 190400,
+        "output_tokens": 18258,
+        "cost_usd": 2.25352
+       }
+      ]
+     }
     }
    ],
    "runs": [
@@ -970,6 +1182,7 @@
      "thinking": "low",
      "day": "2027-01-01",
      "closed": "6:11 PM",
+     "at_once": 8,
      "per_second": 4.9,
      "seconds": 1.54,
      "tokens": {
@@ -992,6 +1205,7 @@
      "thinking": "off",
      "day": "2027-01-01",
      "closed": "6:06 PM",
+     "at_once": 8,
      "per_second": 8.92,
      "seconds": 0.81,
      "tokens": {
@@ -1039,26 +1253,27 @@
      }
     },
     {
-     "model": "lite",
-     "thinking": "default",
+     "model": "carbon",
+     "thinking": "low",
      "day": "2027-01-01",
-     "closed": "6:08 PM",
-     "per_second": 5.52,
-     "seconds": 1.35,
+     "closed": "8:39 PM",
+     "at_once": 16,
+     "per_second": 1.83,
+     "seconds": 6.61,
      "tokens": {
-      "in": 1260,
-      "out": 74.4,
+      "in": 1585,
+      "out": 57.9,
       "thinking": 0
      },
-     "cost_usd": 0.22562,
-     "per_1000_usd": 0.56405,
-     "found": 96,
+     "cost_usd": 2.9989,
+     "per_1000_usd": 7.49725,
+     "found": 177,
      "ai": 200,
-     "flagged": 9,
+     "flagged": 68,
      "real": 200,
-     "recall": 0.48,
-     "fpr": 0.045,
-     "note": "The request names no thinking level, so the provider’s default holds. For this model that is “minimal”, its lowest level, by Google’s documentation."
+     "recall": 0.885,
+     "fpr": 0.34,
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It used no thinking token on these pictures. Google’s half-price tier had no room, so every answer came at the normal price."
     },
     {
      "model": "inkling",
@@ -1075,28 +1290,56 @@
      },
      "cost_usd": 0,
      "per_1000_usd": 0,
-     "found": 116,
+     "found": 114,
      "ai": 200,
-     "flagged": 29,
+     "flagged": 26,
      "real": 200,
-     "recall": 0.58,
-     "fpr": 0.145,
+     "recall": 0.57,
+     "fpr": 0.13,
      "whole": {
-      "found": 293,
+      "found": 287,
       "ai": 500,
-      "flagged": 75,
+      "flagged": 74,
       "real": 500,
-      "recall": 0.586,
-      "fpr": 0.15
+      "recall": 0.574,
+      "fpr": 0.148,
+      "no_answer": 7
      },
-     "stricter": {
-      "found": 114,
+     "first_answers": {
+      "found": 116,
       "ai": 200,
-      "flagged": 26,
+      "flagged": 29,
       "real": 200,
-      "recall": 0.57,
-      "fpr": 0.13
-     }
+      "recall": 0.58,
+      "fpr": 0.145
+     },
+     "no_answer": {
+      "long_reason": 2
+     },
+     "asked_again": 17
+    },
+    {
+     "model": "lite",
+     "thinking": "default",
+     "day": "2027-01-01",
+     "closed": "6:08 PM",
+     "at_once": 8,
+     "per_second": 5.52,
+     "seconds": 1.35,
+     "tokens": {
+      "in": 1260,
+      "out": 74.4,
+      "thinking": 0
+     },
+     "cost_usd": 0.22562,
+     "per_1000_usd": 0.56405,
+     "found": 96,
+     "ai": 200,
+     "flagged": 9,
+     "real": 200,
+     "recall": 0.48,
+     "fpr": 0.045,
+     "note": "The request names no thinking level, so the provider’s default holds. For this model that is “minimal”, its lowest level, by Google’s documentation."
     },
     {
      "model": "clef",
@@ -1125,6 +1368,7 @@
      "model": "odec",
      "day": "2027-01-01",
      "closed": "6:01 PM",
+     "at_once": 8,
      "per_second": 35.94,
      "seconds": 0.18,
      "tokens": {
@@ -1142,6 +1386,29 @@
      "fpr": 0.105
     },
     {
+     "model": "gpt63",
+     "thinking": "low",
+     "day": "2027-01-01",
+     "closed": "8:31 PM",
+     "at_once": 8,
+     "per_second": 3.77,
+     "seconds": 2.05,
+     "tokens": {
+      "in": 476,
+      "out": 45.6,
+      "thinking": 0.1
+     },
+     "cost_usd": 2.25352,
+     "per_1000_usd": 5.6338,
+     "found": 81,
+     "ai": 200,
+     "flagged": 3,
+     "real": 200,
+     "recall": 0.405,
+     "fpr": 0.015,
+     "note": "This model can’t switch thinking off, so it ran on its lowest level. It thought on 3 of the 400 pictures, with at most 17 tokens. Sent with image detail “high”, as RUSH does for OpenAI’s chat models."
+    },
+    {
      "model": "qwen",
      "thinking": "low",
      "day": "2026-12-31",
@@ -1156,36 +1423,36 @@
      },
      "cost_usd": 0,
      "per_1000_usd": 0,
-     "found": 149,
+     "found": 150,
      "ai": 200,
      "flagged": 75,
      "real": 200,
-     "recall": 0.745,
+     "recall": 0.75,
      "fpr": 0.375,
      "whole": {
-      "found": 381,
+      "found": 382,
       "ai": 500,
       "flagged": 185,
       "real": 500,
-      "recall": 0.762,
-      "fpr": 0.37
+      "recall": 0.764,
+      "fpr": 0.37,
+      "no_answer": 2
      },
-     "no_answer": {
-      "cut_off": 2
-     },
-     "stricter": {
-      "found": 150,
+     "first_answers": {
+      "found": 149,
       "ai": 200,
       "flagged": 75,
       "real": 200,
-      "recall": 0.75,
+      "recall": 0.745,
       "fpr": 0.375
-     }
+     },
+     "asked_again": 2
     },
     {
      "model": "gdec",
      "day": "2027-01-01",
      "closed": "6:02 PM",
+     "at_once": 8,
      "per_second": 9.32,
      "seconds": 0.77,
      "tokens": {
@@ -1196,20 +1463,20 @@
      "cost_usd": 0.047162,
      "per_1000_usd": 0.118201,
      "found": 66,
-     "ai": 199,
+     "ai": 200,
      "flagged": 3,
      "real": 200,
-     "recall": 0.331658,
+     "recall": 0.33,
      "fpr": 0.015,
      "no_answer": {
       "refused": 1
      },
-     "stricter": {
+     "first_answers": {
       "found": 66,
-      "ai": 200,
+      "ai": 199,
       "flagged": 3,
       "real": 200,
-      "recall": 0.33,
+      "recall": 0.331658,
       "fpr": 0.015
      },
      "held_usd": 0.0003,
@@ -1220,6 +1487,7 @@
      "thinking": "off",
      "day": "2027-01-01",
      "closed": "6:04 PM",
+     "at_once": 8,
      "per_second": 6.39,
      "seconds": 1.16,
      "tokens": {

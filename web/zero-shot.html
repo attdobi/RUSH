@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7f5f0">
+  <meta name="description" content="Compare zero-shot recognition of 500 handwritten digits and detection of 200 AI images paired with 200 real photographs.">
+  <title>Zero-shot comparison · RUSH</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <script>
+    try {
+      if (!localStorage.getItem('rush-theme') && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = 'dark';
+    } catch {}
+  </script>
+  <script src="theme.js?v=rush-ui-r158"></script>
+  <link rel="stylesheet" href="zero-shot.css?v=1">
+  <script defer src="zero-shot.js?v=2"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/#about"><img src="mark.svg" width="32" height="32" alt="">RUSH</a>
+    <a id="back" href="/#findings">← Results</a>
+    <button type="button" id="themeToggle" aria-label="Switch theme">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        <path fill="currentColor" d="M12 3a9 9 0 0 0 0 18Z"/>
+      </svg>
+    </button>
+  </header>
+  <main>
+    <h1>Zero-shot comparison</h1>
+    <p class="intro">All 18 models saw the same images, one at a time, with a single question and no examples or learned rules.</p>
+    <nav aria-label="Dataset">
+      <a href="#mnist" id="mnist-link">MNIST digits</a>
+      <a href="#genai" id="genai-link">GenAI photos</a>
+    </nav>
+    <p id="finding" aria-live="polite"></p>
+    <details>
+      <summary>Question and scoring</summary>
+      <blockquote id="prompt"></blockquote>
+      <p id="method"></p>
+      <p>Chat models return one JSON item with an image ID, a label, confidence from 0 to 1 and a visible cue of at most 25 tokens. Native decision models return scores without a written cue.</p>
+      <p>Low and Off describe the requested reasoning setting. Providers can use different amounts of computation at Low. Flash-Lite used its default. Scores include one permitted retry for an invalid answer. Every image stays in the denominator.</p>
+    </details>
+    <section aria-labelledby="scope">
+      <h2 id="scope"></h2>
+      <p id="legend"></p>
+      <div id="comparison"></div>
+      <p id="coverage"></p>
+    </section>
+    <noscript>Enable JavaScript to switch between the two comparisons and see the results.</noscript>
+  </main>
+  <footer>RUSH research · Development images · <time datetime="2027-01-01">January 1, 2027</time></footer>
+</body>
+</html>
