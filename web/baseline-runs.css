@@ -1,0 +1,120 @@
+/* Run history: every model out of the box (web/baseline-runs.js). The simple baseline prompt and the answer it asks
+   for, one chart with every model, and one row for each run. Colour says where a model runs, shape how it answers.
+   The two colours are checked against the panel of each theme: they stay apart for every kind of colour blindness. */
+#experiment #baselineRuns {--base-api:#25b39a;--base-cards:#d97b28;margin:20px 0 32px;padding:0;min-width:0;color:var(--text);font:450 15px/1.5 var(--font-sans);scroll-margin-top:calc(var(--topbar-h) + 14px)}
+html[data-theme="light"] #experiment #baselineRuns {--base-api:#4330e8;--base-cards:#b8600b}
+#experiment #baselineRuns[hidden] {display:none}
+#experiment :where(#baselineRuns) :where(h3,h4,h5,p,ul,dl,dd,figure,blockquote,pre) {margin:0;letter-spacing:normal;text-transform:none}
+#experiment #baselineRuns h3 {font:650 20px/1.3 var(--font-sans);letter-spacing:-.02em}
+#experiment #baselineRuns h4 {font:650 17px/1.35 var(--font-sans);letter-spacing:-.015em}
+#experiment #baselineRuns h5 {color:var(--muted);font:600 14px/1.4 var(--font-sans)}
+#experiment :where(#baselineRuns) :is(header,.base-chart,.base-list) > p {max-width:76ch;margin-top:4px;color:var(--muted);font:400 15px/1.5 var(--font-sans)}
+#experiment #baselineRuns a {color:var(--nav-ink);font-weight:600}
+#experiment #baselineRuns code {padding:0;border:0;background:none;color:inherit;font:500 .93em var(--mono)}
+#experiment #baselineRuns > section {margin:24px 0 0;padding:0;min-width:0}
+
+/* What a model gets, and what it sends back. */
+#experiment .base-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+#experiment .base-card {min-width:0;padding:18px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel)}
+#experiment .base-card figure {float:left;width:132px;margin:12px 16px 8px 0}
+#experiment .base-card img {display:block;width:132px;height:132px;border-radius:var(--r-sm);background:#000}
+#experiment .base-card figcaption {margin-top:6px;color:var(--muted);font:400 13px/1.35 var(--font-sans)}
+#experiment #baselineRuns blockquote {padding:12px 0 0;border:0;background:none;color:var(--text);font:600 20px/1.35 var(--font-sans);letter-spacing:-.015em;text-wrap:balance}
+#experiment #baselineRuns .base-before {margin-top:12px;color:var(--muted);font:400 14px/1.45 var(--font-sans)}
+#experiment .base-card > .base-before {clear:both}
+#experiment #baselineRuns .base-words {margin-top:6px;padding:12px 14px;border-radius:var(--r-sm);background:var(--well);font:400 14px/1.55 var(--font-sans)}
+#experiment #baselineRuns pre {margin-top:12px;padding:14px;border:0;border-radius:var(--r-sm);background:var(--well);color:var(--muted);font:450 14px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#experiment #baselineRuns pre b {color:var(--text);font-weight:650}
+#experiment .base-card dl {display:grid;gap:10px;margin-top:14px}
+#experiment .base-card dt {font-weight:600}
+#experiment .base-card dt code {color:var(--muted)}
+#experiment .base-card dd {color:var(--muted);font-size:14px}
+#experiment .base-card dd code {color:var(--text)}
+#experiment #baselineRuns .base-rules {display:grid;gap:8px;margin-top:14px;padding:0;list-style:none}
+#experiment .base-rules li {max-width:92ch;margin:0;color:var(--muted)}
+#experiment .base-rules b {color:var(--text);font-weight:600}
+#experiment .base-differs {margin-top:10px}
+#experiment .base-differs > summary {display:inline-flex;align-items:center;gap:8px;padding:8px 0;color:var(--nav-ink);font-weight:600;list-style:none;cursor:pointer}
+#experiment .base-differs > summary::-webkit-details-marker {display:none}
+#experiment .base-differs > summary::after {content:'';width:16px;height:16px;background:var(--chevron) center/16px no-repeat;transition:transform var(--base) var(--ease)}
+#experiment .base-differs[open] > summary::after {transform:rotate(180deg)}
+#experiment .base-differs > summary:focus-visible {outline:2px solid var(--nav-ink);outline-offset:2px;border-radius:var(--r-xs)}
+#experiment #baselineRuns .base-differs ul {display:grid;gap:6px;padding:0 0 0 18px;color:var(--muted);font-size:14px}
+#experiment .base-differs li {max-width:92ch;margin:0}
+
+/* Every model in one chart. */
+#experiment #baselineRuns .base-key {display:flex;flex-wrap:wrap;gap:6px 18px;max-width:none;margin-top:12px;color:var(--text);font-size:14px}
+#experiment .base-key span {display:inline-flex;align-items:center;gap:7px}
+#experiment .base-key i {width:12px;height:12px;border-radius:50%}
+#experiment .base-key i.is-api {background:var(--base-api)}
+#experiment .base-key i.is-cards {background:var(--base-cards)}
+#experiment .base-key svg {width:16px;height:16px;color:var(--muted)}
+#experiment .base-plot {margin-top:10px;padding:12px 10px 10px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);min-width:0}
+#experiment .base-svg {display:block;max-width:100%;height:auto;overflow:visible;font-family:var(--font-sans)}
+#experiment .base-grid {stroke:var(--hairline)}
+#experiment .base-grid.is-zero {stroke:var(--edge)}
+#experiment .base-tick {fill:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+#experiment .base-axis {fill:var(--muted);font-size:13px;font-weight:500}
+#experiment .base-better {fill:var(--good-ink);font-size:14px;font-weight:650}
+#experiment .base-lead {stroke:var(--edge);stroke-width:1.2}
+#experiment .base-name {fill:var(--text);font-size:13px;font-weight:600}
+#experiment .base-point {cursor:pointer;outline:none}
+#experiment .base-point.is-api {color:var(--base-api)}
+#experiment .base-point.is-cards {color:var(--base-cards)}
+#experiment .base-hit {fill:transparent}
+#experiment .base-dot {fill:currentColor;stroke:var(--panel);stroke-width:2;paint-order:stroke}
+#experiment .base-dot.is-low {fill:var(--panel);stroke:currentColor;stroke-width:3}
+#experiment .base-point:is(.is-picked,:focus-visible) .base-hit {fill:color-mix(in srgb,currentColor 24%,transparent)}
+#experiment .base-point:focus-visible .base-hit {stroke:var(--nav-ink);stroke-width:2}
+#experiment #baselineRuns .base-picked {max-width:none;min-height:24px;margin-top:10px;color:var(--text)}
+#experiment .base-picked a {white-space:nowrap}
+
+/* One row for each run, best first. */
+#experiment .base-runs {margin-top:12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);overflow:hidden}
+#experiment #baselineRuns .base-head,#experiment .base-run > summary {display:grid;grid-template-columns:minmax(0,1fr) 72px 72px 104px 120px 16px;align-items:center;gap:0 14px;padding:11px 16px}
+#experiment #baselineRuns .base-head {max-width:none;color:var(--muted);font:600 13px/1.35 var(--font-sans)}
+#experiment .base-head span:not(:first-child),#experiment .base-run > summary > span:not(:first-child) {text-align:right;font-variant-numeric:tabular-nums}
+#experiment .base-run {border-top:1px solid var(--line);scroll-margin-top:calc(var(--topbar-h) + 14px)}
+#experiment .base-run > summary {list-style:none;cursor:pointer}
+#experiment .base-run > summary::-webkit-details-marker {display:none}
+#experiment .base-run > summary::after {content:'';width:16px;height:16px;background:var(--chevron) center/16px no-repeat;transition:transform var(--base) var(--ease)}
+#experiment .base-run[open] > summary::after {transform:rotate(180deg)}
+#experiment .base-run > summary:hover {background:var(--hover)}
+#experiment .base-run > summary:focus-visible {outline:2px solid var(--nav-ink);outline-offset:-2px}
+#experiment .base-run-name {min-width:0;padding-left:20px;position:relative}
+#experiment .base-run-name::before {content:'';position:absolute;left:0;top:7px;width:10px;height:10px;border-radius:50%;background:var(--base-cards)}
+#experiment .base-run.is-api .base-run-name::before {background:var(--base-api)}
+#experiment .base-run-name b {font-weight:600}
+#experiment .base-run-name small {display:block;color:var(--muted);font-size:13px;line-height:1.4}
+#experiment .base-run-rate b {font-weight:600}
+#experiment .base-run-side {color:var(--muted)}
+#experiment .base-run dl {display:grid;gap:9px;padding:4px 16px 18px 36px}
+#experiment .base-run dl > div {display:grid;grid-template-columns:150px minmax(0,1fr);gap:2px 16px}
+#experiment .base-run dt {color:var(--muted);font-weight:500}
+#experiment .base-run dd {min-width:0;max-width:76ch;overflow-wrap:break-word}
+#experiment .base-run dd small {display:block;margin-top:4px;color:var(--muted);font-size:13px}
+#experiment .base-digits {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;max-width:460px;font-variant-numeric:tabular-nums}
+#experiment .base-digits > span {padding:5px 0;border-radius:var(--r-xs);background:var(--well);text-align:center}
+#experiment .base-digits b {display:block;color:var(--muted);font:500 13px/1.2 var(--font-sans)}
+#experiment .base-digits .is-low {background:var(--warm-fill);color:var(--warm-ink)}
+#experiment .base-digits .is-low b {color:inherit}
+#experiment #baselineRuns .base-more {margin-top:12px}
+
+@media(max-width:860px) {
+  #experiment .base-cards {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:720px) {
+  #experiment .base-card {padding:16px 14px}
+  #experiment .base-card figure {display:flex;align-items:flex-end;gap:12px;float:none;width:auto;margin:10px 0 0}
+  #experiment .base-card img {width:112px;height:112px}
+  #experiment #baselineRuns blockquote {font-size:18px}
+  #experiment .base-plot {padding:10px 6px 8px}
+  #experiment #baselineRuns .base-head,#experiment .base-run > summary {grid-template-columns:minmax(0,1fr) 50px 50px 16px;gap:0 6px;padding:11px 12px}
+  #experiment .base-run-name {padding-left:17px}
+  #experiment .base-head span:nth-child(n+4),#experiment .base-run-side {display:none}
+  #experiment .base-run dl {padding:2px 12px 16px 32px}
+  #experiment .base-run dl > div {grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce) {
+  #experiment :is(.base-run,.base-differs) > summary::after {transition:none}
+}

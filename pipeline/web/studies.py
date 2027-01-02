@@ -209,6 +209,9 @@ def all_time(repo_root: Path, web_root: Path) -> dict[str, Any]:
     runs = [*published.get("runs", []), *(run for study in published.get("trees", []) for run in study["runs"])]
     elsewhere = [run["spend"] for run in runs
                  if not any((data / kind / run["experiment_id"]).is_dir() for kind in ("experiments", "tree-experiments"))]
+    # The baseline runs of every model had a sender of their own. Their bill is in the list that the Run page shows.
+    elsewhere += [part["spend"] for area in _json(Path(web_root) / "baseline-runs.json").get("areas", {}).values()
+                  for part in area["sets"] if part.get("spend")]
     # The first runs recorded a total only, without the model behind each cent.
     unsplit = sum((run_spend(repo_root, path.parent, _json(path)) or {}).get("unattributed_usd", 0)
                   for pattern in ("experiments/exp-*/experiment.json", "tree-experiments/texp-*/experiment.json",

@@ -199,7 +199,7 @@
   }
 
   function displayName(id) {
-    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium)$/, '');
+    const name = id.split('/').pop().replace(/-(xhigh|high|low|medium|minimal|none)$/, '');
     if (name.startsWith('gpt-')) return name.replace(/^gpt-/, 'GPT-')
       .replace(/-(luna|terra|astra|sol)$/, (_, family) => ' ' + family[0].toUpperCase() + family.slice(1))
       .replace('-mini', ' mini');

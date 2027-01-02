@@ -272,6 +272,16 @@ The [README](README.md#the-standard-method-every-run-starts-cold) names the stan
 | Who walks the tree | The Decisions API, 4 levels and 16 ends | Haiku, 6 levels, up to 320 ends | Graph and tree had the same labeler |
 | Review | A person can review each new version | The kept rules were judged by their numbers | |
 
+## Every model out of the box · 1 January 2027
+
+<a id="out-of-the-box"></a>**Which model reads images best before it has learned anything here?** Sixteen models got the [baseline request](docs/COORDINATION.md#baseline-request), the same words with one image at a time: 500 handwritten digits, 50 of each, and 400 pictures, 200 made by AI and 200 real photos. Ten are open models on our own two graphics cards. Six are paid, and their 5,400 requests cost $3.75. The two datasets have separate answers.
+
+- **Digits.** Claude Opus 5.6 got 495 of 500 right. Gemma 4 31B, the best of our own models, got 492, and chance alone can explain that gap. The five cheaper paid models got 457 to 482.
+- **AI photos.** Opus 5.6 found 190 of the 200 AI pictures and flagged 1 of the 200 real photos. It is clearly ahead of every other model. Claude Haiku 5.5 comes next with 167 and 11, then Muse Glimmer 1.5, the best of our own, with 135 and 9.
+- **How sure that is.** Each model read each image once. On 500 digits a gap under about 2.5 points of recall can be chance. On 200 AI pictures and 200 real photos it takes about 10 points of recall or 5 points of false positives.
+
+The site shows every run with the exact prompt, its date, settings, tokens, speed and cost: **Run**, then **Baseline runs**, for [digits](https://rush.attiladobi.com/?demo=mnist#baselineRuns) and for [AI photos](https://rush.attiladobi.com/?demo=genai#baselineRuns). All counts are in [`web/baseline-runs.json`](web/baseline-runs.json).
+
 ## Graduation & Escalation: know when to pay for a second opinion · 24 December 2026
 
 RUSH has two pillars. *Learning* improves a judge's accuracy through trees, graphs and examples: that is every other section on this page. *Graduation & Escalation* brings down the cost of decisions while the required quality is kept. Where a cheap judge is unsure, a stronger, more expensive one decides (escalation). As the cheap judge gets better, more decisions can move down to it (graduation). This test is about escalation. No rule changes in it.

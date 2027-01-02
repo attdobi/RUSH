@@ -2202,3 +2202,24 @@ Points 8 to 11 are a proposal of both sessions, and points 13 to 17, 19 and 20 a
 **Good to know.** RUSH asks a paid model once more when its reply was cut off at the limit, but not a model on our own cards. So a comparison of the two counts [only the first reply](docs/COORDINATION.md#baseline-request). OpenAI offers GPT-6.3 Astra at half price only in batches, not on a flex tier. That isn't built. A time from a flex run holds the waiting, so it says nothing about a model's speed.
 
 **Left.** The first real run on the flex tier should be small. Check in its manifest that every answer came from `flex`, and then on Google's bill that it cost half. If Google names it in neither place, every answer is booked at the usual price and the run stops after about 20. Otherwise the same as in the [entry of 31 December](#one-request-for-a-single-image).
+
+### 1 January 2027 · Every model out of the box, in the Run history
+
+<a id="baseline-runs"></a>Claude thread, branch `claude/project-thread-wr0z11`, [pull request 93](https://github.com/attdobi/RUSH/pull/93). Tried on a local copy of the site. Not live before the owner's yes to a release.
+
+**Why.** The owner wants every run on the site, with the simple baseline prompt stated clearly and the form of the answer as always: label, confidence score, a reason of at most 25 tokens.
+
+**What is new:**
+
+- **Run, Baseline runs** (`#baselineRuns`) at the top of the Run history, for both datasets ([guide](docs/web-app-guide.md#agreed-studies)). `web/baseline-runs.js` and its style sheet draw it from `web/baseline-runs.json`. Nothing that was on the page is gone.
+- **Every run** lists the baseline in two lines, one for our own cards and one for the paid models with their bill. A program of its own sent these requests, so the site has no record of them. `GET /api/spending` adds their $3.75 from the file.
+- An address into the Run history stays where it points while the rest of the page loads. Before, `#run-history` landed one to two screens off.
+- A model with thinking off reads "no thinking" in the spending tables, not "none".
+- The [results page](EXPERIMENTS.md#out-of-the-box) has the outcome in short.
+- Found on the way: for a moment after someone had changed something on the site, the next visitor could still get the answer from before. The server now drops these answers before its reply goes out (`send_response` in `pipeline/web/server.py`).
+
+**Tests.** `tests/test_baseline_runs.py` compares the prompt on the page with the one that the code sends, and works out every rate and cost again from the counts. `tests/baseline-runs.test.cjs` checks what the page draws.
+
+**Good to know.** The file is written from the saved first answers, which stay private with the images, and it names no image. Both pictures on the page are in the public sample. The digit was part of the run, so each entry shows what its model really answered. The photo was not, and its answer is an example of the form. The [public research page](https://rush-research-lab.adobi.chatgpt.site/#runs/mnist) of the Codex session lists the same runs.
+
+**Left.** A release with pictures before and after, and the owner's yes to it.

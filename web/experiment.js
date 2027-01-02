@@ -226,7 +226,7 @@
     if (!text.includes('/')) return text;
     const shown = window.RushCatalog?.displayName ? window.RushCatalog.displayName(text) : text.split('/').pop();
     const effort = text.match(EFFORT)?.[1];
-    const extra = [effort && !shown.toLowerCase().endsWith(effort) ? effort : '', text.startsWith('local/') ? 'local GPU' : '']
+    const extra = [effort && !shown.toLowerCase().endsWith(effort) ? (effort === 'none' ? 'no thinking' : effort) : '', text.startsWith('local/') ? 'local GPU' : '']
       .filter(Boolean).join(', ');
     return extra ? `${shown} (${extra})` : shown;
   }

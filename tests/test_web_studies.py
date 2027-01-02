@@ -206,10 +206,12 @@ def test_all_time_spending_adds_older_runs_and_published_ones_once(web_server, t
         runs=[dict(experiment_id="exp-20261221T000000-bbbbbb", spend=block(5)),
               dict(experiment_id="exp-20260701T000000-aaaaaa", spend=block(100))],
         trees=[dict(runs=[dict(experiment_id="texp-20261221T000000-cccccc", spend=block(.5))])]))
+    # The baseline runs: the models on our own cards have no bill.
+    write(tmp_path / "web/baseline-runs.json", dict(areas=dict(A=dict(sets=[dict(cost_usd=0), dict(spend=block(.25))]))))
     after = total()
-    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.5, 1]
+    assert [round(after[key] - before[key], 6) for key in ("total_usd", "unattributed_usd")] == [8.75, 1]
     assert [(r["role"], r["step"], r["calls"], r["cost_usd"]) for r in after["rows"] if r["model_id"].startswith("x/")] == [
-        ("judge", 0, 4, 2), ("drafter", 0, 2, 5.5)]
+        ("judge", 0, 4, 2), ("drafter", 0, 3, 5.75)]
 
 
 def test_overview_lists_studies_and_paid_records(web_server, plans, tmp_path):  # noqa: F811

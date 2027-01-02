@@ -20,7 +20,7 @@
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const picker = () => window.rushRunPicker;
   const from = (version) => `starting from ${window.rushStartName(version)}`;
-  let studies = [], treeStudies = [], archived = [], archivedTrees = [], agreedStudies = [], rehearsals = [], all = false, ready = false;
+  let studies = [], treeStudies = [], archived = [], archivedTrees = [], agreedStudies = [], baselines = [], rehearsals = [], all = false, ready = false;
 
   function studyRow(run) {
     const stopped = run.status === 'stopped';
@@ -97,7 +97,7 @@
     const known = new Set([...[...studies, ...treeStudies.flatMap((s) => s.runs)].map((r) => r.experiment_id),
       ...agreed.flatMap((r) => r.ids)]);
     const fresh = (e) => !known.has(e.experiment_id || e.forest_id);
-    const rows = [...agreed, ...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
+    const rows = [...baselines, ...agreed, ...studies.map(studyRow), ...treeStudies.map(treeStudyRow),
       ...archived.filter(fresh).map(archivedRow), ...archivedTrees.filter(fresh).map(archivedTreeRow)]
       .filter((r) => window.rushIsArchived(r.id) === window.rushArchive)
       .sort((a, b) => Date.parse(b.started) - Date.parse(a.started));
@@ -188,5 +188,7 @@
     ready = true;
     render();
   });
+  // Every model out of the box has its own part above this list (baseline-runs.js).
+  window.rushBaselineRuns?.then((runs) => { baselines = runs; render(); });
   if (window.rushApiOnReady) window.rushApiOnReady(records);
 })();
