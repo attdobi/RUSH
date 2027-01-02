@@ -55,7 +55,7 @@
   const WAYS = {
     graph: () => `<b>A cheat sheet.</b> The model gets all of this at once<span class="is-extra">, with every ${area() === 'Generative_AI' ? 'image' : 'digit'},</span> and answers once. <span class="is-extra">The lines show what belongs together. They are not steps.</span>`,
     // A graph of pairs is opened only in doubt, so it says another sentence (policy-graph.js names the drawing).
-    pairs: () => '<b>A cheat sheet for doubts.</b> The model answers the simple question first. Only where a digit is in doubt between two answers is it asked again, with what was learned for that pair.',
+    pairs: () => '<b>A cheat sheet for doubts.</b> The model answers the simple question first. Only where a digit is in doubt between two answers is it asked again, next to the labeled digits of both answers that look most like it, and with any rule kept for that pair.',
     tree: () => '<b>20 questions.</b> <span data-asks="path">The model gets one at a time.</span> Each answer picks the next<span class="is-extra"> question, until a branch ends at an answer</span>.'
   };
 
@@ -358,16 +358,18 @@
   };
   const grownFromQuestion = files => /^version: \w+\.v0\.0$/m.test(files.body);
   const grownForPairs = files => grownFromQuestion(files) && /^<!-- MD\.digit\.\d\.md -->$/m.test(files.body);
+  const keptLine = files => /^<!-- MD\.boundary\.\d_vs_\d\.line_\d+\.md -->$/m.test(files.body);
 
   window.addEventListener('rush-lab-experiment', () => { if (state.mode === 'prompt' && state.prompt.built) loadPrompt(); });
 
   async function loadPrompt() {
     // The graph on show can be another experiment's when this one grew only a tree.
     const treeOnly = window.rushLabAlone === 'tree', below = window.rushLabAlone === 'below';
-    const sayHow = pairs => {
+    const sayHow = (pairs, lines = true) => {
       byId('labPromptHow').textContent = below ? 'This run starts from the question and the rules of a graph that an earlier run grew. Each question that passes the checks is asked after them, about the images it is meant for.'
         : treeOnly ? 'The tree starts from this question. Each answer picks the next question, until a branch ends at an answer.'
-        : pairs ? 'The model gets the question alone first. Only where a digit is in doubt between two answers is it asked again, with that pair’s labeled examples and any rules that were kept for it. No request holds all of these files at once.'
+        : pairs ? 'The model gets the question alone first. Only where a digit is in doubt between two answers is it asked again, next to the labeled digits of both answers that look most like it. '
+            + (lines ? 'Of the files below, only the question and the rules kept for that pair go along.' : 'Of the files below only the question goes along, because no rule was kept.')
         : 'Every run starts from the question alone, and each rule that passes the checks is added to it. For a new image the judges get all of it at once, in one prompt, and answer once.';
     };
     sayHow(host.dataset.graph === 'pairs');
@@ -400,7 +402,7 @@
       return;
     }
     if (token !== state.prompt.token) return;
-    sayHow(pairs);
+    sayHow(pairs, keptLine(texts.full));
     const render = forms.includes(state.prompt.render) ? state.prompt.render : forms[0];
     const { full, compressed } = texts;
     const shown = texts[render];
@@ -420,7 +422,7 @@
       form === 'compressed' && saved > 0 ? `, ${saved}% shorter` : '', form === render)).join('')
       + `<div class="lab-prompt-stat"><dt>Files</dt><dd><strong>${count(full.files)}</strong><span>the question and ${count(full.files - 1)} ${pairs ? 'more' : full.files === 2 ? 'rule' : 'rules'}</span></dd></div>`;
     // The judges also see the pictures of its rules, in this order, right before the image to judge.
-    // Those of a pair come only with that pair. The graph shows them there.
+    // Those of a pair never go along. They are the digits that were in doubt, and the graph shows them.
     const { pictures, summary } = window.rushStudyFormat.promptGuidance(full);
     byId('labPromptPictures').innerHTML = pairs ? '' : window.rushStudyFormat.picturesHtml(pictures).replace('with this rule', 'before the image to judge');
     // The question comes first. The instructions around it are the same for every run.

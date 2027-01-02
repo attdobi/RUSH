@@ -463,7 +463,7 @@
     const title = held && !held.rules ? `It kept <em>no rule</em> in ${plural(edits.length, 'iteration')}`
       : grew ? `It <em>learned</em> ${esc(held?.rules || a.policyName(endVersion))} in ${plural(edits.length, 'iteration')}`
         : `It kept <em>nothing</em> in ${plural(edits.length, 'iteration')}`;
-    const writes = look ? `In iteration ${esc(look.k)} the program itself adds ${esc(a.pairsAdded(look))} with their hard cases. After that the drafter writes rules from the mistakes that are left. Each change stays only if it also helps on validation images.`
+    const writes = look ? `In iteration ${esc(look.k)} every image in doubt between two answers is read again, next to the labeled images of both answers that look most like it. The graph notes these doubts as ${esc(a.pairsAdded(look))}, with their hard cases. After that the drafter writes rules from the mistakes that are left. Each change stays only if it also helps on validation images.`
       : `Each iteration, ${exp.writers === 0 && exp.pool ? 'the program itself puts labeled training images together as a change' : 'the drafter writes a change from the judges’ mistakes on training images'}. The change stays only if it also helps on validation images.`;
     const gate = `${esc(gateRule(exp).sentence)}${open ? ` ${plural(open, 'iteration')} still running.` : ''}`;
     const flow = (name, b, v, lowerBetter, title) => (b === null ? ''
@@ -1377,7 +1377,7 @@
     // A step of the program itself, which adds pairs of labels with their hard cases and not a word.
     const pairs = a.pairsAdded?.(c) || '';
     const own = pairs ? {
-      learned: `<h5>${kept ? 'Kept together' : 'Tried together'}</h5><p class="audit-story-key-title"><i>+</i><b>${esc(pairs)}</b></p><p class="audit-story-small">They were checked together. The measured change belongs to all of them.</p>`,
+      learned: `<h5>${kept ? 'Kept together' : 'Tried together'}</h5><p class="audit-story-key-title"><i>+</i><b>${esc(pairs)}</b></p><p class="audit-story-small">The measured change comes from the second look: an image in doubt is read again, next to labeled images of both answers. The pairs only note where the model was in doubt.</p>`,
       cause: 'No model wrote this change. Each pair holds its hard cases: labeled training images on which the model was in doubt between the two.'
     } : c.k > 0 ? ctx.tell?.(c, kept) : null;
     if (own?.learned) parts.push(`<div class="audit-story-key${kept ? ' is-kept' : ''}">${own.learned}</div>`);
@@ -1426,9 +1426,13 @@
       const pooled = exp.pool?.length > 0, sheets = c.pool?.sheets?.length;
       // The program makes the rules that count and those that show labeled images. No model writes them.
       const made = pooled ? exp.pool.filter((d) => d.step === c.k && (d.by_example || d.by_count)) : [], shows = made.filter((d) => d.by_example).length;
+      // In a run on pairs of labels each writer has one pair and hands in up to three texts (docs/GROWTH-ALGORITHM.md).
+      const onPairs = pooled && (exp.cycles || []).map((one) => one.status === 'accepted' && a.pairsAdded?.(one)).find(Boolean);
+      const wrote = onPairs ? exp.pool.filter((d) => d.step === c.k).length : 0, alone = sheets === 1;
       if (lasting) cause.push(`${plural(lasting.wrong_once, 'training image')} got a wrong answer in the first reading, ${lasting.wrong_every_time} in all ${lasting.readings}. ${pooled && !sheets ? 'Only mistakes that repeated were used to make a rule.' : 'The drafter saw only mistakes that repeated.'}`);
       else if (nWrong !== null) cause.push(`${plural(nWrong, 'training image')} had an error or split vote.`);
-      if (pooled && !pairs) cause.push(sheets ? `${sheets === 1 ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : made.length ? '' : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
+      if (onPairs && sheets) cause.push(`${alone ? 'One writer' : `${sheets} writers`} drafted ${plural(wrote, 'rule')}${alone ? '' : ', each writer'} for one pair of ${onPairs.split(' of ')[1]}, from mistakes that were left there and images that were read right.`);
+      else if (pooled && !pairs) cause.push(sheets ? `${alone ? 'One writer' : `${sheets} writers`} drafted a rule each, from one kind of repeated mistake and similar images that were read right.` : made.length ? '' : 'Nobody wrote a new rule here: the run checked drafts of earlier iterations.');
       else if (shown) cause.push(`The drafter received ${plural(shown, 'written example')} from those cases.`);
       if (made.length) cause.push(`The program itself made ${[shows && `${plural(shows, sheets ? 'more draft' : 'draft')} with labeled training images`, made.length > shows && `${plural(made.length - shows, sheets && !shows ? 'more draft' : 'draft')} on how sure a judge must be`].filter(Boolean).join(' and ')}.`);
       if (packet?.mode === 'text_only') cause.push('This draft used text alone.');

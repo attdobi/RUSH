@@ -42,6 +42,14 @@ test('an iteration without a question names the closest one and says why each wa
   assert.match(rows, /Failed on its training images\. &lt;FPR rose 0\.1923, more than its tolerance 0\.0385&gt;/);
 });
 
+test('a row without a split says that none was picked, unless the program itself made the step', () => {
+  const ended = trail([{ k: 0 }, { k: 1, status: 'no_split_candidate', note: 'No leaf had enough mistakes left.', splits: [] }]).html;
+  assert.match(ended, /<small>none picked<\/small>/);
+  const second = trail([{ k: 0 }, { k: 1, status: 'accepted', note: 'An image in doubt is read again.', splits: [] }]).html;
+  assert.doesNotMatch(second, /none picked/);
+  for (const html of [ended, second]) assert.match(html, /<em>(No leaf had enough mistakes left|An image in doubt is read again)\.<\/em>/);
+});
+
 test('questions judged together share one validation row, after the last of them', () => {
   const split = (k, status, more = {}) => ({ k, splits: [{ status, leaf_id: 'r.n', chosen: { question: `Question ${k}?`, question_id: `q${k}` }, candidates: [], ...more }] });
   const gate = { objective: 'recall_fpr', recall_before: 0.75, recall_after: 0.79, fpr_before: 0.06, fpr_after: 0.07, decision: 'accept', rule: { reason: 'both fine' } };

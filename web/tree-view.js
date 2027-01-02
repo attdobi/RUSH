@@ -882,7 +882,7 @@
       group('Recorded runs',single) +
       '<option value="">Handwritten example</option>';
     const shown = current().tree;
-    els.depth.textContent = `${treeSize(shown)}. Depth counts the questions on the longest path.`;
+    els.depth.textContent = `${treeSize(shown)}. Depth counts the questions${[...shown.nodes.values()].some(isSettled) ? ' and checks' : ''} on the longest path.`;
     els.archive.hidden = Boolean(state.study || state.example);
     els.report.hidden = !state.study;
     const seedNote = section.querySelector('#tvStart');

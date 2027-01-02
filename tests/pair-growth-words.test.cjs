@@ -74,14 +74,14 @@ const story = (exp, k) => plain(traces.storyHtml(api(exp), exp, { st: { tradeWho
 const trail = (exp, k) => plain(traces.caseHtml(api(exp), exp, exp.cycles, exp.cycles.find((c) => c.k === k)));
 
 test('the traces say what the program added and what the run kept in words', () => {
-  assert.match(head(run(look, dropped)), /It kept no rule in 2 iterations In iteration 1 the program itself adds 3 pairs of digits with their hard cases\. After that the drafter writes rules from the mistakes that are left\. Each change stays only if it also helps on validation images\./);
-  assert.match(head(run(look, dropped, words)), /It learned 2 rules in 3 iterations In iteration 1 the program itself adds/);
+  assert.match(head(run(look, dropped)), /It kept no rule in 2 iterations In iteration 1 every image in doubt between two answers is read again, next to the labeled images of both answers that look most like it\. The graph notes these doubts as 3 pairs of digits, with their hard cases\. After that the drafter writes rules from the mistakes that are left\. Each change stays only if it also helps on validation images\./);
+  assert.match(head(run(look, dropped, words)), /It learned 2 rules in 3 iterations In iteration 1 every image in doubt between two answers is read again/);
   assert.match(head(ordinary), /It learned 3 rules in 2 iterations Each iteration, the drafter writes a change from the judges’ mistakes on training images\. The change stays only if it also helps on validation images\./);
 });
 
 test('the story and the trail of that step name no writer, no mistakes and no rule', () => {
   const told = story(run(look, dropped), 1);
-  assert.match(told, /Kept together \+ 3 pairs of digits They were checked together\. The measured change belongs to all of them\./);
+  assert.match(told, /Kept together \+ 3 pairs of digits The measured change comes from the second look: an image in doubt is read again, next to labeled images of both answers\. The pairs only note where the model was in doubt\./);
   assert.match(told, /What led to it No model wrote this change\. Each pair holds its hard cases: labeled training images on which the model was in doubt between the two\./);
   assert.doesNotMatch(told, /rule|Nobody wrote|All 3 changes|guideline/i);
   const steps = trail(run(look, dropped), 1);
@@ -91,6 +91,31 @@ test('the story and the trail of that step name no writer, no mistakes and no ru
   assert.doesNotMatch(steps, /No draft did well enough|proposed/);
   assert.match(trail(ordinary, 1), /Edit The drafter proposed 1 change\./);
   assert.match(story(ordinary, 1), /Kept rule \+ Open at the top new rule/);
+});
+
+test('a later iteration says how many rules its writers drafted, each for one pair', () => {
+  const drafts = (...steps) => steps.map((step, n) => ({ rule_id: `k${step}-${n}`, step, rule: `Look at part ${n}.` }));
+  const wrote = (writers, pool, ...cycles) => story({ ...run(...cycles, { ...dropped, pool: { sheets: Array.from({ length: writers }, () => ({})) } }), pool }, 2);
+  assert.match(wrote(2, drafts(2, 2, 2, 2, 2, 2, 3), look), /12 training images had an error or split vote\. 2 writers drafted 6 rules, each writer for one pair of digits, from mistakes that were left there and images that were read right\./);
+  assert.match(wrote(1, drafts(2, 2, 2), look), /One writer drafted 3 rules for one pair of digits, from mistakes/);
+  // In any other run a writer hands in one rule.
+  assert.match(wrote(2, drafts(2, 2)), /2 writers drafted a rule each, from one kind of repeated mistake and similar images that were read right\./);
+});
+
+test('the heading over what a run kept is the same at every iteration', () => {
+  const heading = (exp, k) => {
+    const title = { textContent: 'The rules it kept' }, scope = {
+      window: {}, esc: String, $: (id) => (id === '#labHistoryTitle' ? title : id === '#experimentPolicyChanges' ? {} : null), state: { current: exp, kgCycleK: k, policyChangesToken: 0 },
+      versionInForceAfter: (cycles, at) => api({ ...exp, cycles }).versionInForceAfter(at), policyParts: api(exp).policyParts,
+      anchorStatsByTruth: () => ({}), topConfusion: () => null, nodeBlameStats: () => ({}), publishNodeHealth() {}, fetchVersionBundle: () => new Promise(() => {})
+    };
+    runInNewContext(`${between(js, '  async function renderPolicyChanges() {', '    if (token !== state.policyChangesToken) return;')}\n  }\nrenderPolicyChanges();`, scope);
+    return title.textContent;
+  };
+  const pairs = run(look, dropped), both = run(look, dropped, words);
+  for (const exp of [pairs, both]) assert.deepEqual([0, 1, 2].map((k) => heading(exp, k)), Array(3).fill('What it kept'));
+  assert.deepEqual([0, 1, 2].map((k) => heading(ordinary, k)), Array(3).fill('The rules it kept'));
+  assert.match(js, /pairs \? 'all that was added to it, in one text\. No model gets all of it at once' : 'every rule, as the judges are given them'/);
 });
 
 test('the first lines of the summary name the policy that a dropped iteration met', () => {
@@ -114,7 +139,7 @@ test('the line beside a graph of pairs says that it is opened only in doubt', ()
   runInNewContext(`${between(lab, '  const WAYS = {', '  const state = {')}\n${between(lab, '  function sayWay() {', '\n  }\n')}\n  }\nthis.sayWay = sayWay;`, scope);
   const says = (graph, mode = 'graph') => { host.dataset.graph = graph; scope.state.mode = mode; scope.sayWay(); return plain(way.innerHTML); };
   assert.match(says(''), /^A cheat sheet\. The model gets all of this at once/);
-  assert.match(says('pairs'), /^A cheat sheet for doubts\. The model answers the simple question first\. Only where a digit is in doubt between two answers is it asked again, with what was learned for that pair\. Graph or tree\? →$/);
+  assert.match(says('pairs'), /^A cheat sheet for doubts\. The model answers the simple question first\. Only where a digit is in doubt between two answers is it asked again, next to the labeled digits of both answers that look most like it, and with any rule kept for that pair\. Graph or tree\? →$/);
   assert.match(says('pairs', 'tree'), /^20 questions\./);
   assert.match(says(''), /^A cheat sheet\. The model gets/, 'another graph brings its own sentence back');
   assert.match(source('policy-graph.js'), /window\.rushLab\?\.graphIs\?\.\(model\.web\?\.view\.name\);/);
@@ -141,7 +166,10 @@ test('the part with the judges’ text shows the files of such a graph, and asks
   };
   const pairs = await shows('v0.0', 'MD.boundary.2_vs_7', 'MD.digit.2', 'MD.digit.7', 'MD.root');
   assert.equal(pairs.asked, 'full', 'the server has no prompt that holds all of it');
-  assert.match(pairs.how, /^The model gets the question alone first\. Only where a digit is in doubt between two answers is it asked again, with that pair’s labeled examples/);
+  assert.match(pairs.how, /^The model gets the question alone first\. Only where a digit is in doubt between two answers is it asked again, next to the labeled digits of both answers that look most like it\. Of the files below only the question goes along, because no rule was kept\.$/);
+  // The digits of a pair's own file never go along (docs/GROWTH-ALGORITHM.md#nodes). Its kept lines do.
+  const lines = await shows('v0.0', 'MD.boundary.2_vs_7', 'MD.boundary.2_vs_7.line_1', 'MD.digit.2', 'MD.digit.7', 'MD.root');
+  assert.match(lines.how, /look most like it\. Of the files below, only the question and the rules kept for that pair go along\.$/);
   assert.deepEqual([pairs.buttons, pairs.pictures, pairs.note, pairs.text], ['', '', 'Showing the guideline files.', true]);
   assert.match(pairs.stats, /the question and 3 more$/);
   // A graph of rules is one prompt, and an older graph is its files or their compressed form.

@@ -1372,7 +1372,7 @@
         <span><strong>${policyLabel}: ${esc(policyName(finalVersion, exp))}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
         <span class="kg-policy-links">
           <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
-             title="The question and ${policyParts(finalVersion, exp).pairs ? 'all that was added to it, as the judges are given it' : 'every rule, as the judges are given them'}">Read it${icon('out')}</a>
+             title="The question and ${policyParts(finalVersion, exp).pairs ? 'all that was added to it, in one text. No model gets all of it at once' : 'every rule, as the judges are given them'}">Read it${icon('out')}</a>
           <a href="${artifactBase}&render=full" download="${esc(exp.area || 'policy')}-${esc(finalVersion)}-policy.md"
              title="Download this policy as one Markdown file">Download${icon('down')}</a>
           <a href="${artifactBase}&render=compressed" target="_blank" rel="noopener"
@@ -3505,10 +3505,11 @@
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
     publishNodeHealth(healthByNode);
-    // A run can keep pairs of labels and no rule. Then the mistakes belong to drafts that it dropped.
-    const held = policyParts(shownVersion, exp), noRule = Boolean(held.pairs && !held.rules);
+    // A run can keep pairs of labels and no rule. Then the mistakes belong to drafts that it dropped. The end of the
+    // run decides, so the heading stays the same at every iteration.
+    const end = policyParts(versionInForceAfter(cycles, cycles[cycles.length - 1].k), exp), noRule = Boolean(end.pairs && !end.rules);
     const title = $('#labHistoryTitle');
-    if (title) title.textContent = noRule ? 'What it kept' : 'The rules it kept';
+    if (title) title.textContent = end.pairs ? 'What it kept' : 'The rules it kept';
     const statsBlock = statChips
       ? `<div class="experiment-node-stats" role="group" aria-label="Mistakes by label"><span class="ui-kicker">${noRule ? 'The mistakes behind the rules it dropped' : 'The mistakes it learned from'}</span>${statChips}</div>`
       : '';

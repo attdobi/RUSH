@@ -112,7 +112,7 @@ test('the two links of a pair meet at its edge and lead to its two digits', () =
 
 test('the cards say what is on record and nothing more', () => {
   const web = load(), model = all(web)[2], html = (id) => web.card(model, id).html.replace(/\s+/g, ' ');
-  assert.match(html('MD.boundary.4_vs_9'), /4 or 9<\/h3>.*On 400 training digits the model was in doubt between the two\..*2 lines in words, read each time.*data-rule-words="MD\.boundary\.4_vs_9\.line_1".*line_2.*220 are a 4.*208 more.*180 are a 9.*168 more.*data-whole-record="MD\.boundary\.4_vs_9"/);
+  assert.match(html('MD.boundary.4_vs_9'), /4 or 9<\/h3>.*On 400 training digits the model was in doubt between the two\. When a new digit is in the same doubt, the model is asked again, next to the labeled digits of both answers that look most like it\. They are picked from all training digits, not only from the ones below\..*2 lines in words, read each time.*data-rule-words="MD\.boundary\.4_vs_9\.line_1".*line_2.*220 are a 4.*208 more.*180 are a 9.*168 more.*data-whole-record="MD\.boundary\.4_vs_9"/);
   assert.equal(html('MD.boundary.4_vs_9').match(/<img /g).length, 400, 'every hard case is there, most of them in a fold');
   assert.match(html('MD.boundary.3_vs_8'), /None of them is a 3\..*60 are an 8/);
   assert.doesNotMatch(html('MD.boundary.3_vs_8'), /in words/);
@@ -139,7 +139,12 @@ test('the line under the drawing says what the step added', () => {
 test('the side panel lists the pairs with the most hard cases first', () => {
   const web = load(), models = all(web), html = web.panel(models[2], 'Which digit?').replace(/\s+/g, ' ');
   assert.match(html, /Which digit\?.*4 or 9<\/button><span>400 hard cases, 2 lines in words.*3 or 5.*146 hard cases, a line in words.*2 or 7.*4 more pairs/);
-  assert.match(web.panel(models[0], 'Which digit?'), /Nothing yet\. The model gets only this question\./);
+  assert.match(html, /<h3>Where the model was in doubt<\/h3>.*Then the model is asked again, next to the labeled digits of both answers that look most like it, and with the lines in words for that pair\..*its digits and its lines\./);
+  // Without a kept line nothing of the graph goes along, and nothing promises one.
+  const bare = web.panel(models[1], 'Which digit?').replace(/\s+/g, ' ');
+  assert.match(bare, /look most like it\.<\/p>.*Choose a pair to see its digits\.<\/p>/);
+  assert.doesNotMatch(bare, /learned|in words|its lines/);
+  assert.match(web.panel(models[0], 'Which digit?'), /<h3>What the model learned<\/h3>.*Nothing yet\. The model gets only this question\./s);
 });
 
 test('with a line, its pair and the two digits are lit', () => {
