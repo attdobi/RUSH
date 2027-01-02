@@ -1184,20 +1184,37 @@
     return version;
   }
 
-  // What the policy holds at a version, in words: what the run began with, then what it had kept.
-  // Version numbers stay in the addresses and records, never on the page.
-  function policyName(version, exp = state.current) {
+  const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // A graph of pairs begins with a step that adds no rule (pipeline/experiment/pair_growth.py): the program puts
+  // labeled images beside an image in doubt between two labels. No model writes a word of it, so it never counts as
+  // rules. How many pairs such a step adds, in words, or nothing for any other step.
+  function pairsAdded(c, area) {
+    const n = c?.in_doubt && !c.learned?.length ? (c.edit_summary || []).length : 0;
+    return n ? `${n} pair${n === 1 ? '' : 's'} of ${area === 'MNIST_Digits' ? 'digits' : 'labels'}` : '';
+  }
+
+  // What the policy holds at a version, in words: what the run began with, then what it had kept. `pairs` and `rules`
+  // are its two parts. Version numbers stay in the addresses and records, never on the page.
+  function policyParts(version, exp = state.current) {
     const cold = exp?.base_version === 'v0.0';
-    let rules = 0, changes = 0, onlyRules = cold;
+    let rules = 0, changes = 0, pairs = '', onlyRules = cold;
     for (const c of (exp?.cycles || []).filter((x) => x.k > 0 && x.status === 'accepted' && x.new_version)) {
-      const rows = learnedOf(c);
-      const added = rows.filter((row) => row.change === 'added').length;
-      onlyRules = onlyRules && added > 0 && added === rows.length;
-      rules += added;
-      changes += 1;
-      if (c.new_version === version) return onlyRules ? `${rules} rule${rules === 1 ? '' : 's'}` : `${changes} change${changes === 1 ? '' : 's'}`;
+      const more = pairsAdded(c, exp.area);
+      if (more) pairs = more;
+      else {
+        const rows = learnedOf(c);
+        const added = rows.filter((row) => row.change === 'added').length;
+        onlyRules = onlyRules && added > 0 && added === rows.length;
+        rules += added;
+        changes += 1;
+      }
+      if (c.new_version === version) return { pairs, rules: !changes ? '' : onlyRules ? counted(rules, 'rule') : counted(changes, 'change') };
     }
-    return cold ? 'no rules' : 'starting rules';
+    return { pairs: '', rules: cold ? 'no rules' : 'starting rules' };
+  }
+  function policyName(version, exp = state.current) {
+    const { pairs, rules } = policyParts(version, exp);
+    return [pairs, rules].filter(Boolean).join(', ');
   }
 
   const startName = (exp = state.current) => window.rushStartName(exp?.base_version || 'v0.1');
@@ -1299,6 +1316,7 @@
   function keptPolicyNote(exp, version) {
     const edits = (exp.cycles || []).filter(c => c.k > 0 && c.status === 'accepted');
     const source = edits.find(c => c.new_version === version);
+    if (pairsAdded(source, exp.area)) return `They came in iteration ${source.k}, with their hard cases. ${exp.status === 'running' ? 'No rule kept yet.' : 'No rule was kept.'}`;
     if (source) return `The last one was kept in iteration ${source.k}.`;
     return exp.status === 'running' ? 'No change kept yet.' : 'No change was kept.';
   }
@@ -1330,7 +1348,7 @@
       const stage = c.k > 0 && !accepted ? funnelStage(c) : null;
       const stageWord = stage ? (STAGES.find(([key]) => key === stage) || [])[1] || stage : '';
       const tag = c.k === 0 ? 'starting policy'
-        : accepted ? `kept · ${plural(learnedOf(c).length || 1, 'rule')} ${learnedOf(c).every((row) => row.change === 'added') ? 'added' : 'edited'}` : stageWord || c.status;
+        : accepted ? `kept · ${pairsAdded(c, exp.area) || plural(learnedOf(c).length || 1, 'rule')} ${learnedOf(c).every((row) => row.change === 'added') ? 'added' : 'edited'}` : stageWord || c.status;
       const name = c.k === 0 ? 'Start' : `Iteration ${c.k}`;
       const title = c.k === 0 ? `What the run started from: ${startName(exp)}`
         : accepted ? `Iteration ${c.k} kept its edit: ${policyName(inForce, exp)} so far` : `Iteration ${c.k} did not keep its edit (${stageWord || c.status}); ${policyName(inForce, exp)} stayed in force`;
@@ -1354,7 +1372,7 @@
         <span><strong>${policyLabel}: ${esc(policyName(finalVersion, exp))}</strong><br>${esc(keptPolicyNote(exp, finalVersion))}</span>
         <span class="kg-policy-links">
           <a href="${artifactBase}&render=full" target="_blank" rel="noopener"
-             title="The question and every rule, as the judges are given them">Read it${icon('out')}</a>
+             title="The question and ${policyParts(finalVersion, exp).pairs ? 'all that was added to it, as the judges are given it' : 'every rule, as the judges are given them'}">Read it${icon('out')}</a>
           <a href="${artifactBase}&render=full" download="${esc(exp.area || 'policy')}-${esc(finalVersion)}-policy.md"
              title="Download this policy as one Markdown file">Download${icon('down')}</a>
           <a href="${artifactBase}&render=compressed" target="_blank" rel="noopener"
@@ -3487,8 +3505,12 @@
       }).join('');
     const healthByNode = nodeBlameStats(cycles);
     publishNodeHealth(healthByNode);
+    // A run can keep pairs of labels and no rule. Then the mistakes belong to drafts that it dropped.
+    const held = policyParts(shownVersion, exp), noRule = Boolean(held.pairs && !held.rules);
+    const title = $('#labHistoryTitle');
+    if (title) title.textContent = noRule ? 'What it kept' : 'The rules it kept';
     const statsBlock = statChips
-      ? `<div class="experiment-node-stats" role="group" aria-label="Mistakes by label"><span class="ui-kicker">The mistakes it learned from</span>${statChips}</div>`
+      ? `<div class="experiment-node-stats" role="group" aria-label="Mistakes by label"><span class="ui-kicker">${noRule ? 'The mistakes behind the rules it dropped' : 'The mistakes it learned from'}</span>${statChips}</div>`
       : '';
 
     if (shownVersion === baseVersion) {
@@ -3940,6 +3962,8 @@
     select: (k) => selectPolicyCycle(k),
     showVersion: (version) => kgShowVersion(version, true),
     policyName,
+    policyParts,
+    pairsAdded: (c) => pairsAdded(c, state.current?.area),
     startName,
     area: activeArea,
     panelLeftOut,

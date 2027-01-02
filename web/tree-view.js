@@ -1103,9 +1103,13 @@
     return [c.k, end];
   }
 
-  // A tree is named by how far it had grown.
+  // A kept step that added no question says itself what it did, like the second look of a tree that grew on pairs
+  // of labels (pair_growth.py). Without a version: the first such step of the run.
+  const ownStep = (version) => (state.detail?.experiment?.cycles || []).find((c) => c.note && !c.splits?.length && !c.stack_gate
+    && c.tree_after !== c.tree_before && (!version || c.tree_after === version.name));
+  // A tree is named by how far it had grown: by its questions, or by its steps when one of them added none.
   const growthOf = (version) => state.versions.filter(v => !v.working && !v.check).indexOf(version);
-  const stepName = (version) => (state.forest || state.study ? version.name : isStartingTree(version) ? 'Start' : growthOf(version) > 0 ? `Question ${growthOf(version)}` : version.name);
+  const stepName = (version) => (state.forest || state.study ? version.name : isStartingTree(version) ? 'Start' : growthOf(version) > 0 ? `${ownStep() ? 'Step' : 'Question'} ${growthOf(version)}` : version.name);
 
   // What the version on show changed: a few words that stand out, then the rest.
   function versionNote(version) {
@@ -1120,7 +1124,8 @@
       return [...startNote(version), kept === 0 ? (run.status === 'completed' ? 'No new question was kept.' : 'No new question kept so far.')
         : isNum(kept) ? `The run went on to add ${learnedCount() || kept}.` : ''];
     }
-    return added(version, branchesOf(version.tree, version.tree.nodes.get(version.split) || {})) || ['Split kept.', size];
+    return added(version, branchesOf(version.tree, version.tree.nodes.get(version.split) || {}))
+      || (ownStep(version) ? [`Step ${state.versions.indexOf(version)} of ${state.versions.length - 1}.`, ownStep(version).note] : ['Split kept.', size]);
   }
 
   // Different leaves can predict the same digit. Keep each path and expose
@@ -1700,6 +1705,7 @@
 
   function nodeAria(node) {
     if (node.kind === 'question' && state.folded.has(node.id)) return `Question ${state.qNumber.get(node.id) || ''}: ${node.question}. Folded, ${plural(node.below.leaves, 'leaf', 'leaves')} hidden.`;
+    if (isSettled(node)) return `Check by the program: ${node.question}`;
     if (node.kind === 'question') return `Question ${state.qNumber.get(node.id) || ''}: ${node.question}`;
     return `Leaf, decides ${fullLabel(node.label)}`;
   }
@@ -1759,7 +1765,7 @@
     const hint = !question ? '' : state.folded.has(node.id)
       ? `Folded. ${fine ? 'Double-click' : 'Use the panel'} to open the branch.`
       : fine ? 'Double-click to fold this branch.' : '';
-    els.tip.innerHTML = `<b>${question ? `Question ${state.qNumber.get(node.id) || ''}` : 'Leaf'} · ${esc(where)}</b>
+    els.tip.innerHTML = `<b>${isSettled(node) ? 'Check by the program' : question ? `Question ${state.qNumber.get(node.id) || ''}` : 'Leaf'} · ${esc(where)}</b>
       <span>${esc(question ? node.question : `Decides ${fullLabel(node.label)}`)}</span>
       ${rows.length ? `<dl>${rows.map(([term, value]) => `<div><dt>${esc(term)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>` : ''}
       ${hint ? `<em>${esc(hint)}</em>` : ''}`;
@@ -1926,7 +1932,7 @@
 
   function childChip(node, branch) {
     const what = node.kind === 'question' ? nameOf(node) : fullLabel(node.label);
-    const kind = node.kind === 'question' ? 'question' : 'prediction';
+    const kind = isSettled(node) ? 'check' : node.kind === 'question' ? 'question' : 'prediction';
     const via = branch === what ? '' : `<span class="tv-next-branch">${answerName(branch)} →</span>`;
     return `<button type="button" class="tv-next is-${branch}" data-tv-node="${esc(node.id)}">${via}<span class="ui-sr">${kind}</span><b>${esc(what)}</b></button>`;
   }

@@ -322,7 +322,7 @@
       const [, draft] = /^v0\.(\d+)$/.exec(version || '') || [];
       return draft === '0' ? 'The simple question' : draft ? `Rules from an AI draft${draft === '1' ? '' : `, version ${draft}`}` : 'A graph without a run record';
     }
-    if (!isOld(version)) return `${view?.model?.web ? 'Step' : 'Rule'} ${change} of ${of}`;
+    if (!isOld(version)) return `${view?.model?.web || window.rushRunAudit?.policyParts?.(version).pairs ? 'Step' : 'Rule'} ${change} of ${of}`;
     const [, y, mo, d, h, mi] = /(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(run).map(Number);
     return `${new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · change ${change} of ${of}`;
   }
@@ -1756,6 +1756,7 @@
     });
 
     v.svg.attr('viewBox', `0 0 ${v.width} ${v.height}`).classed('is-compact', model.compact).classed('is-web', Boolean(model.web)).attr('data-web', model.web?.view.name || null);
+    window.rushLab?.graphIs?.(model.web?.view.name);
     v.zoom.extent([[0, 0], [v.width, v.height]])
       .translateExtent([[-v.width * 0.6, -v.height * 0.6], [v.width * 1.6, v.height * 1.6]]);
     if (!v.userZoomed) {

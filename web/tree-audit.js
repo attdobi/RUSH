@@ -147,7 +147,7 @@
     return `<li class="tt-row tt-check ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${id}" aria-expanded="${open.has(id)}" aria-controls="tt-${c.k}-check">
           <span class="tt-k"><b>Validation</b><small>iteration ${esc(c.k)}</small></span>
-          <span class="tt-q">The questions of ${esc(judged(c))}, judged together</span>
+          <span class="tt-q">${c.splits?.length || c.stack_gate ? `The questions of ${esc(judged(c))}, judged together` : esc(nothing(c))}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${gateLine(c.gate)}</span>
           ${CHEVRON}
         </button>
@@ -181,7 +181,7 @@
     return `<li class="tt-row ${cls}${shown ? ' is-shown' : ''}">
         <button type="button" class="tt-sum" data-tt-row="${esc(id)}" aria-expanded="${open.has(id)}" aria-controls="tt-${esc(id.replace(':', '-'))}">
           <span class="tt-k"><b>Iteration ${esc(k)}</b>${many ? `<small>split ${index + 1}</small>` : ''}</span>
-          <span class="tt-leaf"><i>Where</i><b>${places > 1 ? `in ${places} branches` : esc(place(split?.leaf_id))}</b><small>${split ? `${places > 1 ? `written for one with ` : ''}${count(split.n_samples)} answers` : 'none picked'}</small></span>
+          <span class="tt-leaf"><i>Where</i><b>${places > 1 ? `in ${places} branches` : esc(place(split?.leaf_id))}</b><small>${split ? `${places > 1 ? `written for one with ` : ''}${count(split.n_samples)} answers` : c.note ? '' : 'none picked'}</small></span>
           <span class="tt-q">${chosen ? `<q>${esc(chosen.question)}</q>` : `<em>${esc(nothing(c, split))}</em>`}<small>${candidates.length ? `${valid} of ${plural(candidates.length, 'suggested question')} passed the first checks` : ''}${chosen?.carried ? `<span class="tt-carried" title="${esc(CARRIED)}">carried over</span>` : ''}</small></span>
           <span class="tt-stats">${chosen ? `<span><i>drop</i>${drop(chosen.gain)}</span><span><i>p</i>${isNum(chosen.p_value) ? (chosen.p_value < 0.001 ? '<0.001' : chosen.p_value.toFixed(3)) : '—'}</span>` : ''}</span>
           <span class="tt-gate"><b class="audit-decision ${cls}">${esc(word)}</b>${later ? `<small>in iteration ${esc(later)}</small>` : ''}${gate ? gateLine(gate) : ''}</span>
